@@ -59,6 +59,17 @@ internal sealed unsafe class LightSystem : ISystem
                 ShadowIndex = NativeMethods.NoShadow,
             };
         }
+        // v2.6 : メインの平行光源 (影を落とす物、無ければ最初の物) を Graphics へ (God Ray などのポストエフェクト)
+        if (graphics != null)
+        {
+            var main = shadowLight >= 0 ? shadowLight : count > 0 ? 0 : -1;
+            graphics.HasMainLight = main >= 0;
+            if (main >= 0)
+            {
+                graphics.MainLightDirection = _lights[main].Direction;
+                graphics.MainLightColor     = _lights[main].Color * _lights[main].Intensity;
+            }
+        }
 
         // 影の候補 (点光源 / スポットライト)
         var local = graphics?.LocalLights;

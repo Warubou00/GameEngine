@@ -804,7 +804,8 @@ public sealed class PlayerSystem : Behaviour&lt;Player&gt;
   <li><code>Volume.Profile</code> : 範囲 (Global / Box / Sphere + BlendDistance) に入ったカメラに、入った深さ × Weight で混ぜる。Priority の小さい物から (大きい物が勝つ)</li>
   <li>混ぜる順 : エフェクトの既定の値 → カメラのプロファイル → Volume。プロファイルの項目ごとの「上書き」の印が付いた物だけを混ぜる (float / Vector は線形、それ以外は重み 0.5 を超えた方)</li>
   <li>混ぜた値は配列のまま混ぜ、変わった時だけ Settings のフィールドへ書く。強さ 0 のエフェクトはパスもレンダーターゲットも作らない。DepthOnly のカメラには掛けない</li>
-  <li><code>Graphics.PostEffectsEnabled</code> : 全部のカメラ (エディターのシーンビューの Post FX ボタン)</li>
+  <li><code>Graphics.PostEffectsEnabled</code> : 全部のカメラ (エディターのシーンビューの Post FX ボタン)。v2.6 : ボタンの横にメインのカメラの状態
+      ((no profile) / (no active effects) / (camera: Post Processing off) / (N effects)。<code>PostProcessStack.ProfileCount / ActiveEffectCount</code>)</li>
 </ul>
 <h3>描く順 (PostEffectPoint)</h3>
 <ul>
@@ -813,10 +814,14 @@ public sealed class PlayerSystem : Behaviour&lt;Player&gt;
   <li>エフェクトが無い時は以前と同じ (PSTonemap。描画先も同じ)。Forward + SSAO で HDR のエフェクトがある時は、先に「環境光 × 遮蔽」を足した 1 枚にする (Combine Ambient)</li>
   <li>エフェクトごとに BeginPass が付くので、Render Graph Viewer / Frame Debugger / プロファイラーに「Post Process (Before Tonemap)」の下のパスとして出る</li>
 </ul>
-<h3>エンジン共通のエフェクト (PE1)</h3>
+<h3>エンジン共通のエフェクト (PE1 / PE2)</h3>
 <ul>
   <li>Vignette / Chromatic Aberration (Uber) / Gaussian Blur (縦横に分け、縮小してぼかす) / Radial Blur (中心は画面かワールドの位置) / Directional Blur / Mosaic (FXAA の後)</li>
-  <li>この後の段階 : PE2 Bloom / Lens Flare / God Ray、PE3 DoF / Motion Blur / アウトライン、PE4 SSR</li>
+  <li>v2.6 : Bloom (しきい値 + ひざ → 13 点で 1/2〜1/64 → テントで拡大しながら散らばり分を混ぜる。R11G11B10F。レンズの汚れの画像も) /
+      Lens Flare (Bloom の 1/4 の段から中心の反対側にゴーストとハロー。Bloom を切っていても自分で明るい所を作る) /
+      God Ray (メインの平行光源 <code>Graphics.MainLightDirection</code> の画面の位置へ向かって、明るい空を放射状にぼかして足す。平行光源が無ければ描かない)</li>
+  <li>Bloom / Lens Flare は「Uber のエフェクト」: トーンマップの前に縮小した絵だけを作り (Post Process (Uber))、トーンマップが足す (HDR を読み書きし直さない)</li>
+  <li>この後の段階 : PE3 DoF / Motion Blur / アウトライン、PE4 SSR</li>
 </ul>
 <h3>C# で作る (Scripts。複数のパス)</h3>
 <pre><code>public sealed class MySettings : PostEffectSettings

@@ -36,7 +36,7 @@ public abstract class RenderPipeline : IDisposable
     public PostProcessStack PostEffects { get; } = new();
     private FullscreenShader? _tonemapUber;
     private FullscreenShader? _combineAmbient;
-    private readonly System.Numerics.Vector4[] _uberConstants = new System.Numerics.Vector4[4];
+    private readonly System.Numerics.Vector4[] _uberConstants = new System.Numerics.Vector4[6];
 
     public abstract string Name { get; }
 
@@ -116,7 +116,8 @@ public abstract class RenderPipeline : IDisposable
         }
         // v2.5 : HDR のポストエフェクト。Forward + SSAO は先に「環境光 × 遮蔽」を足した 1 枚にする (ぼかしなどが環境光も一緒に扱う)
         var post = PostEffects;
-        if (post.HasActive(PostEffectPoint.BeforeTonemap))
+        var uberPasses = post.HasUberPasses;   // v2.6 : Bloom / Lens Flare (トーンマップの前に絵を作る)
+        if (post.HasActive(PostEffectPoint.BeforeTonemap) || uberPasses)
         {
             if (ambient != null && ao != null)
             {
@@ -132,6 +133,7 @@ public abstract class RenderPipeline : IDisposable
                 ao = null;
             }
             hdr = post.Run(cmd, PostEffectPoint.BeforeTonemap, hdr, null, PostEffectNormal);
+            post.RunUber(cmd, hdr, PostEffectNormal);   // v2.6 : 最後の HDR から Bloom / Lens Flare の絵を作る
         }
         var ldrEffects   = post.HasActive(PostEffectPoint.AfterTonemap);
         var finalEffects = post.HasActive(PostEffectPoint.AfterAntiAliasing);
@@ -165,8 +167,12 @@ public abstract class RenderPipeline : IDisposable
             _uberConstants[1] = new System.Numerics.Vector4(withAmbient ? 1.0f : 0.0f, coverage, uber.ChromaticAberration, uber.VignetteIntensity);
             _uberConstants[2] = new System.Numerics.Vector4(uber.VignetteColor, uber.VignetteSmoothness);
             _uberConstants[3] = new System.Numerics.Vector4(uber.VignetteCenter.X, uber.VignetteCenter.Y, uber.VignetteRoundness, uber.VignetteRounded ? 1.0f : 0.0f);
-            if (withAmbient) cmd.DrawFullscreenConstants(_tonemapUber, [hdr, ambient!, ao!, RenderTexture.SceneDepth], _uberConstants);
-            else             cmd.DrawFullscreenConstants(_tonemapUber, [hdr, hdr, hdr, RenderTexture.SceneDepth], _uberConstants);
+            // v2.6 : Bloom (g_Inputs[1].x) / 汚れ (.y) / Lens Flare (.z)
+            _uberConstants[4] = new System.Numerics.Vector4(uber.Bloom != null ? uber.BloomIntensity : 0.0f, uber.BloomTint.X, uber.BloomTint.Y, uber.BloomTint.Z);
+            _uberConstants[5] = new System.Numerics.Vector4(uber.Bloom != null && uber.Dirt != null ? uber.DirtIntensity : 0.0f, uber.Flare != null ? uber.FlareIntensity : 0.0f, 0.0f, 0.0f);
+            var none = PostEffectTextures.White;
+            if (withAmbient) cmd.DrawFullscreenConstants(_tonemapUber, [hdr, ambient!, ao!, RenderTexture.SceneDepth, uber.Bloom ?? none, uber.Dirt ?? none, uber.Flare ?? none], _uberConstants);
+            else             cmd.DrawFullscreenConstants(_tonemapUber, [hdr, hdr, hdr, RenderTexture.SceneDepth, uber.Bloom ?? none, uber.Dirt ?? none, uber.Flare ?? none], _uberConstants);
         }
         else if (ambient != null && ao != null)
         {

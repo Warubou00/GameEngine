@@ -144,6 +144,13 @@ public sealed class GraphicsSettings
     public float      Exposure        { get; set; } = 1.0f;     // HDR の明るさの倍率
     public Tonemapper Tonemapper      { get; set; } = Tonemapper.ACES;
     public float      Gamma           { get; set; } = 2.2f;
+    /// <summary>
+    /// v2.6 : メインの平行光源 (影を落とす物、無ければ最初の物) の光の進む向き / 色 × 強さ (線形)。LightSystem が入れる。
+    /// 平行光源が無ければ HasMainLight = false (God Ray など太陽を使うポストエフェクトが見る)
+    /// </summary>
+    public bool    HasMainLight       { get; internal set; }
+    public Vector3 MainLightDirection { get; internal set; } = new(0, -1, 0);
+    public Vector3 MainLightColor     { get; internal set; }
     public Vector3    BackgroundColor { get; set; } = new(0.1f, 0.2f, 0.4f);   // 何も無い所の色 (sRGB。以前のクリア色)。Skybox を切った時
     public SkyboxSettings Skybox { get; } = new();   // v1.4 : 空 (既定で出す。画像が無ければエンジンの既定の空)
 

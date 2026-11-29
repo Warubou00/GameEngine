@@ -1,0 +1,55 @@
+v2.6.0.0 ポストエフェクト PE2 (Bloom / Lens Flare / God Ray) (2026-11-29)
+==========================================================
+ブランチ : feature/v26-post-effects-pe2 (develop 29564d3 から)
+設計 : .claud/log/v2.5.0.0_post_effects_design_2026-11-29.txt (PE2 の段階)
+
+■ やったこと
+  1. Uber に絵を渡す仕組み
+     - IUberPostEffect に HasUberPass / RenderUber。PostProcessStack.RunUber : BeforeTonemap のエフェクトの後、最後の HDR から
+       Bloom / Lens Flare の縮小した絵を作る (Post Process (Uber) のパス)。借りた絵はカメラを描き終わるまで返さない
+     - UberValues に Bloom / BloomQuarter / Dirt / Flare と強さ。PSTonemapUber が g_Inputs[1] (Bloom / 汚れ / Flare) と PassData(4)(5) で足す
+     - RenderPipeline.Tonemap : Uber のエフェクトだけの時も、Forward + SSAO なら先に環境光をまとめる (Combine Ambient)
+  2. Bloom (LightEffects.cs / postEffects.shader)
+     - PSBloomPrefilter (13 点で 1/2、しきい値 + ひざ、明るさの上限) → PSBloomDownsample (13 点。縦 4px まで、最大 6 段) →
+       PSBloomUpsample (テント 3x3 で拡大して lerp(細かい段, 粗い段, 散らばり))。R11G11B10F
+     - 値 : Intensity / Threshold / Knee / Scatter / Tint / MaxBrightness / Levels / DirtTexture / DirtIntensity
+  3. Lens Flare : PSLensFlare (中心について反対側。ゴーストを並べ、中心に近い物ほど強く、ゴーストごとに色を少し変える。
+     ハローの輪。色ごとにずらして読む) → 1/4 のまま縦横にぼかす。Bloom の 1/4 の段を使い、Bloom が無ければ自分で 1/2 → 1/4 を作る
+     値 : Intensity / Ghosts / GhostSpacing / HaloWidth / HaloIntensity / ChromaticDistortion / Tint / Threshold
+  4. God Ray : PSGodRayMask (空 or 明るい所 × 太陽の周りの円、13 点で縮小) → PSGodRayBlur (太陽へ向かって読み、減衰) →
+     PSGodRayComposite (元の絵 + 筋 × 色 × 光の色 × 強さ。太陽が後ろ / 画面の外へ出るほど弱める)。太陽の画面の位置はシェーダーが
+     光の向き (w = 0) を View / Projection で移して求める。平行光源が無い時は IsActive = false
+     値 : Intensity / Tint / Threshold / SunSize / SkyOnly / Length / Decay / Samples / Resolution
+  5. Graphics.HasMainLight / MainLightDirection / MainLightColor (LightSystem が影を落とす平行光源、無ければ最初の物を入れる)。
+     PostEffect.Graphics (IsActive の中からも描画の設定を読める)
+  6. テスト : postfx に PE2 の確認を足した (33)。postfx-view に Bloom / Flare / GodRay / Light / None2 (同じカメラ。God Ray の撮影は
+     太陽をカメラの前へ向ける)。postfx-bench に Bloom / Bloom + Flare / Flare だけ / God Ray
+  7. 版 2.6.0.0、Docs/Reference、リリースノート
+  8. (確認で頼まれた物) シーンビューの「Post FX」の横に状態を出す : (no profile) / (no active effects) / (camera: Post Processing off) / (off) /
+     (N effects)。マウスを乗せると理由と直し方 (効いている時はエフェクトの名前)。以前はプロファイルが無いと、押しても絵が変わらず理由が分からなかった
+     PostProcessStack.ProfileCount / CameraPostProcessing / ActiveEffectCount (毎フレームの数え直しだけ。確保なし)。EditorApp.PostFxStatus (確認用)
+     撮影 : .claud/log/images/v2.6.0.0_postfx_NoProfile.png
+
+■ 確認
+  ビルド : Runtime / Editor / GameEngine_console 成功 (C++ は変えていない)
+  --editor-test-section postfx : 35 / 0 (Post FX の横の (no profile) / (1 effect) の 2 つを足した) (PE2 : 9 つ全部が有効 / 平行光源を知っている / Render Graph に Post Process (Uber)・Bloom Upsample・
+    Lens Flare Ghosts・God Ray Blur / Frame Debugger に PSBloomUpsample・PSLensFlare・PSGodRayComposite /
+    平行光源が無いと God Ray を描かない / Bloom なしでも Lens Flare が描ける)
+  全体の --editor-test : 863 / 0 (Post FX の横の表示 2 つを足した後) (全体の流れの中で postfx の Render Graph の 2 つが時々失敗 : Viewer の窓が他の窓の後ろにあると表を更新せず、
+    前の確認の表が残っていた → テストは Viewer と同じ記録 (RenderGraphCapture.Read) を直に読むようにした)
+  Package : make_package.py 成功 (Editor/TsumugiEngine_v2.6.0.0。v2.1〜v2.5 は残る)、Package のエディター (SampleProject) で postfx 35 / 0 (表示を足した後に作り直した)
+  見た目 (同じカメラで撮った絵の差。エフェクトなし → あり、シーンビューの平均の明るさ 0〜255) :
+    Bloom 166.1 → 172.8 (63.6% の画素が変わる) / Lens Flare 166.1 → 168.9 / God Ray : 太陽の周りの空 206.0 → 215.8、端の空 205.0 → 206.5 (ほぼ変わらない)
+  計測 (Release、RTX 2070、シーンビュー 968x598、シーン全体の GPU の中央値の差、2 回) :
+    Bloom 6 段 +0.077 / +0.075、Bloom + Lens Flare +0.096 / +0.088、Lens Flare だけ +0.068 / +0.057、God Ray 48 回 半分 +0.094 / +0.082 ms
+    (Vignette + 色収差の Uber は +0.028 ms。v2.5 の +0.015 ms から増えた : Uber が Bloom / Flare の値も読むため)
+  撮影 : .claud/log/images/v2.6.0.0_postfx_None / Bloom / Flare / GodRay / Light (3 つ同時、インスペクター付き) .png
+
+■ 途中で直した物
+  - エディターが読むシェーダーは GameEngine_console の出力 (bin/x64/Release/Shader) なので、シェーダーを足したら GameEngine_console も
+    ビルドする (しないと DXC が missing entry point)
+  - 再生を止めるとプロファイルがファイルの値に戻るので、テストで足したエフェクトはファイルにも書く
+  - Engine.props の版を上げた後はエディターもビルドし直す (Game.dll が新しい版の Runtime を参照して型を読めなくなる)
+
+■ 次の段階
+  PE3 (v2.7.0.0) DoF / Motion Blur (前のフレームの行列) / アウトライン → PE4 (v2.8.0.0) SSR / 見本

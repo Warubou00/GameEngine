@@ -649,8 +649,63 @@ internal sealed partial class EditorApp
         var graphics = _engine.Graphics;
         toolButton("Post FX", graphics.PostEffectsEnabled, () => graphics.PostEffectsEnabled = !graphics.PostEffectsEnabled);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Show post effects (camera / volume post process profiles)");
+        drawPostFxStatus(graphics);   // v2.6 : 押しても絵が変わらない理由 (プロファイルが無い など) を横に出す
         ImGui.NewLine();   // 最後のボタンの SameLine を終わらせる (シーンの画像は次の行)
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 2);
+    }
+
+    // v2.6 : Post FX の横の説明 (メインのカメラ)。以前はプロファイルが無いと、押しても何も変わらず理由が分からなかった
+    internal string PostFxStatus { get; private set; } = "";
+
+    private void drawPostFxStatus(GraphicsSettings graphics)
+    {
+        var stack = graphics.GetCameraPipeline(0)?.PostEffects;
+        string text, tip;
+        var warn = true;
+        if (!graphics.PostEffectsEnabled)
+        {
+            text = "off";
+            tip = "Post effects are hidden in this view. Press Post FX to show them.";
+            warn = false;
+        }
+        else if (stack == null)
+        {
+            text = "";
+            tip = "";
+        }
+        else if (!stack.CameraPostProcessing)
+        {
+            text = "camera: Post Processing off";
+            tip = "The camera's Post Processing is unchecked (Inspector > Camera > Post Processing).";
+        }
+        else if (stack.ProfileCount == 0)
+        {
+            text = "no profile";
+            tip = "No post process profile reaches this camera, so there is nothing to show.\n" +
+                  "1. Project > Create > Post Process Profile\n" +
+                  "2. Select it, Add Effect, check a value (e.g. Vignette > Intensity) and raise it\n" +
+                  "3. Drop the profile on Camera > Post Process Profile (or on a Volume > Profile)";
+        }
+        else if (stack.ActiveEffectCount == 0)
+        {
+            text = "no active effects";
+            tip = $"{stack.ProfileCount} profile(s) reach this camera, but every effect is off or at strength 0.\n" +
+                  "Check the value in the profile (left check box = override) and raise Intensity / Radius / Strength.\n" +
+                  "God Ray also needs a directional light.";
+        }
+        else
+        {
+            text = stack.ActiveEffectCount == 1 ? "1 effect" : $"{stack.ActiveEffectCount} effects";
+            tip = string.Join("\n", stack.ActiveEffects);
+            warn = false;
+        }
+        PostFxStatus = text;
+        if (text.Length == 0) return;
+        ImGui.AlignTextToFramePadding();
+        if (warn) ImGui.TextColored(new Vector4(1.0f, 0.75f, 0.3f, 1.0f), $"({text})");
+        else ImGui.TextDisabled($"({text})");
+        if (ImGui.IsItemHovered() && tip.Length > 0) ImGui.SetTooltip(tip);
+        ImGui.SameLine();
     }
 
     private static void toolButton(string label, bool selected, Action onClick)
