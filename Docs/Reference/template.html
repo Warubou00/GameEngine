@@ -795,6 +795,70 @@ public sealed class PlayerSystem : Behaviour&lt;Player&gt;
 <p>確認 : <code>--editor-test --editor-test-section sprites</code> / 計測 <code>sprites-bench</code> / 撮影 <code>sprites-view</code></p>
 </article>
 
+<article data-id="posteffects" data-title="ポストエフェクト (v2.5)">
+<h2>ポストエフェクト (v2.5)</h2>
+<p class="lead">エンジン共通のエフェクト (ライブラリ) とプロジェクトのエフェクトを同じ仕組みで描く。値はプロファイル <code>.postprocess.json</code> に入れ、カメラ (Unity のカメラごと) と Volume (UE の Post Process Volume) で混ぜる</p>
+<h3>効かせ方</h3>
+<ul>
+  <li><code>Camera.PostProcessProfile</code> : そのカメラだけに効く (重み 1)。<code>Camera.PostProcessing</code> で on / off、<code>Camera.VolumeMask</code> で見る Volume のレイヤー</li>
+  <li><code>Volume.Profile</code> : 範囲 (Global / Box / Sphere + BlendDistance) に入ったカメラに、入った深さ × Weight で混ぜる。Priority の小さい物から (大きい物が勝つ)</li>
+  <li>混ぜる順 : エフェクトの既定の値 → カメラのプロファイル → Volume。プロファイルの項目ごとの「上書き」の印が付いた物だけを混ぜる (float / Vector は線形、それ以外は重み 0.5 を超えた方)</li>
+  <li>混ぜた値は配列のまま混ぜ、変わった時だけ Settings のフィールドへ書く。強さ 0 のエフェクトはパスもレンダーターゲットも作らない。DepthOnly のカメラには掛けない</li>
+  <li><code>Graphics.PostEffectsEnabled</code> : 全部のカメラ (エディターのシーンビューの Post FX ボタン)</li>
+</ul>
+<h3>描く順 (PostEffectPoint)</h3>
+<ul>
+  <li><code>AfterOpaque</code> (HDR。半透明の前) → <code>BeforeTonemap</code> (HDR) → トーンマップ (Uber : Vignette / 色収差もここで 1 回に) → <code>AfterTonemap</code> (画面の色。FXAA の前) → FXAA → <code>AfterAntiAliasing</code> (最後)</li>
+  <li>同じ所では <code>[PostEffect(Order = ..)]</code> の小さい順。一時的な絵 (<code>PostFX RGBA16F x1 #n</code> など) は形式 × 倍率ごとに使い回す</li>
+  <li>エフェクトが無い時は以前と同じ (PSTonemap。描画先も同じ)。Forward + SSAO で HDR のエフェクトがある時は、先に「環境光 × 遮蔽」を足した 1 枚にする (Combine Ambient)</li>
+  <li>エフェクトごとに BeginPass が付くので、Render Graph Viewer / Frame Debugger / プロファイラーに「Post Process (Before Tonemap)」の下のパスとして出る</li>
+</ul>
+<h3>エンジン共通のエフェクト (PE1)</h3>
+<ul>
+  <li>Vignette / Chromatic Aberration (Uber) / Gaussian Blur (縦横に分け、縮小してぼかす) / Radial Blur (中心は画面かワールドの位置) / Directional Blur / Mosaic (FXAA の後)</li>
+  <li>この後の段階 : PE2 Bloom / Lens Flare / God Ray、PE3 DoF / Motion Blur / アウトライン、PE4 SSR</li>
+</ul>
+<h3>C# で作る (Scripts。複数のパス)</h3>
+<pre><code>public sealed class MySettings : PostEffectSettings
+{
+    [Range(0, 1)] public float Intensity = 0;   // public なフィールド = 値 (初期値が既定の値)
+}
+
+[PostEffect("Project/My Effect", Point = PostEffectPoint.BeforeTonemap, Order = 500)]
+public sealed class MyEffect : PostEffect&lt;MySettings&gt;
+{
+    protected override bool IsActive(MySettings s) =&gt; s.Intensity &gt; 0;
+    protected override void Render(PostEffectContext ctx, MySettings s)
+    {
+        var shader = PostEffectShader.Load("Assets/Shaders/My.hlsl", "PSMy");   // postEffectTemplate を前に付けてコンパイル
+        var half = ctx.GetTemporary(0.5f);                                     // 描き終わると返る
+        ctx.Blit(ctx.Source, half);
+        ctx.DrawFullscreenConstants(shader, [half, RenderTexture.SceneDepth], [new Vector4(s.Intensity, 0, 0, 0)], [], ctx.Destination);
+    }
+}</code></pre>
+<p>スクリプトを読み直すと、エンジンはゲームのエフェクトを Dispose して捨て、新しい型で作り直す (<code>PostEffectRegistry.Forget</code>)</p>
+<h3>シェーダーだけで作る (.posteffect.hlsl)</h3>
+<pre><code>// @posteffect "Project/Underwater"
+// @point beforeTonemap
+// @param float Distortion 0.1 range(0, 1)
+// @param color Tint (0.2, 0.5, 0.8, 1)
+float4 PostEffect(PostEffectInput IN)
+{
+    float2 uv = IN.UV + sin(IN.UV.yx * 30 + IN.Time) * Distortion * 0.01;
+    return SampleSource(uv) * Tint;
+}</code></pre>
+<ul>
+  <li>Project の Create > Post Effect Shader で雛形。プロファイルの Add Effect > Project に出る。保存すると作り直す (壊れたら前の物のまま。エラーは「ファイル:行」)</li>
+  <li>使える物 : <code>SampleSource</code> / <code>LoadSource</code> / <code>SceneDepth</code> / <code>LinearDepth</code> / <code>WorldPosition</code> / <code>SceneNormal</code> / <code>Luminance</code> / <code>IN.UV・Pixel・Time・DeltaTime</code>。@param texture は 5 枚まで</li>
+</ul>
+<h3>C++ 側</h3>
+<ul>
+  <li><code>DrawFullscreenConstants</code> : 値の塊 (float4 × 64 まで) を <code>Renderer_SetPassData</code> で 1 フレーム分まとめて送り、DrawFullscreen の Arg1 の <code>FULLSCREEN_PASS_DATA</code> の印で t5 (StructuredBuffer&lt;float4&gt; g_PassData) に付ける。先頭の位置は g_Params[1].w。ルートシグネチャは変えていない (自分のシェーダーの t5 と同じ場所)</li>
+  <li><code>Renderer_CreateFullscreenShaderSource</code> : ソースから全画面シェーダー (いつも新しい番号。前の PSO を消さないので GPU を待たない)</li>
+</ul>
+<p>確認 : <code>--editor-test --editor-test-section postfx</code> / 計測 <code>postfx-bench</code> / 撮影 <code>postfx-view:&lt;名前&gt;</code> (None / Vignette / Chromatic / Gaussian / Radial / Directional / Mosaic / Shader / All)</p>
+</article>
+
 <article data-id="profiler" data-title="プロファイラー (v1.10 - v1.13)">
 <h2>プロファイラー (v1.10 - v1.13)</h2>
 <p>エディターの View &gt; Analysis に 5 つの窓 : <b>Profiler</b> (概要。F1) / <b>CPU Usage</b> / <b>GPU Usage</b> / <b>Rendering Stats</b> / <b>Memory</b>。どれもエディターの ImGui で描く (<code>GameEngine.Editor/ProfilerWindows.cs</code>)。</p>

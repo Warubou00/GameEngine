@@ -701,6 +701,7 @@ namespace RHI
 			_previewRetired[_frameIndex].clear();
 			_previewDrawCount = 0;
 			_uiReadTargets.clear();
+			uploadPassData();   // v2.5 : 全画面のパスの値の塊 (SetPassData) をこのフレームの UPLOAD へ
 
 			// AN4 : 確認用の読み戻し (頼まれた時だけ)。前のフレームまでに曲げた頂点を写す。メガ頂点バッファは COMMON から COPY_SOURCE に暗黙で上がる
 			D3D12_RESOURCE_STATES vertexState = D3D12_RESOURCE_STATE_COMMON;
@@ -1730,9 +1731,47 @@ namespace RHI
 			static_assert(RHI::MAX_PASS_INPUTS + RHI::MAX_PASS_PARAMS == Pipeline::PASS_CONSTANT_COUNT, "pass constants size mismatch");
 			std::memcpy(&constants[RHI::MAX_PASS_INPUTS], command.Params, sizeof(command.Params));
 
+			// v2.5 : 値の塊を読むパス : t5 (自分のシェーダーと同じ場所。DrawCustom は描く度に付け直すので、ここで替えてよい)
+			if ((command.Arg1 & RHI::FULLSCREEN_PASS_DATA) != 0)
+			{
+				if (!_passDataReady || !_passUpload[_frameIndex]) return;   // 値が無いのに読むと範囲の外を読むので描かない
+				cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_CUSTOM_DATA_SRV, _passUpload[_frameIndex]->Get()->GetGPUVirtualAddress());
+			}
+
 			cmdList->SetPipelineState(pso);
 			cmdList->SetGraphicsRoot32BitConstants(Pipeline::ROOT_PARAM_PASS_CONSTANTS, Pipeline::PASS_CONSTANT_COUNT, constants, 0);
 			cmdList->DrawInstanced(3, 1, 0, 0);   // 頂点はシェーダーが SV_VertexID から作る (入力レイアウト無し)
+		}
+
+		void CommandContext::SetPassData(const float* data, uint32_t float4Count)
+		{
+			// v2.5 : 次の ExecuteRenderCommands で使う。C# の配列はこの呼び出しの間だけ有効なので写しておく
+			if (!data || float4Count == 0) { _passData.clear(); return; }
+			_passData.assign(data, data + static_cast<size_t>(float4Count) * 4);
+		}
+
+		void CommandContext::uploadPassData()
+		{
+			// v2.5 : このフレームの番号の UPLOAD (前にこの番号で使った GPU の処理は RenderStart で待ってある → そのまま書き換え / 作り直してよい)
+			_passDataReady = false;
+			if (_passData.empty()) return;
+			const UINT64 bytes = _passData.size() * sizeof(float);
+			auto& upload = _passUpload[_frameIndex];
+			if (!upload || _passUploadSize[_frameIndex] < bytes)
+			{
+				const UINT64 size = (std::max)(bytes * 2, UINT64(16) * 1024);
+				upload = std::make_unique<DirectX12::ResourceBuffer>();
+				if (FAILED(upload->Create(_device->GetDevice()->GetDevice(), size, D3D12_HEAP_TYPE_UPLOAD)) || FAILED(upload->Map()))
+				{
+					Core::Logger::Log("[CommandContext] Failed create pass data buffer.");
+					upload.reset();
+					_passUploadSize[_frameIndex] = 0;
+					return;
+				}
+				_passUploadSize[_frameIndex] = size;
+			}
+			std::memcpy(upload->GetMappedData(), _passData.data(), static_cast<size_t>(bytes));
+			_passDataReady = true;
 		}
 
 		void CommandContext::ensureShadowReadable()

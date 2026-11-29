@@ -1,0 +1,329 @@
+using System.Numerics;
+using GameEngine.Rendering;
+
+namespace GameEngine.Editor;
+
+// ==========================================================================
+// v2.5 の確認 (--editor-test-section postfx) : ポストエフェクト
+//   1. 種類 : エンジン共通のエフェクト (PE1 の 6 つ) / 差し込む所
+//   2. プロファイル : JSON の往復 / 知らないエフェクトと項目を残す / AssetKind
+//   3. カメラのプロファイル + Volume (Global / Box / Weight / Priority / VolumeMask) で混ぜた値
+//   4. 描く : 有効なエフェクトだけ / Uber / 一時的な絵の使い回し / Render Graph にパスが出る / Frame Debugger にシェーダーの名前が出る
+//   5. シェーダーだけのエフェクト (.posteffect.hlsl) : @param / コンパイル / 壊した時は前の物のまま / 直すと戻る
+//   6. Inspector で変える → ファイルに書く → 元に戻す / Post FX の on / off
+//   postfx-view:<名前> : 撮影用 (エフェクトを 1 つ効かせたまま止まる。None / Vignette / Chromatic / Gaussian / Radial / Directional / Mosaic / Shader / All)
+//   postfx-bench : エフェクトごとの GPU の時間 (パスの時間)
+// ==========================================================================
+internal sealed partial class EditorTest
+{
+    private const string PostFxFolder = "Assets/_PostFxTest";
+
+    // テスト用のカメラ (シーンに無ければ作る) と、元の値
+    private (Entity Entity, Camera Original, bool Created) postFxCamera()
+    {
+        foreach (var e in World.Entities)
+        {
+            if (World.Has<Camera>(e) && World.IsActive(e)) return (e, World.Get<Camera>(e), false);
+        }
+        var created = World.CreateEntity("_PostFxCamera");
+        World.Add(created, new Transform(new Vector3(0, 2, -8)));
+        World.Add(created, new Camera());
+        return (created, World.Get<Camera>(created), true);
+    }
+
+    private string writeProfile(string name, PostProcessProfile profile)
+    {
+        var path = $"{PostFxFolder}/{name}{PostProcessProfile.Extension}";
+        Directory.CreateDirectory(_app.Database.FullPath(PostFxFolder));
+        profile.Path = path;
+        _app.Engine.Assets.SavePostProcessProfile(profile);
+        _app.Database.Refresh();
+        return path;
+    }
+
+    private PostProcessStack mainStack() => _app.Engine.Graphics.GetCameraPipeline(0)!.PostEffects;
+
+    private IEnumerable<int> postEffects()
+    {
+        var assets = _app.Engine.Assets;
+        var graphics = _app.Engine.Graphics;
+
+        // ---------- 1. 種類 ----------
+        string[] builtIn = ["Vignette", "Chromatic Aberration", "Gaussian Blur", "Radial Blur", "Directional Blur", "Mosaic"];
+        var known = PostEffectRegistry.Known;
+        check(builtIn.All(n => known.Any(d => d.Name == n && d.BuiltIn)), $"[postfx] built-in effects ({string.Join(", ", known.Where(d => d.BuiltIn).Select(d => d.Name))})");
+        check(PostEffectRegistry.Find("Mosaic")!.Point == PostEffectPoint.AfterAntiAliasing && PostEffectRegistry.Find("Gaussian Blur")!.Point == PostEffectPoint.BeforeTonemap,
+              "[postfx] each effect has its point");
+        var gaussFields = PostEffectRegistry.Find("Gaussian Blur")!.Fields;
+        check(gaussFields.Any(f => f.Name == "Radius" && f.Range != null && f.Default is float r && r == 0) && gaussFields.Any(f => f.Name == "Downsample" && f.ValueType == typeof(BlurDownsample)),
+              "[postfx] fields with range / default / enum");
+        check(AssetDatabase.KindOf("a/b.postprocess.json") == AssetKind.PostProcessProfile && AssetDatabase.KindOf("a/b.posteffect.hlsl") == AssetKind.PostEffectShader &&
+              AssetDatabase.KindOf("a/b.hlsl") == AssetKind.Shader, "[postfx] asset kinds");
+
+        // ---------- 2. プロファイル ----------
+        var p = new PostProcessProfile();
+        p.Add("Vignette").SetOverride("Intensity", 0.5f);
+        p.Find("Vignette")!.SetOverride("Color", new Vector3(0.1f, 0.2f, 0.3f));
+        p.Add("Unknown Effect").Overrides["Foo"] = System.Text.Json.Nodes.JsonValue.Create(3)!;
+        var json = p.ToJson();
+        var q = PostProcessProfile.FromJson(json);
+        check(q.ToJson() == json && q.Effects.Count == 2 && q.Find("Unknown Effect")!.Overrides.ContainsKey("Foo"), "[postfx] profile JSON round trip keeps unknown effects / values");
+        check(PostEffectRegistry.Find("Vignette")!.GetValue(q.Find("Vignette")!, "Color") is Vector3 c && Math.Abs(c.Y - 0.2f) < 1e-6f, "[postfx] override values are read back with their type");
+        var threw = false;
+        try { PostProcessProfile.FromJson("{\"format\":\"Other\"}"); } catch (InvalidDataException) { threw = true; }
+        check(threw, "[postfx] a different format is rejected");
+
+        // ---------- 3. カメラ + Volume ----------
+        var (cam, original, createdCamera) = postFxCamera();
+        var camProfile = new PostProcessProfile();
+        camProfile.Add("Vignette").SetOverride("Intensity", 0.2f);
+        var camPath = writeProfile("Camera", camProfile);
+        var volProfile = new PostProcessProfile();
+        volProfile.Add("Vignette").SetOverride("Intensity", 0.6f);
+        volProfile.Add("Gaussian Blur").SetOverride("Radius", 6.0f);
+        var volPath = writeProfile("Volume", volProfile);
+
+        ref var camera = ref World.Get<Camera>(cam);
+        camera.PostProcessing = true;
+        camera.PostProcessProfile = camPath;
+        camera.VolumeMask = 0xFFFFFFFFu;
+        for (int i = 0; i < 3; i++) yield return 0;
+        float vignette() => (mainStack().GetSettings("Vignette") as VignetteSettings)?.Intensity ?? -1;
+        check(Math.Abs(vignette() - 0.2f) < 1e-5f && mainStack().ActiveEffects.Contains("Vignette"), $"[postfx] the camera profile applies ({vignette():F3})");
+
+        var volume = World.CreateEntity("_PostFxVolume");
+        World.Add(volume, new Transform(Vector3.Zero));
+        World.Add(volume, new Volume { Shape = VolumeShape.Global, Weight = 0.5f, Profile = volPath });
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(Math.Abs(vignette() - 0.4f) < 1e-4f, $"[postfx] a global volume with weight 0.5 blends halfway (0.2 -> 0.6 : {vignette():F3})");
+        check(mainStack().ActiveEffects.Contains("Gaussian Blur") && (mainStack().GetSettings("Gaussian Blur") as GaussianBlurSettings)?.Radius is float rad && Math.Abs(rad - 3.0f) < 1e-4f,
+              "[postfx] effects only in the volume blend from their defaults (radius 0 -> 6 at 0.5 = 3)");
+
+        // VolumeMask : 物のレイヤーが入っていなければ効かない
+        World.Get<EntityInfo>(volume).Layer = 5;
+        World.Get<Camera>(cam).VolumeMask = ~(1u << 5);
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(Math.Abs(vignette() - 0.2f) < 1e-5f && !mainStack().ActiveEffects.Contains("Gaussian Blur"), "[postfx] Volume Mask excludes volumes on other layers");
+        World.Get<Camera>(cam).VolumeMask = 0xFFFFFFFFu;
+
+        // Box : とても大きい箱の中なら 1、遠くの箱なら 0。Priority の大きい方が後 (勝つ)
+        ref var v = ref World.Get<Volume>(volume);
+        v.Shape = VolumeShape.Box; v.Size = new Vector3(1.0e6f); v.Weight = 1.0f; v.BlendDistance = 0;
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(Math.Abs(vignette() - 0.6f) < 1e-4f, $"[postfx] inside a box volume = full weight ({vignette():F3})");
+        World.Get<Transform>(volume).Position = new Vector3(1.0e7f, 0, 0);
+        World.Get<Volume>(volume).Size = new Vector3(10);
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(Math.Abs(vignette() - 0.2f) < 1e-4f, $"[postfx] far from a box volume = no effect ({vignette():F3})");
+        World.Get<Transform>(volume).Position = Vector3.Zero;
+        World.Get<Volume>(volume).Shape = VolumeShape.Global;
+        var low = new PostProcessProfile();
+        low.Add("Vignette").SetOverride("Intensity", 0.9f);
+        var lowPath = writeProfile("Low", low);
+        var volume2 = World.CreateEntity("_PostFxVolume2");
+        World.Add(volume2, new Volume { Shape = VolumeShape.Global, Weight = 1.0f, Profile = lowPath, Priority = -1 });
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(Math.Abs(vignette() - 0.6f) < 1e-4f, $"[postfx] the higher priority volume wins ({vignette():F3})");
+        World.DestroyEntity(volume2);
+
+        // カメラの PostProcessing を切る / Post FX (エディター) を切る
+        World.Get<Camera>(cam).PostProcessing = false;
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(!mainStack().ActiveEffects.Any(), "[postfx] Camera.PostProcessing = false turns them off");
+        World.Get<Camera>(cam).PostProcessing = true;
+        graphics.PostEffectsEnabled = false;
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(!mainStack().ActiveEffects.Any(), "[postfx] Graphics.PostEffectsEnabled = false (Post FX button) turns them off");
+        graphics.PostEffectsEnabled = true;
+
+        // ---------- 4. 描く : 全部のエフェクト → Render Graph / Frame Debugger ----------
+        var all = assets.LoadPostProcessProfile(volPath);
+        all.Find("Gaussian Blur")!.SetOverride("Radius", 8.0f);
+        all.Add("Chromatic Aberration").SetOverride("Intensity", 0.5f);
+        all.Add("Radial Blur").SetOverride("Strength", 0.1f);
+        all.Add("Directional Blur").SetOverride("Length", 0.01f);
+        all.Add("Mosaic").SetOverride("CellSize", 4.0f);
+        all.MarkChanged();
+        World.Get<Volume>(volume).Weight = 1.0f;
+        for (int i = 0; i < 4; i++) yield return 0;
+        var active = mainStack().ActiveEffects.ToList();
+        check(builtIn.All(active.Contains), $"[postfx] every built-in effect is active ({string.Join(", ", active)})");
+        var temps = mainStack().TemporaryCount;
+        for (int i = 0; i < 5; i++) yield return 0;
+        check(temps > 0 && temps <= 6 && mainStack().TemporaryCount == temps, $"[postfx] temporary targets are reused ({temps} targets for 5 effects)");
+
+        var viewer = _app.RenderGraphViewer;
+        viewer.Show = true;
+        viewer.Live = true;
+        for (int i = 0; i < 6; i++) yield return 0;
+        var s = viewer.Snapshot;
+        var names = s?.Passes.Select(x => x.Name).ToHashSet() ?? new HashSet<string>();
+        check(names.Contains("Post Process (Before Tonemap)") && names.Contains("Gaussian Blur") && names.Contains("Blur Horizontal") && names.Contains("Radial Blur") &&
+              names.Contains("Directional Blur") && names.Contains("Post Process (After AA)") && names.Contains("Mosaic") && names.Contains("Tonemap"),
+              $"[postfx] Render Graph shows the effect passes ({string.Join(", ", names.Where(n => n.Contains("Post") || n.Contains("Blur") || n == "Mosaic"))})");
+        check(s != null && s.Resources.Any(r => r.Name.StartsWith("PostFX RGBA16F") && r.IsUsed) && s.Resources.Any(r => r.Name.StartsWith("PostFX RGBA8") && r.IsUsed),
+              "[postfx] Render Graph shows the temporary targets (HDR / LDR)");
+        viewer.Show = false;
+        yield return 0;
+
+        // Frame Debugger : 全画面のイベントにエフェクトのシェーダーの名前
+        var fd = _app.FrameDebuggerWindow;
+        _app.TogglePlay();
+        for (int i = 0; i < 3; i++) yield return 0;
+        fd.Show = true;
+        fd.SetEnabled(true);
+        for (int i = 0; i < 40 && fd.WaitingForList; i++) yield return 0;
+        var shaderNames = fd.List?.Events.Where(e => e.Type == FrameDebugEventType.Fullscreen).Select(e => FrameDebugger.FullscreenShaderName(e.Arg0)).ToHashSet() ?? new HashSet<string>();
+        check(shaderNames.Contains("postEffects.shader : PSGaussianBlur") && shaderNames.Contains("postEffects.shader : PSMosaic") && shaderNames.Contains("postProcess.shader : PSTonemapUber"),
+              $"[postfx] Frame Debugger lists the effect shaders ({string.Join(", ", shaderNames)})");
+        if (fd.List is { } list)
+        {
+            var mosaic = Array.FindIndex(list.Events, e => e.Type == FrameDebugEventType.Fullscreen && FrameDebugger.FullscreenShaderName(e.Arg0) == "postEffects.shader : PSMosaic");
+            if (mosaic >= 0)
+            {
+                foreach (var step in waitFrameDebugger(fd, mosaic)) yield return step;
+                check(fd.Current is { Result.Captured: true }, $"[postfx] stopping at Mosaic shows its target ({fd.Current?.Result})");
+            }
+        }
+        fd.SetEnabled(false);
+        fd.Show = false;
+        _app.TogglePlay();
+        for (int i = 0; i < 3; i++) yield return 0;
+        cam = postFxCameraAfterStop(cam);
+
+        // ---------- 5. シェーダーだけのエフェクト ----------
+        _app.Project.SelectFolder(PostFxFolder);
+        var shaderPath = _app.Project.CreatePostEffectShader("Wave");
+        yield return 0;
+        check(shaderPath != null && _app.Database.Find(shaderPath!)?.Kind == AssetKind.PostEffectShader, "[postfx] Create > Post Effect Shader");
+        var shaderDef = PostEffectRegistry.FindShader(shaderPath!);
+        check(shaderDef != null && shaderDef.Name == "Project/Wave Tint" && shaderDef.Fields.Count == 3 && shaderDef.Shader!.Error == null && shaderDef.Shader.IsCompiled,
+              $"[postfx] the shader effect is parsed and compiled ({shaderDef?.Name}, {shaderDef?.Fields.Count} params, {shaderDef?.Shader?.Error})");
+        var withShader = assets.LoadPostProcessProfile(camPath);
+        withShader.Add("Shader", shaderPath).SetOverride("Strength", 1.0f);
+        withShader.MarkChanged();
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(mainStack().ActiveEffects.Contains("Project/Wave Tint"), $"[postfx] the shader effect runs ({string.Join(", ", mainStack().ActiveEffects)})");
+        var firstVersion = shaderDef!.Shader!.Version;
+        var file = _app.Database.FullPath(shaderPath!);
+        var good = File.ReadAllText(file);
+        File.WriteAllText(file, good.Replace("return color;", "return colr;"));
+        assets.ReloadPostEffectShader(shaderPath!);
+        yield return 0;
+        check(shaderDef.Shader.Error != null && shaderDef.Shader.Error.Contains("Wave.posteffect.hlsl") && shaderDef.Shader.Version == firstVersion && shaderDef.Shader.IsCompiled && mainStack().ActiveEffects.Contains("Project/Wave Tint"),
+              $"[postfx] a broken shader keeps the previous one (error : {shaderDef.Shader.Error?.Split('\n')[0]})");
+        File.WriteAllText(file, good.Replace("// @param float Wave 0 range(0, 1)", "// @param float Wave 0 range(0, 1)\r\n// @param float Extra 1"));
+        assets.ReloadPostEffectShader(shaderPath!);
+        for (int i = 0; i < 3; i++) yield return 0;
+        var newDef = PostEffectRegistry.FindShader(shaderPath!);
+        check(shaderDef.Retired && newDef != null && newDef != shaderDef && newDef.Fields.Count == 4 && newDef.Shader!.Error == null && mainStack().ActiveEffects.Contains("Project/Wave Tint"),
+              "[postfx] a new @param recreates the effect (fixed shader compiles again)");
+
+        // ---------- 6. Inspector : 変える → 書く → 元に戻す ----------
+        assets.SavePostProcessProfile(withShader);   // 上でコードから足したシェーダーのエフェクトもファイルへ (比べる「前」をファイルと同じにする)
+        _app.Project.Select(_app.Database.Find(camPath));
+        for (int i = 0; i < 3; i++) yield return 0;
+        var before = File.ReadAllText(_app.Database.FullPath(camPath));
+        var edited = _app.Inspector.EditPostProcessForTest(pp => pp.Find("Vignette")!.SetOverride("Intensity", 0.33f));
+        for (int i = 0; i < 3; i++) yield return 0;
+        var after = File.ReadAllText(_app.Database.FullPath(camPath));
+        check(edited && after != before && after.Contains("0.33"), "[postfx] Inspector edits are saved to the file");
+        _app.Undo();
+        for (int i = 0; i < 3; i++) yield return 0;
+        var undone = assets.LoadPostProcessProfile(camPath);
+        check(File.ReadAllText(_app.Database.FullPath(camPath)) == before && PostEffectRegistry.Find("Vignette")!.GetValue(undone.Find("Vignette")!, "Intensity") is float vi && Math.Abs(vi - 0.2f) < 1e-5f,
+              "[postfx] Undo restores the profile (file and the loaded instance)");
+
+        // ---------- 後片付け ----------
+        World.DestroyEntity(volume);
+        if (createdCamera) World.DestroyEntity(cam);
+        else if (World.IsAlive(cam)) World.Get<Camera>(cam) = original;
+        _app.Project.Select(null);
+        yield return 0;
+        try { Directory.Delete(_app.Database.FullPath(PostFxFolder), true); File.Delete(_app.Database.FullPath(PostFxFolder) + ".meta"); } catch (IOException) { }
+        _app.Database.Refresh();
+        yield return 0;
+    }
+
+    // 再生を止めるとシーンが読み直される : 同じ名前のカメラを探し直す
+    private Entity postFxCameraAfterStop(Entity old)
+    {
+        if (World.IsAlive(old) && World.Has<Camera>(old)) return old;
+        return postFxCamera().Entity;
+    }
+
+    // ---------------------------------------------------------------------
+    // 撮影用 : postfx-view:<名前>
+    // ---------------------------------------------------------------------
+    private IEnumerable<int> postEffectsView(string which)
+    {
+        var (cam, _, _) = postFxCamera();
+        var profile = new PostProcessProfile();
+        void add(string name, params (string Field, object Value)[] values)
+        {
+            var e = profile.Add(name);
+            foreach (var (f, value) in values) e.SetOverride(f, value);
+        }
+        var w = which.ToLowerInvariant();
+        if (w is "vignette" or "all") add("Vignette", ("Intensity", 0.5f), ("Smoothness", 0.4f));
+        if (w is "chromatic" or "all") add("Chromatic Aberration", ("Intensity", 1.0f));
+        if (w is "gaussian") add("Gaussian Blur", ("Radius", 12.0f));
+        if (w is "radial" or "all") add("Radial Blur", ("Strength", 0.15f), ("InnerRadius", 0.15f));
+        if (w is "directional") add("Directional Blur", ("Length", 0.03f), ("Angle", 30.0f));
+        if (w is "mosaic") add("Mosaic", ("CellSize", 12.0f));
+        if (w is "shader")
+        {
+            Directory.CreateDirectory(_app.Database.FullPath(PostFxFolder));
+            _app.Database.Refresh();
+            _app.Project.SelectFolder(PostFxFolder);
+            var path = _app.Project.CreatePostEffectShader("ViewWave");
+            profile.Add("Shader", path).SetOverride("Wave", 1.0f);
+        }
+        var profilePath = writeProfile("View", profile);
+        World.Get<Camera>(cam).PostProcessProfile = profilePath;
+        _app.Project.Select(_app.Database.Find(profilePath));   // Inspector にプロファイルを出す
+        Console.WriteLine($"[Test] postfx-view {which} : {string.Join(", ", profile.Effects.Select(e => e.Key))}");
+        var until = DateTime.Now.AddSeconds(25);
+        while (DateTime.Now < until) yield return 0;
+        try { Directory.Delete(_app.Database.FullPath(PostFxFolder), true); File.Delete(_app.Database.FullPath(PostFxFolder) + ".meta"); } catch (IOException) { }
+    }
+
+    // ---------------------------------------------------------------------
+    // postfx-bench : エフェクトごとの GPU の時間
+    // ---------------------------------------------------------------------
+    private IEnumerable<int> postEffectsBench()
+    {
+        var (cam, _, _) = postFxCamera();
+        double? baseline = null;
+        (string Name, (string Effect, string Field, object Value)[] Values)[] cases =
+        [
+            ("None", []),
+            ("Vignette + Chromatic (Uber)", [("Vignette", "Intensity", 0.5f), ("Chromatic Aberration", "Intensity", 0.5f)]),
+            ("Gaussian r8 half", [("Gaussian Blur", "Radius", 8.0f)]),
+            ("Gaussian r32 quarter", [("Gaussian Blur", "Radius", 32.0f), ("Gaussian Blur", "Downsample", BlurDownsample.Quarter)]),
+            ("Radial 16", [("Radial Blur", "Strength", 0.1f)]),
+            ("Directional 16", [("Directional Blur", "Length", 0.02f)]),
+            ("Mosaic", [("Mosaic", "CellSize", 8.0f)]),
+        ];
+        foreach (var (name, values) in cases)
+        {
+            var profile = new PostProcessProfile();
+            foreach (var (effect, field, value) in values) (profile.Find(effect) ?? profile.Add(effect)).SetOverride(field, value);
+            var path = writeProfile("Bench " + name.Replace(' ', '_').Replace('(', '_').Replace(')', '_').Replace('+', '_'), profile);
+            World.Get<Camera>(cam).PostProcessProfile = path;
+            for (int i = 0; i < 60; i++) yield return 0;
+            var scene = new List<double>();
+            for (int i = 0; i < 240; i++)
+            {
+                yield return 0;
+                Profiler.GetFrame(out var f);
+                scene.Add(f.GpuSceneMs);   // シーン全体の GPU の時間 (エフェクトなしとの差がエフェクトの重さ)
+            }
+            scene.Sort();
+            var median = scene[scene.Count / 2];
+            baseline ??= median;
+            Console.WriteLine($"[Bench] postfx {name,-30} scene GPU median {median:F3} ms (+{median - baseline.Value:F3} ms)");
+        }
+        try { Directory.Delete(_app.Database.FullPath(PostFxFolder), true); File.Delete(_app.Database.FullPath(PostFxFolder) + ".meta"); } catch (IOException) { }
+    }
+}

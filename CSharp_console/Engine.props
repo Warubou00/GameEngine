@@ -39,12 +39,15 @@
                    GameEngine.Imaging (エンジンに依存しない画像の処理のライブラリ) / Graphics.ReleaseUITexture /
          2.4.0.0 : スプライトのアニメーション (.spriteanim.json / SpriteRenderer + SpriteAnimator / USpriteImage / OnSpriteEvent・OnSpriteFinished /
                    Sprite Animation Editor (コマ / シートを切る / プレビュー) / GameObject > 2D / UI の画像も自前の読み込み (TGA))
+         2.5.0.0 : ポストエフェクト PE1 (PostEffect / PostEffectSettings / ポストプロセスのプロファイル .postprocess.json /
+                   カメラごと (Camera.PostProcessProfile) + Volume.Profile で混ぜる / Vignette / 色収差 / Gaussian・Radial・Directional Blur /
+                   Mosaic / シェーダーだけのエフェクト .posteffect.hlsl / プロファイルのインスペクター / シーンビューの Post FX)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>2.4.0.0</EngineVersion>
+    <EngineVersion>2.5.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

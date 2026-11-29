@@ -301,6 +301,7 @@ namespace RHI
 		ClearDepth       = 2,   // 描画先の深度を ClearDepth で消す
 		DrawScene        = 3,   // Arg0 = ScenePass / Arg1 = RenderQueue / Inputs[0] = 視点 (0 カメラ / 1〜 影のカスケード)
 		DrawFullscreen   = 4,   // Arg0 = シェーダー / Arg1 = ブレンド (0 なし / 1 加算 / 2 アルファ) / Inputs / Params
+		                        //   v2.5 : Arg1 の FULLSCREEN_PASS_DATA が立っていれば、SetPassData の値の塊を t5 に付ける (先頭の位置は Params の中でシェーダーが決める)
 		UpdateParticles  = 5,   // GPU パーティクルの発生 / 更新 (/ ソート)。不透明の後に置く (衝突でシーンの深度を読む)。1 フレームに 1 回
 		DrawParticles    = 6,   // GPU パーティクルを今の描画先へ描く (深度はシェーダーがシーンの深度を読んで比べる。描画先に深度は付けない)
 		DrawCustom       = 7,   // 自分のシェーダーのマテリアルの物を今の描画先へ描く (SH2)。Arg1 = RenderQueue / Params[0] = 時間 (秒)
@@ -319,6 +320,9 @@ namespace RHI
 	constexpr uint32_t MAX_PASS_COLOR_TARGETS = 4;
 	constexpr uint32_t MAX_PASS_INPUTS        = 8;
 	constexpr uint32_t MAX_PASS_PARAMS        = 8;
+	// v2.5 : DrawFullscreen の Arg1 (下の 8 bit がブレンド)。値の塊 (SetPassData) を t5 で読む
+	constexpr uint32_t FULLSCREEN_BLEND_MASK  = 0xFFu;
+	constexpr uint32_t FULLSCREEN_PASS_DATA   = 0x100u;
 
 	// 描画パスの命令 1 個 (C# の Native.RenderCommand と同じ並び : 120byte)
 	struct RenderCommand

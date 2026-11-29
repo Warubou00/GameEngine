@@ -644,6 +644,11 @@ internal sealed partial class EditorApp
         ImGui.SameLine(0, 14);
         toolButton(_gameView ? "Game Camera" : "Editor Camera", _gameView, () => _gameView = !_gameView);
         _viewModes.DrawCombo();   // v2.2 : View : Default / DrawMap / CollisionMap / プロジェクトの物
+        // v2.5 : ポストエフェクトの on / off (Unity のシーンビューの Post Processing と同じ。全部のカメラ。保存はしない)
+        ImGui.SameLine(0, 10);
+        var graphics = _engine.Graphics;
+        toolButton("Post FX", graphics.PostEffectsEnabled, () => graphics.PostEffectsEnabled = !graphics.PostEffectsEnabled);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Show post effects (camera / volume post process profiles)");
         ImGui.NewLine();   // 最後のボタンの SameLine を終わらせる (シーンの画像は次の行)
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 2);
     }
@@ -1020,15 +1025,21 @@ internal sealed partial class EditorApp
         {
             _seenAssetSelection = _project.SelectionVersion;
             _inspectAsset = _project.Selected?.Kind is AssetKind.Material or AssetKind.Shader or AssetKind.ShaderGraph
-                            or AssetKind.FbxModel or AssetKind.FbxSkeleton or AssetKind.FbxAnimation or AssetKind.UserData;   // SH2 : シェーダーも / SH4 : グラフも / AN1 : FBX も / v2.0 : UserData も
+                            or AssetKind.FbxModel or AssetKind.FbxSkeleton or AssetKind.FbxAnimation or AssetKind.UserData
+                            or AssetKind.PostProcessProfile;   // SH2 : シェーダーも / SH4 : グラフも / AN1 : FBX も / v2.0 : UserData も / v2.5 : ポストプロセスも
         }
         // v2.0 UD2 : UserData を出していない時は、変えたまま残っている値を書く (別の物を選んだフレームに書き損ねないように)
         if (!(_inspectAsset && _project.Selected is { Kind: AssetKind.UserData }) && !_playing) _inspector.FlushUserData();
+        if (!(_inspectAsset && _project.Selected is { Kind: AssetKind.PostProcessProfile }) && !_playing) _inspector.FlushPostProcessProfile();   // v2.5
         if (ImGui.Begin("Inspector", ref _showInspector))
         {
             if (_inspectAsset && _project.Selected is { Kind: AssetKind.UserData } userDataEntry)
             {
                 _inspector.DrawUserData(userDataEntry.Path, _playing);   // v2.0 UD2 (読めない時の理由も中で出す)
+            }
+            else if (_inspectAsset && _project.Selected is { Kind: AssetKind.PostProcessProfile } postEntry)
+            {
+                _inspector.DrawPostProcessProfile(postEntry.Path, _playing);   // v2.5
             }
             else if (_inspectAsset && _project.Selected is { Kind: AssetKind.FbxModel or AssetKind.FbxSkeleton or AssetKind.FbxAnimation } fbxEntry)
             {

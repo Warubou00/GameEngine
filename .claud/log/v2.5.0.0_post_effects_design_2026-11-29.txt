@@ -1,0 +1,177 @@
+v2.5.0.0〜 ポストエフェクト 設計案 (2026-11-29) ※承認前。ソースはまだ変更していない
+==========================================================================
+
+■ 目的
+  ポストエフェクトの仕組みを作り、エンジン共通のエフェクト (13 種) をライブラリとして持つ。
+  ゲームのプロジェクトでも、同じ仕組みで自分のエフェクトを作って足せる (シェーダーだけでも、C# で複数のパスでも)。
+  エフェクトは描画パス (BeginPass) と名前付きのレンダーターゲットで組むので、Render Graph Viewer / Frame Debugger にそのまま出る。
+
+■ 調査で分かったこと
+  - 描画は C# の RenderPipeline (Forward / Deferred) が RenderCommandBuffer に命令を積み、1 回の P/Invoke で C++ が描く。
+    パイプラインはカメラごとに 1 つ (2 台目からは _cameraPipelines)。最後は RenderPipeline.Tonemap (HDR → 露出 / トーンマップ / ガンマ → FXAA → CameraTarget)
+  - 全画面のパス : DrawFullscreen (入力のテクスチャ 8 枚 / 値 8 個 = ルート定数 b1 の 16 個)。8 個では足りないエフェクトがある (DoF / レンズフレア / 被写界の設定など)
+  - 自分のシェーダーの値 (SH2) はフレームごとの UPLOAD の領域 → ルート SRV t5 (g_CustomData, StructuredBuffer<float4>, PIXEL から読める) で渡している
+    → 全画面のパスでも同じ t5 を使えば、ルートシグネチャを変えずに多くの値を渡せる
+  - フレームの定数 (FrameConstants) は 1 視点 768 byte の枠で、今は約 592 byte。前のフレームの行列 (PrevViewProj) を足す余裕がある
+    (今は前のフレームの行列も、物ごとの速度も無い → モーションブラーは「カメラの動き」から始める)
+  - 速度のバッファ / 物ごとの前の行列は無い。スキニングは skinning.shader (コンピュート) で毎フレーム頂点を作り直している
+  - Hi-Z (hiZ.shader) は GPU カリングのオクルージョン用に C++ の中にある。SSR に使えるかはタイミング次第 (下の SSR を参照)
+  - 場所で効く上書き Volume (ED6) が既にある : Global / Box / Sphere、BlendDistance、Weight、Priority、カメラの位置で混ぜる
+    (RenderSettingsSystem.blendVolumes)。今は Exposure / Ambient / Background / SSAO / ShadowDistance の固定の項目だけ
+  - Render Graph Viewer / Frame Debugger は BeginPass の区切りと、命令の入出力 (SetRenderTargets / Inputs) から自動で作られる。
+    Frame Debugger はシェーダーの名前を FullscreenShader.Loaded から出す
+  - アセットの形 : UserData (v2.0 の .userdata.json) と同じく、JSON のアセット + エディターのインスペクターで編集する形が既にある
+  - プロジェクトのコードは収集できる AssemblyLoadContext で読み直す (ED7)。エンジン側がゲームの型を持ち続けると古い DLL が残る
+
+■ 方針 (適用の仕方) : 「カメラ毎 (Unity)」+「ボリューム (UE)」を両方使う。値はプロファイル (アセット) に入れる
+  1. ポストプロセスのプロファイル (.postprocess.json) = 「どのエフェクトを、どの値で」の一覧 (Unity の Volume Profile / UE の Post Process Settings)
+  2. カメラ (Camera) にプロファイルを 1 つ付けられる → そのカメラだけに効く (Unity のカメラ毎)
+  3. Volume (既存) にもプロファイルを付けられる → カメラが範囲に入ると、入った深さ × Weight で混ぜる (UE の Post Process Volume。Global は Unbound と同じ)
+  4. 混ぜる順 : エフェクトの既定値 → カメラのプロファイル → Volume (Priority の小さい順)。項目ごとに「上書きする」印が付いた物だけを混ぜる
+  5. カメラごとに Volume Mask (レイヤー) を持ち、そのレイヤーの Volume だけを見る (ミニマップのカメラに水中の効果を掛けない など)
+  効率のための工夫 (「より効率の良いもの」として採用する点)
+  - 混ぜた結果はカメラごとに覚えておき、カメラが動いた / Volume が動いた・変わった / プロファイルが変わった時だけ混ぜ直す (普段は 0 コスト)
+  - 強さ 0 / 無効のエフェクトはパスもレンダーターゲットも作らない (使わない物のコストは 0)
+  - 軽いエフェクト (ビネット / 色収差 / ブルームとレンズフレアの合成) はトーンマップと 1 回の全画面パスにまとめる (Uber パス。URP と同じ考え)
+    何も使っていない時は今の PSTonemap をそのまま使う (見た目も重さも今と同じ)
+  - 一時的なレンダーターゲットは、形式 × 倍率ごとに使い回す (同じフレームの中で、使い終わった物を次のエフェクトが使う)。
+    使わなくなった物は数フレーム後に消す (消すのは描いた後。AN5 の _retiredTextures と同じ)
+
+■ ランタイム (GameEngine.Runtime/Rendering/PostProcessing/)
+  - PostEffectSettings (基底クラス) : エフェクトの値。public なフィールド (float / int / bool / Vector2-4 / Color / enum / テクスチャのパス) と [Range] / [Tooltip]
+      混ぜ方 : float / Vector / Color は線形、int / bool / enum / パスは重み 0.5 以上で切り替え。型ごとに処理を作って覚える
+      (反射は初回だけ。ゲームの型の分はスクリプトを読み直す時に捨てる)
+  - PostEffect (基底クラス) : エフェクトの描き方。カメラのパイプラインごとに 1 つ作る (レンダーターゲットを持つので)
+      [PostEffect("Bloom", Point = PostEffectPoint.BeforeTonemap, Order = 200)] class BloomEffect : PostEffect<BloomSettings>
+      bool IsActive(in TSettings s)      : 何もしない時は false (パスを積まない)
+      void Render(PostEffectContext ctx, TSettings s) : ctx.Source を読み ctx.Destination へ描く (必要なら ctx.GetTemporary で一時ターゲット)
+      void Dispose()
+  - PostEffectPoint (差し込む所) :
+      AfterOpaque      : 不透明の後、半透明の前 (HDR。SSR)
+      BeforeTonemap    : 半透明 / パーティクルの後の HDR (DoF / モーションブラー / ブルーム / ゴッドレイ / ブラー類)
+      AfterTonemap     : トーンマップの後、FXAA の前 (LDR。アウトライン)
+      AfterAntiAliasing: 最後 (LDR。モザイク)
+      同じ所では Order の小さい順 (プロファイルで順番は変えない。エフェクトの種類で決まる)
+  - PostEffectContext : Source / Destination (ピンポンの 2 枚を stack が用意) / SceneDepth / Normal (Deferred の G-Buffer。Forward は null) /
+      Camera (行列 / 位置 / 番号) / DeltaTime / GetTemporary(format, scale, name) / Blit / DrawFullscreen(shader, inputs, constants)
+  - PostProcessStack : RenderPipeline が持つ。Run(cmd, point, hdr...) で、その所の有効なエフェクトを順に積む。
+      全部を BeginPass("Post Process") で囲み、エフェクトごとに BeginPass("Bloom") など (中のパスも "Bloom Downsample 1/2" と名前を付ける)
+  - RenderPipeline (Forward / Deferred) の変更 : 半透明の前 / トーンマップの前 / トーンマップ / FXAA の後に stack を呼ぶだけ
+      (自作のパイプラインも同じ呼び方で使える : RunPostEffects(cmd, point, ...))
+  - RenderCommandBuffer.DrawFullscreen に「値の塊」を渡す形を足す : DrawFullscreen(shader, inputs, ReadOnlySpan<Vector4> constants)
+      C++ はフレームの UPLOAD の領域に書き、t5 (g_CustomData) で読ませる (先頭の位置はルート定数 g_Params[1].w)。最大 64 個 (1 KB)。
+      ルートシグネチャは変えない (t5 は今も PIXEL から読める)。今の DrawFullscreen (値 8 個) はそのまま
+  - 前のフレームの行列 : FrameConstants の末尾に PrevViewProj (と PrevJitter 0) を足す。C++ がカメラの番号ごとに前のフレームの値を覚える。
+      シーンを切り替えた / カメラが瞬間移動した時は今の値にする (モーションブラーが一瞬かからない)。PostEffectContext.Camera.Cut() でも切れる
+  - 全画面のシェーダーをソースから作る API : Renderer_CreateFullscreenShaderSource(source, name) (プロジェクトのシェーダー用)。
+      Frame Debugger に名前が出るよう FullscreenShader.Loaded に登録する
+
+■ プロファイルのアセット : .postprocess.json (AssetKind.PostProcessProfile)
+  {
+    "format": "GameEnginePostProcessProfile", "version": 1,
+    "effects": [
+      { "type": "Bloom", "enabled": true,
+        "overrides": { "Intensity": 0.8, "Threshold": 1.0 } },     // 書いてある項目だけ「上書きする」
+      { "type": "Project/Underwater", "enabled": true, "overrides": { "Distortion": 0.2 } }   // プロジェクトのエフェクト
+    ]
+  }
+  type はエフェクトの名前 (属性の名前)。読み直したスクリプトに型が無くなった物は、値を残したまま「見つからない」と出す (消さない)
+
+■ コンポーネントの変更 (前の版のシーンはそのまま読める。足すだけ)
+  - Camera : [Header("Post Processing")] bool PostProcessing = true / [AssetPath(PostProcessProfile)] string PostProcessProfile = "" /
+             [LayerMask] uint VolumeMask = 0xFFFFFFFF
+  - Volume : [AssetPath(PostProcessProfile)] string Profile = ""  (今の Override... の項目は残して今と同じに効く)
+  - Outline (新規。物のアウトライン用) : Color / Width / Group (0〜7。プロファイルの Outline が Group ごとに色を変えられる)
+  - DepthOnly のカメラ (前のカメラに重ねる物) : 既定でポストエフェクトを掛けない (背景が透明のため。武器の表示などで要る時は PostProcessing を自分で on)
+
+■ エンジン共通のエフェクト (ライブラリ)。差し込む所 / やり方 / RTX 2070・1280x720 の目安 (実装後に測って書き直す)
+  1. SSR (スクリーンスペース反射)            AfterOpaque   目安 0.4〜0.6 ms (半分の解像度)
+     深度を光線で進む (階層の深度 = 自分で作る最小深度のミップ。C++ の Hi-Z が同じフレームの物でなければ使わない) → 当たった所の色 (HDR のコピー) を読む
+     → 粗さでぼかし、フレネル × (1 − 粗さ) で HDR に混ぜる。画面の端 / 当たらない所は消えていく (空 / 環境光のまま)
+     Deferred : G-Buffer の法線と金属・粗さを使う (本来の見た目)
+     Forward  : 法線は深度から作り (SSAO と同じ)、粗さは設定の値 (近似)。※決めてほしいこと 3
+  2. DoF (被写界深度)                          BeforeTonemap 目安 0.25〜0.4 ms (Bokeh) / 0.12 ms (Gaussian)
+     方式 Gaussian (軽い。手前と奥の範囲を距離で指定) / Bokeh (焦点距離・絞り・ピントの距離から CoC。半分の解像度で円形のボケを集めて合成)
+     ピントの距離 : 値 / 画面の中心の深度に自動で合わせる (AutoFocus、少しずつ追う)
+  3. Motion Blur                                BeforeTonemap 目安 0.15 ms
+     深度 + 前のフレームの行列からピクセルの速度を作り、速度の向きに N 回読む (シャッター角 / 最大の長さ / 回数)
+     最初はカメラの動きだけ (物だけが動いてもかからない)。物ごとの速度は後の段階 (※決めてほしいこと 2)
+     エディターのシーンビューでは既定で切る (自由カメラで動かすと見づらい)
+  4. Bloom                                      BeforeTonemap (合成は Uber) 目安 0.15 ms
+     しきい値 + ひざ (なだらか) で明るい所を半分の解像度へ → 13 点で縮小を 6 段 → テントで拡大しながら足す → トーンマップで足す
+     強さ / しきい値 / 散らばり / 色 / 汚れのテクスチャ (Lens Dirt)
+  5. Lens Flare                                 BeforeTonemap (合成は Uber) 目安 +0.05 ms
+     画面の明るい所から作る (ブルームの 1/4 の段を読んで、中心の反対側にゴースト / 輪 (ハロー) を作る。UE の Image Based と同じ考え)
+     ブルームを切っていても、使う段だけは作る。太陽などの明るさに合わせて自然に出る (ライトごとの設定は要らない)
+  6. God Ray (光の筋)                           BeforeTonemap 目安 0.1 ms
+     平行光源 (太陽。影を付けるライト / 一番明るいライト) の画面の位置へ向かって、空の明るい所を放射状にぼかして足す (半分の解像度)
+     太陽が画面の後ろ / 外にある時はだんだん消す。強さ / 減衰 / 回数 / 色 (ライトの色を掛ける)
+  7. Radial Blur                                BeforeTonemap 目安 0.08 ms
+     中心 (画面の UV / ワールドの位置) から放射状に。強さ / 回数 / ぼかさない中心の半径
+  8. Directional Blur                           BeforeTonemap 目安 0.08 ms
+     角度 / 長さ (画面の割合) / 回数
+  9. Gaussian Blur                              BeforeTonemap 目安 0.05〜0.15 ms
+     縦横に分けてぼかす。半径が大きい時は縮小してからぼかす (重さを半径に比例させない)。回数 / 縮小率
+  10. 色収差 (Chromatic Aberration)            Uber          目安 +0.01 ms
+     画面の端ほど R と B をずらす。強さ
+  11. Vignette                                  Uber          目安 +0.005 ms
+     色 / 中心 / 強さ / なめらかさ / 丸さ
+  12. Mosaic                                    AfterAntiAliasing 目安 0.03 ms
+     マスの大きさ (ピクセル / 画面の割合)。マスの中心を 1 点読む
+  13. アウトライン                              AfterTonemap  目安 0.05 ms (縁) / 0.1 ms (物)
+     a. 縁の検出 : 深度と法線の差 (Sobel) で全体に線を引く (トゥーンの線)。太さ / 色 / 深度・法線のしきい値 / 遠くで薄く
+     b. 物のアウトライン : Outline を付けた物だけを 1 枚の印 (R8) に描き、印の周りを太さの分だけ広げて縁を塗る (Group ごとの色)
+        ※C++ に「印を付けた描画オブジェクトだけを描く」ScenePass.Mask と、描画オブジェクトの印 (Renderer_SetRenderObjectOutline) を足す
+  ※ トーンマップの順 : HDR のエフェクト → Uber (露出 / ブルーム / フレア / 色収差 / ビネット / トーンマップ / ガンマ) → アウトライン → FXAA → モザイク
+
+■ プロジェクトで作るエフェクト (拡張)
+  A. シェーダーだけで作る (UE のポストプロセスマテリアル / URP の Fullscreen Pass と同じ。C# は要らない)
+     Assets/Shaders/Underwater.posteffect.hlsl
+       // @posteffect "Project/Underwater"
+       // @point beforeTonemap
+       // @order 500
+       // @param float Distortion 0.1 0 1
+       // @param color Tint 0.2 0.5 0.8 1
+       float4 PostEffect(PostEffectInput IN) { ... SampleSource(IN.UV) / SceneDepth(IN.UV) / WorldPosition(IN.UV) / IN.Time ... }
+     エンジンが前に付ける postEffectTemplate (g_Textures / サンプラー / FrameData / 便利な関数) と合わせて、ソースからコンパイルする
+     (自分のシェーダー SH2 と同じ書き方の @ の行。ファイルを保存すると作り直す。エラーは行番号つきでコンソールへ)
+     プロファイルの「エフェクトを足す」に名前が出て、@param がインスペクターの項目になる (Volume で混ぜられる)
+  B. C# で作る (複数のパス / 自分のレンダーターゲット / 縮小バッファなど)
+     Game.csproj に class MyEffect : PostEffect<MySettings> と [PostEffect("Project/MyEffect", ...)] を書く。
+     シェーダーは A と同じファイル (@posteffect を書かず、entry を自分で決める) を PostEffectShader.Load(path, entry) で読む
+     スクリプトを読み直す時、エンジンはゲームのエフェクトを全部 Dispose して捨て、新しい型で作り直す (古い DLL を残さない)
+  エンジン共通のエフェクトも B の形で書く (同じ API を使うので、ゲームが真似して作れる。見本にもなる)
+
+■ エディター
+  - プロファイルの編集 : Project の Create > Post Process Profile、インスペクターで「Add Effect」(エンジン共通 / プロジェクト) /
+    項目ごとの「上書きする」チェック / エフェクトの on/off・削除・既定に戻す / Undo (UserData と同じく自動で保存)
+  - Camera / Volume のインスペクター : Profile の欄 + 「New」(その場で作って付ける)
+  - シーンビュー : 表示のメニューに「Post Effects」の on/off (Unity と同じ)。モーションブラーはシーンビューでは既定で切る
+  - 確認用の表示 (各エフェクトの Debug View) : CoC (DoF) / 速度 (Motion Blur) / 反射の当たり (SSR) / 明るい所 (Bloom) / 印 (Outline)
+  - Render Graph Viewer / Frame Debugger : 何も足さなくても出る (BeginPass と名前付きの RT)。
+    "Post Process" の下にエフェクトごとのパスが並ぶことと、プロジェクトのシェーダーの名前が出ることを確かめる
+  - Script Reference / Docs/Reference に PostEffect / PostEffectSettings / PostEffectContext / プロファイル / @posteffect の書き方を足す
+
+■ 段階 (各段階でバージョンを上げ、見た目を確認してもらう。ブランチ feature/v25-post-effects)
+  PE1 (v2.5.0.0) 仕組み :
+      PostEffect / Settings / Context / Stack / 一時 RT の使い回し / 値の塊の DrawFullscreen (t5) / ソースからの全画面シェーダー /
+      プロファイルのアセットと Camera・Volume で混ぜる処理 / Uber のトーンマップ / プロファイルのインスペクター /
+      軽いエフェクト : Vignette / 色収差 / Mosaic / Gaussian / Radial / Directional Blur / シェーダーだけのプロジェクトのエフェクト (A)
+  PE2 (v2.6.0.0) 光 : Bloom / Lens Flare / God Ray
+  PE3 (v2.7.0.0) カメラ : DoF / Motion Blur (前のフレームの行列) / アウトライン (縁 + 物。ScenePass.Mask)
+  PE4 (v2.8.0.0) SSR / C# のプロジェクトのエフェクト (B) の見本 / 見本のシーン (エフェクトの見比べ) / エディターのテスト / Docs / パッケージ / リリースノート
+  各段階 : 重さを測る (RTX 2070 / Release / 1280x720、2 回) / editor-test に postfx の区切りを足す / .claud/log に記録
+
+■ 前の版との違い (リリースノートに書く予定)
+  - プロファイルを付けなければ見た目も重さも今と同じ (Uber を使わず今の PSTonemap)
+  - FrameData の末尾に g_PrevViewProj が増える (自分のシェーダー (hlslTemplate を前に付ける) に同じ名前があるとぶつかる)
+  - Camera / Volume に項目が増える (前のシーンは既定の値で読める)
+  - 新しい型の名前 : PostEffect / PostEffectSettings / PostEffectContext / PostEffectPoint / PostProcessProfile / Outline (ゲームの型とぶつかる可能性)
+
+■ 決めてほしいこと (おすすめを先に書く)
+  1. 適用の仕方 : カメラのプロファイル + Volume のプロファイルの両方 (おすすめ) / カメラだけ / Volume だけ
+  2. モーションブラー : 最初はカメラの動きだけ、物ごとの速度は後で (おすすめ) / 最初から物ごとの速度も (速度のバッファ・前の行列・スキニングの前の頂点が要り、描画全体が +0.1〜0.2 ms 重くなる)
+  3. Forward の SSR : 深度から法線を作り、粗さは設定の値 (近似。おすすめ。Forward の描画は変えない) /
+                      Forward の不透明で法線と粗さも別の RT に書く (正しいが、Forward の描画が少し重くなり、全部のシーンのシェーダーが変わる)
+  4. アウトライン : 縁の検出 + 物のアウトラインの両方 (おすすめ) / どちらか
+  5. 版の数え方 : 段階ごとに 2.5 → 2.6 → 2.7 → 2.8 (おすすめ) / 途中は 2.5.x で、終わりを 3.0.0.0

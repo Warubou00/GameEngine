@@ -609,6 +609,7 @@ namespace RHI
             void drawScene(Buffer* buffer, uint32_t scenePass, uint32_t queue, uint32_t view);
             void ensureShadowReadable();   // シャドーマップをピクセルシェーダーが読める状態へ (カメラの描画 / 全画面の前)
             void drawFullscreen(Buffer* buffer, const RHI::RenderCommand& command);
+            void uploadPassData();   // v2.5 : SetPassData の値をこのフレームの UPLOAD へ (ExecuteRenderCommands の頭)
             bool createRenderTargetResource(RenderTarget& target, uint32_t index);
             bool ensureDepthSrv(Buffer* buffer);
             void transitionDepth(D3D12_RESOURCE_STATES after);
@@ -711,6 +712,8 @@ namespace RHI
             void        SetPassTimingEnabled(bool enabled) { _passTimingEnabled = enabled; }
             uint32_t    GetPassTimings(RHI::PassTiming* out, uint32_t capacity)const;
             void        SetRenderTargetName(RHI::RenderTargetHandle handle, const char* name);
+            // v2.5 : 全画面のパスが読む値の塊 (次の ExecuteRenderCommands でこのフレームの UPLOAD に写し、t5 で読ませる)
+            void        SetPassData(const float* data, uint32_t float4Count);
 
             // ---------- v1.12 P3 : Render Graph Viewer (CommandContext_Passes.cpp) ----------
             void     SetRenderGraphCapture(bool enabled) { _graphCapture = enabled; }
@@ -839,6 +842,11 @@ namespace RHI
             std::unique_ptr<RHI::DirectX12::ResourceBuffer>              _previewUpload[FRAME_COUNT];
             UINT64                                                       _previewUploadSize[FRAME_COUNT] = {};
             UINT64                                                       _previewUploadUsed = 0;
+            // v2.5 : 全画面のパスの値の塊 (SetPassData)。CPU の控え → フレームの頭でこのフレームの UPLOAD へ写す
+            std::vector<float>                                           _passData;
+            std::unique_ptr<RHI::DirectX12::ResourceBuffer>              _passUpload[FRAME_COUNT];
+            UINT64                                                       _passUploadSize[FRAME_COUNT] = {};
+            bool                                                         _passDataReady = false;   // このフレームに値の塊があるか
             std::vector<std::unique_ptr<RHI::DirectX12::ResourceBuffer>> _previewRetired[FRAME_COUNT];
             std::vector<uint32_t>      _uiReadTargets;             // このフレームで描いて、UI が読む描画先 (最後に PIXEL_SHADER_RESOURCE へ)
             D3D12_GPU_VIRTUAL_ADDRESS  _frameConstantsAddress = 0; // カメラのフレームの定数 (プレビューの後に b0 を戻す)

@@ -433,6 +433,22 @@ namespace RHI
         return handle;
     }
 
+    // v2.5 : 全画面のシェーダーをソースから (プロジェクトのポストエフェクト)。いつも新しい番号 (前の PSO を消さないので GPU を待たない)
+    FullscreenShaderHandle RenderHardwareInterface::CreateFullscreenShaderSource(const char* source, const char* name, const char* entry, char* error, uint32_t errorCapacity)
+    {
+        FullscreenShaderHandle handle;
+        if (!_isInitialized || !source || !entry) { copyError("Renderer is not initialized", error, errorCapacity); return handle; }
+        std::string message;
+        handle.Index = _pipeline->CreateFullscreenShaderSource(source, name ? name : "PostEffect", entry, message);
+        copyError(message, error, errorCapacity);
+        return handle;
+    }
+
+    void RenderHardwareInterface::SetPassData(const float* data, uint32_t float4Count)
+    {
+        if (_isInitialized) _commandContext->SetPassData(data, float4Count);
+    }
+
     void RenderHardwareInterface::SetLights(const LightData* lights, uint32_t count)
     {
         if (_isInitialized) _buffer->SetLights(lights, count);

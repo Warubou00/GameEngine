@@ -32,6 +32,11 @@ public abstract class RenderPipeline : IDisposable
     internal ShadowPass OwnShadows => _ownShadows;
     // 空 (v1.4。Forward / Deferred 共通。不透明の物の前に HDR へ描く)
     public SkyboxPass Sky { get; } = new();
+    // v2.5 : ポストエフェクト (カメラのプロファイル + Volume。パイプラインはカメラごとなので、カメラごとの値と絵を持つ)
+    public PostProcessStack PostEffects { get; } = new();
+    private FullscreenShader? _tonemapUber;
+    private FullscreenShader? _combineAmbient;
+    private readonly System.Numerics.Vector4[] _uberConstants = new System.Numerics.Vector4[4];
 
     public abstract string Name { get; }
 
@@ -46,7 +51,19 @@ public abstract class RenderPipeline : IDisposable
         _ldr = null;
         _particleTarget?.Dispose();
         _particleTarget = null;
+        PostEffects.Dispose();   // v2.5
     }
+
+    // v2.5 : このカメラに効くプロファイルを混ぜる (エンジンが Render の前に呼ぶ。enabled = false ならエフェクトを掛けない)
+    internal void PreparePostEffects(GraphicsSettings settings, PostProcessLayers? layers, bool enabled) =>
+        PostEffects.Prepare(settings, layers, enabled && !IsDepthOnly(settings));
+
+    /// <summary>
+    /// v2.5 : 差し込む所 point のポストエフェクトを積む (自作のパイプライン用。AfterOpaque は HDR を渡し、返った絵を HDR として使い続ける)。
+    /// BeforeTonemap 以降は Tonemap が自分で呼ぶ
+    /// </summary>
+    protected RenderTexture RunPostEffects(RenderCommandBuffer cmd, PostEffectPoint point, RenderTexture source, RenderTexture? normal = null) =>
+        PostEffects.Run(cmd, point, source, null, normal);
 
     // ---------- アンチエイリアス ----------
 
@@ -85,14 +102,42 @@ public abstract class RenderPipeline : IDisposable
     //          DepthOnly のカメラは、アルファに「写った所 = 1」を書く (深度と、HDR のアルファ (半透明 / パーティクル) から)
     //   ao があり Ssao.ShowOnly なら、代わりに遮蔽を白黒で出す (確認用)
     //   ambient を渡すと「環境光 × 遮蔽 (ao)」を足してからトーンマップする (Forward + SSAO)
+    //   v2.5 : ポストエフェクト (PostEffects) : HDR のエフェクト (BeforeTonemap) → トーンマップ (Vignette / 色収差は一緒に。Uber) →
+    //          画面の色のエフェクト (AfterTonemap) → FXAA → 最後のエフェクト (AfterAntiAliasing) → output
+    //          エフェクトが無い時は以前と同じ (PSTonemap。描画先も同じ)
     protected void Tonemap(RenderCommandBuffer cmd, RenderTexture hdr, GraphicsSettings settings, RenderTexture? ao = null, RenderTexture? ambient = null)
     {
         var output = settings.CameraTarget;
         if (ao != null && settings.Ssao.ShowOnly)
         {
             using (cmd.BeginPass("SSAO Show")) Ssao.Show(cmd, ao, output);   // v1.10 P2 : 描画パスの区切り
+            PostEffects.EndCamera();
             return;
         }
+        // v2.5 : HDR のポストエフェクト。Forward + SSAO は先に「環境光 × 遮蔽」を足した 1 枚にする (ぼかしなどが環境光も一緒に扱う)
+        var post = PostEffects;
+        if (post.HasActive(PostEffectPoint.BeforeTonemap))
+        {
+            if (ambient != null && ao != null)
+            {
+                _combineAmbient ??= FullscreenShader.Load(ShaderPaths.PostProcess, "PSCombineAmbient");
+                var combined = post.AcquireTemporary(RenderTextureFormat.RGBA16F);
+                using (cmd.BeginPass("Combine Ambient"))
+                {
+                    cmd.SetRenderTarget(combined);
+                    cmd.DrawFullscreen(_combineAmbient, [hdr, ambient, ao], []);
+                }
+                hdr = combined;
+                ambient = null;
+                ao = null;
+            }
+            hdr = post.Run(cmd, PostEffectPoint.BeforeTonemap, hdr, null, PostEffectNormal);
+        }
+        var ldrEffects   = post.HasActive(PostEffectPoint.AfterTonemap);
+        var finalEffects = post.HasActive(PostEffectPoint.AfterAntiAliasing);
+        ref readonly var uber = ref post.Uber;
+        var useUber = post.Enabled && uber.Any;
+
         _tonemap ??= FullscreenShader.Load(ShaderPaths.PostProcess, "PSTonemap");
         // ライト無し (Unlit) は以前と同じ見た目になるよう、トーンマップを掛けない (色をそのまま出す)
         var unlit  = settings.LightingModel == LightingModel.Unlit;
@@ -103,13 +148,27 @@ public abstract class RenderPipeline : IDisposable
         //   (HDR のまま掛けると、明るい所の小さな差を縁と見なしてしまう)
         var fxaa = UseFxaa(settings);
         if (fxaa) _ldr ??= RenderTexture.Create(RenderTextureFormat.RGBA8, name: "LDR (FXAA input)");
+        // v2.5 : トーンマップの描き先。後に画面の色のエフェクトがあれば一時的な絵へ
+        var tonemapTarget = fxaa ? _ldr! : (ldrEffects || finalEffects) ? post.AcquireTemporary(RenderTextureFormat.RGBA8) : output;
         var tonemapPass = cmd.BeginPass("Tonemap");   // v1.10 P2
-        cmd.SetRenderTarget(fxaa ? _ldr! : output);
+        cmd.SetRenderTarget(tonemapTarget);
         // FXAA の時はアルファに明るさを書いてもらう (FXAA が 4 ピクセル分をまとめて読む)
         var exposure = unlit ? 1.0f : settings.Exposure;
-        var luma     = fxaa ? 1.0f : 0.0f;
+        var luma     = fxaa || ldrEffects ? 1.0f : 0.0f;   // v2.5 : 画面の色のエフェクトもアルファの明るさを使える
         var coverage = IsDepthOnly(settings) ? 1.0f : 0.0f;   // v1.5 : Params[1].y = アルファに写った所の印 (g_Inputs[0].w = 深度)
-        if (ambient != null && ao != null)
+        if (useUber)
+        {
+            // v2.5 : Uber (トーンマップ + Vignette / 色収差)。値は値の塊で渡す
+            _tonemapUber ??= FullscreenShader.Load(ShaderPaths.PostProcess, "PSTonemapUber");
+            var withAmbient = ambient != null && ao != null;
+            _uberConstants[0] = new System.Numerics.Vector4(exposure, (float)method, settings.Gamma, luma);
+            _uberConstants[1] = new System.Numerics.Vector4(withAmbient ? 1.0f : 0.0f, coverage, uber.ChromaticAberration, uber.VignetteIntensity);
+            _uberConstants[2] = new System.Numerics.Vector4(uber.VignetteColor, uber.VignetteSmoothness);
+            _uberConstants[3] = new System.Numerics.Vector4(uber.VignetteCenter.X, uber.VignetteCenter.Y, uber.VignetteRoundness, uber.VignetteRounded ? 1.0f : 0.0f);
+            if (withAmbient) cmd.DrawFullscreenConstants(_tonemapUber, [hdr, ambient!, ao!, RenderTexture.SceneDepth], _uberConstants);
+            else             cmd.DrawFullscreenConstants(_tonemapUber, [hdr, hdr, hdr, RenderTexture.SceneDepth], _uberConstants);
+        }
+        else if (ambient != null && ao != null)
         {
             cmd.DrawFullscreen(_tonemap, [hdr, ambient, ao, RenderTexture.SceneDepth], [exposure, (float)method, settings.Gamma, luma, 1.0f, coverage]);
         }
@@ -122,14 +181,29 @@ public abstract class RenderPipeline : IDisposable
             cmd.DrawFullscreen(_tonemap, [hdr], [exposure, (float)method, settings.Gamma, luma]);
         }
         tonemapPass.Dispose();
-        if (!fxaa) return;
 
-        _fxaa ??= FullscreenShader.Load(ShaderPaths.AntiAliasing, "PSFxaa");
-        var f = settings.Fxaa;
-        using var fxaaPass = cmd.BeginPass("FXAA");   // v1.10 P2
-        cmd.SetRenderTarget(output);
-        cmd.DrawFullscreen(_fxaa, [_ldr!], [Math.Clamp(f.Subpixel, 0.0f, 1.0f), f.EdgeThreshold, f.EdgeThresholdMin]);
+        // v2.5 : 画面の色のエフェクト (FXAA の前)。FXAA も最後のエフェクトも無ければ、最後のエフェクトが output へ描く
+        var current = tonemapTarget;
+        if (ldrEffects) current = post.Run(cmd, PostEffectPoint.AfterTonemap, current, fxaa || finalEffects ? null : output, PostEffectNormal);
+
+        if (fxaa)
+        {
+            _fxaa ??= FullscreenShader.Load(ShaderPaths.AntiAliasing, "PSFxaa");
+            var f = settings.Fxaa;
+            var fxaaTarget = finalEffects ? post.AcquireTemporary(RenderTextureFormat.RGBA8) : output;
+            using (cmd.BeginPass("FXAA"))   // v1.10 P2
+            {
+                cmd.SetRenderTarget(fxaaTarget);
+                cmd.DrawFullscreen(_fxaa, [current], [Math.Clamp(f.Subpixel, 0.0f, 1.0f), f.EdgeThreshold, f.EdgeThresholdMin]);
+            }
+            current = fxaaTarget;
+        }
+        if (finalEffects) post.Run(cmd, PostEffectPoint.AfterAntiAliasing, current, output, PostEffectNormal);
+        post.EndCamera();
     }
+
+    /// <summary>v2.5 : ポストエフェクトに渡す法線 (Deferred の G-Buffer。Forward は null)</summary>
+    protected virtual RenderTexture? PostEffectNormal => null;
 
     // ---------- GPU パーティクル (Forward / Deferred 共通の部品) ----------
     //   UpdateParticles : 不透明を描いた後 (シーンの深度で跳ね返るため)
@@ -314,6 +388,8 @@ public sealed class DeferredRenderPipeline : RenderPipeline
     private FullscreenShader? _lighting;
 
     public override string Name => "Deferred";
+
+    protected override RenderTexture? PostEffectNormal => _normal;   // v2.5
 
     protected internal override void Initialize(GraphicsSettings settings)
     {

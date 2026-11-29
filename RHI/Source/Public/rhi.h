@@ -175,6 +175,13 @@ namespace RHI
 
 		// 全画面のシェーダーを読み込む (ファイルの VSFullscreen と entry のピクセルシェーダー)。失敗時は無効なハンドル
 		virtual FullscreenShaderHandle LoadFullscreenShader(const wchar_t* filePath, const char* entry) = 0;
+		// v2.5 : 全画面のシェーダーをソースから作る (プロジェクトのポストエフェクト)。source に VSFullscreen と entry が入っていること
+		//   name は Frame Debugger / エラーの表示用。作り直す時は新しい番号になる (前の番号はそのまま使える。GPU を待たない)
+		//   失敗時は無効なハンドル (error にコンパイラーの文)
+		virtual FullscreenShaderHandle CreateFullscreenShaderSource(const char* source, const char* name, const char* entry, char* error, uint32_t errorCapacity) = 0;
+		// v2.5 : このフレームの全画面のパスが読む値の塊 (float4 × float4Count)。次の Render の前に 1 回呼ぶ
+		//   DrawFullscreen の Arg1 に FULLSCREEN_PASS_DATA を立てた物が t5 (StructuredBuffer<float4>) で読む
+		virtual void SetPassData(const float* data, uint32_t float4Count) = 0;
 
 		// ライト (変わった時だけ呼べばよい) / ライティングの方法と環境光
 		virtual void SetLights(const LightData* lights, uint32_t count) = 0;

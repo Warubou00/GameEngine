@@ -1,0 +1,70 @@
+v2.5.0.0 ポストエフェクト PE1 (仕組み + 軽いエフェクト) (2026-11-29)
+==========================================================
+ブランチ : feature/v25-post-effects (develop 9227a82 から)
+設計 : .claud/log/v2.5.0.0_post_effects_design_2026-11-29.txt (おすすめの選択肢で承認 :
+       カメラ + Volume の両方 / モーションブラーはカメラの動きから / Forward の SSR は近似 / アウトラインは両方 / 版は段階ごとに 2.5 → 2.8)
+
+■ やったこと
+  1. C++ (RHI / Renderer)
+     - 値の塊 : Renderer_SetPassData (float4 × n。C# が毎フレーム Renderer_Render の直前に呼ぶ) → CommandContext が控えを持ち、
+       ExecuteRenderCommands の頭でこのフレームの UPLOAD に写す。DrawFullscreen の Arg1 に FULLSCREEN_PASS_DATA (0x100) が
+       立っている時だけ t5 (自分のシェーダーと同じルート SRV。PIXEL から読める) に付ける。ルートシグネチャは変えていない
+       (Arg1 の下の 8 bit がブレンド。GetFullscreenPso は下の 8 bit だけで PSO を選ぶ)
+     - Renderer_CreateFullscreenShaderSource : ソースから全画面シェーダー (プロジェクトのエフェクト)。いつも新しい番号
+       (前の PSO を消さないので GPU を待たない)
+  2. シェーダー
+     - postProcess.shader : g_PassData / PassData()、PSTonemapUber (トーンマップ + Vignette + 色収差。値の塊で受ける)、
+       PSCombineAmbient (Forward + SSAO で HDR のエフェクトを掛ける時に「光 + 環境光 × 遮蔽」を 1 枚に)、PSCopy
+     - postEffects.shader (新規) : PSGaussianBlur (2 テクセルを 1 回で読む) / PSBlurComposite / PSRadialBlur / PSDirectionalBlur / PSMosaic
+     - postEffectTemplate.shader (新規) : .posteffect.hlsl の前に付ける (SampleSource / SceneDepth / WorldPosition / SceneNormal など)
+  3. C# の仕組み (GameEngine.Runtime/Rendering/PostProcessing)
+     - PostEffect / PostEffect<TSettings> / PostEffectSettings / [PostEffect(Name, Point, Order)] / PostEffectPoint (4 か所)
+     - PostEffectRegistry : 読み込み済みのアセンブリの [PostEffect] を探す (同じ型は同じ定義。無かった名前は覚えて毎フレーム探さない)。
+       Forget(assembly) / Rescan (ScriptHost の読み直しで呼ぶ)。シェーダーのエフェクトはパスで (@param が変わったら定義を作り直す)
+     - SettingsLayout : Settings のフィールド → float の配列 + 文字列の配列 (反射は初回だけ)。混ぜるのは配列のまま、
+       値が変わった時だけフィールドへ書く
+     - PostProcessStack (パイプライン = カメラごと) : Prepare (カメラ / Volume のプロファイルを混ぜる → IsActive → Uber の値) /
+       Run (差し込む所のエフェクトを順に。最後のエフェクトは渡された描画先へ直接) / 一時的な絵の使い回し (形式 × 倍率。300 フレーム使わないと消す) /
+       エフェクトの例外はそのカメラでそのエフェクトだけ止めて Console に出す (前の絵を写して続ける)
+     - PostEffectContext : Source / Destination / GetTemporary / DrawFullscreen / DrawFullscreenConstants / Blit / BeginPass
+     - RenderCommandBuffer.DrawFullscreenConstants (float4 × 64 まで)。FullscreenShader.FromSource
+     - RenderPipeline.Tonemap : BeforeTonemap → (Uber か以前のトーンマップ) → AfterTonemap → FXAA → AfterAntiAliasing → output。
+       エフェクトが無い時は以前と同じ。Deferred は G-Buffer の法線をエフェクトに渡す
+     - エンジン共通のエフェクト : Vignette / Chromatic Aberration (Uber) / Gaussian Blur / Radial Blur / Directional Blur / Mosaic
+     - シェーダーだけのエフェクト (ShaderPostEffect) : @posteffect / @point / @order / @param (float / color / vector / texture 5 枚)。
+       壊れたら前の物で描き続ける。PostEffectShader.Load(path, entry) で C# のエフェクトからも使える
+  4. 効かせ方
+     - プロファイル .postprocess.json (PostProcessProfile / PostProcessProfileEffect。知らないエフェクト / 項目も残す)、AssetManager で読み込み / 読み直し / 保存
+     - Camera : PostProcessing / PostProcessProfile / VolumeMask。Volume : Profile (今の Override... はそのまま)
+     - RenderSettingsSystem : カメラごとに「カメラのプロファイル (重み 1) → Volume (Priority の順、入った深さ × Weight、VolumeMask)」を作る
+     - GraphicsSettings.PostEffectsEnabled (全部のカメラ)。DepthOnly のカメラとエディターの表示モード (DrawMap など) には掛けない
+  5. エディター
+     - プロファイルのインスペクター (Inspector.PostProcess.cs) : エフェクトの on/off / 外す / All・None / 項目ごとの上書きのチェック /
+       Add Effect (エンジン / プロジェクトの C# / .posteffect.hlsl) / 触り終わったら保存 / Undo (PostProcessProfileEdit) / 再生中は保存しない
+     - Project : Create > Post Process Profile / Post Effect Shader (雛形)、読み直し、アイコン (PostFX / FX HLSL)
+     - シーンビューのツールバーに Post FX。再生を止めるとプロファイルをファイルの値に戻す。Script Reference に Post Effects の組
+     - テスト : --editor-test-section postfx (30) / postfx-bench / postfx-view:<名前>。全体の確認にも postfx を足した
+  6. 版 2.5.0.0、Docs/Reference (ポストエフェクトの手引き)、.gitignore (*.postprocess.json)、リリースノート
+
+■ 確認
+  ビルド : RHI / Renderer (Release / Debug)、Runtime / Editor / GameEngine_console 成功
+  --editor-test-section postfx : 30 / 0
+    (種類 / プロファイルの往復 / カメラ 0.2 → Global Volume 重み 0.5 で 0.4 / VolumeMask / Box の中と外 / Priority /
+     Camera.PostProcessing と Post FX の off / 6 つ全部が有効 / 一時的な絵 6 枚の使い回し / Render Graph にパスと一時的な絵 /
+     Frame Debugger にシェーダーの名前、Mosaic で止めて絵が見える / シェーダーのエフェクトの作成・コンパイル・壊した時・@param の追加 /
+     Inspector の保存と Undo)
+  全体の --editor-test : 829 / 0 (既存の確認。D3D12 のエラー / 警告なし。postfx は全体の確認にも足した)
+  Package : make_package.py 成功 (Editor/TsumugiEngine_v2.5.0.0。v2.1〜v2.4 のエディターは残る。Shader に postEffects / postEffectTemplate)
+  Package の Release のエディター (SampleProject) で postfx 30 / 0
+  計測 (Release、RTX 2070、エディターのシーンビュー 968x598、postfx-bench、シーン全体の GPU の中央値、エフェクトなしとの差。3 回とも ±0.005 ms) :
+    なし 0.649 ms / Vignette + 色収差 (Uber) +0.015 / Gaussian 半径 8 縮小 1/2 +0.053 / 半径 32 縮小 1/4 +0.031 /
+    Radial 16 回 +0.107 / Directional 16 回 +0.092 / Mosaic +0.013
+  撮影 : .claud/log/images/v2.5.0.0_postfx_None / All (インスペクター付き) / Gaussian / Mosaic / Directional / Shader .png
+
+■ 途中で直した物
+  - 値を float に戻す所で (条件) ? (double) : float と書いていたので float の項目も double になり、フィールドへ書く時に例外 →
+    (object) を付けて型を分けた。混ぜる処理の例外でエディターが止まらないよう、Apply も try の中へ (そのエフェクトだけ止める)
+  - Git Bash の sed / パッチで CRLF と LF が混ざったので、触ったファイルを全部 CRLF にそろえた (BOM は元のまま)
+
+■ 次の段階
+  PE2 (v2.6.0.0) Bloom / Lens Flare / God Ray → PE3 (v2.7.0.0) DoF / Motion Blur / アウトライン → PE4 (v2.8.0.0) SSR / 見本

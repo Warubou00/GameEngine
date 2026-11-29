@@ -103,6 +103,7 @@ public struct ParticleValues
 //   露出 / 背景 / SSAO はカメラごと (そのカメラの位置で)。環境光 / 影の距離は全体の値なので、一番目のカメラの位置で
 //   範囲 : Global (どこでも) / Box (Transform の位置と回転、Size × 拡大縮小) / Sphere (半径 Size.X × 拡大縮小の X)
 //   BlendDistance : 範囲の外側のこの距離から、だんだん効き始める。Priority の小さい物から順に混ぜる (大きい物が勝つ)
+//   v2.5 : Profile (.postprocess.json) のポストエフェクトも同じ重みで混ぜる (UE の Post Process Volume。Global = Unbound)
 // ==========================================================================
 public enum VolumeShape : uint
 {
@@ -131,6 +132,12 @@ public struct Volume : IComponent
     [Range(0.0f, 8.0f)] public float SsaoIntensity = 1.5f;
     public bool    OverrideShadowDistance;
     [Range(1.0f, 500.0f)] public float ShadowDistance = 60.0f;
+
+    // v2.5 : ポストエフェクト。範囲に入ったカメラに、入った深さ × Weight で混ぜる (Priority の小さい物から。カメラのプロファイルの後)
+    //   カメラの VolumeMask に、この物のレイヤーが入っている時だけ
+    [Header("Post Processing")]
+    [AssetPath(AssetKind.PostProcessProfile), Tooltip("Post process profile (.postprocess.json) blended into cameras inside this volume")]
+    public string Profile = "";
 
     public Volume()
     {

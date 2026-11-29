@@ -39,6 +39,9 @@ public sealed class RenderTexture : IDisposable
     /// </summary>
     internal static RenderTexture WrapTexture(uint texture) => new(0x40000000u | texture, owned: false, RenderTextureFormat.RGBA8, 0.0f);
 
+    /// <summary>v2.5 : 何も指さない (全画面シェーダーの入力に渡すと、既定のテクスチャ (白) を読む)</summary>
+    internal static RenderTexture Invalid { get; } = new(NativeMethods.InvalidHandle, owned: false, RenderTextureFormat.RGBA8, 0.0f) { _name = "White (default)" };
+
     private readonly bool _owned;
 
     internal uint Handle { get; private set; }
@@ -143,6 +146,38 @@ public sealed class FullscreenShader
         }
         var shader = new FullscreenShader(handle, path, entry);
         Loaded[handle] = shader;   // v1.13 P4 : Frame Debugger が番号から名前を出す
+        return shader;
+    }
+
+    /// <summary>
+    /// v2.5 : ソースから作る (プロジェクトのポストエフェクト)。source に VSFullscreen と entry が入っていること。
+    /// name は Frame Debugger の表示 / エラーの名前。作り直す時は新しい番号になる (前の物もそのまま使える)。
+    /// 失敗したら null (error にコンパイラーの文)
+    /// </summary>
+    public static unsafe FullscreenShader? FromSource(string source, string name, string entry, out string? error)
+    {
+        var sourceBytes = System.Text.Encoding.UTF8.GetBytes(source + "\0");
+        var nameBytes   = System.Text.Encoding.UTF8.GetBytes(name + "\0");
+        var entryBytes  = System.Text.Encoding.UTF8.GetBytes(entry + "\0");
+        var errorBytes  = new byte[8192];
+        uint handle;
+        fixed (byte* s = sourceBytes)
+        fixed (byte* n = nameBytes)
+        fixed (byte* e = entryBytes)
+        fixed (byte* err = errorBytes)
+        {
+            handle = NativeMethods.Renderer_CreateFullscreenShaderSource(s, n, e, err, (uint)errorBytes.Length);
+        }
+        if (handle == NativeMethods.InvalidHandle)
+        {
+            var length = Array.IndexOf(errorBytes, (byte)0);
+            error = System.Text.Encoding.UTF8.GetString(errorBytes, 0, length < 0 ? errorBytes.Length : length);
+            if (string.IsNullOrWhiteSpace(error)) error = "Failed to compile the shader. See the log above.";
+            return null;
+        }
+        error = null;
+        var shader = new FullscreenShader(handle, name, entry);
+        Loaded[handle] = shader;
         return shader;
     }
 

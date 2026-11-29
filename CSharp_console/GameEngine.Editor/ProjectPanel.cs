@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using GameEngine.Rendering;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -150,6 +151,8 @@ internal sealed class ProjectPanel : IDisposable
                     AssetKind.Collision => _engine.Assets.ReloadCollisionAsset(path) ? 1 : 0,   // v1.9 : 外で書き換えた時 (使っている CompoundCollider は作り直す)
                     AssetKind.UserData => _engine.Assets.ReloadUserData(path) ? 1 : 0,   // v2.0 : 同じインスタンスの中身を差し替える
                     AssetKind.SpriteAnimation => _engine.Assets.ReloadSpriteAnimation(path) ? 1 : 0,   // v2.4
+                    AssetKind.PostProcessProfile => _engine.Assets.ReloadPostProcessProfile(path) ? 1 : 0,   // v2.5
+                    AssetKind.PostEffectShader => _engine.Assets.ReloadPostEffectShader(path) ? 1 : 0,       // v2.5 : コンパイルし直す (失敗したら前の物のまま)
                     _ => 0,
                 };
                 if (entry.Kind == AssetKind.Texture) { _thumbnails.Remove(entry.Guid); _requested.Remove(entry.Guid); UI.Manager?.Resources.Textures.Forget(path); }   // サムネイルも作り直す (v1.7 : UI の画像も)
@@ -512,6 +515,8 @@ internal sealed class ProjectPanel : IDisposable
         AssetKind.Widget   => ("Widget", 0xFF2F9AD8u),   // v1.7 : UI
         AssetKind.Collision => ("Collide", 0xFF30A060u),  // v1.9 : コリジョンアセット
         AssetKind.SpriteAnimation => ("Sprite", 0xFFC07030u),   // v2.4
+        AssetKind.PostProcessProfile => ("PostFX", 0xFF3070D0u),   // v2.5
+        AssetKind.PostEffectShader => ("FX HLSL", 0xFF5050C0u),    // v2.5
         AssetKind.UserData => ("Data", 0xFF9060C0u),   // v2.0 : UserData
         AssetKind.FbxModel     => ("FBX Mod", 0xFF5A7A2Au),   // AN1
         AssetKind.FbxSkeleton  => ("FBX Skl", 0xFF7A5A2Au),
@@ -743,6 +748,9 @@ internal sealed class ProjectPanel : IDisposable
         }
     }
 
+    /// <summary>v2.5 : 今のフォルダ (Create の作る所) を変える (確認用)</summary>
+    internal void SelectFolder(string folder) => _folder = folder;
+
     public void Select(AssetEntry? entry)
     {
         _selected = entry;
@@ -833,6 +841,67 @@ internal sealed class ProjectPanel : IDisposable
     }
 
     /// <summary>今のフォルダにスプライトのアニメーション (.spriteanim.json) を作って選ぶ (v2.4)。image があればそれを 1 コマ目に</summary>
+    /// <summary>v2.5 : 今のフォルダにポストプロセスのプロファイル (空) を作って選ぶ。戻り値 = パス</summary>
+    public string? CreatePostProcessProfile(string name = "New Post Process Profile")
+    {
+        try
+        {
+            var path = $"{_folder}/{name}{PostProcessProfile.Extension}";
+            for (int i = 1; File.Exists(_database.FullPath(path)); i++) path = $"{_folder}/{name} {i}{PostProcessProfile.Extension}";
+            var profile = new PostProcessProfile { };
+            _engine.Assets.NoteOwnWrite(_database.FullPath(path));
+            File.WriteAllText(_database.FullPath(path), profile.ToJson(), new System.Text.UTF8Encoding(false));
+            _database.Refresh();
+            Select(_database.Find(path));
+            Console.WriteLine($"[Assets] Created {path}");
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[Assets] Failed to create a post process profile : {ex.Message}");
+            return null;
+        }
+    }
+
+    // v2.5 : ポストエフェクトのシェーダーの雛形 (色を変えて、画面の端を波打たせる)
+    public const string PostEffectShaderTemplate =
+        "// ポストエフェクト (v2.5)。プロファイルの Add Effect > Project に出る\n" +
+        "// @posteffect \"Project/Wave Tint\"\n" +
+        "// @point beforeTonemap\n" +
+        "// @order 500\n" +
+        "// @param float Strength 0.5 range(0, 1)\n" +
+        "// @param color Tint (1, 0.85, 0.7, 1)\n" +
+        "// @param float Wave 0 range(0, 1)\n" +
+        "\n" +
+        "float4 PostEffect(PostEffectInput IN)\n" +
+        "{\n" +
+        "    // 波 : 時間で横にずらして読む\n" +
+        "    float2 uv = IN.UV + float2(sin(IN.UV.y * 40.0 + IN.Time * 3.0), 0.0) * Wave * 0.005;\n" +
+        "    float4 color = SampleSource(uv);\n" +
+        "    color.rgb = lerp(color.rgb, color.rgb * Tint.rgb, Strength);\n" +
+        "    return color;\n" +
+        "}\n";
+
+    /// <summary>v2.5 : 今のフォルダにポストエフェクトのシェーダー (.posteffect.hlsl) の雛形を作って選ぶ。戻り値 = パス</summary>
+    public string? CreatePostEffectShader(string name = "New Post Effect", string? text = null)
+    {
+        try
+        {
+            var path = $"{_folder}/{name}{ShaderPostEffect.Extension}";
+            for (int i = 1; File.Exists(_database.FullPath(path)); i++) path = $"{_folder}/{name} {i}{ShaderPostEffect.Extension}";
+            File.WriteAllText(_database.FullPath(path), text ?? PostEffectShaderTemplate, new System.Text.UTF8Encoding(false));
+            _database.Refresh();
+            Select(_database.Find(path));
+            Console.WriteLine($"[Assets] Created {path}");
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[Assets] Failed to create a post effect shader : {ex.Message}");
+            return null;
+        }
+    }
+
     public string? CreateSpriteAnimation(string name = "New Sprite Animation", string? image = null)
     {
         try
@@ -1039,6 +1108,9 @@ internal sealed class ProjectPanel : IDisposable
         if (ImGui.MenuItem("Widget")) { _folder = folder; if (CreateWidget() is { } widget) OpenWidget?.Invoke(widget); }   // v1.7 : UI
         if (ImGui.MenuItem("Collision Asset")) { _folder = folder; if (CreateCollisionAsset() is { } collision) OpenCollision?.Invoke(collision); }   // v1.9
         if (ImGui.MenuItem("Sprite Animation")) { _folder = folder; if (CreateSpriteAnimation() is { } sprite) OpenSpriteAnimation?.Invoke(sprite); }   // v2.4
+        ImGui.Separator();
+        if (ImGui.MenuItem("Post Process Profile")) { _folder = folder; CreatePostProcessProfile(); }   // v2.5
+        if (ImGui.MenuItem("Post Effect Shader"))   { _folder = folder; CreatePostEffectShader(); }     // v2.5
         // v2.0 UD2 : UserData (ゲームのコードの UserData の派生クラス。[UserData(Menu = "A/B")] の / で入れ子のメニュー)
         if (ImGui.BeginMenu("UserData"))
         {

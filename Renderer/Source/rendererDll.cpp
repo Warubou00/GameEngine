@@ -440,6 +440,20 @@ extern "C"
 		return (g_renderer && filePath && entry) ? g_renderer->LoadFullscreenShader(filePath, entry).Index : Renderer::INVALID_HANDLE;
 	}
 
+	// v2.5 : 全画面のシェーダーをソースから作る (プロジェクトのポストエフェクト)。戻り値 = 番号 (失敗時 INVALID_HANDLE。error にコンパイラーの文)
+	RENDERER_API uint32_t Renderer_CreateFullscreenShaderSource(const char* source, const char* name, const char* entry, char* error, uint32_t errorCapacity)
+	{
+		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
+		if (!rhi || !source || !entry) return Renderer::INVALID_HANDLE;
+		return rhi->CreateFullscreenShaderSource(source, name, entry, error, errorCapacity).Index;
+	}
+
+	// v2.5 : このフレームの全画面のパスが読む値の塊 (float4 × count)。Renderer_Render の直前に毎フレーム呼ぶ (0 個で空にする)
+	RENDERER_API void Renderer_SetPassData(const float* data, uint32_t float4Count)
+	{
+		if (auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr) rhi->SetPassData(data, float4Count);
+	}
+
 	// ライト (変わった時だけ呼べばよい)
 	RENDERER_API void Renderer_SetLights(const RHI::LightData* lights, uint32_t count)
 	{

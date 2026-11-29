@@ -180,6 +180,7 @@ internal sealed class ScriptHost : IDisposable
         _context = new GameLoadContext();
         Assembly = pdb != null ? _context.LoadFromStream(new MemoryStream(dll), new MemoryStream(pdb)) : _context.LoadFromStream(new MemoryStream(dll));
         ComponentRegistry.KnownComponents(rescan: true).ToList();   // 新しい型を探す
+        GameEngine.Rendering.PostEffectRegistry.Rescan();            // v2.5 : ゲームのポストエフェクトも
         _systems = _engine.AddGameSystems(Assembly);
         // エディターの拡張 (ED7 後半)
         if (hasEditorProject && File.Exists(editorDll))
@@ -217,6 +218,7 @@ internal sealed class ScriptHost : IDisposable
         _systems.Clear();
         world.RemovePools(t => t.Assembly == old);
         _engine.Assets.ForgetUserData(old);   // v2.0 : 古い型の UserData を捨てる (次に読む時は新しい型で作り直す)
+        GameEngine.Rendering.PostEffectRegistry.Forget(old);   // v2.5 : 古い型のポストエフェクト (カメラのパイプラインは次のフレームで捨てる)
         ComponentRegistry.Forget(old);
         Assembly = null;
         _lastContext = new WeakReference(_context);
