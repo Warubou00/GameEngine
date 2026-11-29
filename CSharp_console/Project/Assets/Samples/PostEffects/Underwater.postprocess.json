@@ -1,0 +1,33 @@
+{
+  "format": "GameEnginePostProcessProfile",
+  "version": 1,
+  "effects": [
+    {
+      "type": "Shader",
+      "shader": "Assets/Samples/PostEffects/Underwater Wave.posteffect.hlsl",
+      "enabled": true,
+      "overrides": {
+        "Distortion": 0.6
+      }
+    },
+    {
+      "type": "Chromatic Aberration",
+      "enabled": true,
+      "overrides": {
+        "Intensity": 0.6
+      }
+    },
+    {
+      "type": "Vignette",
+      "enabled": true,
+      "overrides": {
+        "Color": [
+          0,
+          0.08,
+          0.15
+        ],
+        "Intensity": 0.5
+      }
+    }
+  ]
+}

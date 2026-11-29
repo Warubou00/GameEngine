@@ -362,3 +362,297 @@ float4 PSGodRayComposite(FullscreenOutput input) : SV_TARGET
     const float3 rays = sampleInput(g_Inputs[0].y, input.UV).rgb;
     return float4(source.rgb + rays * p1.rgb * fade, source.a);
 }
+
+// ==============================================================
+// v2.7 PE3 : 共通 : C# が送るカメラの行列 (System.Numerics の行ベクトル形式。float4x4(行 0..3) を mul(v, m) で使う)
+// ==============================================================
+float4x4 passMatrix(uint first)
+{
+    return float4x4(PassData(first), PassData(first + 1), PassData(first + 2), PassData(first + 3));
+}
+
+// 深度 → ワールドの位置 (逆行列 invViewProj は C# の行列)
+float3 worldFromDepth(float2 uv, float depth, float4x4 invViewProj)
+{
+    const float4 clip  = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, depth, 1.0f);
+    const float4 world = mul(clip, invViewProj);
+    return world.xyz / world.w;
+}
+
+float loadDepth(uint slot, float2 uv)
+{
+    float w, h;
+    g_Textures[slot].GetDimensions(w, h);
+    return g_Textures[slot].Load(int3(min(uv * float2(w, h), float2(w, h) - 1.0f), 0)).r;
+}
+
+// ==============================================================
+// v2.7 PE3 : Motion Blur (カメラの動き。深度から位置を戻し、前のフレームの行列で前の画面の位置を求める)
+//   g_Inputs[0] : x = 今の絵 / y = 深度
+//   PassData(0..3) : 今のビュー × 投影の逆行列 / PassData(4..7) : 前のフレームのビュー × 投影
+//   PassData(8)    : x = シャッター (速度の倍率。1 = 1 フレーム分) / y = 長さの上限 (UV) / z = 読む回数
+// ==============================================================
+float4 PSMotionBlur(FullscreenOutput input) : SV_TARGET
+{
+    const uint   src = g_Inputs[0].x;
+    const float4 p8  = PassData(8);
+    const float  depth = loadDepth(g_Inputs[0].y, input.UV);
+    const float3 world = worldFromDepth(input.UV, depth, passMatrix(0));
+    const float4 previous = mul(float4(world, 1.0f), passMatrix(4));
+    if (previous.w <= 1e-4f) return g_Textures[src].Load(int3(input.Position.xy, 0));
+    const float2 previousUv = float2(previous.x / previous.w * 0.5f + 0.5f, 0.5f - previous.y / previous.w * 0.5f);
+    float2 velocity = (input.UV - previousUv) * p8.x;
+    const float speed = length(velocity);
+    if (speed > p8.y) velocity *= p8.y / speed;
+    const float4 center = g_Textures[src].Load(int3(input.Position.xy, 0));
+    if (length(velocity * g_ScreenSize) < 0.5f) return center;   // 半ピクセルより遅ければ読まない
+    const int samples = (int)clamp(p8.z, 2.0f, 32.0f);
+    float3 sum = 0.0f;
+    [loop]
+    for (int i = 0; i < samples; ++i)
+    {
+        const float t = i / (samples - 1.0f) - 0.5f;
+        sum += sampleInput(src, input.UV + velocity * t).rgb;
+    }
+    return float4(sum / samples, center.a);
+}
+
+// ==============================================================
+// v2.7 PE3 : DoF (被写界深度)
+//   CoC (ボケの半径。ピクセル。手前は負、奥は正) を深度から求め、半分の解像度で円形に集めてぼかし、元の絵と混ぜる
+//   PassData(0..3) : 今のビュー × 投影の逆行列
+//   PassData(4) : xyz = カメラの位置 / w = 方式 (0 = Gaussian、1 = Bokeh)
+//   PassData(5) : xyz = カメラの前の向き / w = ピントの距離 (自動の時は g_Inputs[1].x の 1x1 を読む)
+//   PassData(6) : Gaussian : x = ピントの合う幅 (前後) / y = 奥がぼけきるまでの距離 / z = 手前がぼけきるまでの距離 / w = 1 なら手前もぼかす
+//                 Bokeh    : x = 焦点距離 (mm) / y = 絞り (F 値) / z = 画面の高さのピクセル数 / w = 1 なら手前もぼかす
+//   PassData(7) : x = ボケの最大の半径 (画面のピクセル) / y = 1 なら自動のピント / z = 集める点の数
+// ==============================================================
+float dofDistance(float2 uv, float depth)
+{
+    if (depth >= 1.0f) return 1e6f;
+    const float3 world = worldFromDepth(uv, depth, passMatrix(0));
+    return max(dot(world - PassData(4).xyz, PassData(5).xyz), 0.0f);
+}
+
+float dofFocus()
+{
+    const float4 p5 = PassData(5);
+    if (PassData(7).y > 0.5f) return max(g_Textures[g_Inputs[1].x].Load(int3(0, 0, 0)).r, 0.01f);
+    return max(p5.w, 0.01f);
+}
+
+// ピクセル (画面の大きさ) の CoC。手前は負
+float dofCoc(float distance)
+{
+    const float4 p4 = PassData(4);
+    const float4 p6 = PassData(6);
+    const float  maxRadius = PassData(7).x;
+    const float  focus = dofFocus();
+    float coc;
+    if (p4.w < 0.5f)
+    {
+        const float far  = saturate((distance - (focus + p6.x)) / max(p6.y, 1e-3f));
+        const float near = saturate(((focus - p6.x) - distance) / max(p6.z, 1e-3f));
+        coc = (far - near * p6.w) * maxRadius;
+    }
+    else
+    {
+        // 薄いレンズ : CoC (mm) = f^2 (d - s) / (N d (s - f))。センサーの高さ 24mm として画面のピクセルに
+        const float f = p6.x;
+        const float s = max(focus * 1000.0f, f + 1.0f);
+        const float d = max(distance * 1000.0f, 1.0f);
+        const float mm = f * f * (d - s) / (max(p6.y, 0.5f) * d * (s - f));
+        coc = clamp(mm / 24.0f * p6.z, -maxRadius, maxRadius);
+        if (coc < 0.0f) coc *= p6.w;
+    }
+    return coc;
+}
+
+//   自動のピント : 画面の中心 5 点の距離の近い物へ、少しずつ寄せる (1x1 の R32F。前の値 g_Inputs[0].y)
+//   g_Inputs[0].x = 深度 / .y = 前のピント / g_Params[0].x = 寄せる割合 (0〜1)
+float4 PSDofFocus(FullscreenOutput input) : SV_TARGET
+{
+    const uint depth = g_Inputs[0].x;
+    float nearest = 1e6f;
+    const float2 points[5] = { float2(0.5f, 0.5f), float2(0.47f, 0.5f), float2(0.53f, 0.5f), float2(0.5f, 0.46f), float2(0.5f, 0.54f) };
+    [unroll]
+    for (int i = 0; i < 5; ++i) nearest = min(nearest, dofDistance(points[i], loadDepth(depth, points[i])));
+    nearest = min(nearest, 1000.0f);
+    const float previous = g_Textures[g_Inputs[0].y].Load(int3(0, 0, 0)).r;
+    const float focus = previous <= 0.0f ? nearest : lerp(previous, nearest, saturate(g_Params[0].x));
+    return float4(focus, 0.0f, 0.0f, 1.0f);
+}
+
+//   半分の解像度へ : 色と CoC (半分の解像度のピクセル)。CoC は 4 つの深度の絶対値の一番大きい物 (ボケの縁を切らない)
+//   g_Inputs[0] : x = 今の絵 / y = 深度 / g_Inputs[1].x = 自動のピント
+float4 PSDofPrefilter(FullscreenOutput input) : SV_TARGET
+{
+    const uint src = g_Inputs[0].x;
+    const float2 t = g_InvScreenSize;
+    const float3 color = sampleInput(src, input.UV).rgb;
+    float coc = 0.0f;
+    [unroll]
+    for (int i = 0; i < 4; ++i)
+    {
+        const float2 uv = input.UV + float2((i & 1) ? 0.5f : -0.5f, (i & 2) ? 0.5f : -0.5f) * t;
+        const float c = dofCoc(dofDistance(uv, loadDepth(g_Inputs[0].y, uv)));
+        if (abs(c) > abs(coc)) coc = c;
+    }
+    return float4(color, coc * 0.5f);
+}
+
+//   円形に集める (半分の解像度)。黄金角で並べた点。奥のボケはピントの合った手前の物に重ならないように、手前のボケは外へにじむように
+//   g_Inputs[0].x = 半分の解像度の (色, CoC) / PassData(7) : x = 最大の半径 (画面のピクセル) / z = 点の数
+//   出力 : rgb = ぼかした色 / a = 手前のボケが覆う割合
+float4 PSDofGather(FullscreenOutput input) : SV_TARGET
+{
+    const uint   src = g_Inputs[0].x;
+    const float2 texel = texelSize(src);
+    const float4 center = sampleInput(src, input.UV);
+    const float  maxRadius = PassData(7).x * 0.5f;   // 半分の解像度のピクセル
+    const int    count = (int)clamp(PassData(7).z, 8.0f, 64.0f);
+    float3 sum = center.rgb;
+    float  weight = 1.0f;
+    float  near = saturate(-center.a);
+    [loop]
+    for (int i = 1; i < count; ++i)
+    {
+        const float  r = sqrt((float)i / count) * maxRadius;
+        const float  angle = i * 2.39996323f;
+        const float2 offset = float2(cos(angle), sin(angle)) * r;
+        const float4 s = sampleInput(src, input.UV + offset * texel);
+        const float  reach = abs(s.a) - r + 1.0f;             // その点のボケがここまで届くか
+        float w = saturate(reach);
+        if (s.a > 0.0f) w *= saturate(abs(center.a) - r + 1.0f);   // 奥のボケは、ここ自体がぼけている時だけ (手前のピントの合った物に重ねない)
+        sum += s.rgb * w;
+        weight += w;
+        if (s.a < 0.0f) near = max(near, saturate(reach) * saturate(-s.a / 2.0f));
+    }
+    return float4(sum / weight, near);
+}
+
+//   元の絵と混ぜる (画面の解像度)。g_Inputs[0] : x = 今の絵 / y = 深度 / z = ぼかした物 / g_Inputs[1].x = 自動のピント
+float4 PSDofComposite(FullscreenOutput input) : SV_TARGET
+{
+    const float4 source  = g_Textures[g_Inputs[0].x].Load(int3(input.Position.xy, 0));
+    const float4 blurred = sampleInput(g_Inputs[0].z, input.UV);
+    const float  coc = dofCoc(dofDistance(input.UV, loadDepth(g_Inputs[0].y, input.UV)));
+    const float  t = max(saturate(abs(coc) - 0.5f), blurred.a);
+    return float4(lerp(source.rgb, blurred.rgb, t), source.a);
+}
+
+// ==============================================================
+// v2.7 PE3 : Edge Outline (深度と法線の差で、画面全体に線を引く。トゥーンの線)
+//   g_Inputs[0] : x = 今の絵 (画面の色) / y = 深度 / z = 法線 (Deferred の G-Buffer。無ければ深度だけ)
+//   PassData(0..3) : 今のビュー × 投影の逆行列
+//   PassData(4) : xyz = カメラの位置 / w = 線の太さ (ピクセル)
+//   PassData(5) : xyz = カメラの前の向き / w = 深度のしきい値 (距離に対する割合)
+//   PassData(6) : xyz = 線の色 / w = 強さ
+//   PassData(7) : x = 法線のしきい値 (0〜2) / y = 1 なら法線を使う / z = 薄くし始める距離 / w = 消える距離
+// ==============================================================
+float edgeDistance(float2 uv)
+{
+    const float depth = loadDepth(g_Inputs[0].y, uv);
+    if (depth >= 1.0f) return 1e5f;
+    const float3 world = worldFromDepth(uv, depth, passMatrix(0));
+    return max(dot(world - PassData(4).xyz, PassData(5).xyz), 1e-3f);
+}
+
+float4 PSEdgeOutline(FullscreenOutput input) : SV_TARGET
+{
+    const float4 p4 = PassData(4);
+    const float4 p5 = PassData(5);
+    const float4 p6 = PassData(6);
+    const float4 p7 = PassData(7);
+    const float4 source = g_Textures[g_Inputs[0].x].Load(int3(input.Position.xy, 0));
+    const float2 step = g_InvScreenSize * max(p4.w, 0.5f);
+    const float  c = edgeDistance(input.UV);
+    const float  l = edgeDistance(input.UV - float2(step.x, 0));
+    const float  r = edgeDistance(input.UV + float2(step.x, 0));
+    const float  u = edgeDistance(input.UV - float2(0, step.y));
+    const float  d = edgeDistance(input.UV + float2(0, step.y));
+    // 2 次の差 (平らな面の傾きでは 0 になる) を距離で割る。手前の物の外側の縁だけを拾うように、手前 (近い方) の距離で割る
+    const float laplace = abs(l + r - 2.0f * c) + abs(u + d - 2.0f * c);
+    float edge = saturate((laplace / min(c, min(min(l, r), min(u, d))) - p5.w) * 8.0f);
+    if (p7.y > 0.5f)
+    {
+        const uint n = g_Inputs[0].z;
+        const float3 nc = g_Textures[n].SampleLevel(g_PointClamp, input.UV, 0).xyz;
+        const float3 nl = g_Textures[n].SampleLevel(g_PointClamp, input.UV - float2(step.x, 0), 0).xyz;
+        const float3 nr = g_Textures[n].SampleLevel(g_PointClamp, input.UV + float2(step.x, 0), 0).xyz;
+        const float3 nu = g_Textures[n].SampleLevel(g_PointClamp, input.UV - float2(0, step.y), 0).xyz;
+        const float3 nd = g_Textures[n].SampleLevel(g_PointClamp, input.UV + float2(0, step.y), 0).xyz;
+        const float difference = length(nl - nc) + length(nr - nc) + length(nu - nc) + length(nd - nc);
+        edge = max(edge, saturate((difference - p7.x) * 4.0f));
+    }
+    // 遠い所は薄く (細かい物が線だらけにならないように)
+    edge *= 1.0f - saturate((c - p7.z) / max(p7.w - p7.z, 1e-3f));
+    const float3 color = lerp(source.rgb, p6.rgb, saturate(edge * p6.w));
+    return float4(color, dot(color, float3(0.299f, 0.587f, 0.114f)));   // アルファに明るさ (FXAA が読む)
+}
+
+// ==============================================================
+// v2.7 PE3 : Object Outline (Outline の付いた物の形の周りを塗る)
+//   1. 印 (ScenePass::Mask。R8 = 番号 / 255)
+//   2. PSOutlineDilateH : 横に半径 R の中で一番近い印の物までの横の距離と番号 (RG16F)
+//   3. PSOutlineDilateV : 縦に見て、(横の距離, 縦の距離) から一番近い物 (ユークリッド距離) と番号
+//   4. PSOutlineComposite : 印の外で、距離が番号の太さより近い所を色で塗る (縁は 1 ピクセルでなめらかに)
+//   g_Params[0].x = 探す半径 R (ピクセル。最大 24)
+// ==============================================================
+float outlineSlot(uint mask, int2 pixel)
+{
+    return round(g_Textures[mask].Load(int3(pixel, 0)).r * 255.0f);
+}
+
+float4 PSOutlineDilateH(FullscreenOutput input) : SV_TARGET
+{
+    const uint mask = g_Inputs[0].x;
+    const int2 pixel = int2(input.Position.xy);
+    const int  radius = (int)clamp(g_Params[0].x, 1.0f, 24.0f);
+    float best = 1e4f, slot = 0.0f;
+    [loop]
+    for (int dx = -radius; dx <= radius; ++dx)
+    {
+        const float s = outlineSlot(mask, int2(clamp(pixel.x + dx, 0, (int)g_ScreenSize.x - 1), pixel.y));
+        if (s > 0.0f && abs(dx) < best) { best = abs(dx); slot = s; }
+    }
+    return float4(best, slot, 0.0f, 0.0f);
+}
+
+float4 PSOutlineDilateV(FullscreenOutput input) : SV_TARGET
+{
+    const uint horizontal = g_Inputs[0].x;
+    const int2 pixel = int2(input.Position.xy);
+    const int  radius = (int)clamp(g_Params[0].x, 1.0f, 24.0f);
+    float best = 1e8f, slot = 0.0f;
+    [loop]
+    for (int dy = -radius; dy <= radius; ++dy)
+    {
+        const float2 h = g_Textures[horizontal].Load(int3(pixel.x, clamp(pixel.y + dy, 0, (int)g_ScreenSize.y - 1), 0)).rg;
+        if (h.y <= 0.0f) continue;
+        const float d2 = h.x * h.x + dy * dy;
+        if (d2 < best) { best = d2; slot = h.y; }
+    }
+    return float4(sqrt(best), slot, 0.0f, 0.0f);
+}
+
+//   g_Inputs[0] : x = 今の絵 / y = 縦の結果 / z = 印 / g_Params[0].y = 強さ
+//   PassData(番号) : xyz = 色 (線形) / w = 太さ (ピクセルの整数) + 不透明度 × 0.999 (小数の部分。0 なら不透明)
+float4 PSOutlineComposite(FullscreenOutput input) : SV_TARGET
+{
+    const float4 source = g_Textures[g_Inputs[0].x].Load(int3(input.Position.xy, 0));
+    if (g_Params[0].z > 0.5f)   // 確認用 : 印 (赤) と、近い物までの距離 (緑)
+    {
+        const float2 n = g_Textures[g_Inputs[0].y].Load(int3(input.Position.xy, 0)).rg;
+        return float4(outlineSlot(g_Inputs[0].z, int2(input.Position.xy)) > 0.0f ? 1.0f : 0.0f, n.y > 0.0f ? saturate(1.0f - n.x / 16.0f) : 0.0f, 0.0f, 1.0f);
+    }
+    if (outlineSlot(g_Inputs[0].z, int2(input.Position.xy)) > 0.0f) return source;   // 物の中は塗らない
+    const float2 nearest = g_Textures[g_Inputs[0].y].Load(int3(input.Position.xy, 0)).rg;
+    if (nearest.y <= 0.0f) return source;
+    const float4 entry = PassData((uint)nearest.y);
+    const float  width = floor(entry.w);
+    const float  opacity = frac(entry.w) > 0.0f ? frac(entry.w) / 0.999f : 1.0f;
+    const float  a = saturate(width + 0.5f - nearest.x) * opacity * g_Params[0].y;
+    const float3 color = lerp(source.rgb, entry.rgb, a);
+    return float4(color, dot(color, float3(0.299f, 0.587f, 0.114f)));
+}

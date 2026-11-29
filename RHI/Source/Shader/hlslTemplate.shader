@@ -660,6 +660,23 @@ float4 PSOverdraw(VSOutput input) : SV_TARGET
     return float4(1.0f, 0.0f, 0.0f, 0.0f);
 }
 
+// ==============================================================
+// v2.7 : アウトラインの印 (ScenePass::Mask)。Flags の bit 8〜15 = アウトラインの番号 (0 = 無し) を R8 に書く
+//   深度は描画先に付けず、シーンの深度 (g_Inputs[0].x) と比べて隠れた所を捨てる (bit 16 = 隠れていても出す)
+//   ポストエフェクトの Object Outline が、印の周りを太さの分だけ塗る
+// ==============================================================
+float4 PSOutlineMask(VSOutput input) : SV_TARGET
+{
+    const uint slot = (input.ObjectFlags >> 8) & 0xFFu;
+    if (slot == 0) discard;
+    if ((input.ObjectFlags & 0x10000u) == 0)
+    {
+        const float sceneDepth = g_Textures[g_Inputs[0].x].Load(int3(input.Position.xy, 0)).r;
+        if (input.Position.z > sceneDepth + 1e-5f) discard;
+    }
+    return float4(slot / 255.0f, 0.0f, 0.0f, 1.0f);
+}
+
 void PSShadowAlpha(VSOutput input)
 {
     const MaterialData material = g_Materials[input.MaterialIndex];

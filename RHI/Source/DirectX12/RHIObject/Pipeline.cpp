@@ -108,6 +108,7 @@ namespace RHI
             Shader::CompiledShader PsForwardAlphaSplit;   // PSForwardAlphaSplit : 半透明 (Forward + SSAO)。環境光を覆った分だけ減らす
             Shader::CompiledShader PsShadowAlpha;    // PSShadowAlpha : シャドーマップ (半透明をアルファテストで描く。不透明はピクセルシェーダー無し)
             Shader::CompiledShader PsOverdraw;       // v2.2 PSOverdraw : 重なりを数える (1 を加算。エディターの DrawMap)
+            Shader::CompiledShader PsOutlineMask;    // v2.7 PSOutlineMask : アウトラインの印 (ScenePass::Mask)
         };
 
         // 自分のシェーダー (SH2)。PS だけ持つ (VS はシーンの VSMain)。Version は中身を替えるたびに増やす (PSO の鍵に入れる)
@@ -510,6 +511,7 @@ namespace RHI
             if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSForwardAlphaSplit", Shader::Stage::Pixel, shaders.PsForwardAlphaSplit)) return RHI_FAILED_COMPILED_SHADER;
             if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSShadowAlpha", Shader::Stage::Pixel, shaders.PsShadowAlpha)) return RHI_FAILED_COMPILED_SHADER;
             if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOverdraw",    Shader::Stage::Pixel, shaders.PsOverdraw))    return RHI_FAILED_COMPILED_SHADER;   // v2.2
+            if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOutlineMask", Shader::Stage::Pixel, shaders.PsOutlineMask)) return RHI_FAILED_COMPILED_SHADER;   // v2.7
 
             // 既定の PSO (Forward / 不透明 / HDR + 深度)。コマンドリストのリセットに使い、PSO キャッシュも温める
             const DXGI_FORMAT hdr = HDR_FORMAT;
@@ -604,7 +606,8 @@ namespace RHI
                 _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSForwardSplit",      Shader::Stage::Pixel,  scene->PsForwardSplit) &&
                 _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSForwardAlphaSplit", Shader::Stage::Pixel,  scene->PsForwardAlphaSplit) &&
                 _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSShadowAlpha",       Shader::Stage::Pixel,  scene->PsShadowAlpha) &&
-                _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOverdraw",          Shader::Stage::Pixel,  scene->PsOverdraw);   // v2.2
+                _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOverdraw",          Shader::Stage::Pixel,  scene->PsOverdraw) &&   // v2.2
+                _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOutlineMask",       Shader::Stage::Pixel,  scene->PsOutlineMask);  // v2.7
             if (sceneOk) _sceneShaders = std::move(scene);
             else { Core::Logger::Log("[Pipeline] Scene shader has errors. Keep the previous one."); ok = false; }
 
@@ -708,6 +711,7 @@ namespace RHI
             const bool split   = scenePass == static_cast<uint32_t>(RHI::ScenePass::ForwardSplitAmbient);
             const bool shadow  = scenePass == static_cast<uint32_t>(RHI::ScenePass::Shadow);
             const bool overdraw = scenePass == static_cast<uint32_t>(RHI::ScenePass::Overdraw);   // v2.2
+            const bool mask     = scenePass == static_cast<uint32_t>(RHI::ScenePass::Mask);       // v2.7
             // 裏面カリング : 片面の不透明な物だけ (ピクセルシェーダーの実行が減る。見本のシーンで GPU 時間 -16%)
             //   面の向き : ローダーの頂点の並びは、カメラから見て時計回りが表 (OBJ / PMX とも。確認済み)
             //   両面の物 / 半透明 (描く順番を崩せないので両面のまま) はカリングしない
@@ -768,6 +772,15 @@ namespace RHI
                 desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
             }
 
+            if (mask)
+            {
+                // v2.7 : アウトラインの印。ブレンドしない (半透明も印を上書き)。深度はシェーダーが比べる (描画先に深度を付けない)
+                desc.PS = shaders.PsOutlineMask.View();
+                desc.BlendState.RenderTarget[0].BlendEnable = FALSE;
+                desc.DepthStencilState.DepthEnable    = FALSE;
+                desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+            }
+
             desc.NumRenderTargets = rtvCount;
             for (uint32_t i = 0; i < rtvCount; ++i) desc.RTVFormats[i] = rtvFormats[i];
             desc.DSVFormat = dsvFormat;
@@ -775,7 +788,7 @@ namespace RHI
             // MSAA : 描画先 (色と深度) と同じサンプル数。ピクセルシェーダーは 1 ピクセル 1 回のまま (縁のサンプルだけ増える)
             desc.SampleDesc.Count = (std::max)(1u, sampleCount);
 
-            return createPso(key, shadow ? L"SceneShadow" : gbuffer ? L"SceneGBuffer" : overdraw ? L"SceneOverdraw" : L"SceneForward", desc);
+            return createPso(key, shadow ? L"SceneShadow" : gbuffer ? L"SceneGBuffer" : overdraw ? L"SceneOverdraw" : mask ? L"SceneOutlineMask" : L"SceneForward", desc);
         }
 
         // ==============================================================

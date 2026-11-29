@@ -1,0 +1,12 @@
+{
+  "format": "GameEngineMaterial",
+  "version": 1,
+  "color": [1, 1, 1, 1],
+  "texture": null,
+  "metallic": 0,
+  "roughness": 0.6,
+  "transparent": false,
+  "doubleSided": false,
+  "shader": { "path": "Assets/Samples/PostEffects/Glow.hlsl" },
+  "values": { "Emission": [0.8, 3.5, 6, 1] }
+}

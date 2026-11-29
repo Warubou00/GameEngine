@@ -1,0 +1,37 @@
+{
+  "format": "GameEnginePostProcessProfile",
+  "version": 1,
+  "effects": [
+    {
+      "type": "Bloom",
+      "enabled": true,
+      "overrides": {
+        "Intensity": 0.7,
+        "Threshold": 1.6
+      }
+    },
+    {
+      "type": "Lens Flare",
+      "enabled": true,
+      "overrides": {
+        "Intensity": 0.35,
+        "Threshold": 2
+      }
+    },
+    {
+      "type": "God Ray",
+      "enabled": true,
+      "overrides": {
+        "Intensity": 0.6,
+        "Threshold": 0.8
+      }
+    },
+    {
+      "type": "Vignette",
+      "enabled": true,
+      "overrides": {
+        "Intensity": 0.25
+      }
+    }
+  ]
+}

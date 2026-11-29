@@ -414,6 +414,7 @@ internal sealed partial class EditorApp
             ImGui.Separator();
             if (ImGui.MenuItem("Create FBX Samples")) _project.CreateFbxSamples();   // AN1
             if (ImGui.MenuItem("Create Sprite Samples")) Console.WriteLine($"[Assets] Sprite samples : {SpriteSamples.Write(_database).Count} files ({SpriteSamples.Folder}, {SpriteSamples.ScenePath})");   // v2.4
+            if (ImGui.MenuItem("Create Post Effect Samples")) Console.WriteLine($"[Assets] Post effect samples : {PostEffectSamples.Write(_database, _engine.Assets).Count} files ({PostEffectSamples.Folder}, {PostEffectSamples.ScenePath})");   // v2.7
             ImGui.EndMenu();
         }
         drawExtensionMenus();
@@ -678,7 +679,7 @@ internal sealed partial class EditorApp
             text = "camera: Post Processing off";
             tip = "The camera's Post Processing is unchecked (Inspector > Camera > Post Processing).";
         }
-        else if (stack.ProfileCount == 0)
+        else if (stack.ProfileCount == 0 && stack.ActiveEffectCount == 0)   // v2.7 : Object Outline はプロファイルが無くても効く
         {
             text = "no profile";
             tip = "No post process profile reaches this camera, so there is nothing to show.\n" +

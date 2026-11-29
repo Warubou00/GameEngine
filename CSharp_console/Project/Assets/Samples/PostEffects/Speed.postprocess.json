@@ -1,0 +1,21 @@
+{
+  "format": "GameEnginePostProcessProfile",
+  "version": 1,
+  "effects": [
+    {
+      "type": "Radial Blur",
+      "enabled": true,
+      "overrides": {
+        "InnerRadius": 0.2,
+        "Strength": 0.12
+      }
+    },
+    {
+      "type": "Directional Blur",
+      "enabled": true,
+      "overrides": {
+        "Length": 0.01
+      }
+    }
+  ]
+}

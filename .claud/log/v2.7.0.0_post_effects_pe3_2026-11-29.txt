@@ -1,0 +1,61 @@
+v2.7.0.0 ポストエフェクト PE3 (DoF / Motion Blur / アウトライン) と見本 (2026-11-29)
+==========================================================
+ブランチ : feature/v27-post-effects-pe3 (develop 3692c92 から)
+設計 : .claud/log/v2.5.0.0_post_effects_design_2026-11-29.txt (PE3。Motion Blur はカメラの動きから / アウトラインは縁と物の両方)
+頼まれた事 : 「これ以降、SampleProject に確認できるプロファイルを作成」→ 見本 (Assets > Create Post Effect Samples) を作り、
+            リポジトリの Project と Package の SampleProject に入れた (PE1 / PE2 のエフェクトも確かめられる)
+
+■ やったこと
+  1. C++
+     - ScenePass::Mask (5) : アウトラインの印。物の Flags の bit 8〜15 = 番号 (OBJECT_FLAG_OUTLINE_SHIFT)、bit 16 = 隠れていても出す
+       (OBJECT_FLAG_OUTLINE_THROUGH)。PSO は深度なし・ブレンドなし、ピクセルシェーダー PSOutlineMask (hlslTemplate.shader) が
+       シーンの深度 (g_Inputs[0].x。drawScene が SRV にしてルート定数で渡す) と比べて隠れた所を捨てる
+     - 2 段階のオクルージョンの後の Culled は「後段で足した物」だけなので、印のパスの前に視錐台だけ (0 段) で数え直す
+       (0 段は次のフレームの可視の記録を書かない。SceneState.CulledPartial)
+       ※最初の実装はそのまま描いていて、止まったカメラでは印がほとんど空だった (確認用の表示で見つけた)
+     - フレームの定数 (FrameConstants) は変えていない (前のフレームの行列は C# が作る)
+  2. C# の仕組み
+     - カメラの行列 : CameraSystem が C++ と同じ左手系 (CreateLookToLeftHanded / CreatePerspectiveFieldOfViewLeftHanded) で毎フレーム作り、
+       GraphicsSettings が今 / 前のフレームを覚える (TryGetCameraMatrices / GetCameraPosition / ResetCameraHistory / CameraCutDistance 50m)
+     - PostEffectAttribute.Implicit : プロファイルに無くても既定の値で使う (Object Outline)。スタックはプロファイルが無くても動く
+     - Outline コンポーネント (Color / Width / ThroughWalls) と OutlineSlots (組ごとの番号。63 まで)。RenderSyncSystem が物の印に入れる
+       (AppliedObjectFlags は以前と同じ「影の印 | レイヤー << 8」に、アウトラインを bit 16〜 で足した)
+     - Post FX の横の表示 : Object Outline だけが効いている時は (no profile) でなく (1 effect)
+  3. エフェクト (CameraEffects.cs / postEffects.shader)
+     - Depth Of Field : Gaussian (ピントの幅 / ぼけきるまでの距離) と Bokeh (焦点距離 / F 値 / センサー 24mm)。自動のピントは
+       画面の中心 5 点の近い距離へ少しずつ寄せる (1x1 R32F を 2 枚交互)。半分の解像度で CoC を作り、黄金角の点で集める
+       (奥のボケはピントの合った手前に重ねず、手前のボケは外へ)。元の絵と CoC / 手前の覆いで混ぜる
+     - Motion Blur : 深度 → 今の逆行列で位置 → 前のフレームの行列で前の画面の位置 → 速度の向きに N 回。エディターのカメラでは
+       Graphics.MotionBlurInSceneView が true の時だけ
+     - Edge Outline : 距離の 2 次の差 (手前の距離で割る) + Deferred なら法線の差。遠くで薄く。アルファに明るさ (FXAA)
+     - Object Outline : 印 → 横 → 縦で近い物までの距離と番号 (RG16F) → 太さの分だけ色で塗る (縁は 1px でなめらか)。
+       ObjectOutlineSettings.DebugShowMask で印と距離を画面に出せる (確認用)
+  4. 見本 (PostEffectSamples.cs、Assets > Create Post Effect Samples)
+     - Assets/Samples/PostEffects : プロファイル 7 つ (Camera Default / Blur Zone / Underwater / Cinematic / Toon / Retro / Speed)、
+       光る球のシェーダー Glow.hlsl とマテリアル、色のマテリアル、シェーダーだけのエフェクト Underwater Wave.posteffect.hlsl
+     - Assets/Scenes/posteffects.scene.json : カメラ (Camera Default : Bloom / Lens Flare / God Ray / Vignette、FreeCamera)、
+       奥行きの違う柱、光る球、Outline の物 (オレンジ / 壁の向こうでも見える水色)、歩いて入る箱の Volume (左 Blur Zone / 右 Underwater)、
+       無効な Global の Volume 4 つ (Hierarchy で有効にすると Cinematic / Toon / Retro / Speed)
+  5. テスト : postfx に PE3 (39)、postfx-samples (10)、postfx-samples-view:<Default / Blur / Underwater / Cinematic / Toon / Retro / Speed / Mask>、
+     postfx-bench に DoF / Motion Blur / Edge Outline / Object Outline
+  6. 版 2.7.0.0、Docs/Reference、リリースノート
+
+■ 確認
+  ビルド : RHI / Renderer (Release / Debug)、Runtime / Editor / GameEngine_console 成功
+  --editor-test-section postfx : 39 / 0 / postfx-samples : 10 / 0
+  全体の --editor-test : 876 / 0 (postfx-samples も全体の確認に入れた)
+  Package : make_package.py 成功 (Editor/TsumugiEngine_v2.7.0.0。v2.1〜v2.6 は残る)。Package/Project/SampleProject に見本 (Assets/Samples/PostEffects と
+    Assets/Scenes/posteffects.scene.json) を写した。Package のエディター (SampleProject) で postfx 39 / 0、postfx-samples 10 / 0
+  計測 (Release、RTX 2070、シーンビュー 968x598、シーン全体の GPU の中央値の差、2 回) :
+    DoF Gaussian 32 点 +0.102 / +0.099、DoF Bokeh 自動のピント +0.112 / +0.108、Motion Blur 12 回 +0.050 / +0.049、
+    Edge Outline +0.069 / +0.066、Object Outline (物 1 つ) +0.132 / +0.129 ms
+    (Object Outline は印のために物を全部もう一度描く (数え直し + 描画) のが大きい。印の物だけを描く道は次の段階の候補)
+  撮影 : .claud/log/images/v2.7.0.0_samples_*.png (Default / Blur / Underwater / Cinematic / Toon / Retro / Speed / Mask)
+
+■ 途中で直した物
+  - 印が空 : 2 段階のオクルージョンの後の Culled をそのまま使っていた → 印のパスの前に 0 段で数え直す
+  - 見本のシーンが明るすぎて Bloom / Lens Flare が全体ににじんだ → 地面を灰色、太陽 1.2、Bloom のしきい値 1.6 / Lens Flare 2.0
+  - AppliedObjectFlags のレイヤーの位置を変えかけた (既存のテストが失敗する) → 以前の並びのまま、アウトラインを bit 16〜 に足した
+
+■ 次の段階
+  PE4 (v2.8.0.0) SSR / C# のプロジェクトのエフェクトの見本

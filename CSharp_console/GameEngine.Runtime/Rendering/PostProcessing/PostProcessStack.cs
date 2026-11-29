@@ -106,7 +106,7 @@ public sealed class PostProcessStack : IDisposable
         }
         foreach (var slot in _slots) { slot.Used = false; slot.Active = false; }
         _uber = default;
-        _enabled = enabled && layers != null && layers.Count > 0;
+        _enabled = enabled;   // v2.7 : プロファイルが無くても Implicit のエフェクト (Object Outline) は描く (以前はプロファイルが 1 つも無ければ何もしなかった)
         // v2.6 : エディターの「Post FX」の横に理由を出すため (掛けるかどうかに関係なく数える)
         ProfileCount = layers?.Count ?? 0;
         CameraPostProcessing = layers?.Enabled ?? true;
@@ -114,9 +114,18 @@ public sealed class PostProcessStack : IDisposable
 
         if (_enabled)
         {
-            for (int l = 0; l < layers!.Count; l++)
+            // v2.7 : プロファイルに無くても使うエフェクト (既定の値から始まり、プロファイルにあれば上書きされる)
+            foreach (var definition in PostEffectRegistry.Implicit)
             {
-                var (profile, weight) = layers[l];
+                var slot = getSlot(definition);
+                if (slot == null || slot.Broken || slot.Used) continue;
+                slot.Used = true;
+                Array.Copy(definition.Layout.Defaults, slot.Values, slot.Values.Length);
+                Array.Copy(definition.Layout.DefaultStrings, slot.Strings, slot.Strings.Length);
+            }
+            for (int l = 0; l < (layers?.Count ?? 0); l++)
+            {
+                var (profile, weight) = layers![l];
                 if (weight <= 0.0f) continue;
                 foreach (var entry in profile.Effects)
                 {

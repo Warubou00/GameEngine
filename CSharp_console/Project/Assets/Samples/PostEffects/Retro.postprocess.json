@@ -1,0 +1,20 @@
+{
+  "format": "GameEnginePostProcessProfile",
+  "version": 1,
+  "effects": [
+    {
+      "type": "Mosaic",
+      "enabled": true,
+      "overrides": {
+        "CellSize": 6
+      }
+    },
+    {
+      "type": "Chromatic Aberration",
+      "enabled": true,
+      "overrides": {
+        "Intensity": 1
+      }
+    }
+  ]
+}

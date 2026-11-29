@@ -47,6 +47,8 @@ internal sealed unsafe class RenderSyncSystem : ISystem
     private void syncObjectSettings(World world, ReadOnlySpan<Entity> entities, Span<MeshRenderer> components)
     {
         var infos = world.GetPool<EntityInfo>();
+        var outlines = world.GetPool<Outline>();   // v2.7
+        OutlineSlots.BeginCount();
         for (int i = 0; i < components.Length; i++)
         {
             ref var renderer = ref components[i];
@@ -79,11 +81,22 @@ internal sealed unsafe class RenderSyncSystem : ISystem
             // 影の印とレイヤー (既定 : 影を落とす / 受ける / レイヤー 0)
             var layer = infos.Has(entities[i].Id) ? Math.Clamp(infos.Get(entities[i].Id).Layer, 0, 31) : 0;
             var flags = (renderer.CastShadows ? 0u : 1u) | (renderer.ReceiveShadows ? 0u : 2u);
-            var wanted = (flags | ((uint)layer << 8)) + 1;
+            // v2.7 : アウトライン (bit 8〜15 = 番号、bit 16 = 隠れていても出す。C++ の OBJECT_FLAG_OUTLINE_*)
+            //   覚えておく値 (AppliedObjectFlags) は以前と同じ「影の印 | レイヤー << 8」に、アウトラインを bit 16〜 で足す
+            var outlineBits = 0u;
+            if (outlines.Has(entities[i].Id) && world.IsActive(entities[i]))
+            {
+                ref var outline = ref outlines.Get(entities[i].Id);
+                outlineBits = (uint)OutlineSlots.SlotOf(outline) | (outline.ThroughWalls ? 0x100u : 0u);
+                OutlineSlots.Count();
+            }
+            flags |= (outlineBits & 0xFFu) << 8 | (outlineBits >> 8) << 16;
+            var wanted = (((flags & 3u) | ((uint)layer << 8)) | (outlineBits << 16)) + 1;
             if (wanted == renderer.AppliedFlagsPlusOne || (renderer.AppliedFlagsPlusOne == 0 && wanted == 1)) continue;
             NativeMethods.Renderer_SetRenderObjectFlags(renderer.Handle, flags, 1u << layer);
             renderer.AppliedFlagsPlusOne = wanted;
         }
+        OutlineSlots.EndCount();
     }
 
     public void Update(World world)

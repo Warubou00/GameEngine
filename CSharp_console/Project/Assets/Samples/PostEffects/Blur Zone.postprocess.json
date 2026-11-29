@@ -1,0 +1,13 @@
+{
+  "format": "GameEnginePostProcessProfile",
+  "version": 1,
+  "effects": [
+    {
+      "type": "Gaussian Blur",
+      "enabled": true,
+      "overrides": {
+        "Radius": 10
+      }
+    }
+  ]
+}

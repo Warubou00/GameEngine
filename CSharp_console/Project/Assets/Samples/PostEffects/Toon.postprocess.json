@@ -1,0 +1,14 @@
+{
+  "format": "GameEnginePostProcessProfile",
+  "version": 1,
+  "effects": [
+    {
+      "type": "Edge Outline",
+      "enabled": true,
+      "overrides": {
+        "Intensity": 1,
+        "Thickness": 1.5
+      }
+    }
+  ]
+}
