@@ -490,6 +490,7 @@ namespace RHI
             std::unordered_map<MeshKey, uint32_t, MeshKeyHash>   _openBatch;        // メッシュ → 書き込み中の _batches の番号
             std::vector<InstanceBatch>                           _batches;
             std::vector<uint32_t>                                _itemBatch;        // DrawItem ごとの _batches の番号
+            std::vector<uint8_t>                                 _maskDraws;        // v2.8 : 描画の引数ごとに、アウトラインの物を含むか
             Pipeline*                                            _currentPipeline = nullptr;   // RenderStart で受け取ったもの (所有しない)
 
             // ---------- レンダーターゲット (C# の RenderTexture) ----------
@@ -602,7 +603,6 @@ namespace RHI
                 bool                      Occlusion     = false;   // オクルージョンカリングできるか
                 bool                      Culled        = false;   // このフレームでカリングを済ませたか (半透明はその結果を使う)
                 bool                      OcclusionDone = false;   // 2 段階のオクルージョンを行ったか
-                bool                      CulledPartial = false;   // v2.7 : 今の Culled が後段 (前段で描かなかった物だけ) の結果か
             };
             SceneState                                           _scene;
 
@@ -611,6 +611,7 @@ namespace RHI
             void ensureShadowReadable();   // シャドーマップをピクセルシェーダーが読める状態へ (カメラの描画 / 全画面の前)
             void drawFullscreen(Buffer* buffer, const RHI::RenderCommand& command);
             void uploadPassData();   // v2.5 : SetPassData の値をこのフレームの UPLOAD へ (ExecuteRenderCommands の頭)
+            template <class SetPso> void drawOutlineMask(DrawFrame& frame, Buffer* buffer, SetPso&& setPso);   // v2.8 : アウトラインの物を含む描画だけ
             bool createRenderTargetResource(RenderTarget& target, uint32_t index);
             bool ensureDepthSrv(Buffer* buffer);
             void transitionDepth(D3D12_RESOURCE_STATES after);

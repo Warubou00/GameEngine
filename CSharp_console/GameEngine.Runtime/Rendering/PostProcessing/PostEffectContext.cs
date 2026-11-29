@@ -26,6 +26,8 @@ public sealed class PostEffectContext
     public bool IsHdr { get; private set; }
     /// <summary>ワールドの法線 (Deferred の G-Buffer)。Forward は null (深度から作る)</summary>
     public RenderTexture? Normal { get; private set; }
+    /// <summary>v2.8 : 金属 (x) / 粗さ (y) (Deferred の G-Buffer)。Forward は null</summary>
+    public RenderTexture? Material => _stack.MaterialTexture;
     public GraphicsSettings Graphics { get; private set; } = null!;
     /// <summary>今描いているカメラの番号 (0 = メイン)</summary>
     public int Camera => Graphics.CurrentCamera;

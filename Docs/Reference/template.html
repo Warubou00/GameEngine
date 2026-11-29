@@ -829,14 +829,20 @@ public sealed class PlayerSystem : Behaviour&lt;Player&gt;
       Edge Outline (深度の 2 次の差 + Deferred なら法線の差で線。遠くで薄く) /
       Object Outline (<code>Outline</code> コンポーネント (Color / Width / ThroughWalls) の物だけ。プロファイルが無くても効く <code>[PostEffect(Implicit = true)]</code>。
       C++ の <code>ScenePass.Mask</code> が番号を R8 に描き (隠れた所はシェーダーが深度で捨てる)、横 → 縦に近い物までの距離を求めて太さの分だけ塗る。組は 63 まで)</li>
-  <li>この後の段階 : PE4 SSR</li>
+  <li>v2.8 : Screen Space Reflection (AfterOpaque。深度から反射の向きへ光線を進め、画面の中で当たった所の色を読む。Deferred は G-Buffer の法線と金属・粗さ、
+      Forward は深度から作った法線と ForwardRoughness (近似)。縮小バッファで求めて少しぼかし、乗算済みアルファで HDR に重ねる。画面の外 / 物の裏は映らない)</li>
+  <li>v2.8 : AfterOpaque のエフェクトは HDR の上に直接描く (<code>PostProcessStack.RunInPlace</code>。エフェクトごとに HDR の写しを Source、HDR そのものを Destination。
+      MSAA の HDR と深度をそのまま半透明に使える)。Deferred は <code>PostEffectContext.Material</code> (金属 x / 粗さ y) も読める</li>
+  <li>v2.8 : Object Outline の印は、アウトラインの物を含む描画だけを 1 つずつ描く (v2.7 は全部を描いてシェーダーが捨てていた)</li>
 </ul>
 <h3>見本 (v2.7)</h3>
 <ul>
   <li>Assets > Create Post Effect Samples : <code>Assets/Samples/PostEffects</code> (プロファイル 7 つ / 光る球のシェーダーとマテリアル / シェーダーだけのエフェクト) と
       <code>Assets/Scenes/posteffects.scene.json</code></li>
   <li>カメラ = Camera Default (Bloom / Lens Flare / God Ray / Vignette)。左右の箱の Volume (Blur Zone / Underwater) に歩いて入ると混ざる。
-      「Volume: ... Enable me」を Hierarchy で有効にすると Cinematic / Toon / Retro / Speed が画面全体に効く</li>
+      「Volume: ... Enable me」を Hierarchy で有効にすると Cinematic / Toon / Retro / Speed / Reflections (SSR) / Night Vision が画面全体に効く</li>
+  <li>v2.8 : C# で作るエフェクトの見本 <code>Scripts/NightVisionEffect.cs</code> (2 つのパス。シェーダーは <code>NightVision.posteffect.hlsl</code> で、@posteffect を書かずに
+      <code>PostEffectShader.Load(path, entry)</code> で読む)。Create Post Effect Samples がプロジェクトの Scripts に書く</li>
 </ul>
 <h3>C# で作る (Scripts。複数のパス)</h3>
 <pre><code>public sealed class MySettings : PostEffectSettings

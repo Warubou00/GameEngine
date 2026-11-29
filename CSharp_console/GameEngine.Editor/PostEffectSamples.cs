@@ -28,6 +28,56 @@ internal static class PostEffectSamples
     public static string RetroProfile     => $"{Folder}/Retro{PostProcessProfile.Extension}";
     public static string SpeedProfile     => $"{Folder}/Speed{PostProcessProfile.Extension}";
     public static string WaveShader       => $"{Folder}/Underwater Wave{ShaderPostEffect.Extension}";
+    public static string ReflectionProfile  => $"{Folder}/Reflections{PostProcessProfile.Extension}";    // v2.8
+    public static string NightVisionProfile => $"{Folder}/Night Vision{PostProcessProfile.Extension}";   // v2.8
+    public static string NightVisionShader  => $"{Folder}/NightVision{ShaderPostEffect.Extension}";     // v2.8 : C# のエフェクトが読む (@posteffect なし)
+    public const string NightVisionScript = "Scripts/NightVisionEffect.cs";                              // v2.8 : プロジェクトのフォルダから
+
+    // v2.8 : C# で作るエフェクトの見本 (プロジェクトの Scripts に書く。ゲームのコードと一緒にビルドされる)
+    public const string NightVisionScriptText = """
+        using System.Numerics;
+        using GameEngine;
+        using GameEngine.Rendering;
+
+        namespace GameEngine_console;
+
+        // ==========================================================================
+        // C# で作るポストエフェクトの見本 (v2.8。Assets > Create Post Effect Samples が書く)
+        //   2 つのパス : 1/2 の解像度で明るさを持ち上げる → 元の大きさで緑の視界 (ノイズ / 走査線 / 丸い縁) に混ぜる
+        //   シェーダーは Assets/Samples/PostEffects/NightVision.posteffect.hlsl (@posteffect を書かず、入口を自分で決める)
+        //   プロファイルの Add Effect > Project に "Samples/Night Vision" として出る。値は Volume で混ざる
+        // ==========================================================================
+        public sealed class NightVisionSettings : PostEffectSettings
+        {
+            [Range(0.0f, 1.0f), Tooltip("0 = off")] public float Intensity = 0.0f;
+            [Range(1.0f, 8.0f), Tooltip("Brightness amplification")] public float Gain = 3.0f;
+            [Range(0.0f, 1.0f)] public float Noise = 0.25f;
+            [Range(0.0f, 1.0f)] public float Scanlines = 0.3f;
+            [Tooltip("Linear color of the vision")] public Vector3 Tint = new(0.3f, 1.0f, 0.35f);
+        }
+
+        [PostEffect("Samples/Night Vision", Point = PostEffectPoint.BeforeTonemap, Order = 950)]
+        public sealed class NightVisionEffect : PostEffect<NightVisionSettings>
+        {
+            private const string Shader = "Assets/Samples/PostEffects/NightVision.posteffect.hlsl";
+
+            protected override bool IsActive(NightVisionSettings s) => s.Intensity > 0.0f;
+
+            protected override void Render(PostEffectContext ctx, NightVisionSettings s)
+            {
+                // 毎回 Load してよい (読んだ物を覚えている。ファイルを保存すると作り直した物が返る)
+                var bright    = PostEffectShader.Load(Shader, "PSNightVisionBright");
+                var composite = PostEffectShader.Load(Shader, "PSNightVisionComposite");
+                var half = ctx.GetTemporary(0.5f);   // 描き終わると返る
+                using (ctx.BeginPass("Night Vision Bright"))
+                    ctx.DrawFullscreenConstants(bright, [ctx.Source], [new Vector4(s.Gain, 0, 0, 0)], [], half);
+                using (ctx.BeginPass("Night Vision Composite"))
+                    ctx.DrawFullscreenConstants(composite, [ctx.Source, RenderTexture.SceneDepth, PostEffectTextures.White, half],
+                        [new Vector4(s.Tint, s.Intensity), new Vector4(s.Noise, s.Scanlines, (float)Time.TotalTime, 0)], [], ctx.Destination);
+            }
+        }
+
+        """;
 
     /// <summary>見本を書く (ある物も書き直す)。戻り値 = 書いたファイルのアセットのパス</summary>
     public static List<string> Write(AssetDatabase database, AssetManager assets)
@@ -79,6 +129,30 @@ internal static class PostEffectSamples
                          "    float4 color = SampleSource(uv);\n" +
                          "    color.rgb *= Tint.rgb;\n" +
                          "    return color;\n}\n");
+        // v2.8 : C# のエフェクトが読むシェーダー (@posteffect を書かないので、プロファイルの Add Effect には出ない)
+        text(NightVisionShader, "// C# で作るエフェクト (Scripts/NightVisionEffect.cs) が読むシェーダー (v2.8 の見本)。@posteffect を書かない\n" +
+                                "// postEffectTemplate.shader が前に付く (SampleSource / LoadSource / Luminance / PassData など)\n" +
+                                "float4 PSNightVisionBright(FullscreenOutput input) : SV_TARGET\n{\n" +
+                                "    const float l = Luminance(SampleSource(input.UV).rgb) * PassData(0).x;\n" +
+                                "    return float4(l / (1.0 + l), 0.0, 0.0, 1.0);   // 明るさを持ち上げて 0〜1 に丸める\n}\n\n" +
+                                "float4 PSNightVisionComposite(FullscreenOutput input) : SV_TARGET\n{\n" +
+                                "    const float4 p0 = PassData(0);   // xyz = 色 / w = 強さ\n" +
+                                "    const float4 p1 = PassData(1);   // x = ノイズ / y = 走査線 / z = 時間\n" +
+                                "    const float4 source = LoadSource(int2(input.Position.xy));\n" +
+                                "    float l = g_Textures[g_Inputs[0].w].SampleLevel(g_LinearClamp, input.UV, 0).r;\n" +
+                                "    const float noise = frac(sin(dot(floor(input.Position.xy) + floor(p1.z * 30.0), float2(12.9898, 78.233))) * 43758.5453);\n" +
+                                "    l *= 1.0 + (noise - 0.5) * p1.x;\n" +
+                                "    l *= 1.0 - p1.y * (0.5 + 0.5 * sin(input.Position.y * 3.14159));   // 走査線\n" +
+                                "    const float2 d = input.UV - 0.5;\n" +
+                                "    l *= saturate(1.0 - dot(d, d) * 2.2);   // 丸い視界\n" +
+                                "    return float4(lerp(source.rgb, l * p0.rgb * 2.0, p0.w), source.a);\n}\n");
+        // C# のエフェクト : プロジェクトの Scripts へ (同じ中身なら書かない : 書くとスクリプトのビルドが走るので)
+        var scriptFile = Path.Combine(database.ProjectRoot, NightVisionScript);
+        if (Directory.Exists(Path.GetDirectoryName(scriptFile)) && (!File.Exists(scriptFile) || File.ReadAllText(scriptFile) != NightVisionScriptText))
+        {
+            File.WriteAllText(scriptFile, NightVisionScriptText, new UTF8Encoding(false));
+            written.Add(NightVisionScript);
+        }
         database.Refresh();
 
         // プロファイル
@@ -108,6 +182,9 @@ internal static class PostEffectSamples
             set(p, "Mosaic", ("CellSize", 6.0f));
             set(p, "Chromatic Aberration", ("Intensity", 1.0f));
         });
+        profile(ReflectionProfile, p => set(p, "Screen Space Reflection", ("Intensity", 1.0f), ("ForwardRoughness", 0.1f)));   // v2.8
+        // v2.8 : C# のエフェクト (スクリプトのビルドの前でも書ける : 名前で保存する)
+        profile(NightVisionProfile, p => set(p, "Samples/Night Vision", ("Intensity", 1.0f)));
         profile(SpeedProfile, p =>
         {
             set(p, "Radial Blur", ("Strength", 0.12f), ("InnerRadius", 0.2f));
@@ -276,6 +353,8 @@ internal static class PostEffectSamples
             entity("Volume: Toon (Edge Outline. Enable me)",          () => { volume("Global", Vector3.One, 0, 11, ToonProfile); }, active: false);
             entity("Volume: Retro (Mosaic. Enable me)",               () => { volume("Global", Vector3.One, 0, 12, RetroProfile); }, active: false);
             entity("Volume: Speed (Radial + Directional. Enable me)", () => { volume("Global", Vector3.One, 0, 13, SpeedProfile); }, active: false);
+            entity("Volume: Reflections (SSR. Enable me)",            () => { volume("Global", Vector3.One, 0, 14, ReflectionProfile); }, active: false);   // v2.8
+            entity("Volume: Night Vision (C# effect. Enable me)",     () => { volume("Global", Vector3.One, 0, 15, NightVisionProfile); }, active: false);
             w.WriteEndArray();
             w.WriteEndObject();
         }
