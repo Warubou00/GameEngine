@@ -48,6 +48,11 @@ public sealed class PostEffectAttribute : Attribute
     public PostEffectPoint Point { get; set; } = PostEffectPoint.BeforeTonemap;
     /// <summary>同じ所の中で描く順 (小さい物から)。エンジン共通の物は 100〜900 を使う</summary>
     public int Order { get; set; } = 500;
+    /// <summary>
+    /// v2.7 : プロファイルに無くても既定の値で使う (描くかどうかは IsActive が決める)。
+    /// Object Outline のように、コンポーネントを付けただけで効いてほしいエフェクト用。カメラの PostProcessing / Post FX は守る
+    /// </summary>
+    public bool Implicit { get; set; }
     public PostEffectAttribute(string name) => Name = name;
 }
 

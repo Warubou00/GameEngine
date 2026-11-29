@@ -602,6 +602,7 @@ namespace RHI
                 bool                      Occlusion     = false;   // オクルージョンカリングできるか
                 bool                      Culled        = false;   // このフレームでカリングを済ませたか (半透明はその結果を使う)
                 bool                      OcclusionDone = false;   // 2 段階のオクルージョンを行ったか
+                bool                      CulledPartial = false;   // v2.7 : 今の Culled が後段 (前段で描かなかった物だけ) の結果か
             };
             SceneState                                           _scene;
 

@@ -821,7 +821,22 @@ public sealed class PlayerSystem : Behaviour&lt;Player&gt;
       Lens Flare (Bloom の 1/4 の段から中心の反対側にゴーストとハロー。Bloom を切っていても自分で明るい所を作る) /
       God Ray (メインの平行光源 <code>Graphics.MainLightDirection</code> の画面の位置へ向かって、明るい空を放射状にぼかして足す。平行光源が無ければ描かない)</li>
   <li>Bloom / Lens Flare は「Uber のエフェクト」: トーンマップの前に縮小した絵だけを作り (Post Process (Uber))、トーンマップが足す (HDR を読み書きし直さない)</li>
-  <li>この後の段階 : PE3 DoF / Motion Blur / アウトライン、PE4 SSR</li>
+  <li>v2.7 : Depth Of Field (Gaussian = ピントの幅と距離 / Bokeh = 焦点距離と F 値。自動のピントは画面の中心の距離へ少しずつ寄せる 1x1 の R32F。
+      半分の解像度で黄金角に並べた点を集める。奥のボケはピントの合った手前に重ねず、手前のボケは外へにじむ) /
+      Motion Blur (カメラの動きだけ。深度から位置を戻し、前のフレームのビュー × 投影で前の画面の位置を求める。行列は C# が C++ と同じ左手系で作る :
+      <code>Graphics.TryGetCameraMatrices</code>。<code>CameraCutDistance</code> を超える移動 / <code>ResetCameraHistory()</code> で切る。エディターのカメラでは
+      <code>Graphics.MotionBlurInSceneView</code> が true の時だけ) /
+      Edge Outline (深度の 2 次の差 + Deferred なら法線の差で線。遠くで薄く) /
+      Object Outline (<code>Outline</code> コンポーネント (Color / Width / ThroughWalls) の物だけ。プロファイルが無くても効く <code>[PostEffect(Implicit = true)]</code>。
+      C++ の <code>ScenePass.Mask</code> が番号を R8 に描き (隠れた所はシェーダーが深度で捨てる)、横 → 縦に近い物までの距離を求めて太さの分だけ塗る。組は 63 まで)</li>
+  <li>この後の段階 : PE4 SSR</li>
+</ul>
+<h3>見本 (v2.7)</h3>
+<ul>
+  <li>Assets > Create Post Effect Samples : <code>Assets/Samples/PostEffects</code> (プロファイル 7 つ / 光る球のシェーダーとマテリアル / シェーダーだけのエフェクト) と
+      <code>Assets/Scenes/posteffects.scene.json</code></li>
+  <li>カメラ = Camera Default (Bloom / Lens Flare / God Ray / Vignette)。左右の箱の Volume (Blur Zone / Underwater) に歩いて入ると混ざる。
+      「Volume: ... Enable me」を Hierarchy で有効にすると Cinematic / Toon / Retro / Speed が画面全体に効く</li>
 </ul>
 <h3>C# で作る (Scripts。複数のパス)</h3>
 <pre><code>public sealed class MySettings : PostEffectSettings

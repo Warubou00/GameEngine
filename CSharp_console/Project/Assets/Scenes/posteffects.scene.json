@@ -1,0 +1,769 @@
+{
+  "format": "GameEngineScene",
+  "version": 1,
+  "entities": [
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000001",
+      "name": "Sun",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.DirectionalLight",
+          "Color": [
+            1,
+            0.95,
+            0.85
+          ],
+          "Intensity": 1.2,
+          "CastShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            30,
+            0
+          ],
+          "Rotation": [
+            0.80258775,
+            0.57327694,
+            -0,
+            0.16494423
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000002",
+      "name": "Main Camera",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Camera",
+          "FarClip": 2000,
+          "NearClip": 0.3,
+          "PostProcessProfile": "Assets/Samples/PostEffects/Camera Default.postprocess.json"
+        },
+        {
+          "type": "GameEngine.FreeCamera",
+          "MoveSpeed": 6
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            2,
+            -12
+          ],
+          "Rotation": [
+            -0.034899496,
+            -0,
+            -0,
+            0.99939084
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000003",
+      "name": "Ground",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Plane"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/Ground.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            0,
+            10
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            8,
+            1,
+            8
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000004",
+      "name": "Pillar 1",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/Red.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -3,
+            1,
+            -4
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            2,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000005",
+      "name": "Pillar 2",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/Blue.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            3,
+            1,
+            2
+          ],
+          "Rotation": [
+            0,
+            0.19866933,
+            0,
+            0.9800666
+          ],
+          "Scale": [
+            1,
+            2,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000006",
+      "name": "Pillar 3",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/Gold.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -2,
+            1,
+            10
+          ],
+          "Rotation": [
+            0,
+            0.38941833,
+            0,
+            0.921061
+          ],
+          "Scale": [
+            1,
+            2,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000007",
+      "name": "Pillar 4",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/Red.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            4,
+            1,
+            18
+          ],
+          "Rotation": [
+            0,
+            0.5646425,
+            0,
+            0.8253356
+          ],
+          "Scale": [
+            1,
+            2,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000008",
+      "name": "Pillar 5",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/Blue.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -5,
+            1,
+            26
+          ],
+          "Rotation": [
+            0,
+            0.7173561,
+            0,
+            0.6967067
+          ],
+          "Scale": [
+            1,
+            2,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000009",
+      "name": "Glow 1",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Sphere"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/Glow Warm.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            1.5,
+            0.8,
+            -6
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            0.6,
+            0.6,
+            0.6
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000010",
+      "name": "Glow 2",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Sphere"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/Glow Cyan.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -1.2,
+            1.2,
+            4
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            0.8,
+            0.8,
+            0.8
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000011",
+      "name": "Glow 3",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Sphere"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/Glow Warm.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            2.5,
+            3,
+            12
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1.2,
+            1.2,
+            1.2
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000012",
+      "name": "Glow 4",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Sphere"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/Glow Cyan.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -3.5,
+            0.6,
+            16
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            0.5,
+            0.5,
+            0.5
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000013",
+      "name": "Outlined Cube (Orange)",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/White.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Outline",
+          "Color": [
+            1,
+            0.55,
+            0.1,
+            1
+          ],
+          "Width": 3,
+          "ThroughWalls": false
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -1.5,
+            0.6,
+            -7
+          ],
+          "Rotation": [
+            0,
+            0.29552022,
+            0,
+            0.9553365
+          ],
+          "Scale": [
+            1.2,
+            1.2,
+            1.2
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000014",
+      "name": "Wall",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/White.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            1.5,
+            1.25,
+            6
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            3,
+            2.5,
+            0.3
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000015",
+      "name": "Outlined Sphere Behind Wall (Through Walls)",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Sphere"
+          },
+          "Material": {
+            "path": "Assets/Samples/PostEffects/Gold.material.json"
+          }
+        },
+        {
+          "type": "GameEngine.Static"
+        },
+        {
+          "type": "GameEngine.Outline",
+          "Color": [
+            0.2,
+            0.85,
+            1,
+            1
+          ],
+          "Width": 2,
+          "ThroughWalls": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            1.5,
+            1,
+            7.5
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1.4,
+            1.4,
+            1.4
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000016",
+      "name": "Volume: Blur Zone (walk in, left)",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Volume",
+          "Shape": "Box",
+          "Size": [
+            6,
+            6,
+            6
+          ],
+          "BlendDistance": 3,
+          "Weight": 1,
+          "Priority": 0,
+          "Profile": "Assets/Samples/PostEffects/Blur Zone.postprocess.json"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -9,
+            2,
+            -8
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000017",
+      "name": "Volume: Underwater (walk in, right)",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Volume",
+          "Shape": "Box",
+          "Size": [
+            6,
+            6,
+            6
+          ],
+          "BlendDistance": 3,
+          "Weight": 1,
+          "Priority": 0,
+          "Profile": "Assets/Samples/PostEffects/Underwater.postprocess.json"
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            9,
+            2,
+            -8
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000018",
+      "name": "Volume: Cinematic (DoF \u002B Motion Blur. Enable me)",
+      "active": false,
+      "components": [
+        {
+          "type": "GameEngine.Volume",
+          "Shape": "Global",
+          "Size": [
+            1,
+            1,
+            1
+          ],
+          "BlendDistance": 0,
+          "Weight": 1,
+          "Priority": 10,
+          "Profile": "Assets/Samples/PostEffects/Cinematic.postprocess.json"
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000019",
+      "name": "Volume: Toon (Edge Outline. Enable me)",
+      "active": false,
+      "components": [
+        {
+          "type": "GameEngine.Volume",
+          "Shape": "Global",
+          "Size": [
+            1,
+            1,
+            1
+          ],
+          "BlendDistance": 0,
+          "Weight": 1,
+          "Priority": 11,
+          "Profile": "Assets/Samples/PostEffects/Toon.postprocess.json"
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000020",
+      "name": "Volume: Retro (Mosaic. Enable me)",
+      "active": false,
+      "components": [
+        {
+          "type": "GameEngine.Volume",
+          "Shape": "Global",
+          "Size": [
+            1,
+            1,
+            1
+          ],
+          "BlendDistance": 0,
+          "Weight": 1,
+          "Priority": 12,
+          "Profile": "Assets/Samples/PostEffects/Retro.postprocess.json"
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000021",
+      "name": "Volume: Speed (Radial \u002B Directional. Enable me)",
+      "active": false,
+      "components": [
+        {
+          "type": "GameEngine.Volume",
+          "Shape": "Global",
+          "Size": [
+            1,
+            1,
+            1
+          ],
+          "BlendDistance": 0,
+          "Weight": 1,
+          "Priority": 13,
+          "Profile": "Assets/Samples/PostEffects/Speed.postprocess.json"
+        }
+      ]
+    }
+  ]
+}

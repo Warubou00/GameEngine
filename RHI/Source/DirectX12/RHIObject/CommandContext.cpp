@@ -1484,6 +1484,26 @@ namespace RHI
 			if (buffer->IsLocalShadowView(view) ? !buffer->IsLocalShadowViewValid(view) : view > buffer->GetShadowViewCount()) return;
 			if (view == 0) ensureShadowReadable();              // カメラの描画は影を読む
 
+			// v2.7 : アウトラインの印 : シェーダーがシーンの深度を読んで、隠れた所を捨てる (g_Inputs[0].x = 深度の番号)
+			if (scenePass == static_cast<uint32_t>(RHI::ScenePass::Mask))
+			{
+				if (_boundDepth != RHI::RenderTargetHandle::INVALID || !ensureDepthSrv(buffer)) return;   // 深度を描画先にしたままでは読めない
+				if (_msaaDepthDirty) resolveSceneDepth(buffer);
+				_sceneDepthReadThisFrame = true;
+				transitionDepth(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+				uint32_t maskConstants[Pipeline::PASS_CONSTANT_COUNT] = {};
+				maskConstants[0] = _depthSrvIndex - Buffer::SRV_INDEX_TEXTURE_BEGIN;
+				cmdList->SetGraphicsRoot32BitConstants(Pipeline::ROOT_PARAM_PASS_CONSTANTS, Pipeline::PASS_CONSTANT_COUNT, maskConstants, 0);
+				graphAccess(RHI::RenderTargetHandle::SCENE_DEPTH, RHI::RENDER_GRAPH_READ);
+				// 2 段階のオクルージョンの後の Culled は「後段で足した物」だけ → 視錐台だけ (0 段。次のフレームの可視の記録は書かない) で数え直す
+				//   隠れた物も入る (隠れた所はシェーダーが深度で捨てる。ThroughWalls の物は隠れていても描く)
+				//   以前 (最初の実装) はそのまま描いていたので、止まったカメラではほとんど何も印に描かれなかった
+				if (view == 0 && _scene.Culling && _scene.Culled && _culledView == 0 && _scene.CulledPartial)
+				{
+					recordCulling(frame, buffer, _scene.ObjectData, 0, true, buffer->GetFrustumPlanes(), false);
+				}
+			}
+
 			// シーンの深度も深度のレンダーターゲットも D32_FLOAT (以前はシーンの深度だけ)
 			const DXGI_FORMAT dsvFormat = _boundDepth != RHI::RenderTargetHandle::INVALID ? DEPTH_FORMAT : DXGI_FORMAT_UNKNOWN;
 			ID3D12CommandSignature* signature = _currentPipeline->GetIndirectDrawSignature();
@@ -2574,6 +2594,7 @@ namespace RHI
 			// CPU は結果を待たない (同じフレームの ExecuteIndirect がそのまま使う)
 			// ==============================================================
 			auto cmdList = _frameCommandList->GetCmdList();
+			_scene.CulledPartial = phase == 2;   // v2.7 : 後段の結果は前段で描かなかった物だけ (もう一度不透明を描くパスは全部が要る)
 			ID3D12Resource* culled = frame.Culled->Get();
 			const D3D12_GPU_VIRTUAL_ADDRESS input  = frame.Gpu->GetGPUVirtualAddress();
 			const D3D12_GPU_VIRTUAL_ADDRESS output = culled->GetGPUVirtualAddress();

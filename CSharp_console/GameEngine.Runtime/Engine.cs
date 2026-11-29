@@ -144,6 +144,53 @@ public sealed class GraphicsSettings
     public float      Exposure        { get; set; } = 1.0f;     // HDR の明るさの倍率
     public Tonemapper Tonemapper      { get; set; } = Tonemapper.ACES;
     public float      Gamma           { get; set; } = 2.2f;
+    // ---------- v2.7 : カメラの行列 (Motion Blur などが前のフレームと比べる) ----------
+    private readonly Matrix4x4[] _viewProjection     = new Matrix4x4[NativeMethods.MaxCameras];
+    private readonly Matrix4x4[] _previousViewProj   = new Matrix4x4[NativeMethods.MaxCameras];
+    private readonly Vector3[]   _cameraPositions    = new Vector3[NativeMethods.MaxCameras];
+    private readonly bool[]      _hasCameraHistory   = new bool[NativeMethods.MaxCameras];
+    private int  _matrixCount;
+    private bool _resetCameraHistory;
+
+    /// <summary>v2.7 : カメラが一度に動いた距離がこれを超えたら、前のフレームの行列を捨てる (瞬間移動で Motion Blur が掛からないように)</summary>
+    public float CameraCutDistance { get; set; } = 50.0f;
+
+    /// <summary>v2.7 : エディターのカメラで見ている時も Motion Blur を掛けるか (既定 false : シーンビューを動かすと見づらいので)</summary>
+    public bool MotionBlurInSceneView { get; set; }
+
+    /// <summary>v2.7 : 次のフレームは前のフレームの行列を使わない (シーンを切り替えた / カメラを動かした時。Motion Blur が一瞬掛からない)</summary>
+    public void ResetCameraHistory() => _resetCameraHistory = true;
+
+    internal void UpdateCameraMatrices(ReadOnlySpan<Matrix4x4> viewProjections, ReadOnlySpan<Vector3> positions, int count)
+    {
+        count = Math.Min(count, _viewProjection.Length);
+        for (int i = 0; i < count; i++)
+        {
+            var cut = _resetCameraHistory || !_hasCameraHistory[i] || Vector3.Distance(positions[i], _cameraPositions[i]) > CameraCutDistance;
+            _previousViewProj[i] = cut ? viewProjections[i] : _viewProjection[i];
+            _viewProjection[i]   = viewProjections[i];
+            _cameraPositions[i]  = positions[i];
+            _hasCameraHistory[i] = true;
+        }
+        for (int i = count; i < _hasCameraHistory.Length; i++) _hasCameraHistory[i] = false;
+        _matrixCount = count;
+        _resetCameraHistory = false;
+    }
+
+    /// <summary>
+    /// v2.7 : カメラ index の今と前のフレームのビュー × 投影 (左手系、行ベクトル : clip = Vector4.Transform(world, m))。無ければ false
+    /// </summary>
+    public bool TryGetCameraMatrices(int index, out Matrix4x4 viewProjection, out Matrix4x4 previousViewProjection)
+    {
+        if (index < 0 || index >= _matrixCount) { viewProjection = previousViewProjection = Matrix4x4.Identity; return false; }
+        viewProjection = _viewProjection[index];
+        previousViewProjection = _previousViewProj[index];
+        return true;
+    }
+
+    /// <summary>v2.7 : カメラ index の位置 (TryGetCameraMatrices と同じフレーム)</summary>
+    public Vector3 GetCameraPosition(int index) => index >= 0 && index < _matrixCount ? _cameraPositions[index] : Vector3.Zero;
+
     /// <summary>
     /// v2.6 : メインの平行光源 (影を落とす物、無ければ最初の物) の光の進む向き / 色 × 強さ (線形)。LightSystem が入れる。
     /// 平行光源が無ければ HasMainLight = false (God Ray など太陽を使うポストエフェクトが見る)

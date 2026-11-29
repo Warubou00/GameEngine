@@ -49,7 +49,8 @@ internal sealed partial class EditorTest
         var graphics = _app.Engine.Graphics;
 
         // ---------- 1. 種類 ----------
-        string[] builtIn = ["Vignette", "Chromatic Aberration", "Gaussian Blur", "Radial Blur", "Directional Blur", "Mosaic", "Bloom", "Lens Flare", "God Ray"];   // v2.6 : PE2 の 3 つ
+        string[] builtIn = ["Vignette", "Chromatic Aberration", "Gaussian Blur", "Radial Blur", "Directional Blur", "Mosaic", "Bloom", "Lens Flare", "God Ray",   // v2.6 : PE2 の 3 つ
+                            "Depth Of Field", "Motion Blur", "Edge Outline", "Object Outline"];   // v2.7 : PE3 の 4 つ
         var known = PostEffectRegistry.Known;
         check(builtIn.All(n => known.Any(d => d.Name == n && d.BuiltIn)), $"[postfx] built-in effects ({string.Join(", ", known.Where(d => d.BuiltIn).Select(d => d.Name))})");
         check(PostEffectRegistry.Find("Mosaic")!.Point == PostEffectPoint.AfterAntiAliasing && PostEffectRegistry.Find("Gaussian Blur")!.Point == PostEffectPoint.BeforeTonemap,
@@ -151,7 +152,14 @@ internal sealed partial class EditorTest
         all.Add("Bloom").SetOverride("Intensity", 0.5f);        // v2.6
         all.Add("Lens Flare").SetOverride("Intensity", 0.5f);
         all.Add("God Ray").SetOverride("Intensity", 1.0f);
+        all.Add("Depth Of Field").SetOverride("MaxRadius", 6.0f);   // v2.7
+        all.Add("Motion Blur").SetOverride("Intensity", 1.0f);
+        all.Add("Edge Outline").SetOverride("Intensity", 1.0f);
         all.MarkChanged();
+        graphics.MotionBlurInSceneView = true;   // エディターのカメラでも Motion Blur を掛ける (既定は掛けない)
+        // Object Outline : MeshRenderer の付いた物に Outline を付ける (プロファイルに無くても効く)
+        var outlined = World.Entities.FirstOrDefault(e => World.Has<MeshRenderer>(e) && World.IsActive(e) && !World.Has<Outline>(e));
+        if (!outlined.IsNull) World.Add(outlined, new Outline { Width = 4 });
         assets.SavePostProcessProfile(all);   // 再生を止めるとファイルの値に戻るので、ファイルにも書く
         World.Get<Volume>(volume).Weight = 1.0f;
         // v2.6 : God Ray は平行光源が要る (シーンに無ければ作る)
@@ -165,6 +173,10 @@ internal sealed partial class EditorTest
         }
         for (int i = 0; i < 4; i++) yield return 0;
         check(graphics.HasMainLight && graphics.MainLightDirection.LengthSquared() > 0.5f, $"[postfx] the main directional light is known ({graphics.MainLightDirection}, {graphics.MainLightColor})");
+        // v2.7 : カメラの行列 (止まっていれば前のフレームと同じ) / アウトラインの番号
+        check(graphics.TryGetCameraMatrices(0, out var vp, out var prevVp) && vp == prevVp && vp != Matrix4x4.Identity, "[postfx] camera matrices : previous == current while the camera does not move");
+        check(OutlineSlots.ActiveCount >= 1 && OutlineSlots.SlotCount >= 1 && !outlined.IsNull && (World.Get<MeshRenderer>(outlined).AppliedObjectFlags >> 16) != 0,
+              $"[postfx] Outline gives the renderer an outline slot ({OutlineSlots.ActiveCount} outlined, {OutlineSlots.SlotCount} slots)");
         var active = mainStack().ActiveEffects.ToList();
         check(builtIn.All(active.Contains), $"[postfx] every built-in effect is active ({string.Join(", ", active)})");
         var temps = mainStack().TemporaryCount;
@@ -185,7 +197,8 @@ internal sealed partial class EditorTest
         var names = s?.Passes.Select(x => x.Name).ToHashSet() ?? new HashSet<string>();
         check(names.Contains("Post Process (Before Tonemap)") && names.Contains("Gaussian Blur") && names.Contains("Blur Horizontal") && names.Contains("Radial Blur") &&
               names.Contains("Directional Blur") && names.Contains("Post Process (After AA)") && names.Contains("Mosaic") && names.Contains("Tonemap") &&
-              names.Contains("Post Process (Uber)") && names.Contains("Bloom Upsample") && names.Contains("Lens Flare Ghosts") && names.Contains("God Ray Blur"),
+              names.Contains("Post Process (Uber)") && names.Contains("Bloom Upsample") && names.Contains("Lens Flare Ghosts") && names.Contains("God Ray Blur") &&
+              names.Contains("DoF Gather") && names.Contains("Motion Blur") && names.Contains("Edge Outline") && names.Contains("Outline Mask") && names.Contains("Outline Dilate"),
               $"[postfx] Render Graph shows the effect passes ({string.Join(", ", names.Where(n => n.Contains("Post") || n.Contains("Blur") || n == "Mosaic"))})");
         check(s != null && s.Resources.Any(r => r.Name.StartsWith("PostFX RGBA16F") && r.IsUsed) && s.Resources.Any(r => r.Name.StartsWith("PostFX RGBA8") && r.IsUsed),
               "[postfx] Render Graph shows the temporary targets (HDR / LDR)");
@@ -202,7 +215,10 @@ internal sealed partial class EditorTest
         for (int i = 0; i < 40 && fd.WaitingForList; i++) yield return 0;
         var shaderNames = fd.List?.Events.Where(e => e.Type == FrameDebugEventType.Fullscreen).Select(e => FrameDebugger.FullscreenShaderName(e.Arg0)).ToHashSet() ?? new HashSet<string>();
         check(shaderNames.Contains("postEffects.shader : PSGaussianBlur") && shaderNames.Contains("postEffects.shader : PSMosaic") && shaderNames.Contains("postProcess.shader : PSTonemapUber") &&
-              shaderNames.Contains("postEffects.shader : PSBloomUpsample") && shaderNames.Contains("postEffects.shader : PSLensFlare") && shaderNames.Contains("postEffects.shader : PSGodRayComposite"),
+              shaderNames.Contains("postEffects.shader : PSBloomUpsample") && shaderNames.Contains("postEffects.shader : PSLensFlare") && shaderNames.Contains("postEffects.shader : PSGodRayComposite") &&
+              shaderNames.Contains("postEffects.shader : PSDofGather") && shaderNames.Contains("postEffects.shader : PSMotionBlur") && shaderNames.Contains("postEffects.shader : PSEdgeOutline") &&
+              shaderNames.Contains("postEffects.shader : PSOutlineComposite") &&
+              (fd.List?.Events.Any(e => e.Type == FrameDebugEventType.SceneDraw && e.Arg0 == (uint)ScenePass.Mask) ?? false),
               $"[postfx] Frame Debugger lists the effect shaders ({string.Join(", ", shaderNames)})");
         if (fd.List is { } list)
         {
@@ -218,6 +234,15 @@ internal sealed partial class EditorTest
         _app.TogglePlay();
         for (int i = 0; i < 3; i++) yield return 0;
         cam = postFxCameraAfterStop(cam);
+
+        // v2.7 : エディターのカメラでは既定で Motion Blur を掛けない / Outline を外すと Object Outline も止まる
+        graphics.MotionBlurInSceneView = false;
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(!mainStack().ActiveEffects.Contains("Motion Blur") && mainStack().ActiveEffects.Contains("Depth Of Field"), "[postfx] Motion Blur is off for the editor camera by default");
+        var outlinedNow = World.Entities.FirstOrDefault(e => World.Has<Outline>(e));
+        if (!outlinedNow.IsNull) World.Remove<Outline>(outlinedNow);
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(!mainStack().ActiveEffects.Contains("Object Outline"), "[postfx] removing Outline stops Object Outline");
 
         // v2.6 : 平行光源が無いと God Ray は描かない
         var suns = World.Entities.Where(e => World.Has<DirectionalLight>(e) && World.IsActive(e)).ToList();
@@ -287,6 +312,74 @@ internal sealed partial class EditorTest
         try { Directory.Delete(_app.Database.FullPath(PostFxFolder), true); File.Delete(_app.Database.FullPath(PostFxFolder) + ".meta"); } catch (IOException) { }
         _app.Database.Refresh();
         yield return 0;
+    }
+
+    // ---------------------------------------------------------------------
+    // v2.7 : 見本 (Assets > Create Post Effect Samples) : --editor-test-section postfx-samples
+    // ---------------------------------------------------------------------
+    private IEnumerable<int> postEffectSamples()
+    {
+        var database = _app.Database;
+        var assets = _app.Engine.Assets;
+        var graphics = _app.Engine.Graphics;
+        var written = PostEffectSamples.Write(database, assets);
+        yield return 0;
+        check(written.Count >= 15 && database.Find(PostEffectSamples.ScenePath)?.Kind == AssetKind.Scene && database.Find(PostEffectSamples.CameraProfile)?.Kind == AssetKind.PostProcessProfile &&
+              database.Find(PostEffectSamples.WaveShader)?.Kind == AssetKind.PostEffectShader, $"[postfx-samples] samples written ({written.Count} files)");
+        _app.OpenScene(database.FullPath(PostEffectSamples.ScenePath));
+        _app.SetEditorCamera(new Vector3(0, 2.0f, -12), 0.0f, 4.0f);
+        for (int i = 0; i < 10; i++) yield return 0;
+        var active = mainStack().ActiveEffects.ToList();
+        check(new[] { "Bloom", "Lens Flare", "God Ray", "Vignette", "Object Outline" }.All(active.Contains) && mainStack().ProfileCount == 1,
+              $"[postfx-samples] the scene camera profile and the outlines work ({string.Join(", ", active)})");
+        check(_app.PostFxStatus.EndsWith("effects"), $"[postfx-samples] Post FX status ({_app.PostFxStatus})");
+        // 歩いて入る Volume
+        _app.SetEditorCamera(new Vector3(-9, 2, -8), 0.0f, 4.0f);
+        for (int i = 0; i < 4; i++) yield return 0;
+        check(mainStack().ActiveEffects.Contains("Gaussian Blur") && mainStack().ProfileCount == 2, "[postfx-samples] walking into the Blur Zone volume blurs");
+        _app.SetEditorCamera(new Vector3(9, 2, -8), 0.0f, 4.0f);
+        for (int i = 0; i < 4; i++) yield return 0;
+        check(mainStack().ActiveEffects.Contains("Samples/Underwater Wave") && mainStack().ActiveEffects.Contains("Chromatic Aberration"), "[postfx-samples] the Underwater volume uses the shader effect");
+        // 無効な Global の Volume を有効にする
+        _app.SetEditorCamera(new Vector3(0, 2.0f, -12), 0.0f, 4.0f);
+        string[] globals = ["Cinematic", "Toon", "Retro", "Speed"];
+        string[] expect  = ["Depth Of Field", "Edge Outline", "Mosaic", "Radial Blur"];
+        for (int g = 0; g < globals.Length; g++)
+        {
+            var e = World.Entities.FirstOrDefault(x => World.Has<EntityInfo>(x) && World.Get<EntityInfo>(x).Name.StartsWith($"Volume: {globals[g]}"));
+            if (e.IsNull) { check(false, $"[postfx-samples] {globals[g]} volume exists"); continue; }
+            World.SetActive(e, true);
+            for (int i = 0; i < 3; i++) yield return 0;
+            check(mainStack().ActiveEffects.Contains(expect[g]), $"[postfx-samples] enabling the {globals[g]} volume adds {expect[g]}");
+            World.SetActive(e, false);
+        }
+        yield return 0;
+    }
+
+    // 撮影用 : postfx-samples-view:<Default / Blur / Underwater / Cinematic / Toon / Retro / Speed>
+    private IEnumerable<int> postEffectSamplesView(string which)
+    {
+        PostEffectSamples.Write(_app.Database, _app.Engine.Assets);
+        _app.OpenScene(_app.Database.FullPath(PostEffectSamples.ScenePath));
+        var position = which switch { "Blur" => new Vector3(-9, 2, -8), "Underwater" => new Vector3(9, 2, -8), _ => new Vector3(0, 2.0f, -12) };
+        for (int i = 0; i < 5; i++) yield return 0;
+        ObjectOutlineSettings.DebugShowMask = which == "Mask";
+        if (which is "Cinematic" or "Toon" or "Retro" or "Speed")
+        {
+            var e = World.Entities.FirstOrDefault(x => World.Has<EntityInfo>(x) && World.Get<EntityInfo>(x).Name.StartsWith($"Volume: {which}"));
+            if (!e.IsNull) World.SetActive(e, true);
+            _app.Engine.Graphics.MotionBlurInSceneView = true;
+        }
+        var until = DateTime.Now.AddSeconds(25);
+        var t = 0.0f;
+        while (DateTime.Now < until)
+        {
+            // Cinematic / Speed : カメラを少し回して動きのボケを出す
+            t += 0.016f;
+            var yaw = which is "Cinematic" or "Speed" ? MathF.Sin(t * 3.0f) * 6.0f : 0.0f;
+            _app.SetEditorCamera(position, yaw, 4.0f);
+            yield return 0;
+        }
     }
 
     // 再生を止めるとシーンが読み直される : 同じ名前のカメラを探し直す
@@ -366,6 +459,11 @@ internal sealed partial class EditorTest
             ("Bloom + Lens Flare", [("Bloom", "Intensity", 1.0f), ("Lens Flare", "Intensity", 1.0f)]),
             ("Lens Flare only", [("Lens Flare", "Intensity", 1.0f)]),
             ("God Ray 48 half", [("God Ray", "Intensity", 1.0f), ("God Ray", "SkyOnly", false)]),
+            ("DoF Gaussian 32", [("Depth Of Field", "MaxRadius", 8.0f)]),
+            ("DoF Bokeh auto focus", [("Depth Of Field", "MaxRadius", 8.0f), ("Depth Of Field", "Mode", DepthOfFieldMode.Bokeh), ("Depth Of Field", "AutoFocus", true)]),
+            ("Motion Blur 12", [("Motion Blur", "Intensity", 1.0f)]),
+            ("Edge Outline", [("Edge Outline", "Intensity", 1.0f)]),
+            ("Object Outline (1 object)", []),
         ];
         foreach (var (name, values) in cases)
         {
@@ -373,6 +471,14 @@ internal sealed partial class EditorTest
             foreach (var (effect, field, value) in values) (profile.Find(effect) ?? profile.Add(effect)).SetOverride(field, value);
             var path = writeProfile("Bench " + name.Replace(' ', '_').Replace('(', '_').Replace(')', '_').Replace('+', '_'), profile);
             World.Get<Camera>(cam).PostProcessProfile = path;
+            _app.Engine.Graphics.MotionBlurInSceneView = name.StartsWith("Motion");
+            // Object Outline : Outline を 1 つ付けた時だけ (プロファイルは要らない)
+            var outlinedBench = Entity.Null;
+            if (name.StartsWith("Object Outline"))
+            {
+                outlinedBench = World.Entities.FirstOrDefault(e => World.Has<MeshRenderer>(e) && World.IsActive(e) && !World.Has<Outline>(e));
+                if (!outlinedBench.IsNull) World.Add(outlinedBench, new Outline());
+            }
             for (int i = 0; i < 60; i++) yield return 0;
             var scene = new List<double>();
             for (int i = 0; i < 240; i++)
@@ -385,6 +491,8 @@ internal sealed partial class EditorTest
             var median = scene[scene.Count / 2];
             baseline ??= median;
             Console.WriteLine($"[Bench] postfx {name,-30} scene GPU median {median:F3} ms (+{median - baseline.Value:F3} ms)");
+            if (!outlinedBench.IsNull && World.IsAlive(outlinedBench)) World.Remove<Outline>(outlinedBench);
+            _app.Engine.Graphics.MotionBlurInSceneView = false;
         }
         try { Directory.Delete(_app.Database.FullPath(PostFxFolder), true); File.Delete(_app.Database.FullPath(PostFxFolder) + ".meta"); } catch (IOException) { }
     }

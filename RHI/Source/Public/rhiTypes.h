@@ -79,6 +79,8 @@ namespace RHI
 	};
 	constexpr uint32_t OBJECT_FLAG_NO_CAST_SHADOWS    = 1u;   // 影を落とさない (影の視点のカリングで外す)
 	constexpr uint32_t OBJECT_FLAG_NO_RECEIVE_SHADOWS = 2u;   // 影を受けない (シェーダーがシャドーマップを読まない)
+	constexpr uint32_t OBJECT_FLAG_OUTLINE_SHIFT      = 8u;   // v2.7 : bit 8〜15 = アウトラインの番号 (0 = 無し。ScenePass::Mask が描く)
+	constexpr uint32_t OBJECT_FLAG_OUTLINE_THROUGH    = 1u << 16;   // v2.7 : 隠れていてもアウトラインを出す
 
 	// v1.5 : 複数のカメラ。SetCameraViews で全部を渡し、描画パスの SetCamera で切り替える
 	constexpr uint32_t MAX_CAMERAS = 8;
@@ -285,6 +287,8 @@ namespace RHI
 		ForwardSplitAmbient = 2,   // Forward + SSAO 用 : RT0 にライトの光、RT1 に環境光を分けて書く (後で 環境光 × 遮蔽 を足す)
 		Shadow  = 3,   // シャドーマップ : 深度だけ (ライトの視点。DrawScene の Inputs[0] で視点を選ぶ。半透明はアルファテスト)
 		Overdraw = 4,  // v2.2 : 重なりを数える (深度を見ずに 1 を加算。エディターの DrawMap。描画先は R16F など 1 枚)
+		Mask     = 5,  // v2.7 : アウトラインの印 (Flags の OBJECT_FLAG_OUTLINE_SHIFT の番号を R8 へ。深度は描画先に付けず、
+		               //        シェーダーがシーンの深度を読んで隠れた所を捨てる (OBJECT_FLAG_OUTLINE_THROUGH なら捨てない))
 	};
 
 	// シーンのどの物を描くか

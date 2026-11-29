@@ -27,6 +27,7 @@ internal sealed class RenderSettingsSystem
     {
         var cameras = cameraSystem.Cameras;
         var volumes = world.GetPool<Volume>();
+        graphics.UpdateCameraMatrices(cameraSystem.ViewProjections, cameraSystem.ViewPositions, cameraSystem.ViewCount);   // v2.7 : Motion Blur
         graphics.RenderCameras.Clear();
 
         // 1. メインのカメラ

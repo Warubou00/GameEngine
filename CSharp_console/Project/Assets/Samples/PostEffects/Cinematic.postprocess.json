@@ -1,0 +1,24 @@
+{
+  "format": "GameEnginePostProcessProfile",
+  "version": 1,
+  "effects": [
+    {
+      "type": "Depth Of Field",
+      "enabled": true,
+      "overrides": {
+        "Aperture": 1.8,
+        "AutoFocus": true,
+        "FocalLength": 85,
+        "MaxRadius": 10,
+        "Mode": "Bokeh"
+      }
+    },
+    {
+      "type": "Motion Blur",
+      "enabled": true,
+      "overrides": {
+        "Intensity": 1
+      }
+    }
+  ]
+}

@@ -11,6 +11,7 @@ public enum ScenePass : uint
     ForwardSplitAmbient = 2,   // Forward + SSAO 用 : 1 枚目にライトの光、2 枚目に環境光 (後で 環境光 × 遮蔽 を足す)
     Shadow  = 3,   // シャドーマップ : 深度だけ (DrawScene の view でライトの視点を選ぶ。半透明はアルファテスト)
     Overdraw = 4,  // v2.2 : 重なりを数える (深度を見ずに 1 を加算。描画先は R16F など 1 枚。エディターの DrawMap)
+    Mask     = 5,  // v2.7 : アウトラインの印 (Outline の付いた物の番号を R8 へ。深度は描画先に付けない : シェーダーがシーンの深度を読む)
 }
 
 // シーンのどの物を描くか (C++ の RHI::RenderQueue と同じ番号)

@@ -44,12 +44,14 @@
                    Mosaic / シェーダーだけのエフェクト .posteffect.hlsl / プロファイルのインスペクター / シーンビューの Post FX)
          2.6.0.0 : ポストエフェクト PE2 (Bloom (レンズの汚れ) / Lens Flare / God Ray / Uber に Bloom・Flare の合成 /
                    Graphics.HasMainLight・MainLightDirection・MainLightColor)
+         2.7.0.0 : ポストエフェクト PE3 (Depth Of Field (Gaussian / Bokeh / 自動のピント) / Motion Blur (カメラの動き) /
+                   Edge Outline / Object Outline + Outline コンポーネント (ScenePass.Mask) / 見本 (Assets > Create Post Effect Samples))
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>2.6.0.0</EngineVersion>
+    <EngineVersion>2.7.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

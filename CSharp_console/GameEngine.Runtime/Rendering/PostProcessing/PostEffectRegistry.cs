@@ -23,6 +23,8 @@ public sealed class PostEffectDefinition
     public bool BuiltIn { get; }
     /// <summary>捨てた定義か (DLL を読み直した / シェーダーの @param が変わった)。使っている所は作り直す</summary>
     public bool Retired { get; internal set; }
+    /// <summary>v2.7 : プロファイルに無くても既定の値で使う ([PostEffect(Implicit = true)])</summary>
+    public bool Implicit { get; internal set; }
 
     internal SettingsLayout Layout { get; }
 
@@ -129,6 +131,28 @@ public static class PostEffectRegistry
             {
                 scan();
                 return _list ??= _byName!.Values.OrderBy(d => d.BuiltIn ? 0 : 1).ThenBy(d => d.Name, StringComparer.Ordinal).ToList();
+            }
+        }
+    }
+
+    private static List<PostEffectDefinition>? _implicit;
+    private static int _implicitVersion = -1;
+
+    /// <summary>v2.7 : プロファイルに無くても使うエフェクト (Implicit)</summary>
+    internal static List<PostEffectDefinition> Implicit
+    {
+        get
+        {
+            lock (_lock)
+            {
+                scan();
+                if (_implicit == null || _implicitVersion != Version || _list == null)
+                {
+                    _implicit = _byName!.Values.Where(d => d.Implicit).OrderBy(d => d.Order).ToList();
+                    _implicitVersion = Version;
+                    _list ??= _byName!.Values.OrderBy(d => d.BuiltIn ? 0 : 1).ThenBy(d => d.Name, StringComparer.Ordinal).ToList();
+                }
+                return _implicit;
             }
         }
     }
@@ -240,7 +264,7 @@ public static class PostEffectRegistry
                 if (!_byType.TryGetValue(type, out var definition))
                 {
                     definition = new PostEffectDefinition(attribute.Name, attribute.Point, attribute.Order, type, settingsType, SettingsLayout.Of(settingsType),
-                                                          null, builtIn: assembly == engine);
+                                                          null, builtIn: assembly == engine) { Implicit = attribute.Implicit };
                     _byType[type] = definition;
                 }
                 if (map.TryGetValue(attribute.Name, out var existing))

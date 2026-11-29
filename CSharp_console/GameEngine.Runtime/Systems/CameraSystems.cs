@@ -43,6 +43,7 @@ internal sealed class CameraSystem : ISystem
     // screen : シーンを描く大きさ (範囲の比を求める)
     public void Update(World world, CameraOverride? cameraOverride, (int Width, int Height) screen)
     {
+        _screen = screen;   // v2.7
         Cameras.Clear();
         var cameras    = world.GetPool<Camera>();
         var transforms = world.GetPool<Transform>();
@@ -123,8 +124,36 @@ internal sealed class CameraSystem : ISystem
 
     internal static bool IsFullRect(Vector4 r) => r.X <= 0.0f && r.Y <= 0.0f && r.Z >= 1.0f && r.W >= 1.0f;
 
+    // v2.7 : 各カメラのビュー × 投影 (C++ の SceneRenderer::updateViewProjection と同じ左手系の行列。System.Numerics の行ベクトル形式)
+    //   Motion Blur が前のフレームの物と比べる (GraphicsSettings.UpdateCameraMatrices)
+    internal readonly Matrix4x4[] ViewProjections = new Matrix4x4[NativeMethods.MaxCameras];
+    internal readonly Vector3[]   ViewPositions   = new Vector3[NativeMethods.MaxCameras];
+    internal int ViewCount { get; private set; }
+    private (int Width, int Height) _screen;
+
+    private void computeMatrices(int count)
+    {
+        var (w, h) = _screen;
+        if (w <= 0 || h <= 0) { ViewCount = 0; return; }
+        for (int i = 0; i < count; i++)
+        {
+            ref readonly var d = ref _descs[i];
+            var view = Matrix4x4.CreateLookToLeftHanded(d.Position, d.Forward, d.Up);
+            var nearZ = MathF.Max(d.NearZ, 0.0001f);
+            var farZ  = MathF.Max(d.FarZ, nearZ + 0.001f);
+            var aspect = d.Aspect > 0.0f ? d.Aspect : (float)w / h;
+            var projection = d.Orthographic != 0
+                ? Matrix4x4.CreateOrthographicLeftHanded(h * aspect, h, nearZ, farZ)
+                : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(d.FieldOfViewY, aspect, nearZ, farZ);
+            ViewProjections[i] = view * projection;
+            ViewPositions[i] = d.Position;
+        }
+        ViewCount = count;
+    }
+
     private unsafe void send(int count)
     {
+        computeMatrices(count);   // v2.7 : 送らない (同じ) フレームも作る (前のフレームの行列を毎フレーム進めるため)
         if (_sent && count == _lastCount)
         {
             var same = true;
