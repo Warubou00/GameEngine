@@ -107,6 +107,9 @@ float4 PSTonemap(FullscreenOutput input) : SV_TARGET
 //   PassData(1)  : x = 1 なら環境光 × 遮蔽を足す / y = 1 なら DepthOnly の印 / z = 色収差の強さ / w = ビネットの強さ
 //   PassData(2)  : xyz = ビネットの色 (線形) / w = なめらかさ
 //   PassData(3)  : xy = ビネットの中心 (UV) / z = 丸さ / w = 1 なら画面の比に関係なく丸く
+//   v2.6 : g_Inputs[1] : x = Bloom (縮小) / y = レンズの汚れ / z = Lens Flare (縮小)
+//   PassData(4)  : x = Bloom の強さ (0 なら無し) / yzw = Bloom の色
+//   PassData(5)  : x = 汚れの強さ / y = Lens Flare の強さ (0 なら無し)
 // ==============================================================
 float3 uberHdr(float2 uv, bool ambient)
 {
@@ -141,6 +144,17 @@ float4 PSTonemapUber(FullscreenOutput input) : SV_TARGET
         color = g_Textures[g_Inputs[0].x].Load(pixel).rgb;
         if (ambient) color += g_Textures[g_Inputs[0].y].Load(pixel).rgb * g_Textures[g_Inputs[0].z].SampleLevel(g_LinearClamp, input.UV, 0).r;
     }
+
+    // v2.6 : Bloom / Lens Flare (縮小した絵を線形補間で拡大して足す。露出の前 = HDR のまま)
+    const float4 p4 = PassData(4);
+    const float4 p5 = PassData(5);
+    if (p4.x > 0.0f)
+    {
+        const float3 bloom = g_Textures[g_Inputs[1].x].SampleLevel(g_LinearClamp, input.UV, 0).rgb;
+        color += bloom * p4.x * p4.yzw;
+        if (p5.x > 0.0f) color += bloom * g_Textures[g_Inputs[1].y].SampleLevel(g_LinearClamp, input.UV, 0).rgb * p5.x;
+    }
+    if (p5.y > 0.0f) color += g_Textures[g_Inputs[1].z].SampleLevel(g_LinearClamp, input.UV, 0).rgb * p5.y;
 
     if (p1.w > 0.0f)
     {

@@ -68,6 +68,9 @@ public abstract class PostEffect : IDisposable
     /// <summary>このエフェクトの名前 ([PostEffect] の Name)</summary>
     public string Name => Definition.Name;
 
+    /// <summary>v2.6 : 描画の設定 (メインの平行光源など。IsActive の中からも読める。初めて混ぜる前は null)</summary>
+    public GraphicsSettings? Graphics { get; internal set; }
+
     internal abstract bool IsActiveInternal(PostEffectSettings settings);
     internal abstract void RenderInternal(PostEffectContext context, PostEffectSettings settings);
 
@@ -96,6 +99,9 @@ public abstract class PostEffect<TSettings> : PostEffect where TSettings : PostE
 internal interface IUberPostEffect
 {
     void WriteUber(ref UberValues values, PostEffectSettings settings);
+    // v2.6 : トーンマップの前に自分の絵を作るか (Bloom / Lens Flare)。作った絵は UberValues に入れ、トーンマップが足す
+    bool HasUberPass { get; }
+    void RenderUber(PostEffectContext context, ref UberValues values, PostEffectSettings settings);
 }
 
 internal abstract class UberPostEffect<TSettings> : PostEffect<TSettings>, IUberPostEffect where TSettings : PostEffectSettings, new()
@@ -106,4 +112,12 @@ internal abstract class UberPostEffect<TSettings> : PostEffect<TSettings>, IUber
 
     protected abstract void WriteUber(ref UberValues values, TSettings settings);
     void IUberPostEffect.WriteUber(ref UberValues values, PostEffectSettings settings) => WriteUber(ref values, (TSettings)settings);
+
+    // v2.6 : トーンマップの前に描く (context.Source = 最後の HDR。借りた絵はカメラを描き終わるまで使える)
+    protected virtual bool HasUberPass => false;
+    protected virtual void RenderUber(PostEffectContext context, ref UberValues values, TSettings settings)
+    {
+    }
+    bool IUberPostEffect.HasUberPass => HasUberPass;
+    void IUberPostEffect.RenderUber(PostEffectContext context, ref UberValues values, PostEffectSettings settings) => RenderUber(context, ref values, (TSettings)settings);
 }

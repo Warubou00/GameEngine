@@ -49,7 +49,7 @@ internal sealed partial class EditorTest
         var graphics = _app.Engine.Graphics;
 
         // ---------- 1. 種類 ----------
-        string[] builtIn = ["Vignette", "Chromatic Aberration", "Gaussian Blur", "Radial Blur", "Directional Blur", "Mosaic"];
+        string[] builtIn = ["Vignette", "Chromatic Aberration", "Gaussian Blur", "Radial Blur", "Directional Blur", "Mosaic", "Bloom", "Lens Flare", "God Ray"];   // v2.6 : PE2 の 3 つ
         var known = PostEffectRegistry.Known;
         check(builtIn.All(n => known.Any(d => d.Name == n && d.BuiltIn)), $"[postfx] built-in effects ({string.Join(", ", known.Where(d => d.BuiltIn).Select(d => d.Name))})");
         check(PostEffectRegistry.Find("Mosaic")!.Point == PostEffectPoint.AfterAntiAliasing && PostEffectRegistry.Find("Gaussian Blur")!.Point == PostEffectPoint.BeforeTonemap,
@@ -75,6 +75,10 @@ internal sealed partial class EditorTest
 
         // ---------- 3. カメラ + Volume ----------
         var (cam, original, createdCamera) = postFxCamera();
+        // v2.6 : プロファイルが無い時は Post FX の横に理由を出す
+        World.Get<Camera>(cam).PostProcessProfile = "";
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(_app.PostFxStatus == "no profile", $"[postfx] Post FX status explains a missing profile ({_app.PostFxStatus})");
         var camProfile = new PostProcessProfile();
         camProfile.Add("Vignette").SetOverride("Intensity", 0.2f);
         var camPath = writeProfile("Camera", camProfile);
@@ -89,6 +93,7 @@ internal sealed partial class EditorTest
         camera.VolumeMask = 0xFFFFFFFFu;
         for (int i = 0; i < 3; i++) yield return 0;
         float vignette() => (mainStack().GetSettings("Vignette") as VignetteSettings)?.Intensity ?? -1;
+        check(mainStack().ProfileCount == 1 && mainStack().ActiveEffectCount == 1 && _app.PostFxStatus == "1 effect", $"[postfx] Post FX status shows the effect count ({_app.PostFxStatus})");
         check(Math.Abs(vignette() - 0.2f) < 1e-5f && mainStack().ActiveEffects.Contains("Vignette"), $"[postfx] the camera profile applies ({vignette():F3})");
 
         var volume = World.CreateEntity("_PostFxVolume");
@@ -143,27 +148,49 @@ internal sealed partial class EditorTest
         all.Add("Radial Blur").SetOverride("Strength", 0.1f);
         all.Add("Directional Blur").SetOverride("Length", 0.01f);
         all.Add("Mosaic").SetOverride("CellSize", 4.0f);
+        all.Add("Bloom").SetOverride("Intensity", 0.5f);        // v2.6
+        all.Add("Lens Flare").SetOverride("Intensity", 0.5f);
+        all.Add("God Ray").SetOverride("Intensity", 1.0f);
         all.MarkChanged();
+        assets.SavePostProcessProfile(all);   // 再生を止めるとファイルの値に戻るので、ファイルにも書く
         World.Get<Volume>(volume).Weight = 1.0f;
+        // v2.6 : God Ray は平行光源が要る (シーンに無ければ作る)
+        Entity? testLight = null;
+        if (!graphics.HasMainLight)
+        {
+            var l = World.CreateEntity("_PostFxSun");
+            World.Add(l, new Transform(Vector3.Zero) { Rotation = Quaternion.CreateFromYawPitchRoll(0.5f, 0.3f, 0) });
+            World.Add(l, new DirectionalLight());
+            testLight = l;
+        }
         for (int i = 0; i < 4; i++) yield return 0;
+        check(graphics.HasMainLight && graphics.MainLightDirection.LengthSquared() > 0.5f, $"[postfx] the main directional light is known ({graphics.MainLightDirection}, {graphics.MainLightColor})");
         var active = mainStack().ActiveEffects.ToList();
         check(builtIn.All(active.Contains), $"[postfx] every built-in effect is active ({string.Join(", ", active)})");
         var temps = mainStack().TemporaryCount;
         for (int i = 0; i < 5; i++) yield return 0;
-        check(temps > 0 && temps <= 6 && mainStack().TemporaryCount == temps, $"[postfx] temporary targets are reused ({temps} targets for 5 effects)");
+        check(temps > 0 && temps <= 24 && mainStack().TemporaryCount == temps, $"[postfx] temporary targets are reused ({temps} targets, the same count every frame)");
 
+        // Render Graph Viewer と同じ記録を直に読む (全体の確認では Viewer の窓が他の窓の後ろで更新されず、前の確認の表が残ることがあった)
         var viewer = _app.RenderGraphViewer;
         viewer.Show = true;
         viewer.Live = true;
-        for (int i = 0; i < 6; i++) yield return 0;
-        var s = viewer.Snapshot;
+        RenderGraphSnapshot? s = null;
+        for (int i = 0; i < 120; i++)
+        {
+            RenderGraphCapture.Capture = true;
+            yield return 0;
+            if (i >= 3 && RenderGraphCapture.Read() is { } frame && frame.Passes.Any(p => p.Name == "Post Process (Uber)")) { s = frame; break; }
+        }
         var names = s?.Passes.Select(x => x.Name).ToHashSet() ?? new HashSet<string>();
         check(names.Contains("Post Process (Before Tonemap)") && names.Contains("Gaussian Blur") && names.Contains("Blur Horizontal") && names.Contains("Radial Blur") &&
-              names.Contains("Directional Blur") && names.Contains("Post Process (After AA)") && names.Contains("Mosaic") && names.Contains("Tonemap"),
+              names.Contains("Directional Blur") && names.Contains("Post Process (After AA)") && names.Contains("Mosaic") && names.Contains("Tonemap") &&
+              names.Contains("Post Process (Uber)") && names.Contains("Bloom Upsample") && names.Contains("Lens Flare Ghosts") && names.Contains("God Ray Blur"),
               $"[postfx] Render Graph shows the effect passes ({string.Join(", ", names.Where(n => n.Contains("Post") || n.Contains("Blur") || n == "Mosaic"))})");
         check(s != null && s.Resources.Any(r => r.Name.StartsWith("PostFX RGBA16F") && r.IsUsed) && s.Resources.Any(r => r.Name.StartsWith("PostFX RGBA8") && r.IsUsed),
               "[postfx] Render Graph shows the temporary targets (HDR / LDR)");
         viewer.Show = false;
+        RenderGraphCapture.Capture = false;
         yield return 0;
 
         // Frame Debugger : 全画面のイベントにエフェクトのシェーダーの名前
@@ -174,7 +201,8 @@ internal sealed partial class EditorTest
         fd.SetEnabled(true);
         for (int i = 0; i < 40 && fd.WaitingForList; i++) yield return 0;
         var shaderNames = fd.List?.Events.Where(e => e.Type == FrameDebugEventType.Fullscreen).Select(e => FrameDebugger.FullscreenShaderName(e.Arg0)).ToHashSet() ?? new HashSet<string>();
-        check(shaderNames.Contains("postEffects.shader : PSGaussianBlur") && shaderNames.Contains("postEffects.shader : PSMosaic") && shaderNames.Contains("postProcess.shader : PSTonemapUber"),
+        check(shaderNames.Contains("postEffects.shader : PSGaussianBlur") && shaderNames.Contains("postEffects.shader : PSMosaic") && shaderNames.Contains("postProcess.shader : PSTonemapUber") &&
+              shaderNames.Contains("postEffects.shader : PSBloomUpsample") && shaderNames.Contains("postEffects.shader : PSLensFlare") && shaderNames.Contains("postEffects.shader : PSGodRayComposite"),
               $"[postfx] Frame Debugger lists the effect shaders ({string.Join(", ", shaderNames)})");
         if (fd.List is { } list)
         {
@@ -190,6 +218,22 @@ internal sealed partial class EditorTest
         _app.TogglePlay();
         for (int i = 0; i < 3; i++) yield return 0;
         cam = postFxCameraAfterStop(cam);
+
+        // v2.6 : 平行光源が無いと God Ray は描かない
+        var suns = World.Entities.Where(e => World.Has<DirectionalLight>(e) && World.IsActive(e)).ToList();
+        foreach (var e in suns) World.SetActive(e, false);
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(!graphics.HasMainLight && !mainStack().ActiveEffects.Contains("God Ray") && mainStack().ActiveEffects.Contains("Bloom"), "[postfx] God Ray is skipped without a directional light");
+        foreach (var e in suns) World.SetActive(e, true);
+        if (testLight is { } tl && World.IsAlive(tl)) World.DestroyEntity(tl);
+        // Lens Flare だけ (Bloom なし) でも描ける
+        var flareOnly = assets.LoadPostProcessProfile(volPath);
+        flareOnly.Find("Bloom")!.Enabled = false;
+        flareOnly.MarkChanged();
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(mainStack().ActiveEffects.Contains("Lens Flare") && !mainStack().ActiveEffects.Contains("Bloom"), "[postfx] Lens Flare works without Bloom (own bright pass)");
+        flareOnly.Find("Bloom")!.Enabled = true;
+        flareOnly.MarkChanged();
 
         // ---------- 5. シェーダーだけのエフェクト ----------
         _app.Project.SelectFolder(PostFxFolder);
@@ -265,12 +309,26 @@ internal sealed partial class EditorTest
             foreach (var (f, value) in values) e.SetOverride(f, value);
         }
         var w = which.ToLowerInvariant();
+        // v2.6 : 撮影はいつも同じカメラ (+Z を向き、少し上を見る。空が上に入る)
+        if (w is "none2" or "bloom" or "flare" or "godray" or "light") _app.SetEditorCamera(new Vector3(0, 2.0f, -16.0f), 0.0f, 6.0f);
         if (w is "vignette" or "all") add("Vignette", ("Intensity", 0.5f), ("Smoothness", 0.4f));
         if (w is "chromatic" or "all") add("Chromatic Aberration", ("Intensity", 1.0f));
         if (w is "gaussian") add("Gaussian Blur", ("Radius", 12.0f));
         if (w is "radial" or "all") add("Radial Blur", ("Strength", 0.15f), ("InnerRadius", 0.15f));
         if (w is "directional") add("Directional Blur", ("Length", 0.03f), ("Angle", 30.0f));
         if (w is "mosaic") add("Mosaic", ("CellSize", 12.0f));
+        if (w is "bloom" or "light") add("Bloom", ("Intensity", 1.5f), ("Threshold", 0.6f));
+        if (w is "flare" or "light") add("Lens Flare", ("Intensity", 1.0f), ("Threshold", 0.8f));
+        if (w is "godray" or "light")
+        {
+            add("God Ray", ("Intensity", 1.5f), ("Threshold", 0.3f));
+            // 撮影用 : 太陽 (メインの平行光源) をカメラの正面の少し上 (+Z、10 度) へ向ける (シーンは保存しない)
+            var toSun = Vector3.Normalize(new Vector3(0.15f, MathF.Tan(10.0f * MathF.PI / 180.0f), 1.0f));
+            var travel = -toSun;   // 光の進む向き
+            var axis = Vector3.Cross(Vector3.UnitZ, travel);
+            var rotation = axis.LengthSquared() < 1e-6f ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.UnitZ, travel), -1, 1)));
+            foreach (var e in World.Entities.Where(e => World.Has<DirectionalLight>(e) && World.Has<Transform>(e)).ToList()) World.Get<Transform>(e).Rotation = rotation;
+        }
         if (w is "shader")
         {
             Directory.CreateDirectory(_app.Database.FullPath(PostFxFolder));
@@ -280,7 +338,7 @@ internal sealed partial class EditorTest
             profile.Add("Shader", path).SetOverride("Wave", 1.0f);
         }
         var profilePath = writeProfile("View", profile);
-        World.Get<Camera>(cam).PostProcessProfile = profilePath;
+        World.Get<Camera>(cam).PostProcessProfile = w == "noprofile" ? "" : profilePath;   // v2.6 : noprofile = Post FX の横の理由を撮る
         _app.Project.Select(_app.Database.Find(profilePath));   // Inspector にプロファイルを出す
         Console.WriteLine($"[Test] postfx-view {which} : {string.Join(", ", profile.Effects.Select(e => e.Key))}");
         var until = DateTime.Now.AddSeconds(25);
@@ -304,6 +362,10 @@ internal sealed partial class EditorTest
             ("Radial 16", [("Radial Blur", "Strength", 0.1f)]),
             ("Directional 16", [("Directional Blur", "Length", 0.02f)]),
             ("Mosaic", [("Mosaic", "CellSize", 8.0f)]),
+            ("Bloom 6 levels", [("Bloom", "Intensity", 1.0f)]),
+            ("Bloom + Lens Flare", [("Bloom", "Intensity", 1.0f), ("Lens Flare", "Intensity", 1.0f)]),
+            ("Lens Flare only", [("Lens Flare", "Intensity", 1.0f)]),
+            ("God Ray 48 half", [("God Ray", "Intensity", 1.0f), ("God Ray", "SkyOnly", false)]),
         ];
         foreach (var (name, values) in cases)
         {

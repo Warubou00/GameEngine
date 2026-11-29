@@ -60,6 +60,15 @@ public sealed class PostProcessStack : IDisposable
     /// <summary>このカメラのポストエフェクトが有効か (カメラの PostProcessing / Graphics.PostEffectsEnabled / DepthOnly でない)</summary>
     public bool Enabled => _enabled;
 
+    /// <summary>v2.6 : このカメラに効いているプロファイルの数 (カメラの物 + 入っている Volume。0 ならエフェクトは何も無い)</summary>
+    public int ProfileCount { get; private set; }
+
+    /// <summary>v2.6 : カメラの PostProcessing (false ならプロファイルを見ない)</summary>
+    public bool CameraPostProcessing { get; private set; } = true;
+
+    /// <summary>v2.6 : このフレームに描くエフェクトの数 (強さ 0 などで描かない物は数えない)</summary>
+    public int ActiveEffectCount { get; private set; }
+
     /// <summary>このフレームに描くエフェクトの名前 (確認用。差し込む所の順)</summary>
     public IEnumerable<string> ActiveEffects
     {
@@ -98,6 +107,10 @@ public sealed class PostProcessStack : IDisposable
         foreach (var slot in _slots) { slot.Used = false; slot.Active = false; }
         _uber = default;
         _enabled = enabled && layers != null && layers.Count > 0;
+        // v2.6 : エディターの「Post FX」の横に理由を出すため (掛けるかどうかに関係なく数える)
+        ProfileCount = layers?.Count ?? 0;
+        CameraPostProcessing = layers?.Enabled ?? true;
+        ActiveEffectCount = 0;
 
         if (_enabled)
         {
@@ -130,9 +143,11 @@ public sealed class PostProcessStack : IDisposable
                 {
                     slot.Definition.Layout.Apply(slot.Values, slot.Strings, slot.Applied, slot.AppliedStrings, slot.Settings, slot.Fresh);
                     slot.Fresh = false;
+                    slot.Effect.Graphics = graphics;   // v2.6 : God Ray が平行光源の有無を見る
                     slot.Active = slot.Effect.IsActiveInternal(slot.Settings);
                 }
                 catch (Exception ex) { broken(slot, ex); continue; }
+                if (slot.Active) ActiveEffectCount++;
                 if (slot.Active && slot.Effect is IUberPostEffect uber) uber.WriteUber(ref _uber, slot.Settings);
             }
         }
@@ -273,6 +288,35 @@ public sealed class PostProcessStack : IDisposable
         return current;
     }
 
+    /// <summary>v2.6 : トーンマップの前に絵を作る Uber のエフェクト (Bloom / Lens Flare) があるか</summary>
+    internal bool HasUberPasses
+    {
+        get
+        {
+            if (!_enabled) return false;
+            foreach (var slot in _slots) if (slot.Active && slot.Effect is IUberPostEffect { HasUberPass: true }) return true;
+            return false;
+        }
+    }
+
+    /// <summary>v2.6 : Uber のエフェクトの絵を作る (hdr = トーンマップが読む HDR)。借りた絵は EndCamera まで返さない</summary>
+    internal void RunUber(RenderCommandBuffer cmd, RenderTexture hdr, RenderTexture? normal)
+    {
+        if (!HasUberPasses) return;
+        using var pass = cmd.BeginPass("Post Process (Uber)");
+        foreach (var slot in _byPoint[(int)PostEffectPoint.BeforeTonemap])
+        {
+            if (!slot.Active || slot.Effect is not IUberPostEffect { HasUberPass: true } uber) continue;
+            _context.Begin(cmd, PostEffectPoint.BeforeTonemap, hdr, hdr, normal, true, _graphics!);
+            using (cmd.BeginPass(slot.Definition.Name))
+            {
+                try { uber.RenderUber(_context, ref _uber, slot.Settings); }
+                catch (Exception ex) { broken(slot, ex); }
+            }
+        }
+        _effectTemps.Clear();   // 返さない (トーンマップが読む。EndCamera で返る)
+    }
+
     /// <summary>カメラを描き終わった : Run が返した一時的な絵も返す</summary>
     public void EndCamera()
     {
@@ -329,6 +373,15 @@ internal sealed class PostProcessLayers
 /// <summary>v2.5 : トーンマップと 1 回で描く軽いエフェクトの値 (Vignette / Chromatic Aberration)</summary>
 internal struct UberValues
 {
+    // v2.6 : Bloom / Lens Flare の絵 (RunUber が入れる)
+    public RenderTexture? Bloom;
+    public RenderTexture? BloomQuarter;   // Bloom の 1/4 の段 (Lens Flare が使う。しきい値を通した明るい所)
+    public float   BloomIntensity;
+    public Vector3 BloomTint;
+    public RenderTexture? Dirt;
+    public float   DirtIntensity;
+    public RenderTexture? Flare;
+    public float   FlareIntensity;
     public float   ChromaticAberration;
     public float   VignetteIntensity;
     public Vector3 VignetteColor;
@@ -337,5 +390,5 @@ internal struct UberValues
     public float   VignetteRoundness;
     public bool    VignetteRounded;
 
-    public readonly bool Any => ChromaticAberration > 0.0f || VignetteIntensity > 0.0f;
+    public readonly bool Any => ChromaticAberration > 0.0f || VignetteIntensity > 0.0f || Bloom != null || Flare != null;
 }
