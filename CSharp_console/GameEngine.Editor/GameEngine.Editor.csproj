@@ -51,6 +51,28 @@
 
   <ItemGroup>
     <PackageReference Include="ImGui.NET" Version="1.91.6.1" />
+    <!-- v3.0 : ヘルプの窓 (HelpBrowser) で Docs の HTML を表示する (Edge の WebView2。Runtime は Windows 10 / 11 に入っている) -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <!--
+    v3.0 : WebView2 の NuGet は WPF 用の DLL (Microsoft.Web.WebView2.Wpf) も参照に足すが、エディターは WinForms だけ (UseWPF なし) なので外す
+    (残すと WindowsBase の版の食い違いの警告 MSB3277 が出て、使わない DLL が出力に入る)
+  -->
+  <Target Name="RemoveWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    v3.0 : ヘルプの HTML を exe の横の Docs へコピーする (Package のエディターにも入る)
+      Docs/Manual/index.html    : エディターの使い方 / 毎フレームの流れ / 組み込みのコンポーネント (python Docs/Manual/make_manual.py)
+      Docs/Reference/index.html : 開発者向けのリファレンス (python Docs/Reference/make_reference.py)
+  -->
+  <ItemGroup>
+    <Content Include="..\..\Docs\Manual\index.html" Link="Docs\Manual\index.html" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <Content Include="..\..\Docs\Reference\index.html" Link="Docs\Reference\index.html" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

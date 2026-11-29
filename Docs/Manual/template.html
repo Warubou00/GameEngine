@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tsumugi Engine エディター マニュアル v{{VERSION}}</title>
+<!--
+  ==========================================================================
+  エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
+    COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
+    最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
+    {{VERSION}} / {{DATE}} / {{COMPONENT_COUNT}} : 版 (Engine.props) / 作った日 / コンポーネントの数
+  index.html は直接書き換えない (作り直すと消える)
+  ==========================================================================
+-->
+<style>
+:root {
+  --bg: #fbfbfa; --fg: #1f2328; --muted: #646d76; --line: #d8dde3; --side: #f1f3f5; --accent: #2b6cb0; --code: #eef1f4;
+  --game: #d9f2e1; --game-line: #3f9a5c; --engine: #e3ebf8; --engine-line: #4a72b5; --editor: #f6ead6; --editor-line: #b7832f;
+  --render: #eee3f6; --render-line: #8a5bb0; --warn: #fff4d6; --warn-line: #d1a33c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1d21; --fg: #e3e6ea; --muted: #9aa3ad; --line: #3a3f46; --side: #22252a; --accent: #79a8e6; --code: #2a2e34;
+    --game: #1f3a2a; --game-line: #5fbf7d; --engine: #22304a; --engine-line: #7397d6; --editor: #3d3220; --editor-line: #d6a552;
+    --render: #33283f; --render-line: #b48ad6; --warn: #3a3220; --warn-line: #d6a552;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 12px; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.7 "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre { font-family: Consolas, "BIZ UDGothic", monospace; font-size: 13px; }
+code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+pre { background: var(--code); padding: 10px 12px; border-radius: 6px; overflow-x: auto; line-height: 1.5; }
+pre code { background: none; padding: 0; }
+kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 12px; background: var(--side); }
+#side { position: fixed; top: 0; left: 0; bottom: 0; width: 270px; overflow-y: auto; background: var(--side); border-right: 1px solid var(--line); padding: 14px 12px 40px; }
+#side h1 { font-size: 16px; margin: 0 0 2px; }
+#side .ver { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+#search { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); margin-bottom: 10px; }
+#side ul { list-style: none; margin: 0; padding: 0; }
+#side li a { display: block; padding: 2px 8px; border-radius: 4px; color: var(--fg); font-size: 14px; }
+#side li a:hover { background: var(--line); text-decoration: none; }
+#side li.sub a { padding-left: 22px; font-size: 13px; color: var(--muted); }
+#side li.navcat { margin-top: 8px; padding: 0 8px; font-size: 12px; color: var(--muted); font-weight: 600; }
+#side li.head { margin-top: 14px; padding: 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+#side li.hide { display: none; }
+main { margin-left: 270px; padding: 24px 40px 80px; max-width: 1180px; }
+h1.title { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 22px; margin: 44px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+h2.cat { font-size: 18px; margin-top: 34px; }
+h3 { font-size: 17px; margin: 28px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+.lead { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; font-size: 14px; }
+th, td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
+th { background: var(--side); font-weight: 600; }
+.box { border-left: 4px solid var(--warn-line); background: var(--warn); padding: 8px 12px; border-radius: 4px; margin: 10px 0; }
+.tip { border-left-color: var(--engine-line); background: var(--engine); }
+.comp { border: 1px solid var(--line); border-radius: 8px; padding: 4px 16px 10px; margin: 14px 0; }
+.comp.hide, h2.cat.hide { display: none; }
+.comp h3 { margin-top: 12px; }
+.comp .tname { font: 13px Consolas, monospace; color: var(--muted); margin-left: 6px; }
+.comp .meta { color: var(--muted); font-size: 13px; margin: 0 0 6px; }
+.comp .note p { margin: 6px 0; }
+.comp .missing { color: var(--muted); font-style: italic; }
+table.fields td:nth-child(1) { white-space: nowrap; }
+table.fields td:nth-child(2), table.fields td:nth-child(3), table.fields td:nth-child(4) { white-space: nowrap; }
+table.fields tr.hdr td { background: var(--side); font-weight: 600; font-size: 13px; }
+table.fields .src { color: var(--muted); }
+table.fields .flag { color: var(--muted); font-size: 12px; }
+details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+pre.srcdoc { white-space: pre-wrap; font-size: 12px; }
+.legend span { display: inline-block; padding: 0 8px; margin-right: 6px; border-radius: 4px; border: 1px solid; font-size: 13px; }
+.lg-game { background: var(--game); border-color: var(--game-line) !important; }
+.lg-engine { background: var(--engine); border-color: var(--engine-line) !important; }
+.lg-editor { background: var(--editor); border-color: var(--editor-line) !important; }
+.lg-render { background: var(--render); border-color: var(--render-line) !important; }
+svg text { fill: var(--fg); font-family: "Segoe UI", "Yu Gothic UI", sans-serif; }
+svg .s-game { fill: var(--game); stroke: var(--game-line); }
+svg .s-engine { fill: var(--engine); stroke: var(--engine-line); }
+svg .s-editor { fill: var(--editor); stroke: var(--editor-line); }
+svg .s-render { fill: var(--render); stroke: var(--render-line); }
+svg .arrow { stroke: var(--muted); fill: none; }
+svg .sub { fill: var(--muted); font-size: 11px; }
+footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<nav id="side">
+  <h1>Tsumugi Engine</h1>
+  <div class="ver">エディター マニュアル v{{VERSION}}</div>
+  <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
+  <ul id="nav">
+    <li class="head">はじめに</li>
+    <li><a href="#top">このマニュアルについて</a></li>
+    <li class="head">エディター</li>
+    <li><a href="#editor">画面の作り</a></li>
+    <li class="sub"><a href="#editor-scene">Scene (シーンビュー)</a></li>
+    <li class="sub"><a href="#editor-hierarchy">Hierarchy</a></li>
+    <li class="sub"><a href="#editor-inspector">Inspector</a></li>
+    <li class="sub"><a href="#editor-project">Project</a></li>
+    <li class="sub"><a href="#editor-console">Console</a></li>
+    <li><a href="#editor-play">再生と編集</a></li>
+    <li><a href="#editor-tools">道具の窓</a></li>
+    <li><a href="#editor-menus">メニューの一覧</a></li>
+    <li><a href="#editor-shortcuts">ショートカット</a></li>
+    <li><a href="#editor-files">プロジェクトのファイル</a></li>
+    <li><a href="#editor-script">スクリプトを書く</a></li>
+    <li class="head">エンジンの仕組み</li>
+    <li><a href="#loop">毎フレームの流れ</a></li>
+    <li class="sub"><a href="#loop-steps">1 フレームの順番</a></li>
+    <li class="sub"><a href="#loop-fixed">固定の時間刻み (物理)</a></li>
+    <li class="sub"><a href="#loop-behaviour">Behaviour の呼ばれる順</a></li>
+    <li class="sub"><a href="#loop-play">再生中と編集中</a></li>
+    <li class="sub"><a href="#loop-scenes">シーンの読み込みの時</a></li>
+    <li class="sub"><a href="#loop-render">描画 (1 台のカメラ)</a></li>
+    <li class="sub"><a href="#loop-where">どこに書けばよいか</a></li>
+    <li class="sub"><a href="#loop-other">例外 / バックグラウンド</a></li>
+    <li class="head">組み込みのコンポーネント</li>
+    <li><a href="#components">コンポーネントの使い方</a></li>
+<!--COMPONENT_NAV-->
+  </ul>
+</nav>
+<main>
+
+<!-- ======================================================================= -->
+<section id="top">
+<h1 class="title">エディター マニュアル</h1>
+<p class="lead">Tsumugi Engine v{{VERSION}} ・ {{DATE}} に作成 ・ 組み込みのコンポーネント {{COMPONENT_COUNT}} 個</p>
+<p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
+エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
+<table>
+<tr><th>ページ</th><th>中身</th><th>開き方</th></tr>
+<tr><td>Editor Manual (このページ)</td><td>エディターの使い方 / 毎フレームの流れ / 組み込みのコンポーネント</td><td>Help &gt; Editor Manual (<kbd>Ctrl</kbd>+<kbd>F1</kbd>)</td></tr>
+<tr><td>Script Reference</td><td>エンジン / エディター / ゲームの型のメンバーとソースのコメント。今のゲームの DLL の型も出る</td><td>Help &gt; Script Reference (<kbd>Ctrl</kbd>+<kbd>H</kbd>) ・ コンポーネントの右クリック &gt; Open Reference</td></tr>
+<tr><td>Developer Reference</td><td>エンジンを広げる人向け。モジュールの構成、クラス図、C# と C++ の境目、機能の足し方</td><td>Help &gt; Developer Reference ・ ヘルプの窓の上のボタン</td></tr>
+</table>
+<p class="box tip">このページの組み込みのコンポーネントの表 (欄 / 型 / 既定の値 / 範囲) は、エンジンのソースから作っています。エンジンの版を上げるとこのページも作り直されるので、いつも今のエディターと同じです。</p>
+</section>
+
+<!-- ======================================================================= -->
+<h2 id="editor">画面の作り</h2>
+<p>エディターの窓は ImGui のドッキングで並んでいます。窓のタブをドラッグすると好きな場所へ動かせます。並びは <b>View &gt; Layout</b> のプリセットに 5 つまで覚えられ、<b>View &gt; Reset Layout</b> で最初の並びに戻ります。</p>
+<table>
+<tr><th>窓</th><th>役割</th></tr>
+<tr><td>Scene</td><td>エディターのカメラでシーンを見て、物を選ぶ / 動かす。上の道具のバーで再生や移動の道具を切り替える</td></tr>
+<tr><td>Hierarchy</td><td>シーンの物 (エンティティ) の親子のツリー。サブシーンはシーンごとに分かれる</td></tr>
+<tr><td>Inspector</td><td>選んだ物の名前 / 有効 / レイヤー / タグと、付いているコンポーネントの値</td></tr>
+<tr><td>Project</td><td>プロジェクトの <code>Assets</code> のファイル (アセット) の一覧。シーンや Hierarchy へドラッグして使う</td></tr>
+<tr><td>Console</td><td>ログ / 警告 / エラー (スクリプトのコンパイルのエラーも)</td></tr>
+</table>
+
+<h3 id="editor-scene">Scene (シーンビュー)</h3>
+<table>
+<tr><th>操作</th><th>動き</th></tr>
+<tr><td>右ボタンを押しながらマウス</td><td>カメラの向きを変える</td></tr>
+<tr><td>右ボタン + <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>前後左右に飛ぶ。<kbd>Q</kbd> / <kbd>E</kbd> で下 / 上。<kbd>Shift</kbd> で速く</td></tr>
+<tr><td>右ボタン + ホイール</td><td>飛ぶ速さを変える</td></tr>
+<tr><td>ホイール</td><td>ズーム (見ている点へ寄る / 離れる)</td></tr>
+<tr><td>左クリック</td><td>物を選ぶ (モデルの三角形と Collider に当てて、近い方)</td></tr>
+<tr><td><kbd>W</kbd> / <kbd>E</kbd> / <kbd>R</kbd></td><td>移動 / 回転 / 拡大縮小のハンドル (バーの Move / Rotate / Scale と同じ)。Snap で決まった量ずつ動く</td></tr>
+<tr><td><kbd>F</kbd></td><td>選んでいる物が画面に入るようにカメラを寄せる</td></tr>
+<tr><td>Project からドラッグ</td><td>モデル / プレハブはマウスの下に置く。シーンは開く。マテリアルは当たった物に付ける。<code>.skl.fbx</code> は骨と Animator を作る</td></tr>
+</table>
+<p>バーの <b>View</b> では表示モード (Default / DrawMap / CollisionMap など) を、<b>Post FX</b> ではシーンビューのポストエフェクトの on / off を選べます (シーンには保存しません)。</p>
+
+<h3 id="editor-hierarchy">Hierarchy</h3>
+<ul>
+<li>行をドラッグして別の行へ落とすと親子になります (ワールドの位置は変わりません)。</li>
+<li>右クリックで子を作る / 名前を変える / 消す / プレハブを作る (Create Prefab) / プレハブの変更を Apply・Revert・Unpack。</li>
+<li><kbd>F2</kbd> で名前を変えます。<kbd>Ctrl</kbd>+<kbd>D</kbd> で複製、<kbd>Delete</kbd> で消します。</li>
+<li>サブシーン (<a href="#comp-SubScene">SubScene</a>) の中の物は見るだけです。右クリックの Open でそのシーンを開いて編集します。</li>
+</ul>
+
+<h3 id="editor-inspector">Inspector</h3>
+<ul>
+<li>上の段 : 名前、有効 (切ると System / 描画から外れる)、Layer (カメラの Culling Mask と比べる)、Tag (<code>FindWithTag</code> で探す)。</li>
+<li><b>Add Component</b> でコンポーネントを足します。検索欄で絞れます。ゲームのコンポーネント (Project/Scripts の struct) も同じ一覧に出ます。</li>
+<li>コンポーネントの見出しを右クリック : <b>Remove Component</b> / <b>Open Reference</b> (Script Reference でその型) / <b>Open Manual</b> (このページのその説明)。</li>
+<li>値を変えると元に戻せます (<kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd>)。再生中に変えた値は、止めるとシーンの値に戻ります。</li>
+<li>物の欄 (<code>Entity</code> / <code>ComponentRef</code>) には Hierarchy から行を落とします。アセットの欄には Project からファイルを落とすか、右のボタンで選びます。</li>
+</ul>
+
+<h3 id="editor-project">Project</h3>
+<ul>
+<li>右クリック &gt; <b>Create</b> : Folder / Material / Shader (Unlit / PBR / Post Effect) / Shader Graph / Scripts (Behaviour / 例) / Widget / Collision Asset / Sprite Animation / Post Process Profile / UserData。</li>
+<li>ダブルクリックで開きます : シーン → 開く、<code>.cs</code> → コードのエディター、画像 → 画像エディター、<code>.widget.json</code> → Widget Designer、<code>.collision.json</code> → コリジョンの窓、<code>.spriteanim.json</code> → Sprite Animation Editor、<code>.shadergraph.json</code> → Shader Graph、FBX → プレビュー。</li>
+<li>Rename / Display Name (表示だけの名前) / Delete / Show in Explorer。エクスプローラーからファイルを落とすと Assets にコピーします。</li>
+<li>どのファイルも横に <code>.meta</code> (GUID) があります。シーンはアセットを GUID で覚えるので、エディターの中で名前を変えても参照は切れません。</li>
+</ul>
+
+<h3 id="editor-console">Console</h3>
+<p>エンジン / エディター / ゲームの <code>Console.WriteLine</code> とエラーが出ます。検索欄で絞れます。再生中にゲームのコードが例外を投げると、ここに出して再生を一時停止します (エディターは落ちません)。続けるなら Pause をもう一度、やめるなら Stop です。</p>
+
+<h2 id="editor-play">再生と編集</h2>
+<ul>
+<li>道具のバーの真ん中の再生ボタン (<kbd>Ctrl</kbd>+<kbd>P</kbd> / Edit &gt; Play) で再生します。<b>Pause</b> で止め、<b>Step</b> で 1 フレームだけ進めます。</li>
+<li>再生を始める時に今のシーンを覚え、止めると覚えたシーンに戻ります (再生中の変更は残りません)。</li>
+<li>編集中は、ゲームの System / Behaviour、物理、音、スプライトのアニメーションの時間が止まっています。描画、Transform の親子の計算、カメラ、ライトは編集中も動きます (詳しくは <a href="#loop-play">再生中と編集中</a>)。</li>
+<li>スクリプト (Project/Scripts の <code>.cs</code>) を保存すると、エディターが自動でビルドし直して読み直します (ホットリロード)。状態はメニューのバーの右に出ます。</li>
+</ul>
+
+<h2 id="editor-tools">道具の窓</h2>
+<table>
+<tr><th>窓</th><th>開き方</th><th>できること</th></tr>
+<tr><td>Project Settings</td><td>Edit &gt; Project Settings...</td><td>Time (物理の固定の刻み / 1 フレームの刻みの上限)、Rendering (光の計算 / 環境光 / 空 / 影 / ローカルライト / パーティクル)、物理、Layers (名前と当たる組の表)、Tags、Input (InputActions のキー / ボタン / 軸)、Player (書き出す exe のアイコン)。元に戻せない (シーンの変更ではない)</td></tr>
+<tr><td>Build</td><td>File &gt; Build Game... (<kbd>Ctrl</kbd>+<kbd>B</kbd>)</td><td>ゲームを exe として書き出す (シーンの一覧 / 最初のシーン / .NET を同梱するか)</td></tr>
+<tr><td>Shader Graph</td><td>View &gt; Shader Graph ・ <code>.shadergraph.json</code> をダブルクリック</td><td>ノードをつないでマテリアルのシェーダーを作る</td></tr>
+<tr><td>Widget Designer</td><td>View &gt; Widget Designer ・ <code>.widget.json</code></td><td>UI (Widget) を並べる。シーンでは <a href="#comp-UIWidget">UI Widget</a> で出す</td></tr>
+<tr><td>Collision Editor</td><td><code>.collision.json</code> をダブルクリック</td><td>モデルに箱 / 球 / カプセルの当たりを付ける。<a href="#comp-CompoundCollider">Compound Collider</a> で使う</td></tr>
+<tr><td>FBX Preview</td><td>FBX をダブルクリック</td><td>モデル / 骨 / アニメーションを別の窓で見る</td></tr>
+<tr><td>画像エディター</td><td>画像をダブルクリック</td><td>色のフィルター / 画像処理 / 周波数フィルター / トーンカーブ / 法線マップ。保存・元に戻す</td></tr>
+<tr><td>Sprite Animation Editor</td><td><code>.spriteanim.json</code> をダブルクリック</td><td>コマを並べる / シートを切る / 速さ / イベント。<a href="#comp-SpriteAnimator">Sprite Animator</a> で再生</td></tr>
+<tr><td>Script Reference</td><td>Help &gt; Script Reference (<kbd>Ctrl</kbd>+<kbd>H</kbd>)</td><td>型のメンバー / 説明 / 使い方の例 / 今のシーンで持っている物</td></tr>
+<tr><td>Profiler など</td><td>View &gt; Analysis</td><td>Profiler (<kbd>F1</kbd>) / CPU Usage / GPU Usage / Rendering Stats / Memory</td></tr>
+<tr><td>Render Graph Viewer</td><td>View &gt; Analysis</td><td>描画パス × リソースの読み書き、バリア、寿命、描画先の中身</td></tr>
+<tr><td>Frame Debugger</td><td>View &gt; Analysis</td><td>描画をイベントごとに止めて、その時の描画先を見る</td></tr>
+</table>
+
+<h2 id="editor-menus">メニューの一覧</h2>
+<table>
+<tr><th>メニュー</th><th>項目</th></tr>
+<tr><td>File</td><td>New Scene / Open Scene... / Save Scene / Save Scene As... / Build Game... / Exit</td></tr>
+<tr><td>Edit</td><td>Undo / Redo / Duplicate / Delete / Play (Stop) / Pause / Project Settings...</td></tr>
+<tr><td>GameObject</td><td>Create Empty / Create Empty Child / 3D Object (Cube, Sphere, Capsule, Cylinder, Cone, Torus, Plane, Quad) / Light (Directional, Point, Spot) / 2D (Sprite, Animated Sprite) / Camera / Volume (Box) / Volume (Global)。<kbd>Shift</kbd> を押しながら 3D Object を選ぶと、選んでいる物の子になる</td></tr>
+<tr><td>Scripts</td><td>Rebuild / Open C# Project / Open Scripts Folder</td></tr>
+<tr><td>Assets</td><td>Create Material / Reload Shaders / Unload Unused Assets / Create FBX Samples / Create Sprite Samples / Create Post Effect Samples</td></tr>
+<tr><td>View</td><td>Hierarchy / Inspector / Console / Project / Shader Graph / Widget Designer / Collision Editor / FBX Preview / Debug Display (Colliders, Contacts, Joints, Shadow Cascades, SSAO Only) / Analysis (Profiler, CPU Usage, GPU Usage, Rendering Stats, Memory, Render Graph Viewer, Frame Debugger) / Run In Background / Layout / Reset Layout</td></tr>
+<tr><td>Help</td><td>Script Reference / Editor Manual / Frame Loop (Engine.Run) / Built-in Components / Developer Reference</td></tr>
+</table>
+<p>ゲームのエディター拡張 (<code>Project/Scripts/Editor</code>) が足したメニューも、この並びに出ます。</p>
+
+<h2 id="editor-shortcuts">ショートカット</h2>
+<p>文字を入力している間は効きません。シェーダーグラフ / Widget Designer / プレビュー / コリジョンの窓 / 画像エディター / スプライトの窓にフォーカスがある間は、その窓が自分のショートカット (元に戻す / 消す など) に使います。</p>
+<table>
+<tr><th>キー</th><th>動き</th><th>キー</th><th>動き</th></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>シーンを保存</td><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>シーンを開く</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>元に戻す</td><td><kbd>Ctrl</kbd>+<kbd>Y</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>やり直す</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>複製</td><td><kbd>Delete</kbd></td><td>消す (Project にフォーカスがある時はアセット)</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>P</kbd></td><td>再生 / 止める</td><td><kbd>Ctrl</kbd>+<kbd>B</kbd></td><td>Build の窓</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>H</kbd></td><td>Script Reference</td><td><kbd>Ctrl</kbd>+<kbd>F1</kbd></td><td>このマニュアル</td></tr>
+<tr><td><kbd>F1</kbd></td><td>Profiler の窓</td><td><kbd>F2</kbd></td><td>名前を変える (Hierarchy)</td></tr>
+<tr><td><kbd>W</kbd> / <kbd>E</kbd> / <kbd>R</kbd></td><td>移動 / 回転 / 拡大縮小</td><td><kbd>F</kbd></td><td>選んだ物にカメラを寄せる</td></tr>
+</table>
+
+<h2 id="editor-files">プロジェクトのファイル</h2>
+<table>
+<tr><th>場所</th><th>中身</th></tr>
+<tr><td><code>Assets/</code></td><td>アセット (シーン / モデル / 画像 / 音 / マテリアル / シェーダー / スクリプトなど)。各ファイルの横に <code>.meta</code></td></tr>
+<tr><td><code>Scripts/</code></td><td>ゲームのコード (<code>Game.csproj</code>)。<code>Scripts/Editor/</code> はエディターだけで使うコード (<code>GameEditor.csproj</code>。ゲームの書き出しには入らない)</td></tr>
+<tr><td><code>ProjectSettings.json</code></td><td>Project Settings の値 (全部のシーンで同じ)</td></tr>
+<tr><td><code>BuildSettings.json</code></td><td>Build の窓の値</td></tr>
+<tr><td><code>Library/</code></td><td>エディターが作る物 (前に開いていたシーン <code>EditorState.json</code>、キャッシュ)。消しても作り直す</td></tr>
+<tr><td><code>ProjectVersion.txt</code></td><td>このプロジェクトを最後に開いたエディターの版</td></tr>
+</table>
+<table>
+<tr><th>拡張子</th><th>アセット</th><th>拡張子</th><th>アセット</th></tr>
+<tr><td><code>.scene.json</code></td><td>シーン</td><td><code>.prefab.json</code></td><td>プレハブ</td></tr>
+<tr><td><code>.material.json</code></td><td>マテリアル</td><td><code>.hlsl</code></td><td>マテリアルのシェーダー</td></tr>
+<tr><td><code>.shadergraph.json</code></td><td>シェーダーグラフ</td><td><code>.posteffect.hlsl</code></td><td>ポストエフェクトのシェーダー</td></tr>
+<tr><td><code>.postprocess.json</code></td><td>ポストプロセスのプロファイル</td><td><code>.widget.json</code></td><td>UI の Widget</td></tr>
+<tr><td><code>.collision.json</code></td><td>コリジョンアセット</td><td><code>.spriteanim.json</code></td><td>スプライトのアニメーション</td></tr>
+<tr><td><code>.userdata.json</code></td><td>UserData (設定のファイル)</td><td><code>.mod.fbx</code> / <code>.skl.fbx</code> / <code>.anm.fbx</code></td><td>FBX のモデル / 骨 / アニメーション</td></tr>
+<tr><td><code>.obj</code> <code>.pmx</code> <code>.pmd</code></td><td>モデル</td><td><code>.png</code> <code>.jpg</code> <code>.bmp</code> <code>.tga</code> <code>.dds</code> / <code>.wav</code></td><td>画像 / 音</td></tr>
+</table>
+
+<h2 id="editor-script">スクリプトを書く</h2>
+<p>コンポーネントは値だけを持つ <code>struct</code>、処理は System に書きます (ECS)。Unity の MonoBehaviour のように書きたい時は <code>Behaviour&lt;T&gt;</code> を使います。Project の右クリック &gt; Create &gt; Scripts &gt; Behaviour で雛形を作れます。</p>
+<pre><code>// Project/Scripts/Spin.cs
+public struct Spin : IComponent { public float DegreesPerSecond; }   // Inspector の Add Component に出る
+
+[GameSystem]   // エディターの再生 / 書き出したゲームで自動で登録される
+public sealed class SpinSystem : Behaviour&lt;Spin&gt;
+{
+    protected override void Update(ref Spin spin)
+    {
+        ref var t = ref Transform;   // = GetComponent&lt;Transform&gt;()
+        t.Rotation *= Quaternion.CreateFromAxisAngle(Vector3.UnitY, spin.DegreesPerSecond * MathEx.Deg2Rad * Time.DeltaTime);
+    }
+}</code></pre>
+<p>コンポーネントは struct なので、<code>GetComponent</code> は <code>ref</code> で受けて書き換えます (<code>var</code> で受けるとコピーになり、書いても反映されません)。型のメンバーは Script Reference (<kbd>Ctrl</kbd>+<kbd>H</kbd>)、呼ばれる順は <a href="#loop-behaviour">Behaviour の呼ばれる順</a> を見てください。</p>
+
+<!-- ======================================================================= -->
+<h2 id="loop">毎フレームの流れ</h2>
+<p>エンジンの本体は <code>Engine.Run()</code> の 1 つのループです (<code>CSharp_console/GameEngine.Runtime/Engine.cs</code>)。エディターも書き出したゲーム (Player) も同じループを回します。ループは 1 回ごとに、窓のメッセージを処理し、時間を進め、ゲームのコードとエンジンの System を決まった順に呼び、最後に描画の命令を C++ (Renderer.dll) に渡して描きます。</p>
+<p class="legend"><span class="lg-game">ゲームのコード</span><span class="lg-engine">エンジン (C#)</span><span class="lg-editor">エディターだけ</span><span class="lg-render">描画 (C# → C++)</span></p>
+
+<svg viewBox="0 0 900 750" width="100%" style="max-width:900px" role="img" aria-label="1 フレームの流れ">
+  <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#888"/></marker></defs>
+  <g font-size="14">
+    <!-- 左の列 : 1〜9 -->
+    <rect class="s-engine" x="20"  y="10"  width="400" height="58" rx="6"/><text x="34" y="34">① メッセージ / 一時停止 / 時間</text><text class="sub" x="34" y="54">Application.DoEvents ・ 後ろなら眠る ・ Time.Tick ・ Gamepad.Update</text>
+    <rect class="s-engine" x="20"  y="84"  width="400" height="58" rx="6"/><text x="34" y="108">② シーンの読み込み / 外す</text><text class="sub" x="34" y="128">Scenes.Update (前のフレームで頼まれた LoadScene など)</text>
+    <rect class="s-game"   x="20"  y="158" width="400" height="58" rx="6"/><text x="34" y="182">③ 衝突のメソッド → Update</text><text class="sub" x="34" y="202">OnCollision* / OnTrigger* → ISystem.Update (登録順)。再生中だけ</text>
+    <rect class="s-engine" x="20"  y="232" width="400" height="58" rx="6"/><text x="34" y="256">④ スプライト / 骨のアニメーション</text><text class="sub" x="34" y="276">SpriteAnimator → OnSpriteEvent ・ Animator が骨の姿勢を書く</text>
+    <rect class="s-engine" x="20"  y="306" width="400" height="58" rx="6"/><text x="34" y="330">⑤ Transform</text><text class="sub" x="34" y="350">変わった物のワールドの行列 (親から順に)</text>
+    <rect class="s-game"   x="20"  y="380" width="400" height="74" rx="6"/><text x="34" y="404">⑥ 物理 (固定の刻み × 0〜5 回)</text><text class="sub" x="34" y="424">刻みごとに : FixedUpdate → 物理を 1 刻み → 剛体の位置を Transform へ</text><text class="sub" x="34" y="442">動いた剛体の子の行列を計算し直す</text>
+    <rect class="s-game"   x="20"  y="470" width="400" height="58" rx="6"/><text x="34" y="494">⑦ LateUpdate</text><text class="sub" x="34" y="514">ILateSystem.LateUpdate → 変えた Transform の行列を計算し直す</text>
+    <rect class="s-engine" x="20"  y="544" width="400" height="58" rx="6"/><text x="34" y="568">⑧ UI</text><text class="sub" x="34" y="588">UIWidget の反映 / 並べる / クリックのイベント (ゲームのコード)</text>
+    <rect class="s-editor" x="20"  y="618" width="400" height="58" rx="6"/><text x="34" y="642">⑨ エディターの GUI</text><text class="sub" x="34" y="662">Engine.LateUpdate のイベント (ImGui の窓 / 操作)</text>
+    <!-- 右の列 : 10〜14 -->
+    <rect class="s-engine" x="480" y="10"  width="400" height="58" rx="6"/><text x="494" y="34">⑩ カメラ / 描画の設定</text><text class="sub" x="494" y="54">全部のカメラ (Depth 順) ・ Project Settings + Volume を混ぜる</text>
+    <rect class="s-engine" x="480" y="84"  width="400" height="58" rx="6"/><text x="494" y="108">⑪ 描画への反映 (Render sync)</text><text class="sub" x="494" y="128">スプライトの板 ・ 変わった物の行列 / マテリアルを C++ へまとめて送る</text>
+    <rect class="s-engine" x="480" y="158" width="400" height="58" rx="6"/><text x="494" y="182">⑫ スキニング / ライト / パーティクル / 音</text><text class="sub" x="494" y="202">骨の行列 ・ ライトと影の選択 ・ エミッター ・ AudioSource (再生中)</text>
+    <rect class="s-render" x="480" y="232" width="400" height="58" rx="6"/><text x="494" y="256">⑬ 描画パイプライン (命令を積む)</text><text class="sub" x="494" y="276">Graphics.BeginFrame : カメラごとに RenderPipeline.Render</text>
+    <rect class="s-render" x="480" y="306" width="400" height="58" rx="6"/><text x="494" y="330">⑭ 描く (C++)</text><text class="sub" x="494" y="350">Graphics.RenderFrame : 前のフレームの GPU を待つ → 記録 → Present</text>
+    <rect class="s-engine" x="480" y="380" width="400" height="58" rx="6"/><text x="494" y="404">⑮ 入力の後始末</text><text class="sub" x="494" y="424">Input.EndFrame (押した / 離したを下ろす) ・ Profiler.EndFrame</text>
+    <!-- 矢印 -->
+    <g class="arrow" stroke-width="1.5" marker-end="url(#ah)">
+      <path d="M220,68 v14"/><path d="M220,142 v14"/><path d="M220,216 v14"/><path d="M220,290 v14"/><path d="M220,364 v14"/><path d="M220,454 v14"/><path d="M220,528 v14"/><path d="M220,602 v14"/>
+      <path d="M220,676 v20 h230 v-656 h28"/>
+      <path d="M680,68 v14"/><path d="M680,142 v14"/><path d="M680,216 v14"/><path d="M680,290 v14"/><path d="M680,364 v14"/>
+      <path d="M680,438 v300 h-670 v-700 h8"/>
+    </g>
+    <text class="sub" x="500" y="470">次のフレームへ (① に戻る)</text>
+    <rect class="s-game" x="480" y="560" width="22" height="16" rx="3"/><text class="sub" x="510" y="573">= 再生中だけゲームのコードを呼ぶ所</text>
+    <rect class="s-editor" x="480" y="586" width="22" height="16" rx="3"/><text class="sub" x="510" y="599">= エディターだけ (書き出したゲームには無い)</text>
+  </g>
+</svg>
+
+<h3 id="loop-steps">1 フレームの順番</h3>
+<table>
+<tr><th>#</th><th>何をするか</th><th>呼ぶ物 (エンジンのコード)</th><th>メモ</th></tr>
+<tr><td>①</td><td>窓のメッセージを処理し、時間を進める</td><td><code>Application.DoEvents</code> / <code>Time.Tick</code> / <code>Gamepad.Update</code></td><td><code>Time.DeltaTime</code> は前のフレームからの秒 (0.1 秒で切る)。パッドはここで 1 回だけ読む</td></tr>
+<tr><td>②</td><td>シーンの読み込み / 外す / サブシーン</td><td><code>Scenes.Update</code></td><td>ゲームのコードで頼んだ <code>Scenes.LoadScene</code> はここで行う (次のフレームの頭)</td></tr>
+<tr><td>③</td><td>衝突のメソッド → ゲームの Update</td><td><code>OnCollision*</code> / <code>OnTrigger*</code> → <code>ISystem.Update</code></td><td>System は登録した順。<code>[GameSystem]</code> は自動で登録。再生中だけ</td></tr>
+<tr><td>④</td><td>スプライト / 骨のアニメーション</td><td><code>SpriteAnimationSystem</code> / <code>AnimationSystem</code></td><td>このフレームの Update で Play した物も今のフレームから。<code>OnSpriteEvent</code> / <code>OnSpriteFinished</code> もここ</td></tr>
+<tr><td>⑤</td><td>Transform の行列</td><td><code>TransformSystem</code></td><td>値を変えた物だけ計算する。<code>Static</code> の物は最初の 1 回だけ</td></tr>
+<tr><td>⑥</td><td>物理 (固定の時間刻み)</td><td><code>IFixedSystem.FixedUpdate</code> → <code>Physics_Simulate</code></td><td><a href="#loop-fixed">固定の時間刻み</a> を見てください</td></tr>
+<tr><td>⑦</td><td>ゲームの LateUpdate</td><td><code>ILateSystem.LateUpdate</code></td><td>Update / アニメーション / 物理の後。カメラを追いかけさせる時など。書いた Transform はこのフレームの描画に間に合う</td></tr>
+<tr><td>⑧</td><td>UI</td><td><code>UI.Manager.Update</code></td><td>UIWidget の反映 / 並べる / クリック。クリックのイベントはゲームのコード</td></tr>
+<tr><td>⑨</td><td>エディターの GUI</td><td><code>Engine.LateUpdate</code> (イベント)</td><td>エディターだけ。ImGui の窓とエディターの操作</td></tr>
+<tr><td>⑩</td><td>カメラと描画の設定</td><td><code>CameraSystem</code> / <code>RenderSettingsSystem</code></td><td>カメラを Depth の小さい順に並べる (最大 8 台)。Project Settings と Volume を混ぜる</td></tr>
+<tr><td>⑪</td><td>描画への反映</td><td><code>SpriteRenderSystem</code> / <code>RenderSyncSystem</code></td><td>変わった物だけ C++ へまとめて送る。ここで Transform の「変わった」印を下ろす</td></tr>
+<tr><td>⑫</td><td>スキニング / ライト / パーティクル / 音</td><td><code>SkinningSystem</code> / <code>LightSystem</code> / <code>ParticleSystem</code> / <code>AudioSystem</code></td><td>影を落とすローカルライトはカメラに近い順。音は再生中だけ鳴らす</td></tr>
+<tr><td>⑬</td><td>描画の命令を積む</td><td><code>Graphics.BeginFrame</code> → <code>RenderPipeline.Render</code></td><td>カメラごとにパイプラインが命令を積む (<a href="#loop-render">描画</a>)</td></tr>
+<tr><td>⑭</td><td>描く</td><td><code>Graphics.RenderFrame</code> (C++)</td><td>前のフレームの GPU を待ち、命令を記録して Present。<code>DebugDraw</code> の線はこのフレームの最後</td></tr>
+<tr><td>⑮</td><td>後始末</td><td><code>Input.EndFrame</code> / <code>Profiler.EndFrame</code></td><td><code>Input.GetKeyDown</code> などの「押した瞬間」はここで下ろす</td></tr>
+</table>
+<p>Profiler の CPU Usage の窓には、この順番と同じ名前の区間 (Gamepad / Scenes / Update (game systems) / Sprite animation / Animation / Transform / Physics (FixedUpdate + step) / LateUpdate (game systems) / UI / Editor GUI / Cameras + render settings / Render sync / Skinning + previews / Lights + particles + audio / Render pipeline (commands) / Render (native)) が出ます。窓を開いている間は System ごとの時間も出ます。</p>
+
+<h3 id="loop-fixed">固定の時間刻み (物理)</h3>
+<p>物理は描画のフレームと関係なく、<code>Time.FixedDeltaTime</code> (既定 1/60 秒。Project Settings の Time で変えられる) の刻みで進みます。速さの違う PC でも同じ動きになります。</p>
+<pre><code>溜まった時間 += Time.DeltaTime
+while (溜まった時間 &gt;= FixedDeltaTime かつ 刻み &lt; Time.MaxFixedSteps (既定 5)):
+    全部の IFixedSystem.FixedUpdate      // Behaviour の FixedUpdate もここ。Time.InFixedStep = true
+    物理の命令 (力 / 速度) を C++ へ → 1 刻み進める → 衝突のイベントを集める → 剛体の位置を Transform へ
+    溜まった時間 -= FixedDeltaTime
+追いつけない (5 回やっても足りない) 時は溜まった分を捨てる
+Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolate が前と今の刻みの間の位置を出すのに使う</code></pre>
+<ul>
+<li>描画が 120 fps なら FixedUpdate は 2 フレームに 1 回、30 fps なら 1 フレームに 2 回呼ばれます。0 回のフレームもあります。</li>
+<li>力 (<code>Rigidbody.AddForce</code>) は FixedUpdate で加えます。Update で加えた力は次の 1 刻みだけに効きます。</li>
+<li>衝突のメソッド (<code>OnCollisionEnter</code> など) は、刻みの中ではなく <b>次のフレームの Update の前</b> (③) に呼ばれます。</li>
+</ul>
+
+<h3 id="loop-behaviour">Behaviour の呼ばれる順</h3>
+<p><code>Behaviour&lt;T&gt;</code> (T を持つ物ごとにメソッドが呼ばれる System) は Unity と同じ順です。</p>
+<table>
+<tr><th>時</th><th>メソッド</th></tr>
+<tr><td>物が初めて有効な時に 1 回</td><td><code>Awake</code> (この System の全部の新しい物の Awake の後に) → <code>Start</code> (最初の Update / FixedUpdate / LateUpdate の前)</td></tr>
+<tr><td>毎フレーム ③</td><td><code>OnCollisionEnter / Stay / Exit</code>、<code>OnTriggerEnter / Stay / Exit</code> → <code>Update</code></td></tr>
+<tr><td>④</td><td><code>OnSpriteEvent</code> / <code>OnSpriteFinished</code> (SpriteAnimator)</td></tr>
+<tr><td>物理の刻みごと ⑥</td><td><code>FixedUpdate</code></td></tr>
+<tr><td>毎フレーム ⑦</td><td><code>LateUpdate</code></td></tr>
+<tr><td>Destroy(entity)</td><td>その Behaviour の呼び出しが全部終わった後に消す (Update の途中で <code>World.DestroyEntity</code> を呼ばない)</td></tr>
+</table>
+<p>無効な物 (Inspector の有効を切った物) は呼ばれません。有効に戻すと Awake / Start から始まります。上書きしていないメソッドは呼ばれません (調べる手間もかかりません)。</p>
+
+<h3 id="loop-play">再生中と編集中</h3>
+<table>
+<tr><th>処理</th><th>編集中 (エディター)</th><th>再生中 / 書き出したゲーム</th></tr>
+<tr><td>ゲームの System / Behaviour (Update / FixedUpdate / LateUpdate / 衝突)</td><td>呼ばない</td><td>呼ぶ</td></tr>
+<tr><td>物理の刻み / 剛体</td><td>進めない (Collider の形と位置は送るので、選ぶ / デバッグ表示はできる)</td><td>進める</td></tr>
+<tr><td>Animator</td><td>時間を進めず、Inspector の Time の姿勢を出す</td><td>Speed で進める</td></tr>
+<tr><td>SpriteAnimator</td><td>止めたまま</td><td>進める・イベントを呼ぶ</td></tr>
+<tr><td>音 (AudioSource)</td><td>鳴らさない</td><td>鳴らす</td></tr>
+<tr><td>UI</td><td>出す (クリックは再生中だけ)</td><td>出す</td></tr>
+<tr><td>Transform / カメラ / ライト / パーティクル / 描画</td><td>動く</td><td>動く</td></tr>
+<tr><td><code>Time.PlayTime</code> / <code>Time.FixedTime</code></td><td>進まない</td><td>再生を始めてからの秒</td></tr>
+</table>
+<p>ゲームのコードで時間を使う時は <code>Time.TotalTime</code> (起動からの秒。エディターの時間を含む) ではなく <code>Time.PlayTime</code> を使うと、エディターの再生と書き出したゲームで同じ値になります。</p>
+
+<h3 id="loop-scenes">シーンの読み込みの時</h3>
+<ul>
+<li>ゲームのコード (③〜⑧) の中で呼んだ <code>Scenes.LoadScene</code> / <code>UnloadScene</code> / <code>LoadSubScene</code> は、<b>次のフレームの ②</b> で行います。Update の途中で物が消えたり増えたりしません。</li>
+<li><code>LoadSceneAsync</code> はモデルの解析とテクスチャのデコードを別のスレッドで行い、GPU への登録だけをメインのスレッドで行います。</li>
+<li>エディターの GUI (⑨) からの読み込みはすぐに行います。</li>
+</ul>
+
+<h3 id="loop-render">描画 (1 台のカメラ)</h3>
+<p>⑬ でカメラごとに <code>RenderPipeline.Render</code> が描画の命令を積みます (C# は積むだけ。描くのは ⑭ の C++)。パイプラインは C# で入れ替えられます (<code>Graphics.Pipeline</code>)。既定のパイプラインの順は次の通りです。</p>
+<table>
+<tr><th>#</th><th>Forward (既定)</th><th>Deferred</th></tr>
+<tr><td>1</td><td colspan="2">Shadows : 太陽のカスケードの影と、影を落とすローカルライトのシャドーマップ</td></tr>
+<tr><td>2</td><td>Clear + Sky (空)</td><td>GBuffer (不透明の物の色 / 法線 / 深度)</td></tr>
+<tr><td>3</td><td>Opaque (不透明。ライトはクラスターで分けて計算)</td><td>SSAO → Deferred Lighting</td></tr>
+<tr><td>4</td><td colspan="2">ポストエフェクト <code>AfterOpaque</code> (HDR。Screen Space Reflection など)</td></tr>
+<tr><td>5</td><td>Transparent (半透明)</td><td>Forward (自分のシェーダー + 半透明)</td></tr>
+<tr><td>6</td><td colspan="2">Particles Update → Particles (GPU パーティクル)</td></tr>
+<tr><td>7</td><td colspan="2">ポストエフェクト <code>BeforeTonemap</code> (HDR。ぼかし / 被写界深度 / Bloom など) → Forward + SSAO の時は「環境光 × 遮蔽」を足す</td></tr>
+<tr><td>8</td><td colspan="2">Tonemap (露出 / トーンマップ / ガンマ。Vignette / 色収差 / Bloom / Lens Flare の合成も一緒に)</td></tr>
+<tr><td>9</td><td colspan="2">ポストエフェクト <code>AfterTonemap</code> (画面の色。アウトラインなど) → FXAA → <code>AfterAntiAliasing</code> (モザイクなど)</td></tr>
+<tr><td>10</td><td colspan="2">カメラの範囲 (ViewportRect) に重ねる。全部のカメラの後に UI とエディターの ImGui</td></tr>
+</table>
+<p>各パスの GPU / CPU の時間は Profiler の GPU Usage、読み書きするテクスチャは Render Graph Viewer、描いている途中の絵は Frame Debugger で見られます。パイプラインを書き換える方法は Developer Reference の「描画パイプライン」にあります。</p>
+
+<h3 id="loop-where">どこに書けばよいか</h3>
+<table>
+<tr><th>やりたいこと</th><th>書く所</th></tr>
+<tr><td>入力を読んで動かす / ゲームの決まり</td><td><code>Update</code> (<code>Input</code> / <code>Gamepad</code> はフレームの頭で読んだ値)</td></tr>
+<tr><td>剛体に力 / 速度を与える</td><td><code>FixedUpdate</code> (<code>Time.DeltaTime</code> は中では <code>FixedDeltaTime</code> になる)</td></tr>
+<tr><td>カメラを物に付いていかせる / 骨の姿勢の後で位置を直す</td><td><code>LateUpdate</code></td></tr>
+<tr><td>当たった時の処理</td><td><code>OnCollisionEnter</code> など (Behaviour) / <code>engine.Physics.Events</code> (System)</td></tr>
+<tr><td>シーンを切り替える</td><td>どこでもよい (<code>Scenes.LoadScene</code>。次のフレームの頭で切り替わる)</td></tr>
+<tr><td>確認用の線を引く</td><td>どこでもよい (<code>DebugDraw</code>。そのフレームの最後に描く)</td></tr>
+<tr><td>エディターの窓 / インスペクターを足す</td><td><code>Project/Scripts/Editor</code> の <code>EditorWindow</code> / <code>ComponentEditor&lt;T&gt;</code> (⑨ で呼ばれる)</td></tr>
+</table>
+
+<h3 id="loop-other">例外 / バックグラウンド</h3>
+<ul>
+<li>ゲームのコード (System / Behaviour / FixedUpdate / LateUpdate / UI のイベント / シーンのイベント) が投げた例外は、エディターでは <code>Engine.GameCodeException</code> が受け取ります。エディターは Console に出して再生を一時停止し、ループ (描画とエディター) は続きます。</li>
+<li><b>View &gt; Run In Background</b> を切ると、エディター / ゲームが後ろにある間と最小化中はループを止め、メッセージが来るまで眠ります (CPU / GPU を使いません)。</li>
+<li>落ちた時は、ネイティブの例外も含めてクラッシュレポートを <code>%LOCALAPPDATA%\Tsumugi Engine</code> に書きます。</li>
+</ul>
+
+<!-- ======================================================================= -->
+<h2 id="components">組み込みのコンポーネント</h2>
+<p>コンポーネントは物 (エンティティ) に付ける値の入れ物 (<code>struct</code>) です。Inspector の <b>Add Component</b> で付け、スクリプトからは次のように使います。</p>
+<pre><code>var e = world.CreateEntity("Ball");
+world.Add(e, new Transform { Position = new Vector3(0, 5, 0), Rotation = Quaternion.Identity, Scale = Vector3.One });
+world.Add(e, new Collider { Shape = ColliderShape.Sphere, Size = new Vector3(0.5f, 0, 0) });
+world.Add(e, new Rigidbody());                       // 引数なしのコンストラクターの値 (下の表の「既定」)
+ref var body = ref world.Get&lt;Rigidbody&gt;(e);          // ref で受けて書き換える
+body.AddForce(new Vector3(0, 10, 0));</code></pre>
+<p>下の表の「既定」は Add Component で付けた時 (引数なしのコンストラクター) の値で、空の欄は 0 / false / null です。「範囲」はインスペクターのスライダーの範囲です。説明の英語はインスペクターのツールチップ、灰色の文はソースのコメントです。</p>
+
+<!--COMPONENTS-->
+
+<footer>Tsumugi Engine v{{VERSION}} ・ Docs/Manual/make_manual.py が {{DATE}} に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+</main>
+
+<template id="comp-notes">
+<!-- ========== コンポーネントの手で書いた説明 (make_manual.py が表の上に入れる) ========== -->
+<section data-comp="Transform">
+<p>位置 (Position)・回転 (Rotation)・大きさ (Scale)。描画、物理、ライト、カメラ、音など、場所を持つ物はほぼ全部この値を使います。座標は左手系 (+X 右 / +Y 上 / +Z 奥) で DirectX と同じです。</p>
+<p><b>Parent</b> を指定すると Position / Rotation / Scale は親から見た値 (ローカル) になります。ワールドの値は <code>WorldPosition</code> / <code>WorldRotation</code> / <code>WorldScale</code> で読みます。Hierarchy で行をドラッグすると、ワールドの位置を保ったまま親を変えます (コードからは <code>Hierarchy.SetParent</code>)。</p>
+<p>値を書き換えると、その物だけ ⑤ で行列を計算し直し、⑪ で C++ へ送ります。動かない物には <a href="#comp-Static">Static</a> を付けると速くなります。</p>
+</section>
+<section data-comp="Static">
+<p>「動かない物」の印です (欄はありません)。付いた物は行列を最初の 1 回だけ計算し、物理でも動かない物として扱います。背景の建物や地面に付けます。後から動かした時は <code>Transform.MarkDirty</code> を呼びます。</p>
+</section>
+<section data-comp="Camera">
+<p>シーンを写すカメラ。位置と向きは同じ物の <a href="#comp-Transform">Transform</a> から取ります (+Z が前)。有効なカメラを <b>Depth</b> の小さい順に描き、画面の <b>ViewportRect</b> の範囲に重ねます (最大 8 台。分割画面やミニマップ)。</p>
+<p><b>Clear Flags</b> : Skybox (空) / SolidColor (Background Color の 1 色) / DepthOnly (前のカメラの絵の上に物だけを重ねる。手に持った武器など)。<b>Culling Mask</b> はこのカメラが写すレイヤー (物の Layer) です。</p>
+<p>描き方もカメラごとです : Render Path (Forward / Deferred)、Anti Aliasing (FXAA / MSAA)、SSAO、露出 (Exposure)、トーンマップ、ガンマ。<b>Post Process Profile</b> (<code>.postprocess.json</code>) のエフェクトを掛け、<a href="#comp-Volume">Volume</a> の中ではその値も混ぜます。エディターの編集中のシーンビューは、エディターのカメラで描きます。</p>
+</section>
+<section data-comp="FreeCamera">
+<p>カメラを自由に飛ばす操作を付けます (<a href="#comp-Camera">Camera</a> と一緒に)。右ボタンを押しながらマウスで向き、<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> で前後左右、<kbd>E</kbd> / <kbd>Q</kbd> で上下、<kbd>Shift</kbd> で速く。ゲームパッドでも動かせます (右スティックで向き、左スティックで移動、RT / LT で上下、RB で速く)。再生中だけ動きます。</p>
+</section>
+<section data-comp="OrbitCamera">
+<p>Target の周りを Radius の距離、Height の高さで回り続けるカメラ (<a href="#comp-Camera">Camera</a> と一緒に)。確認用 / 見本用です。</p>
+</section>
+<section data-comp="DirectionalLight">
+<p>太陽の光。Transform の向き (+Z) に光が進み、位置は関係ありません。<b>Intensity</b> は「光に真っ直ぐ向いた白い面がその明るさになる」単位で、色は線形 (1, 1, 1 が白) です。</p>
+<p><b>Cast Shadows</b> を付けた最初の 1 つがカスケードの影を落とします (影の距離 / 段の数は Project Settings &gt; Rendering、場所ごとの距離は <a href="#comp-Volume">Volume</a>)。GameObject &gt; Light &gt; Directional Light で作れます。</p>
+</section>
+<section data-comp="PointLight">
+<p>電球のように、位置から周りへ <b>Range</b> まで届く光。項目は UE の Point Light と同じです。</p>
+<ul>
+<li><b>Use Inverse Squared Falloff</b> : on は物理的な減衰 (距離の 2 乗で弱くなり、Range で 0)。off は <code>(1 - (d / Range)²) ^ Falloff Exponent</code>。</li>
+<li><b>Source Radius</b> : 光源の大きさ。大きいほど反射のハイライトが広く柔らかくなります。</li>
+<li><b>Cast Shadows</b> : 6 面のシャドーマップで影を落とします (既定は off)。影を落とすのはカメラに近いライトから、Project Settings &gt; Local Lights の数まで。縞が出たら <b>Shadow Bias</b> を上げます。</li>
+</ul>
+<p>ライトが多くても、画面の区画 (クラスター) ごとに届くライトだけを計算するので軽く済みます。シーンビューでは選ぶと届く範囲が線で出ます。</p>
+</section>
+<section data-comp="SpotLight">
+<p>懐中電灯のように、位置から向き (+Z) へ円錐の形に届く光。中心から <b>Inner Cone Angle</b> までは同じ明るさ、<b>Outer Cone Angle</b> で 0 になり、間はなめらかに弱くなります (どちらも中心からの半分の角度)。</p>
+<p>減衰 / 光源の大きさ / 影は <a href="#comp-PointLight">Point Light</a> と同じです。影は 1 枚のシャドーマップで、既定で on です。</p>
+</section>
+<section data-comp="MeshRenderer">
+<p>モデルを描きます (<a href="#comp-Transform">Transform</a> と一緒に)。Project からモデルをシーンへドラッグすると、Transform と一緒に付いた物ができます。3D Object のメニューの形 (Cube など) もこのコンポーネントです。</p>
+<p><b>Materials</b> はサブメッシュごとのマテリアル (<code>.material.json</code>)。空の所はモデルに付いているマテリアルを使います。モデルを読み込むと、エディターがサブメッシュごとのマテリアルを <code>&lt;モデル名&gt;_Materials</code> に作って入れます。Project からマテリアルを物へ落としても付けられます。</p>
+<p><b>Cast Shadows</b> / <b>Receive Shadows</b> で影を落とす / 受けるを切れます。どのカメラに写るかは物の Layer とカメラの Culling Mask で決まります。骨で曲げる時は <a href="#comp-SkinnedMesh">Skinned Mesh</a> も付けます。</p>
+</section>
+<section data-comp="ParticleEmitter">
+<p>GPU パーティクルを出します。生まれる / 動く / 死ぬ / 描くはすべて GPU で行い、CPU は毎フレーム「位置と出す数」を送るだけなので、何万粒でも軽く済みます。</p>
+<ul>
+<li>出す : <b>Rate</b> (1 秒に出す数) / <b>Burst</b> (次のフレームに一度に出す数。花火など) / <b>Shape</b> と <b>Shape Radius</b> (出す範囲) / <b>Direction</b> と <b>Cone Angle</b> (向きとばらつき。Transform の回転で回る)。</li>
+<li>動き : 速さ / 寿命 (Min〜Max の間で散らす)、<b>Gravity</b>、<b>Drag</b> (空気抵抗)、<b>Turbulence</b> (揺れ)、<b>Collide</b> (画面の深度で跳ね返る)。</li>
+<li>見た目 : 色と大きさ (生まれた時 → 死ぬ時)、<b>Sprite</b> (形)、<b>Blend</b> (加算 / 半透明)、回転、<b>Stretch Scale</b> (速さの向きに伸ばす。火花 / 雨)。</li>
+</ul>
+<p><b>Emitting</b> を切る / 外すと新しく出さなくなり、出た物は寿命まで残ります。全体の上限 / 半分の解像度で描くかは Project Settings &gt; Rendering です。</p>
+</section>
+<section data-comp="Outline">
+<p>付けた物の形の周りに、<b>Color</b> の線を <b>Width</b> ピクセル (720p での太さ。画面の高さに合わせる) で描きます。ポストプロセスのプロファイルに <b>Object Outline</b> のエフェクトが入っている時だけ描かれます (Assets &gt; Create Post Effect Samples の見本を参照)。</p>
+<p><b>Through Walls</b> を付けると、他の物に隠れている所にも線を出します (壁の向こうの味方、選んだ物の強調)。色 / 太さ / Through Walls の組は 63 通りまでです。</p>
+</section>
+<section data-comp="Volume">
+<p>場所で描画の設定を上書きします (Unity の Volume / UE の Post Process Volume)。カメラが範囲に入ると、<b>Override ...</b> を付けた値 (露出 / 環境光 / 背景 / SSAO / 影の距離) を、入っている深さに応じてカメラ / Project Settings の値に混ぜます。<b>Profile</b> のポストエフェクトも同じ重みで混ぜます。</p>
+<ul>
+<li><b>Shape</b> : Global (どこでも) / Box (Transform の位置と回転、Size × 拡大縮小) / Sphere (半径 = Size.X)。</li>
+<li><b>Blend Distance</b> : 範囲の外側のこの距離から少しずつ効き始めます。<b>Weight</b> は全体の強さ。</li>
+<li><b>Priority</b> の小さい物から順に混ぜ、大きい物が勝ちます。カメラの <b>Volume Mask</b> に、この物のレイヤーが入っている時だけ効きます。</li>
+</ul>
+<p>露出 / 背景 / SSAO はカメラごと (カメラの位置で)、環境光 / 影の距離は全体の値 (最初のカメラの位置で) です。GameObject &gt; Volume (Box) / Volume (Global) で作れます。</p>
+</section>
+<section data-comp="SpriteRenderer">
+<p>画像を板 (Transform の XY 面) で出します。大きさは「画像のピクセル / Pixels Per Unit」m × Transform.Scale で、<b>Size</b> を入れるとその大きさになります。<b>Pivot</b> は画像の中心 (0,0 = 左下)。<b>Billboard</b> で、いつもカメラを向く (Camera) / 縦の軸だけ回る (Vertical。木や人) にできます。</p>
+<p>描き方は半透明です。同じ画像 + 同じ色の物はマテリアルを共有するので、たくさん置いても重くなりません。<a href="#comp-SpriteAnimator">Sprite Animator</a> を一緒に付けると、アニメーションの今のコマを出します。GameObject &gt; 2D &gt; Sprite で作れます。</p>
+</section>
+<section data-comp="SpriteAnimator">
+<p><a href="#comp-SpriteRenderer">Sprite Renderer</a> の画像を、スプライトのアニメーション (<code>.spriteanim.json</code>。Sprite Animation Editor で作る) のコマで順に切り替えます。<b>Play On Start</b> なら再生を始めた時に自動で始まり、<b>Hide When Stopped</b> なら止まっている間は出しません (爆発など 1 回だけの物)。</p>
+<pre><code>ref var animator = ref GetComponent&lt;SpriteAnimator&gt;();
+animator.Play(Assets.LoadSpriteAnimation("Assets/Sprites/Run.spriteanim.json"));
+// Behaviour&lt;T&gt; : コマのイベントと、Once で最後まで行った時
+protected override void OnSpriteEvent(ref Player p, string name) { if (name == "step") ... }
+protected override void OnSpriteFinished(ref Player p) { ... }</code></pre>
+<p>時間は再生中だけ進みます。GameObject &gt; 2D &gt; Animated Sprite で作れます。</p>
+</section>
+<section data-comp="Animator">
+<p>骨のアニメーション (FBX)。<b>Skeleton</b> (<code>.skl.fbx</code>) の骨と同じ名前の子の物を、<b>Clip</b> (<code>.anm.fbx</code>) で動かします。<code>.skl.fbx</code> をシーンへドラッグすると、骨の物とこのコンポーネントがまとめてできます。骨の子に部品のメッシュ (<code>.mod.fbx#ノード</code>) を付けると一緒に動き、スキンのある部品は <a href="#comp-SkinnedMesh">Skinned Mesh</a> で曲がります。</p>
+<p>再生中は <b>Speed</b> 倍で <b>Time</b> を進め、<b>Loop</b> なら最初に戻ります。編集中は Time の姿勢を出すので、Inspector で Time を動かして姿勢を確かめられます。<b>Show Bones</b> で骨を線で出します。</p>
+</section>
+<section data-comp="SkinnedMesh">
+<p>骨で曲がるメッシュ (GPU スキニング)。<a href="#comp-MeshRenderer">Mesh Renderer</a> と一緒に付けます。MeshRenderer のモデルがスキンのある部品なら、<b>Root</b> の子孫の骨 (名前で探す) の動きで曲げます。Root が空なら、親をたどって最初の <a href="#comp-Animator">Animator</a> の物です。</p>
+<p>曲げるのは GPU (コンピュートシェーダー) で 1 フレームに 1 回、姿勢が変わった時だけです。影 / 深度 / 自分のシェーダーも曲げた後の形を使います。</p>
+</section>
+<section data-comp="Collider">
+<p>当たり判定の形 (<a href="#comp-Transform">Transform</a> と一緒に)。位置 / 回転 / 大きさは Transform から取り、Center と Size にも Transform の大きさが掛かります。</p>
+<table>
+<tr><th>Shape</th><th>Size の意味</th></tr>
+<tr><td>Sphere</td><td>X = 半径</td></tr>
+<tr><td>Box</td><td>半分の大きさ (中心から面まで)</td></tr>
+<tr><td>Capsule</td><td>X = 半径、Y = 円柱の半分の高さ (ローカルの Y。両端の半球は含まない)</td></tr>
+<tr><td>Mesh</td><td>三角形のメッシュ (<b>Mesh</b>)。動かない物だけ</td></tr>
+</table>
+<p><b>Layer</b> (0〜31) と <b>Collide With</b> (調べる相手のレイヤーのビット) で、調べる組を絞れます。<b>Is Trigger</b> なら押し返さず、重なりのイベント (<code>OnTriggerEnter</code> など) だけを出します。<a href="#comp-Rigidbody">Rigidbody</a> と一緒に付けると物理で動きます。摩擦 = √(a × b)、反発 = 大きい方で 2 つの物を組み合わせます。シーンビューでの形は View &gt; Debug Display &gt; Colliders で出ます。</p>
+</section>
+<section data-comp="CompoundCollider">
+<p>コリジョンアセット (<code>.collision.json</code>。Collision Editor で作る) の部品 (Box / Capsule / Sphere) を、この物の当たり判定にします。複雑な形を箱や球の組み合わせで表す時に使います。</p>
+<ul>
+<li>同じ物の部品どうしは当たりません。<a href="#comp-Rigidbody">Rigidbody</a> と一緒なら全部の部品で 1 つの剛体になります (質量は部品の体積で分け、重心と慣性は部品から求める)。</li>
+<li><code>OnCollisionEnter</code> などの <code>Collision.SelfPart</code> / <code>OtherPart</code> で、どのアセットのどの部品が当たったかが分かります。</li>
+<li><b>Enabled</b> を切ると当たらなくなります (体の一部の判定を切る時など)。</li>
+</ul>
+</section>
+<section data-comp="Rigidbody">
+<p>物理で動く体 (<a href="#comp-Transform">Transform</a> + <a href="#comp-Collider">Collider</a> と一緒に)。<a href="#loop-fixed">固定の時間刻み</a> で動き、位置 / 回転を Transform に書きます。</p>
+<ul>
+<li><b>Type</b> : Dynamic (重力 / 力 / 接触で動く) / Kinematic (自分では動かない。速度 / MovePosition / Transform で動かし、他の物を押すが押されない)。</li>
+<li>質量の分布 (慣性) と重心は Collider の形から求めます。摩擦 / 反発は Collider の値です。</li>
+<li><b>Interpolate</b> : 描画のフレームに合わせて前と今の刻みの間の位置を出します (カクつかない)。</li>
+<li><b>Constraints</b> で軸ごとに移動 / 回転を止められます (ワールドの軸)。</li>
+<li>止まった物は眠り (計算しない)、触られる / 力を与える / Transform を動かすと起きます。<b>Can Sleep</b> を切ると眠りません。</li>
+</ul>
+<pre><code>// FixedUpdate で
+ref var body = ref GetComponent&lt;Rigidbody&gt;();
+body.AddForce(new Vector3(0, 10, 0));</code></pre>
+<p>Transform を直接書くと、その位置へ瞬間移動します (Kinematic なら次の刻みでそこへ動いて他の物を押します)。</p>
+</section>
+<section data-comp="Joint">
+<p>2 つの剛体、または剛体とワールドの点をつなぎます。<b>Body</b> (空 = この物) と <b>Connected Body</b> (空 = ワールド) をつなぐので、ジョイント専用の物を作って 1 つの体に何本でもつなげます。</p>
+<table>
+<tr><th>Type</th><th>動き</th></tr>
+<tr><td>Distance</td><td>2 点の距離を保つ (棒 / ロープ / ばね)。<b>Length</b>、縮む / 伸びる限り (<b>Min / Max Length</b>)、<b>Spring Hertz</b> でばね</td></tr>
+<tr><td>Ball</td><td>2 点を合わせる (どの向きにも回る。肩 / 鎖)</td></tr>
+<tr><td>Fixed</td><td>2 つの体を固くつなぐ (作った時の位置と向きのまま)</td></tr>
+</table>
+<p><b>Anchor</b> は Body のローカルの点、<b>Connected Anchor</b> は Connected Body のローカルの点 (ワールドならワールドの点) です。つないだ 2 つの体は押し返しません (<b>Collide Connected</b> で押し返す)。<b>Break Force</b> を超える力がかかると外れます。シーンビューでは View &gt; Debug Display &gt; Joints で線が出ます。</p>
+</section>
+<section data-comp="AudioSource">
+<p>音 (<code>.wav</code>) を鳴らします。<b>Play On Start</b> なら再生を始めた時に鳴り、コードからは <code>GetComponent&lt;AudioSource&gt;().Play()</code> / <code>Stop()</code> で鳴らす / 止めます (反映は ⑫)。編集中は鳴りません。</p>
+<p><b>Spatial</b> を付けると <a href="#comp-AudioListener">Audio Listener</a> (無ければカメラ) からの距離で小さくなります : <b>Min Distance</b> までは Volume のまま、<b>Max Distance</b> で 0 (Transform が要ります。左右の変化はありません)。Volume / Loop は再生中に変えても反映されます。</p>
+</section>
+<section data-comp="AudioListener">
+<p>音を聞く位置と、全部の音の音量 (<b>Volume</b>)。シーンに 1 つ、普通はカメラと同じ物に付けます。無ければメインのカメラの位置で聞きます。</p>
+</section>
+<section data-comp="UIWidget">
+<p>シーンに UI を置きます (UE の CreateWidget + AddToViewport に当たる)。再生中、<b>Widget</b> (<code>.widget.json</code>。Widget Designer で作る) から画面の UI を作って出し、外す / 物を消すと消えます。</p>
+<p><b>Z Order</b> の大きい物が前に出ます。<b>Visible</b> や Z Order はすぐ反映されます。無効な物の UI は出しません。ボタンのクリックなどのイベントは ⑧ でゲームのコードに届きます。</p>
+</section>
+<section data-comp="SubScene">
+<p>この物が、別のシーンのファイル (<code>.scene.json</code>) を子として持ちます (RE Engine の「シーンの中のシーン」)。大きな場所を分けて作る時 / 必要な所だけ読む時に使います。</p>
+<ul>
+<li>状態 : 未ロード →(Load)→ 待機 (読んであるが無効) ⇄ 有効 →(Unload)→ 未ロード。有効 / 待機の切り替えは一瞬です (物とアセットが残る)。</li>
+<li><b>Load On Start</b> : この物があるシーンと一緒に読みます。<b>Active On Load</b> を切ると、読んでも待機のままです。</li>
+<li>中の一番上の物はこの物の子になるので、この物を動かすと中の物も全部動きます。</li>
+<li>スクリプトから : <code>Scenes.LoadSubScene(entity)</code> / <code>UnloadSubScene(entity)</code> / <code>SetSubSceneActive(entity, true)</code>。</li>
+</ul>
+<p>エディターでは Inspector のボタンで読み込み / 外す、Hierarchy の右クリック &gt; Open で中のシーンを開いて編集します。</p>
+</section>
+</template>
+
+<script>
+// 検索 : 左の一覧とコンポーネントの説明を絞る (空なら全部)
+(function () {
+  const box = document.getElementById("search");
+  const items = Array.from(document.querySelectorAll("#nav li"));
+  const comps = Array.from(document.querySelectorAll("section.comp"));
+  const cats = Array.from(document.querySelectorAll("h2.cat"));
+  box.addEventListener("input", () => {
+    const q = box.value.trim().toLowerCase();
+    for (const li of items) {
+      if (li.classList.contains("head") || li.classList.contains("navcat")) { li.classList.toggle("hide", q.length > 0); continue; }
+      li.classList.toggle("hide", q.length > 0 && !li.textContent.toLowerCase().includes(q));
+    }
+    for (const c of comps) c.classList.toggle("hide", q.length > 0 && !c.textContent.toLowerCase().includes(q));
+    for (const h of cats) {
+      let n = h.nextElementSibling, any = false;
+      while (n && !(n.tagName === "H2")) { if (n.matches("section.comp") && !n.classList.contains("hide")) any = true; n = n.nextElementSibling; }
+      h.classList.toggle("hide", q.length > 0 && !any);
+    }
+  });
+})();
+</script>
+</body>
+</html>

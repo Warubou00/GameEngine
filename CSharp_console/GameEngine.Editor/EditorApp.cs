@@ -61,6 +61,7 @@ internal sealed partial class EditorApp
     private readonly SpriteAnimationEditor _spriteEditor;   // v2.4 : スプライトのアニメーション
     private bool    _showWidgetDesigner;
     private readonly ScriptReference _reference;   // スクリプトリファレンス (ED9)
+    private readonly HelpBrowser _help = new();    // v3.0 : ヘルプの窓 (Editor Manual / Developer Reference。WebView2)
     private readonly BuildWindow _build;   // ゲームの書き出し (ED8 後半)
     private bool    _resetLayout;
 
@@ -133,6 +134,7 @@ internal sealed partial class EditorApp
         _inspector.OpenOwningScene = OpenOwningScene;
         _inspector.DrawSubSceneInfo = drawSubSceneInfo;
         _inspector.OpenReference = type => OpenReference(type);   // コンポーネントの右クリック > Open Reference (ED9)
+        _inspector.OpenManual = type => OpenManual(type);         // v3.0 : コンポーネントの右クリック > Open Manual
         // v1.18 GO2 : 物の欄 (Hierarchy から落とす / Ping / 選ぶ / 別のシーンの物を断る)
         _inspector.PingEntity = Ping;
         _inspector.SelectEntity = entity => Selected = entity;
@@ -487,6 +489,11 @@ internal sealed partial class EditorApp
         if (ImGui.BeginMenu("Help"))
         {
             ImGui.MenuItem("Script Reference", "Ctrl+H", ref _showReference);
+            // v3.0 : HTML のヘルプ (別の窓。WebView2)
+            if (ImGui.MenuItem("Editor Manual", "Ctrl+F1")) OpenHelp(HelpBrowser.ManualPage);
+            if (ImGui.MenuItem("Frame Loop (Engine.Run)")) OpenHelp(HelpBrowser.ManualPage, "loop");
+            if (ImGui.MenuItem("Built-in Components")) OpenHelp(HelpBrowser.ManualPage, "components");
+            if (ImGui.MenuItem("Developer Reference")) OpenHelp(HelpBrowser.ReferencePage);
             ImGui.Separator();
             ImGui.TextDisabled($"{EngineInfo.Name} Editor {EditorVersion.Display}");
             ImGui.EndMenu();
@@ -508,7 +515,11 @@ internal sealed partial class EditorApp
     {
         var io = ImGui.GetIO();
         if (io.WantTextInput) return;
-        if (ImGui.IsKeyPressed(ImGuiKey.F1, false)) _profiler.ShowOverview = !_profiler.ShowOverview;   // v1.10 (以前は C++ の窓が F1 を使っていた)
+        if (ImGui.IsKeyPressed(ImGuiKey.F1, false))
+        {
+            if (io.KeyCtrl) OpenHelp(HelpBrowser.ManualPage);   // v3.0 : Ctrl+F1 はエディターのマニュアル (以前は Ctrl を押していても Profiler の窓を切り替えていた)
+            else _profiler.ShowOverview = !_profiler.ShowOverview;   // v1.10 (以前は C++ の窓が F1 を使っていた)
+        }
         if (_graph.HasFocus) return;   // シェーダーグラフの窓が自分で使う (元に戻す / 消す / 複製。SH4)
         if (_widgetDesigner.HasFocus) return;   // v1.7 : Widget Designer が使う (元に戻す / 消す / 複製)
         if (_preview.HasFocus) return; // AN5 : プレビューの窓 (F で全体を見る。シーンの道具を切り替えない)
