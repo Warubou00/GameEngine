@@ -242,6 +242,7 @@ internal sealed partial class EditorApp
     public ProjectSettingsWindow ProjectSettingsWindow => _projectSettings;
     public BuildWindow BuildWindow => _build;   // ED8 後半
     public ScriptReference Reference => _reference;   // ED9
+    public HelpBrowser Help => _help;                 // v3.0
     public ShaderGraphWindow Graph => _graph;   // SH4
 
     public WidgetDesigner WidgetDesigner => _widgetDesigner;   // v1.7
@@ -302,6 +303,20 @@ internal sealed partial class EditorApp
         _showReference = true;
         return _reference.Show(type);
     }
+
+    /// <summary>v3.0 : ヘルプの HTML (Docs/Manual または Docs/Reference) を別の窓で開く。anchor はページの中の場所 (#の後ろ)</summary>
+    public void OpenHelp(string page, string? anchor = null) => _help.Open(page, anchor);
+
+    /// <summary>v3.0 : マニュアルの、そのコンポーネントの説明を開く (ゲームのコンポーネントは説明が無いので、コンポーネントの一覧)</summary>
+    public string OpenManual(Type type)
+    {
+        var anchor = type.Assembly == typeof(World).Assembly ? ManualAnchor(type) : "components";
+        _help.Open(HelpBrowser.ManualPage, anchor);
+        return anchor;
+    }
+
+    /// <summary>v3.0 : マニュアルの中のコンポーネントの場所 (comp-型の名前。入れ子の型は + を - に)</summary>
+    public static string ManualAnchor(Type type) => "comp-" + type.Name.Replace('+', '-').Replace('`', '-');
     public ScriptHost Scripts => _scripts;
 
     // ---------------------------------------------------------------------

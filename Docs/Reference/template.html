@@ -930,6 +930,29 @@ float4 PostEffect(PostEffectInput IN)
 </ul>
 </article>
 
+<article data-id="help" data-title="ヘルプの HTML / エディターのマニュアル (v3.0)">
+<h2>ヘルプの HTML / エディターのマニュアル (v3.0)</h2>
+<p>エディターの Help メニューから、HTML のページを別の窓 (<a href="#/t/GameEngine.Editor.HelpBrowser">HelpBrowser</a>。WebView2) で開く。Script Reference (ImGui の窓) はそのまま。</p>
+<table>
+<tr><th>ページ</th><th>作る物</th><th>中身</th></tr>
+<tr><td><code>Docs/Manual/index.html</code></td><td><code>python Docs/Manual/make_manual.py</code> (手で書いた所は <code>Docs/Manual/template.html</code>)</td><td>エディターの使い方 / 毎フレームの流れ (Engine.Run の順番・固定の時間刻み・Behaviour の順・描画パス) / 組み込みのコンポーネント</td></tr>
+<tr><td><code>Docs/Reference/index.html</code></td><td><code>python Docs/Reference/make_reference.py</code> (このページ)</td><td>開発者向けのリファレンス</td></tr>
+</table>
+<ul>
+  <li>エディターの csproj が両方の index.html を <code>Content</code> として exe の横の <code>Docs/Manual</code> / <code>Docs/Reference</code> へコピーする (Package のエディターにも入る)。<b>ページを作り直したらエディターをビルドし直す</b></li>
+  <li>開き方 : Help &gt; Editor Manual (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) / Frame Loop (Engine.Run) (<code>#loop</code>) / Built-in Components (<code>#components</code>) / Developer Reference。インスペクターのコンポーネントの右クリック &gt; Open Manual は <code>#comp-型の名前</code> へ飛ぶ (<code>EditorApp.ManualAnchor</code>。ゲームのコンポーネントは <code>#components</code>)。起動オプション <code>--open-help &lt;場所|-&gt;</code></li>
+  <li>窓 : WinForms の Form + <code>Microsoft.Web.WebView2</code> (NuGet)。ImGui の窓にしない (画面の子にすると ImGui のメニュー / ポップアップが下に隠れる)。自分のスレッド (STA + <code>Application.Run</code>) で動かし、エンジンのループとは別。外のリンク (http / https) はいつものブラウザで開く。WebView2 のデータは <code>%LOCALAPPDATA%\Tsumugi Engine\Editor\WebView2</code></li>
+  <li>WebView2 Runtime が無い PC では、いつものブラウザでページを開く (<code>HelpBrowser.LastError</code> に理由)</li>
+</ul>
+<h3>コンポーネントの表の作り方</h3>
+<ul>
+  <li><code>make_manual.py</code> は <code>GameEngine.Runtime</code> の <code>struct X : IComponent</code> を読み (C# の読み方は make_reference.py を import して同じ)、<code>[ComponentInfo]</code> (DisplayName / Category / Hidden)、public のフィールド (<code>[HideInInspector]</code> / <code>[NonSerialized]</code> は除く)、<code>[Range]</code> / <code>[Tooltip]</code> / <code>[Header]</code>、既定の値 (フィールドの <code>= 値</code> か、引数なしのコンストラクターの中の代入) とコメントを表にする</li>
+  <li>手で書いた説明は template.html の最後の <code>comp-notes</code> の template の中に、<code>section data-comp="型の名前"</code> で書く。説明の無いコンポーネントは「(説明はまだありません)」になり、生成の時に名前が出る</li>
+  <li><b>エンジンのコンポーネントを足す / 欄を足した時</b> : template.html に説明を足して make_manual.py を動かす。エディターの確認 <code>--editor-test-section help</code> が、登録された全部のエンジンのコンポーネントの節 (説明つき) と、インスペクターに出る全部の欄の行があるかを確かめる</li>
+</ul>
+<p>確認 : <code>--editor-test --editor-test-section help</code> (ファイル / 版 / 全コンポーネントと欄 / 窓が開き、JavaScript でページと飛んだ先を確かめる / 閉じる)</p>
+</article>
+
 <article data-id="test" data-title="テストを書く">
 <h2>テストを書く</h2>
 <p><a href="#/t/GameEngine.Editor.EditorTest">EditorTest</a> はフレームを進めるコルーチン。<code>yield return 0</code> で 1 フレーム進み、<code>check(条件, "説明")</code> が PASS / FAIL を出す。</p>

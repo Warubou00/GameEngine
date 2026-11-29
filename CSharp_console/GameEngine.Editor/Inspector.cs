@@ -22,6 +22,8 @@ internal sealed partial class Inspector
     public Action<Entity, Type, string?, string>? Written;
     // コンポーネントの右クリック > Open Reference (ED9。スクリプトリファレンスで型を出す)
     public Action<Type>? OpenReference;
+    // v3.0 : コンポーネントの右クリック > Open Manual (ヘルプの窓でマニュアルのその説明を出す)
+    public Action<Type>? OpenManual;
     /// <summary>
     /// v1.14 S3 : 編集できない理由 (サブシーンの中の物など。null なら編集できる)。理由があれば、上に出して全部の欄を触れなくする
     /// (サブシーンの中の物はメインシーンに保存されないので、ここで変えても残らないため)
@@ -138,6 +140,7 @@ internal sealed partial class Inspector
             {
                 if (ImGui.MenuItem("Remove Component")) remove = pool;
                 if (ImGui.MenuItem("Open Reference")) OpenReference?.Invoke(pool.ComponentType);   // ED9
+                if (ImGui.MenuItem("Open Manual")) OpenManual?.Invoke(pool.ComponentType);   // v3.0
                 ImGui.EndPopup();
             }
             if (open)

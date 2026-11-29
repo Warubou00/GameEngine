@@ -1,0 +1,59 @@
+v3.0.0.0 エディターのヘルプ (Editor Manual / 毎フレームの流れ / 組み込みのコンポーネント / Developer Reference を WebView2 の窓で) (2026-11-30)
+==========================================================
+ブランチ : feature/v30-editor-manual (develop a49b682 から)
+頼まれたこと : Script Reference はそのままにし、Docs のリファレンス、エンジンの毎ループの仕組み、エディターの既存のコンポーネントの説明を
+               HTML としてエディターの中で見られるようにする。これを v3.0.0.0 にする
+決めたこと (計画の承認) : 表示は WebView2 (新しいライブラリ。承認済み)。ImGui の窓ではなく別の窓 (WinForms)
+
+■ やったこと
+  1. ヘルプの窓 HelpBrowser (CSharp_console/GameEngine.Editor/HelpBrowser.cs)
+     - WinForms の Form + Microsoft.Web.WebView2 1.0.4370.26 (NuGet)。ツールバー : 戻る / 進む / Editor Manual / Developer Reference / Open in Browser
+     - 自分のスレッド (STA + Application.Run) で動かす。エンジンのループ (Application.DoEvents) に頼らない
+     - ImGui の窓にしない理由 : エディターの画面の子の窓にすると、ImGui のメニュー / ポップアップが WebView2 の下に隠れる
+     - file: 以外 (http / https) のリンクはいつものブラウザで開く。WebView2 のデータは %LOCALAPPDATA%\Tsumugi Engine\Editor\WebView2
+     - WebView2 Runtime が無い時はいつものブラウザで開き、LastError に理由を残す
+     - 確認用 : SuppressActivation (前に出さない) / SuppressExternalBrowser / RunScriptForTest (ページで JavaScript) / NavigationCount / CurrentUrl
+     - csproj : WebView2 の NuGet が足す WPF の DLL (Microsoft.Web.WebView2.Wpf) は参照から外した (WindowsBase の版の警告 MSB3277 が出て、使わない DLL が出力に入るため)
+  2. エディターのつなぎ込み
+     - Help メニュー : Script Reference (そのまま) / Editor Manual (Ctrl+F1) / Frame Loop (Engine.Run) / Built-in Components / Developer Reference
+     - インスペクターのコンポーネントの右クリック : Open Manual (#comp-型の名前 へ。ゲームのコンポーネントは #components)
+     - Ctrl+F1 : マニュアル (以前は Ctrl を見ずに Profiler の窓を切り替えていた。F1 だけなら今まで通り)
+     - 起動オプション --open-help <場所|-> / 終わる時に窓を閉じる (Program.cs)
+     - csproj : Docs/Manual/index.html と Docs/Reference/index.html を exe の横の Docs へコピー (Package のエディターにも入る)
+  3. マニュアル Docs/Manual (make_manual.py が template.html から index.html を作る)
+     - エディター : 画面の作り / Scene・Hierarchy・Inspector・Project・Console / 再生と編集 / 道具の窓 / メニューの一覧 / ショートカット /
+       プロジェクトのファイルと拡張子 / スクリプトを書く (メニュー・ショートカット・操作はソースで確かめて書いた)
+     - 毎フレームの流れ : Engine.Run の 15 の段の図 (SVG。ゲームのコード / エンジン / エディターだけ / 描画で色分け) と表、
+       固定の時間刻み (runFixedSteps の流れ)、Behaviour の順、再生中と編集中、シーンの読み込みの時、描画パスの順 (Forward / Deferred /
+       ポストエフェクトの 4 つの差し込む所)、どこに書けばよいか、例外 (再生を一時停止) / バックグラウンド
+     - 組み込みのコンポーネント 24 個 : 手で書いた使い方 + ソースから作った欄の表 168 欄 (型 / 既定 / 範囲 / ツールチップ / コメント)
+       既定の値はフィールドの = 値 か引数なしのコンストラクターの代入から、ComponentInfo の Category が無い物は分類を make_manual.py の GROUP で決める
+       C# の読み方は make_reference.py を import して同じ物を使う
+     - 検索 (左の一覧とコンポーネントを絞る)、明るい / 暗いテーマ
+  4. Docs/Reference : 「ヘルプの HTML / エディターのマニュアル (v3.0)」の節を足して作り直した (HelpBrowser の型も出る)
+  5. テスト --editor-test-section help (EditorTest.Help.cs。全体の --editor-test にも入れた)
+     - ファイル / マニュアルの版 = エディターの版 / 章がある
+     - 登録された全部のエンジンのコンポーネントに説明つきの節があり、インスペクターに出る全部の欄の行 (data-field) がある / 無くなったコンポーネントの節が無い
+       (コンポーネントや欄を足して make_manual.py を動かし忘れると落ちる)
+     - 窓が開く / WebView2 が使える / JavaScript でタイトルと節の数 / Open Manual で #comp-Rigidbody へ飛び、その節が画面の上に来る /
+       ゲームのコンポーネント → #components / Frame Loop → #loop / Developer Reference が開く / 閉じる
+  6. 版 3.0.0.0 (Engine.props)、Package、リリースノート (.claud/rereasenote/rereasenote_v3.0.0.0.md)
+
+■ 確認
+  ビルド : GameEngine.Editor (Release x64) 成功。警告は前からある物だけ (EditorApp.cs 125 / 567、WidgetDesigner.cs 504、EditorTest.cs 1939)。
+           WebView2 の WPF の DLL を外した後は MSB3277 も出ない
+  --editor-test-section help : 18 / 0 (WebView2 の初期化を含めて数秒)
+  全体の --editor-test : 897 / 0 (v2.8.0.0 の 880 + help の 17。テストが書き換える ProjectVersion.txt / NightVision.posteffect.hlsl は git で戻した)
+  見た目 : ヘルプの窓だけを PrintWindow (PW_RENDERFULLCONTENT) で撮った (リポジトリのエディターで #comp-PointLight、Package のエディターで #loop)。
+           ブラウザ (python -m http.server) でも図と表を確かめた
+  Package : make_package.py 成功。Editor/TsumugiEngine_v3.0.0.0 (v2.1〜v2.8 は残る)。Docs と WebView2 (Core / WinForms / WebView2Loader) が入り、WPF の DLL は入らない。
+            Package のエディター (SampleProject) で --open-help loop が開いた
+  アップグレードの確認スクリプト : PazzleGame (2.8.0.0) / AssetCheckProject (2.1.0.0) / リポジトリの Project で何も出ない
+
+■ 速さ
+  エディターの毎フレームの処理は変えていない (Help の窓は別のスレッド。閉じている間は何もしない)。窓を初めて開く時の WebView2 の初期化は 1〜2 秒
+
+■ 気を付けること
+  - マニュアル / リファレンスを作り直したら、エディターをビルドし直す (exe の横の Docs へのコピーはビルドの時)
+  - エンジンのコンポーネントを足したら Docs/Manual/template.html の comp-notes に説明を足し、make_manual.py を動かす (テストが見張る)
+  - 古い Windows 10 で WebView2 Runtime が無い時は、ヘルプはいつものブラウザで開く

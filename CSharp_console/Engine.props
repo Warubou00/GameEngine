@@ -48,12 +48,15 @@
                    Edge Outline / Object Outline + Outline コンポーネント (ScenePass.Mask) / 見本 (Assets > Create Post Effect Samples))
          2.8.0.0 : ポストエフェクト PE4 (Screen Space Reflection / AfterOpaque は HDR の上に直接描く / C# のエフェクトの見本 Night Vision /
                    Object Outline はアウトラインの物だけを描く)
+         3.0.0.0 : エディターのヘルプ (Help > Editor Manual / Frame Loop / Built-in Components / Developer Reference を WebView2 の窓で見る /
+                   Docs/Manual : エディターの使い方・毎フレームの流れ・組み込みのコンポーネント (表はソースから作る) /
+                   インスペクターのコンポーネントの右クリック > Open Manual / Ctrl+F1)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>2.8.0.0</EngineVersion>
+    <EngineVersion>3.0.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>
