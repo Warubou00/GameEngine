@@ -326,6 +326,34 @@ public sealed class PostProcessStack : IDisposable
         _effectTemps.Clear();   // 返さない (トーンマップが読む。EndCamera で返る)
     }
 
+    /// <summary>v2.8 : Deferred の G-Buffer の金属・粗さ (SSR が読む。パイプラインが入れる。Forward は null)</summary>
+    internal RenderTexture? MaterialTexture { get; set; }
+
+    /// <summary>
+    /// v2.8 : 差し込む所 point のエフェクトを、target (HDR) の上に直接描く。エフェクトごとに target の写しを Source にし、Destination = target
+    /// (AfterOpaque。MSAA の HDR / 深度をそのまま半透明の描画に使い続けられる。エフェクトは重ねる描き方 (ブレンド) か全面を描く)
+    /// </summary>
+    internal void RunInPlace(RenderCommandBuffer cmd, PostEffectPoint point, RenderTexture target, RenderTexture? normal)
+    {
+        if (!HasActive(point)) return;
+        using var pointPass = cmd.BeginPass(PointPassNames[(int)point]);
+        foreach (var slot in _byPoint[(int)point])
+        {
+            if (!slot.Active || slot.Effect is IUberPostEffect) continue;
+            var copy = acquire(RenderTextureFormat.RGBA16F, 1.0f);
+            _context.Begin(cmd, point, copy.Texture, target, normal, true, _graphics!);
+            using (cmd.BeginPass(slot.Definition.Name))
+            {
+                using (cmd.BeginPass("Copy HDR")) _context.Blit(target, copy.Texture);
+                try { slot.Effect.RenderInternal(_context, slot.Settings); }
+                catch (Exception ex) { broken(slot, ex); }
+            }
+            foreach (var temp in _effectTemps) temp.InUse = false;
+            _effectTemps.Clear();
+            copy.InUse = false;
+        }
+    }
+
     /// <summary>カメラを描き終わった : Run が返した一時的な絵も返す</summary>
     public void EndCamera()
     {

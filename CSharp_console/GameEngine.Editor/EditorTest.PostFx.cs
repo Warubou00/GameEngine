@@ -50,7 +50,8 @@ internal sealed partial class EditorTest
 
         // ---------- 1. 種類 ----------
         string[] builtIn = ["Vignette", "Chromatic Aberration", "Gaussian Blur", "Radial Blur", "Directional Blur", "Mosaic", "Bloom", "Lens Flare", "God Ray",   // v2.6 : PE2 の 3 つ
-                            "Depth Of Field", "Motion Blur", "Edge Outline", "Object Outline"];   // v2.7 : PE3 の 4 つ
+                            "Depth Of Field", "Motion Blur", "Edge Outline", "Object Outline",   // v2.7 : PE3 の 4 つ
+                            "Screen Space Reflection"];   // v2.8
         var known = PostEffectRegistry.Known;
         check(builtIn.All(n => known.Any(d => d.Name == n && d.BuiltIn)), $"[postfx] built-in effects ({string.Join(", ", known.Where(d => d.BuiltIn).Select(d => d.Name))})");
         check(PostEffectRegistry.Find("Mosaic")!.Point == PostEffectPoint.AfterAntiAliasing && PostEffectRegistry.Find("Gaussian Blur")!.Point == PostEffectPoint.BeforeTonemap,
@@ -155,6 +156,7 @@ internal sealed partial class EditorTest
         all.Add("Depth Of Field").SetOverride("MaxRadius", 6.0f);   // v2.7
         all.Add("Motion Blur").SetOverride("Intensity", 1.0f);
         all.Add("Edge Outline").SetOverride("Intensity", 1.0f);
+        all.Add("Screen Space Reflection").SetOverride("Intensity", 1.0f);   // v2.8
         all.MarkChanged();
         graphics.MotionBlurInSceneView = true;   // エディターのカメラでも Motion Blur を掛ける (既定は掛けない)
         // Object Outline : MeshRenderer の付いた物に Outline を付ける (プロファイルに無くても効く)
@@ -198,7 +200,8 @@ internal sealed partial class EditorTest
         check(names.Contains("Post Process (Before Tonemap)") && names.Contains("Gaussian Blur") && names.Contains("Blur Horizontal") && names.Contains("Radial Blur") &&
               names.Contains("Directional Blur") && names.Contains("Post Process (After AA)") && names.Contains("Mosaic") && names.Contains("Tonemap") &&
               names.Contains("Post Process (Uber)") && names.Contains("Bloom Upsample") && names.Contains("Lens Flare Ghosts") && names.Contains("God Ray Blur") &&
-              names.Contains("DoF Gather") && names.Contains("Motion Blur") && names.Contains("Edge Outline") && names.Contains("Outline Mask") && names.Contains("Outline Dilate"),
+              names.Contains("DoF Gather") && names.Contains("Motion Blur") && names.Contains("Edge Outline") && names.Contains("Outline Mask") && names.Contains("Outline Dilate") &&
+              names.Contains("Post Process (After Opaque)") && names.Contains("SSR Trace") && names.Contains("SSR Composite"),
               $"[postfx] Render Graph shows the effect passes ({string.Join(", ", names.Where(n => n.Contains("Post") || n.Contains("Blur") || n == "Mosaic"))})");
         check(s != null && s.Resources.Any(r => r.Name.StartsWith("PostFX RGBA16F") && r.IsUsed) && s.Resources.Any(r => r.Name.StartsWith("PostFX RGBA8") && r.IsUsed),
               "[postfx] Render Graph shows the temporary targets (HDR / LDR)");
@@ -217,7 +220,7 @@ internal sealed partial class EditorTest
         check(shaderNames.Contains("postEffects.shader : PSGaussianBlur") && shaderNames.Contains("postEffects.shader : PSMosaic") && shaderNames.Contains("postProcess.shader : PSTonemapUber") &&
               shaderNames.Contains("postEffects.shader : PSBloomUpsample") && shaderNames.Contains("postEffects.shader : PSLensFlare") && shaderNames.Contains("postEffects.shader : PSGodRayComposite") &&
               shaderNames.Contains("postEffects.shader : PSDofGather") && shaderNames.Contains("postEffects.shader : PSMotionBlur") && shaderNames.Contains("postEffects.shader : PSEdgeOutline") &&
-              shaderNames.Contains("postEffects.shader : PSOutlineComposite") &&
+              shaderNames.Contains("postEffects.shader : PSOutlineComposite") && shaderNames.Contains("postEffects.shader : PSSsrTrace") &&
               (fd.List?.Events.Any(e => e.Type == FrameDebugEventType.SceneDraw && e.Arg0 == (uint)ScenePass.Mask) ?? false),
               $"[postfx] Frame Debugger lists the effect shaders ({string.Join(", ", shaderNames)})");
         if (fd.List is { } list)
@@ -353,6 +356,38 @@ internal sealed partial class EditorTest
             check(mainStack().ActiveEffects.Contains(expect[g]), $"[postfx-samples] enabling the {globals[g]} volume adds {expect[g]}");
             World.SetActive(e, false);
         }
+        // v2.8 : SSR の Volume / C# のエフェクト (書いたスクリプトのビルドと読み直しを待つ)
+        var reflections = World.Entities.FirstOrDefault(x => World.Has<EntityInfo>(x) && World.Get<EntityInfo>(x).Name.StartsWith("Volume: Reflections"));
+        if (!reflections.IsNull)
+        {
+            World.SetActive(reflections, true);
+            for (int i = 0; i < 3; i++) yield return 0;
+            check(mainStack().ActiveEffects.Contains("Screen Space Reflection"), "[postfx-samples] enabling the Reflections volume adds SSR");
+            World.SetActive(reflections, false);
+        }
+        else check(false, "[postfx-samples] Reflections volume exists");
+        check(File.Exists(Path.Combine(database.ProjectRoot, PostEffectSamples.NightVisionScript)) &&
+              File.ReadAllText(Path.Combine(database.ProjectRoot, PostEffectSamples.NightVisionScript)) == PostEffectSamples.NightVisionScriptText,
+              "[postfx-samples] the C# effect script is in Scripts");
+        var waitStart = DateTime.Now;
+        while (PostEffectRegistry.Find("Samples/Night Vision") == null && (DateTime.Now - waitStart).TotalSeconds < 40)
+        {
+            if ((int)(DateTime.Now - waitStart).TotalSeconds % 2 == 0) PostEffectRegistry.Rescan();
+            yield return 0;
+        }
+        var night = PostEffectRegistry.Find("Samples/Night Vision");
+        check(night is { BuiltIn: false } && night.Fields.Count == 5, $"[postfx-samples] the C# effect is found after the script build ({(DateTime.Now - waitStart).TotalSeconds:F1} s)");
+        // 読み直しでシーンが作り直されることがあるので、名前で探し直す
+        for (int i = 0; i < 5; i++) yield return 0;
+        var nv = World.Entities.FirstOrDefault(x => World.Has<EntityInfo>(x) && World.Get<EntityInfo>(x).Name.StartsWith("Volume: Night Vision"));
+        if (!nv.IsNull)
+        {
+            World.SetActive(nv, true);
+            for (int i = 0; i < 4; i++) yield return 0;
+            check(mainStack().ActiveEffects.Contains("Samples/Night Vision"), $"[postfx-samples] enabling the Night Vision volume runs the C# effect ({string.Join(", ", mainStack().ActiveEffects)})");
+            World.SetActive(nv, false);
+        }
+        else check(false, "[postfx-samples] Night Vision volume exists");
         yield return 0;
     }
 
@@ -361,10 +396,11 @@ internal sealed partial class EditorTest
     {
         PostEffectSamples.Write(_app.Database, _app.Engine.Assets);
         _app.OpenScene(_app.Database.FullPath(PostEffectSamples.ScenePath));
-        var position = which switch { "Blur" => new Vector3(-9, 2, -8), "Underwater" => new Vector3(9, 2, -8), _ => new Vector3(0, 2.0f, -12) };
+        var position = which switch { "Blur" => new Vector3(-9, 2, -8), "Underwater" => new Vector3(9, 2, -8), "Reflections" => new Vector3(0, 3.0f, -13), _ => new Vector3(0, 2.0f, -12) };
+        var pitch = which == "Reflections" ? 14.0f : 4.0f;   // 正 = 下を向く (床の反射を見る)
         for (int i = 0; i < 5; i++) yield return 0;
         ObjectOutlineSettings.DebugShowMask = which == "Mask";
-        if (which is "Cinematic" or "Toon" or "Retro" or "Speed")
+        if (which is "Cinematic" or "Toon" or "Retro" or "Speed" or "Reflections" or "Night")
         {
             var e = World.Entities.FirstOrDefault(x => World.Has<EntityInfo>(x) && World.Get<EntityInfo>(x).Name.StartsWith($"Volume: {which}"));
             if (!e.IsNull) World.SetActive(e, true);
@@ -377,7 +413,7 @@ internal sealed partial class EditorTest
             // Cinematic / Speed : カメラを少し回して動きのボケを出す
             t += 0.016f;
             var yaw = which is "Cinematic" or "Speed" ? MathF.Sin(t * 3.0f) * 6.0f : 0.0f;
-            _app.SetEditorCamera(position, yaw, 4.0f);
+            _app.SetEditorCamera(position, yaw, pitch);
             yield return 0;
         }
     }
@@ -464,6 +500,9 @@ internal sealed partial class EditorTest
             ("Motion Blur 12", [("Motion Blur", "Intensity", 1.0f)]),
             ("Edge Outline", [("Edge Outline", "Intensity", 1.0f)]),
             ("Object Outline (1 object)", []),
+            ("SSR half 48 (Forward)", [("Screen Space Reflection", "Intensity", 1.0f)]),
+            ("Deferred : no effects", []),
+            ("SSR half 48 (Deferred)", [("Screen Space Reflection", "Intensity", 1.0f)]),
         ];
         foreach (var (name, values) in cases)
         {
@@ -472,6 +511,7 @@ internal sealed partial class EditorTest
             var path = writeProfile("Bench " + name.Replace(' ', '_').Replace('(', '_').Replace(')', '_').Replace('+', '_'), profile);
             World.Get<Camera>(cam).PostProcessProfile = path;
             _app.Engine.Graphics.MotionBlurInSceneView = name.StartsWith("Motion");
+            World.Get<Camera>(cam).RenderPath = name.Contains("Deferred") ? RenderPath.Deferred : RenderPath.Forward;   // v2.8 : SSR は Deferred でも計る
             // Object Outline : Outline を 1 つ付けた時だけ (プロファイルは要らない)
             var outlinedBench = Entity.Null;
             if (name.StartsWith("Object Outline"))

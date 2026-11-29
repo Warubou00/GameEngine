@@ -764,6 +764,46 @@
           "Profile": "Assets/Samples/PostEffects/Speed.postprocess.json"
         }
       ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000022",
+      "name": "Volume: Reflections (SSR. Enable me)",
+      "active": false,
+      "components": [
+        {
+          "type": "GameEngine.Volume",
+          "Shape": "Global",
+          "Size": [
+            1,
+            1,
+            1
+          ],
+          "BlendDistance": 0,
+          "Weight": 1,
+          "Priority": 14,
+          "Profile": "Assets/Samples/PostEffects/Reflections.postprocess.json"
+        }
+      ]
+    },
+    {
+      "id": "5a1c0007-0000-4000-8000-000000000023",
+      "name": "Volume: Night Vision (C# effect. Enable me)",
+      "active": false,
+      "components": [
+        {
+          "type": "GameEngine.Volume",
+          "Shape": "Global",
+          "Size": [
+            1,
+            1,
+            1
+          ],
+          "BlendDistance": 0,
+          "Weight": 1,
+          "Priority": 15,
+          "Profile": "Assets/Samples/PostEffects/Night Vision.postprocess.json"
+        }
+      ]
     }
   ]
 }

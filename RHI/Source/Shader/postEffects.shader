@@ -656,3 +656,127 @@ float4 PSOutlineComposite(FullscreenOutput input) : SV_TARGET
     const float3 color = lerp(source.rgb, entry.rgb, a);
     return float4(color, dot(color, float3(0.299f, 0.587f, 0.114f)));
 }
+
+// ==============================================================
+// v2.8 PE4 : SSR (画面の反射)
+//   不透明を描いた後の HDR の写しと深度から、反射の向きへ光線を進め、画面の中で当たった所の色を読む (当たらなければ何もしない)
+//   Deferred : G-Buffer の法線 (g_Inputs[0].z) と金属・粗さ (g_Inputs[0].w)。Forward : 法線は深度から作り、粗さは設定の値 (近似)
+//   PSSsrTrace : 縮小バッファへ (rgb = 反射の色 / a = 混ぜる割合) → (ぼかす) → PSSsrComposite : アルファブレンドで HDR へ重ねる
+//   PassData(0..3) : 今のビュー × 投影 / PassData(4..7) : その逆行列
+//   PassData(8)  : xyz = カメラの位置 / w = 強さ
+//   PassData(9)  : x = 最長の距離 (m) / y = 歩数 / z = 厚み (m) / w = 粗さの上限 (これより粗い所は反射しない)
+//   PassData(10) : x = 1 なら G-Buffer を使う / y = Forward の粗さ / z = 画面の端で消す幅 (UV) / w = 歩幅の伸び (1 歩ごとの倍率)
+// ==============================================================
+float3 ssrNormal(float2 uv, float3 P)
+{
+    if (PassData(10).x > 0.5f)
+    {
+        const float3 n = g_Textures[g_Inputs[0].z].SampleLevel(g_PointClamp, uv, 0).xyz;
+        if (dot(n, n) > 1e-4f) return normalize(n);
+    }
+    // 深度から作る : 左右 / 上下のうち、自分に近い方の点を使う (物の縁で隣の物の点を使わない)
+    const float4x4 inv = passMatrix(4);
+    const float2 t = g_InvScreenSize;
+    const uint depth = g_Inputs[0].y;
+    const float3 l = worldFromDepth(uv - float2(t.x, 0), loadDepth(depth, uv - float2(t.x, 0)), inv);
+    const float3 r = worldFromDepth(uv + float2(t.x, 0), loadDepth(depth, uv + float2(t.x, 0)), inv);
+    const float3 u = worldFromDepth(uv - float2(0, t.y), loadDepth(depth, uv - float2(0, t.y)), inv);
+    const float3 d = worldFromDepth(uv + float2(0, t.y), loadDepth(depth, uv + float2(0, t.y)), inv);
+    const float3 dx = length(r - P) < length(P - l) ? r - P : P - l;
+    const float3 dy = length(d - P) < length(P - u) ? d - P : P - u;
+    float3 n = normalize(cross(dy, dx));
+    if (dot(n, PassData(8).xyz - P) < 0.0f) n = -n;
+    return n;
+}
+
+float4 PSSsrTrace(FullscreenOutput input) : SV_TARGET
+{
+    const uint src = g_Inputs[0].x;
+    const uint depthSlot = g_Inputs[0].y;
+    const float4 p8  = PassData(8);
+    const float4 p9  = PassData(9);
+    const float4 p10 = PassData(10);
+    const float depth = loadDepth(depthSlot, input.UV);
+    if (depth >= 1.0f) return 0.0f;
+
+    const float4x4 viewProj = passMatrix(0);
+    const float4x4 inv = passMatrix(4);
+    const float3 P = worldFromDepth(input.UV, depth, inv);
+    const float3 N = ssrNormal(input.UV, P);
+    float roughness = p10.y;
+    float metallic  = 0.0f;
+    if (p10.x > 0.5f)
+    {
+        const float4 m = g_Textures[g_Inputs[0].w].SampleLevel(g_PointClamp, input.UV, 0);
+        metallic = m.x;
+        roughness = m.y;
+    }
+    if (roughness > p9.w) return 0.0f;
+
+    const float3 V = normalize(P - p8.xyz);
+    const float3 R = reflect(V, N);
+    const int steps = (int)clamp(p9.y, 4.0f, 128.0f);
+    // 縞を抑えるため、ピクセルごとに最初の 1 歩をずらす (Interleaved Gradient Noise)
+    const float noise = frac(52.9829189f * frac(dot(input.Position.xy, float2(0.06711056f, 0.00583715f))));
+    const float growth = max(p10.w, 1.0f);
+    float step = p9.x / steps;
+    float t = step * (0.5f + noise);
+    float2 hitUv = 0.0f;
+    float hitStep = -1.0f;
+    float previousT = 0.0f;
+    [loop]
+    for (int i = 0; i < steps; ++i)
+    {
+        const float3 Q = P + R * t;
+        const float4 clip = mul(float4(Q, 1.0f), viewProj);
+        if (clip.w <= 1e-4f) break;
+        const float2 uv = float2(clip.x / clip.w * 0.5f + 0.5f, 0.5f - clip.y / clip.w * 0.5f);
+        if (any(uv < 0.0f) || any(uv > 1.0f)) break;
+        const float sceneDepth = loadDepth(depthSlot, uv);
+        if (sceneDepth < 1.0f)
+        {
+            const float3 S = worldFromDepth(uv, sceneDepth, inv);
+            const float diff = distance(Q, p8.xyz) - distance(S, p8.xyz);   // 正 = 光線が面の向こう側
+            if (diff > 0.0f && diff < p9.z * (1.0f + t * 0.05f))
+            {
+                // 前の歩との間を 4 回半分に分けて、当たった所を詰める
+                float lo = previousT, hi = t;
+                [unroll]
+                for (int k = 0; k < 4; ++k)
+                {
+                    const float mid = (lo + hi) * 0.5f;
+                    const float3 M = P + R * mid;
+                    const float4 c = mul(float4(M, 1.0f), viewProj);
+                    const float2 muv = float2(c.x / c.w * 0.5f + 0.5f, 0.5f - c.y / c.w * 0.5f);
+                    const float3 MS = worldFromDepth(muv, loadDepth(depthSlot, muv), inv);
+                    if (distance(M, p8.xyz) > distance(MS, p8.xyz)) hi = mid; else lo = mid;
+                }
+                const float4 hc = mul(float4(P + R * hi, 1.0f), viewProj);
+                hitUv = float2(hc.x / hc.w * 0.5f + 0.5f, 0.5f - hc.y / hc.w * 0.5f);
+                hitStep = (float)i;
+                break;
+            }
+        }
+        previousT = t;
+        t += step;
+        step *= growth;
+    }
+    if (hitStep < 0.0f) return 0.0f;
+
+    // 混ぜる割合 : フレネル × 粗さ × 画面の端 × 遠さ × 強さ
+    const float3 color = sampleInput(src, hitUv).rgb;
+    const float  f0 = lerp(0.04f, 0.9f, metallic);
+    const float  fresnel = f0 + (1.0f - f0) * pow(1.0f - saturate(dot(N, -V)), 5.0f);
+    const float2 edge = min(hitUv, 1.0f - hitUv);
+    const float  edgeFade = saturate(min(edge.x, edge.y) / max(p10.z, 1e-3f));
+    const float  distanceFade = 1.0f - hitStep / steps;
+    const float  roughFade = 1.0f - saturate(roughness / max(p9.w, 1e-3f));
+    const float  weight = saturate(p8.w * fresnel * edgeFade * distanceFade * roughFade);
+    return float4(color * weight, weight);   // 乗算済み (ぼかしても縁が黒くならない)
+}
+
+//   乗算済みの反射を HDR へ重ねる (C# の FullscreenBlend.Premultiplied : 色 + HDR × (1 - a))。g_Inputs[0].x = 反射 (縮小してもよい)
+float4 PSSsrComposite(FullscreenOutput input) : SV_TARGET
+{
+    return sampleInput(g_Inputs[0].x, input.UV);
+}

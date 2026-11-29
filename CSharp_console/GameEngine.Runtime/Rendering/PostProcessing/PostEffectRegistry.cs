@@ -198,7 +198,7 @@ public static class PostEffectRegistry
         {
             if (_shaders.TryGetValue(path, out var found) && !found.Retired) return found;
             var asset = Assets?.LoadPostEffectShader(path);
-            if (asset == null || !asset.Parsed) return null;
+            if (asset == null || !asset.Parsed || !asset.IsEffect) return null;   // v2.8 : @posteffect の無い物は C# のエフェクトが読むシェーダー
             var definition = new PostEffectDefinition(asset.DisplayName, asset.Point, asset.Order, null, typeof(ShaderPostEffectSettings),
                                                       SettingsLayout.ForShader(asset.Parameters), asset, builtIn: false);
             _shaders[path] = definition;

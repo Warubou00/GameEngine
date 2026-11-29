@@ -62,8 +62,12 @@ public abstract class RenderPipeline : IDisposable
     /// v2.5 : 差し込む所 point のポストエフェクトを積む (自作のパイプライン用。AfterOpaque は HDR を渡し、返った絵を HDR として使い続ける)。
     /// BeforeTonemap 以降は Tonemap が自分で呼ぶ
     /// </summary>
-    protected RenderTexture RunPostEffects(RenderCommandBuffer cmd, PostEffectPoint point, RenderTexture source, RenderTexture? normal = null) =>
-        PostEffects.Run(cmd, point, source, null, normal);
+    protected RenderTexture RunPostEffects(RenderCommandBuffer cmd, PostEffectPoint point, RenderTexture source, RenderTexture? normal = null)
+    {
+        // v2.8 : AfterOpaque は source (HDR) の上に直接描く (返るのは同じ source。半透明はそのまま source と深度に描き続けられる)
+        if (point == PostEffectPoint.AfterOpaque) { PostEffects.RunInPlace(cmd, point, source, normal); return source; }
+        return PostEffects.Run(cmd, point, source, null, normal);
+    }
 
     // ---------- アンチエイリアス ----------
 
@@ -325,6 +329,7 @@ public sealed class ForwardRenderPipeline : RenderPipeline
             UpdateParticles(cmd, settings);   // GPU パーティクルを動かす (不透明の深度で跳ね返る)
 
             ao = Ssao.Render(cmd, settings.Ssao, normal: null);   // 法線は深度から作る
+            RunPostEffects(cmd, PostEffectPoint.AfterOpaque, hdr);   // v2.8 : SSR など (ライトの光の HDR に重ねる。環境光は別の RT のまま)
 
             // 半透明 (遮蔽は掛けない)。環境光の RT も一緒に描画先にして、覆った分だけ減らす
             using (cmd.BeginPass("Transparent"))
@@ -353,6 +358,12 @@ public sealed class ForwardRenderPipeline : RenderPipeline
             cmd.DrawCustom(RenderQueue.Opaque);   // 自分のシェーダー (SH2)
         }
         UpdateParticles(cmd, settings);   // GPU パーティクルを動かす (C++ が深度を付け直すので、続けて半透明を描ける)
+        // v2.8 : SSR など (不透明の後、半透明の前)。描画先が替わるので、半透明の前に HDR と深度を付け直す
+        if (PostEffects.HasActive(PostEffectPoint.AfterOpaque))
+        {
+            RunPostEffects(cmd, PostEffectPoint.AfterOpaque, hdr);
+            cmd.SetRenderTarget(hdr, RenderTexture.SceneDepth);
+        }
 
         // 半透明
         using (cmd.BeginPass("Transparent"))
@@ -440,6 +451,10 @@ public sealed class DeferredRenderPipeline : RenderPipeline
             cmd.DrawFullscreen(_lighting!, [_albedo!, _normal!, _material!, RenderTexture.SceneDepth], [background.X, background.Y, background.Z, sky]);
         }
         lightingPass.Dispose();
+
+        // v2.8 : SSR など (ライティングの後、半透明の前)。G-Buffer の法線 / 金属・粗さを使う
+        PostEffects.MaterialTexture = _material;
+        RunPostEffects(cmd, PostEffectPoint.AfterOpaque, hdr, _normal);
 
         // 4. 半透明はフォワードで重ねる (深度は G-Buffer のものを使う)
         //    自分のシェーダー (SH2) は G-Buffer に書かないので、ライティングの後にフォワードで描く (不透明 → 半透明)

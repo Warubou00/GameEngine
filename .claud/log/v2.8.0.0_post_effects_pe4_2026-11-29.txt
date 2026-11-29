@@ -1,0 +1,55 @@
+v2.8.0.0 ポストエフェクト PE4 (SSR / C# のエフェクトの見本 / Object Outline を軽く) (2026-11-29)
+==========================================================
+ブランチ : feature/v28-post-effects-pe4 (develop 97dc671 から)
+設計 : .claud/log/v2.5.0.0_post_effects_design_2026-11-29.txt (PE4。Forward の SSR は近似)。PE3 の報告で挙げた Object Outline の軽量化も入れた
+見本 : 頼まれている通り、posteffects.scene.json に足して SampleProject に入れた
+
+■ やったこと
+  1. Object Outline を軽く (C++)
+     - 印のパス (ScenePass::Mask) は、アウトラインの物を含む描画だけを 1 つずつ描く (DrawItem → _itemBatch → 描画の番号。
+       Frame Debugger の対応と同じ道)。インスタンシングでまとめた描画は丸ごと描き、印の無いインスタンスはシェーダーが捨てる
+       カメラの Culling Mask に入らない物は描かない。Frame Debugger には描画ごとのイベントを出す
+     - v2.7 の「視錐台で数え直して全部を描く」(SceneState.CulledPartial) はやめた
+  2. AfterOpaque の差し込み口 (C#)
+     - PostProcessStack.RunInPlace : エフェクトごとに HDR の写し (Copy HDR) を Source、HDR そのものを Destination にする
+       (MSAA の HDR と深度をそのまま半透明の描画に使い続けられる)。RenderPipeline.RunPostEffects(AfterOpaque) はこれを使う
+     - Forward (SSAO あり / なし) は不透明の後、Deferred はライティングの後に呼ぶ。Forward (SSAO なし) は半透明の前に HDR と深度を付け直す
+     - PostEffectContext.Material (Deferred の金属 x / 粗さ y)
+  3. Screen Space Reflection (ReflectionEffects.cs / postEffects.shader PSSsrTrace / PSSsrComposite)
+     - 深度 → 位置 → 反射の向きに光線 (歩幅は 1 歩ごとに 1.05 倍、最初の歩をピクセルごとにずらす) → 面の向こうへ出たら 4 回半分にして詰める
+       → 当たった所の色 × フレネル × 画面の端 × 遠さ × 粗さ。縮小バッファ (既定 1/2) に乗算済みで書き、縦横にぼかし、乗算済みアルファで HDR に重ねる
+     - Deferred : G-Buffer の法線と金属・粗さ。Forward : 法線は深度から (左右 / 上下の近い方の点)、粗さは ForwardRoughness
+     - 値 : Intensity / MaxDistance 20 / Steps 48 / Thickness / MaxRoughness / ForwardRoughness / EdgeFade / Resolution / Blur 3
+  4. C# で作るエフェクトの見本 Night Vision
+     - Scripts/NightVisionEffect.cs (PostEffect<NightVisionSettings>、[PostEffect("Samples/Night Vision")]、2 つのパス) と
+       Assets/Samples/PostEffects/NightVision.posteffect.hlsl (@posteffect を書かず、入口 PSNightVisionBright / PSNightVisionComposite)
+     - Create Post Effect Samples がプロジェクトの Scripts に書く (同じ中身なら書かない。書くとスクリプトのビルドと読み直しが走る)
+     - @posteffect の無い .posteffect.hlsl は、シェーダーだけのエフェクトとして扱わない (Add Effect に出さない)
+  5. 見本に足した物 : プロファイル Reflections (SSR) / Night Vision、無効な Global の Volume 2 つ (「Volume: Reflections (SSR. Enable me)」
+     「Volume: Night Vision (C# effect. Enable me)」)
+  6. テスト : postfx に SSR (39)、postfx-samples に SSR と C# のエフェクト (スクリプトのビルドを待つ) (14)、postfx-samples-view に Reflections / Night、
+     postfx-bench に SSR (Forward / Deferred)
+  7. 版 2.8.0.0、Docs/Reference、リリースノート
+
+■ 確認
+  ビルド : RHI / Renderer (Release / Debug)、Runtime / Editor / GameEngine_console 成功
+  --editor-test-section postfx : 39 / 0 / postfx-samples : 14 / 0 (C# のエフェクトはスクリプトのビルドから 3.6 秒で使えた)
+  全体の --editor-test : 880 / 0
+  Package : make_package.py 成功 (1 回目は起動中のランチャーが Luncher の dotnet の DLL を使っていて失敗 → 閉じてもらって作り直した。
+    Editor/TsumugiEngine_v2.8.0.0。v2.1〜v2.7 は残る)。SampleProject に見本 (Assets/Samples/PostEffects / posteffects.scene.json / Scripts/NightVisionEffect.cs) を写した。
+    Package のエディター (SampleProject) で postfx 39 / 0、postfx-samples 14 / 0。ランチャーが起動することも確かめた
+  計測 (Release、RTX 2070、シーンビュー 968x598、シーン全体の GPU の中央値) :
+    Object Outline (物 1 つ) +0.069 ms (v2.7 は +0.13 ms)
+    SSR 1/2 48 歩 : Forward 0.651 → 0.764 / 0.762 ms (+0.11)、Deferred 0.670 → 0.739 / 0.739 ms (+0.07。Deferred は法線を深度から作らない分軽い)
+    (2 回目の「なし」は 0.744 ms に一度だけ跳ねたので、差は 1 回目の「なし」と比べた。他のエフェクトは v2.7 と同じ ±0.01 ms)
+  撮影 : .claud/log/images/v2.8.0.0_samples_*.png (Default / Mask / Reflections / Night)
+
+■ 途中で直した物
+  - 印を自前のループで描くようにしたら、Frame Debugger にその描画のイベントが出なくなった → drawAll と同じ形でイベントを出す
+  - SSR の反射が点々になった (歩幅が粗い) → 既定を歩数 48 / 距離 20m / ぼかし 3px に
+  - 撮影のカメラの向き : SetEditorCamera の pitch は正が下向き
+
+■ 残っている事 (ポストエフェクトの段階はこれで全部)
+  - SSR は画面に写っている物しか映らない (画面の外 / 物の裏)。時間で重ねる (TAA の様な) 処理は無いので、細かい物では少しちらつく
+  - Forward の SSR は全部の面を同じ粗さとみなす (正しい粗さは Deferred)
+  - Motion Blur はカメラの動きだけ (物ごとの速度は無い)

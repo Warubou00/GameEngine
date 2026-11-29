@@ -1,0 +1,14 @@
+{
+  "format": "GameEnginePostProcessProfile",
+  "version": 1,
+  "effects": [
+    {
+      "type": "Screen Space Reflection",
+      "enabled": true,
+      "overrides": {
+        "ForwardRoughness": 0.1,
+        "Intensity": 1
+      }
+    }
+  ]
+}

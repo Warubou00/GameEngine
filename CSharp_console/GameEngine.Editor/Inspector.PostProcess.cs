@@ -161,7 +161,8 @@ internal sealed partial class Inspector
         ImGui.TextDisabled("Engine");
         foreach (var d in known.Where(d => d.BuiltIn)) added |= addItem(profile, d.Name, d.Name, null);
         var project = known.Where(d => !d.BuiltIn).ToList();
-        var shaders = AssetDatabase.Current?.Entries.Where(e => e.Kind == AssetKind.PostEffectShader).OrderBy(e => e.Path, StringComparer.OrdinalIgnoreCase).ToList() ?? new();
+        var shaders = AssetDatabase.Current?.Entries.Where(e => e.Kind == AssetKind.PostEffectShader && _engine.Assets.LoadPostEffectShader(e.Path)?.IsEffect == true)   // v2.8 : C# 用のシェーダーは出さない
+                          .OrderBy(e => e.Path, StringComparer.OrdinalIgnoreCase).ToList() ?? new();
         if (project.Count > 0 || shaders.Count > 0)
         {
             ImGui.Separator();

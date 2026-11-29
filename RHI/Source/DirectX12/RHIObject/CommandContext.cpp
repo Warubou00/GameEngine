@@ -1495,13 +1495,6 @@ namespace RHI
 				maskConstants[0] = _depthSrvIndex - Buffer::SRV_INDEX_TEXTURE_BEGIN;
 				cmdList->SetGraphicsRoot32BitConstants(Pipeline::ROOT_PARAM_PASS_CONSTANTS, Pipeline::PASS_CONSTANT_COUNT, maskConstants, 0);
 				graphAccess(RHI::RenderTargetHandle::SCENE_DEPTH, RHI::RENDER_GRAPH_READ);
-				// 2 段階のオクルージョンの後の Culled は「後段で足した物」だけ → 視錐台だけ (0 段。次のフレームの可視の記録は書かない) で数え直す
-				//   隠れた物も入る (隠れた所はシェーダーが深度で捨てる。ThroughWalls の物は隠れていても描く)
-				//   以前 (最初の実装) はそのまま描いていたので、止まったカメラではほとんど何も印に描かれなかった
-				if (view == 0 && _scene.Culling && _scene.Culled && _culledView == 0 && _scene.CulledPartial)
-				{
-					recordCulling(frame, buffer, _scene.ObjectData, 0, true, buffer->GetFrustumPlanes(), false);
-				}
 			}
 
 			// シーンの深度も深度のレンダーターゲットも D32_FLOAT (以前はシーンの深度だけ)
@@ -1519,6 +1512,16 @@ namespace RHI
 			};
 
 			if (_fdActive) fdBuildArgObjects(frame);   // v1.13 P4 : 描画 → 物 / マテリアル
+
+			// v2.8 : アウトラインの印は、アウトラインの物を含む描画だけを 1 つずつ描く (カリングの結果は使わない)
+			//   v2.7 はカメラの視錐台で数え直して全部を描き、ピクセルシェーダーが印の無い物を捨てていた (物 1 つでも +0.13 ms)
+			//   インスタンシングでまとめた描画は丸ごと描く (印の無いインスタンスはシェーダーが捨てる)。不透明の呼び出しで全部の組を描く
+			if (scenePass == static_cast<uint32_t>(RHI::ScenePass::Mask))
+			{
+				if (!opaque) return;
+				drawOutlineMask(frame, buffer, setPso);
+				return;
+			}
 
 			// カリングの結果 (映った描画だけを詰めた引数) を、GPU が数えた数 (Count バッファ) だけ描く
 			// GroupCount は上限 (詰めた数がこれを超えることは無い)
@@ -1676,6 +1679,59 @@ namespace RHI
 			//    同じフレームで不透明を 2 回描く描画パスを作る時は、カリングをパスごとに分けること (影は視点ごとに分けてある)
 			if (opaque) drawOpaque(drawCulled);
 			else        drawCulled(GROUP_ALPHA);
+		}
+
+		template <class SetPso>
+		void CommandContext::drawOutlineMask(DrawFrame& frame, Buffer* buffer, SetPso&& setPso)
+		{
+			// 描画の引数ごとに「アウトラインの物を含むか」(DrawItem → _itemBatch → 描画の番号。Frame Debugger の対応と同じ道)
+			_maskDraws.assign(frame.Written, 0);
+			const auto& items = frame.LastItems;
+			const size_t count = (std::min)(items.size(), _itemBatch.size());
+			bool any = false;
+			for (size_t i = 0; i < count; ++i)
+			{
+				const RHI::ObjectConstants* object = buffer->GetObjectConstants(items[i].Object.Index);
+				if (!object || ((object->Flags >> RHI::OBJECT_FLAG_OUTLINE_SHIFT) & 0xFFu) == 0) continue;
+				if ((object->LayerMask & buffer->GetCullingMask()) == 0) continue;   // カメラの Culling Mask に入らない物は描かない
+				const uint32_t batch = _itemBatch[i];
+				if (batch >= _batches.size()) continue;   // 自分のシェーダーの物 (DrawCustom) は印に入らない
+				const uint32_t draw = _batches[batch].Draw;
+				if (draw < _maskDraws.size()) { _maskDraws[draw] = 1; any = true; }
+			}
+			if (!any) return;
+			auto cmdList = _frameCommandList->GetCmdList();
+			const uint32_t groups[] = { Pipeline::PIPELINE_OPAQUE, Pipeline::PIPELINE_OPAQUE_DOUBLE_SIDED, Pipeline::PIPELINE_ALPHA_BLEND };
+			for (const uint32_t group : groups)
+			{
+				const uint32_t start = frame.GroupStart[group];
+				const uint32_t end   = start + frame.GroupCount[group];
+				bool psoSet = false;
+				for (uint32_t draw = start; draw < end && draw < _maskDraws.size(); ++draw)
+				{
+					if (_maskDraws[draw] == 0) continue;
+					if (!psoSet)
+					{
+						if (!setPso(group)) break;
+						cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_DRAW_DATA_SRV, frame.Gpu->Get()->GetGPUVirtualAddress());
+						psoSet = true;
+					}
+					const auto& args = frame.Args[draw];
+					if (_fdActive)   // Frame Debugger : 1 回の描画 = 1 イベント (drawAll と同じ形)
+					{
+						RHI::FrameDebugEvent e;
+						e.Type          = static_cast<uint32_t>(RHI::FrameDebugEventType::SceneDraw);
+						e.Arg0          = static_cast<uint32_t>(RHI::ScenePass::Mask);
+						e.Arg1          = static_cast<uint32_t>(RHI::RenderQueue::Opaque);
+						e.Group         = group;
+						e.IndexCount    = args.IndexCountPerInstance;
+						e.InstanceCount = args.InstanceCount;
+						if (draw < _fdArgObjects.size()) { e.Object = _fdArgObjects[draw].first; e.Material = _fdArgObjects[draw].second; }
+						if (!fdEvent(e)) return;
+					}
+					cmdList->DrawIndexedInstanced(args.IndexCountPerInstance, args.InstanceCount, args.StartIndexLocation, 0, args.StartInstanceLocation);
+				}
+			}
 		}
 
 		void CommandContext::drawFullscreen(Buffer* buffer, const RHI::RenderCommand& command)
@@ -2594,7 +2650,6 @@ namespace RHI
 			// CPU は結果を待たない (同じフレームの ExecuteIndirect がそのまま使う)
 			// ==============================================================
 			auto cmdList = _frameCommandList->GetCmdList();
-			_scene.CulledPartial = phase == 2;   // v2.7 : 後段の結果は前段で描かなかった物だけ (もう一度不透明を描くパスは全部が要る)
 			ID3D12Resource* culled = frame.Culled->Get();
 			const D3D12_GPU_VIRTUAL_ADDRESS input  = frame.Gpu->GetGPUVirtualAddress();
 			const D3D12_GPU_VIRTUAL_ADDRESS output = culled->GetGPUVirtualAddress();
