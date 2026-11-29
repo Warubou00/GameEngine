@@ -127,6 +127,14 @@ public sealed class GraphicsSettings
     public int CompositedCameras { get; private set; }
 
     internal readonly List<Camera> RenderCameras = new();   // このフレームのカメラ (Volume を混ぜた値。RenderSettingsSystem が入れる)
+    // v2.5 : カメラごとに効くポストプロセスのプロファイル (カメラの物 + Volume。RenderSettingsSystem が入れる)
+    internal readonly PostProcessLayers[] CameraPostLayers = Enumerable.Range(0, NativeMethods.MaxCameras).Select(_ => new PostProcessLayers()).ToArray();
+
+    /// <summary>
+    /// v2.5 : ポストエフェクトを掛けるか (全部のカメラ。エディターのシーンビューの「Post Effects」)。
+    /// カメラごとには Camera.PostProcessing、値はカメラ / Volume のプロファイル
+    /// </summary>
+    public bool PostEffectsEnabled { get; set; } = true;
     internal (int Width, int Height) ScreenSize { get; set; }
     private readonly RenderPipeline?[] _cameraPipelines = new RenderPipeline?[NativeMethods.MaxCameras];   // 2 台目から
     private readonly RenderTexture?[]  _cameraTargets   = new RenderTexture?[NativeMethods.MaxCameras];   // 範囲が一部 / DepthOnly のカメラの絵
@@ -342,6 +350,9 @@ public sealed class GraphicsSettings
             var rect   = CameraSystem.ClampRect(camera.ViewportRect);
             var direct = CameraSystem.IsFullRect(rect) && ClearFlags != CameraClearFlags.DepthOnly;
             CameraTarget = direct ? RenderTexture.BackBuffer : (_cameraTargets[i] ??= RenderTexture.Create(RenderTextureFormat.RGBA8, name: $"Camera {i} Target"));
+            // v2.5 : このカメラのポストエフェクトの値を混ぜる (エディターの表示モードの差し替えには掛けない)
+            var layers = CameraPostLayers[i];
+            pipeline.PreparePostEffects(this, layers, PostEffectsEnabled && layers.Enabled && !(i == 0 && ViewPipelineOverride != null));
             pipeline.Render(cmd, this);
             if (!direct)
             {
@@ -709,6 +720,7 @@ public sealed class Engine : IDisposable
         Console.WriteLine($"[Engine] Audio {(audioAvailable ? "OK" : "unavailable")}");
         Audio = new AudioSettings(_audioLoaded, audioAvailable);
         Assets.AudioLoaded = _audioLoaded;
+        PostEffectRegistry.Assets = Assets;   // v2.5 : シェーダーだけのポストエフェクト (.posteffect.hlsl) を読む
         _audioSystem = new AudioSystem(World, _audioLoaded);
         Audio.System = _audioSystem;
 
@@ -1047,7 +1059,7 @@ public sealed class Engine : IDisposable
             Graphics.ScreenSize = Graphics.RenderSize is { Width: > 0 } size ? size : ClientSize;   // v1.5 : カメラの範囲の比 / 描く範囲のピクセル
             Profiler.BeginSample("Cameras + render settings");
             _cameraSystem.Update(World, Graphics.CameraOverride, Graphics.ScreenSize);   // v1.5 : 全部のカメラ (Depth の順)
-            _renderSettingsSystem.Update(World, Graphics, _cameraSystem);   // カメラの描き方 / Project Settings + Volume (ED6 / v1.5)
+            _renderSettingsSystem.Update(World, Graphics, _cameraSystem, Assets);   // カメラの描き方 / Project Settings + Volume (ED6 / v1.5)
             Profiler.EndSample();
             Profiler.BeginSample("Render sync");
             _spriteRenderSystem.Update(World, _cameraSystem.Forward, _cameraSystem.Up);   // v2.4 : 板 (Transform.Changed は下ろさない。RenderSync より前)

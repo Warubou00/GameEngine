@@ -37,10 +37,23 @@ public enum FullscreenBlend : uint
 public sealed unsafe class RenderCommandBuffer
 {
     private NativeMethods.RenderCommand[] _commands = new NativeMethods.RenderCommand[32];
+    // v2.5 : 全画面のパスの値の塊 (DrawFullscreen の constants)。Submit で命令と一緒に C++ へ
+    private Vector4[] _passData = new Vector4[256];
+    private int _passDataCount;
 
     public int Count { get; private set; }
 
-    internal void Clear() => Count = 0;
+    /// <summary>このフレームの値の塊の数 (float4。確認用)</summary>
+    public int PassDataCount => _passDataCount;
+
+    /// <summary>1 回の DrawFullscreen に渡せる値の塊の数 (float4)</summary>
+    public const int MaxPassConstants = 64;
+
+    internal void Clear()
+    {
+        Count = 0;
+        _passDataCount = 0;
+    }
 
     private ref NativeMethods.RenderCommand Add(uint type)
     {
@@ -128,6 +141,31 @@ public sealed unsafe class RenderCommandBuffer
         for (int i = 0; i < parameters.Length; i++) command.Params[i] = parameters[i];
     }
 
+    /// <summary>
+    /// v2.5 : 全画面の三角形を描く (値を多く渡す形。ポストエフェクト)。constants はシェーダーが t5 の StructuredBuffer&lt;float4&gt; で読む
+    /// (postProcess.shader / postEffectTemplate の PassData(i)。先頭の位置は g_Params[1].w)。parameters は g_Params[0].x〜g_Params[1].z (最大 7 個)
+    /// </summary>
+    public void DrawFullscreenConstants(FullscreenShader shader, ReadOnlySpan<RenderTexture> inputs, ReadOnlySpan<Vector4> constants,
+                               ReadOnlySpan<float> parameters = default, FullscreenBlend blend = FullscreenBlend.None)
+    {
+        if (inputs.Length > NativeMethods.MaxPassInputs)         throw new ArgumentException($"Up to {NativeMethods.MaxPassInputs} inputs.");
+        if (constants.Length > MaxPassConstants)                 throw new ArgumentException($"Up to {MaxPassConstants} constants.");
+        if (parameters.Length > NativeMethods.MaxPassParams - 1) throw new ArgumentException($"Up to {NativeMethods.MaxPassParams - 1} parameters with constants.");
+        var offset = _passDataCount;
+        var count  = Math.Max(1, constants.Length);   // 0 個でも 1 個は読める所を指す
+        if (_passDataCount + count > _passData.Length) Array.Resize(ref _passData, Math.Max(_passData.Length * 2, _passDataCount + count));
+        if (constants.Length > 0) constants.CopyTo(_passData.AsSpan(_passDataCount));
+        else _passData[_passDataCount] = Vector4.Zero;
+        _passDataCount += count;
+
+        ref var command = ref Add(4);
+        command.Arg0 = shader.Handle;
+        command.Arg1 = (uint)blend | NativeMethods.FullscreenPassData;
+        for (int i = 0; i < NativeMethods.MaxPassInputs; i++) command.Inputs[i] = i < inputs.Length ? inputs[i].Handle : NativeMethods.InvalidHandle;
+        for (int i = 0; i < parameters.Length; i++) command.Params[i] = parameters[i];
+        command.Params[NativeMethods.MaxPassParams - 1] = offset;   // g_Params[1].w = 値の塊の先頭 (float4 の番号。2^24 までは float で正確)
+    }
+
     // ---------- GPU パーティクル ----------
 
     /// <summary>GPU パーティクルの発生 / 更新 (/ ソート)。不透明を描いた後に置く (衝突でシーンの深度を読む)。1 フレームに 1 回</summary>
@@ -213,6 +251,10 @@ public sealed unsafe class RenderCommandBuffer
     // 1 フレーム分を C++ へ渡して描く
     internal void Submit()
     {
+        fixed (Vector4* data = _passData)
+        {
+            NativeMethods.Renderer_SetPassData(data, (uint)_passDataCount);   // v2.5 : 0 個でも呼ぶ (前のフレームの値を残さない)
+        }
         fixed (NativeMethods.RenderCommand* commands = _commands)
         {
             NativeMethods.Renderer_Render(commands, (uint)Count);

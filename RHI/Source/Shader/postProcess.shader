@@ -35,6 +35,10 @@ cbuffer PassConstants : register(b1)
     float4 g_Params[2];
 };
 
+// v2.5 : 値の塊 (C# の DrawFullscreenConstants)。先頭の位置は g_Params[1].w)
+StructuredBuffer<float4> g_PassData : register(t5);
+float4 PassData(uint i) { return g_PassData[(uint)g_Params[1].w + i]; }
+
 struct FullscreenOutput
 {
     float4 Position : SV_POSITION;
@@ -92,6 +96,97 @@ float4 PSTonemap(FullscreenOutput input) : SV_TARGET
         return float4(color, alpha);
     }
     return float4(color, g_Params[0].w > 0.5f ? luma : 1.0f);
+}
+
+// ==============================================================
+// v2.5 : トーンマップ + 軽いポストエフェクト (Uber。1 回の全画面パスで)
+//   ポストエフェクトの Vignette / Chromatic Aberration (/ PE2 で Bloom / Lens Flare の合成) を使う時だけ。
+//   使わない時は今までの PSTonemap (見た目も重さも以前と同じ)
+//   g_Inputs[0]  : x = HDR / y = 環境光 / z = 遮蔽 / w = 深度 (PSTonemap と同じ)
+//   PassData(0)  : x = 露出 / y = 方法 / z = ガンマ / w = 1 ならアルファに明るさ
+//   PassData(1)  : x = 1 なら環境光 × 遮蔽を足す / y = 1 なら DepthOnly の印 / z = 色収差の強さ / w = ビネットの強さ
+//   PassData(2)  : xyz = ビネットの色 (線形) / w = なめらかさ
+//   PassData(3)  : xy = ビネットの中心 (UV) / z = 丸さ / w = 1 なら画面の比に関係なく丸く
+// ==============================================================
+float3 uberHdr(float2 uv, bool ambient)
+{
+    float3 color = g_Textures[g_Inputs[0].x].SampleLevel(g_LinearClamp, uv, 0).rgb;
+    if (ambient)
+    {
+        color += g_Textures[g_Inputs[0].y].SampleLevel(g_LinearClamp, uv, 0).rgb *
+                 g_Textures[g_Inputs[0].z].SampleLevel(g_LinearClamp, uv, 0).r;
+    }
+    return color;
+}
+
+float4 PSTonemapUber(FullscreenOutput input) : SV_TARGET
+{
+    const int3   pixel = int3(input.Position.xy, 0);
+    const float4 p0 = PassData(0);
+    const float4 p1 = PassData(1);
+    const bool   ambient = p1.x > 0.5f;
+
+    float3 color;
+    if (p1.z > 0.0f)
+    {
+        // 色収差 : 画面の端ほど R を内側、B を外側へずらして読む (中心からの距離の 2 乗で強くなる)
+        const float2 fromCenter = input.UV - 0.5f;
+        const float2 offset = fromCenter * dot(fromCenter, fromCenter) * p1.z * 0.1f;
+        color.r = uberHdr(input.UV - offset, ambient).r;
+        color.g = uberHdr(input.UV, ambient).g;
+        color.b = uberHdr(input.UV + offset, ambient).b;
+    }
+    else
+    {
+        color = g_Textures[g_Inputs[0].x].Load(pixel).rgb;
+        if (ambient) color += g_Textures[g_Inputs[0].y].Load(pixel).rgb * g_Textures[g_Inputs[0].z].SampleLevel(g_LinearClamp, input.UV, 0).r;
+    }
+
+    if (p1.w > 0.0f)
+    {
+        // ビネット : 中心からの距離 (縦横の比を合わせると丸く) で暗くする (線形の色のまま。トーンマップの前)
+        const float4 p2 = PassData(2);
+        const float4 p3 = PassData(3);
+        float2 d = abs(input.UV - p3.xy) * p1.w;
+        d.x *= lerp(1.0f, g_ScreenSize.x / max(g_ScreenSize.y, 1.0f), p3.w);
+        d = pow(saturate(d), max(p3.z, 0.01f) * 4.0f + 1.0f);
+        const float factor = pow(saturate(1.0f - dot(d, d)), max(p2.w, 0.01f) * 5.0f);
+        color *= lerp(p2.rgb, 1.0f, factor);
+    }
+
+    color *= p0.x;
+    const uint method = (uint)p0.y;
+    if (method == 1)      color = color / (1.0f + color);
+    else if (method == 2) color = acesFilm(color);
+    color = pow(saturate(color), 1.0f / max(p0.z, 0.01f));
+    const float luma = dot(color, float3(0.299f, 0.587f, 0.114f));
+    if (p1.y > 0.5f)
+    {
+        const float depth = g_Textures[g_Inputs[0].w].Load(pixel).r;
+        const float alpha = depth < 1.0f ? 1.0f : saturate(g_Textures[g_Inputs[0].x].Load(pixel).a);
+        return float4(color, alpha);
+    }
+    return float4(color, p0.w > 0.5f ? luma : 1.0f);
+}
+
+// ==============================================================
+// v2.5 : Forward + SSAO で HDR のポストエフェクトを掛ける時 : 「ライトの光 + 環境光 × 遮蔽」を 1 枚にまとめる
+//   (ぼかしなどが環境光の分も一緒に扱えるように。トーンマップでは足さない)
+//   g_Inputs[0] : x = HDR / y = 環境光 / z = 遮蔽
+// ==============================================================
+float4 PSCombineAmbient(FullscreenOutput input) : SV_TARGET
+{
+    const int3 pixel = int3(input.Position.xy, 0);
+    const float4 hdr = g_Textures[g_Inputs[0].x].Load(pixel);
+    const float3 ambient = g_Textures[g_Inputs[0].y].Load(pixel).rgb;
+    const float  ao      = g_Textures[g_Inputs[0].z].SampleLevel(g_LinearClamp, input.UV, 0).r;
+    return float4(hdr.rgb + ambient * ao, hdr.a);
+}
+
+// v2.5 : 写す (UV で読むので、大きさの違う物にも写せる)。g_Inputs[0].x
+float4 PSCopy(FullscreenOutput input) : SV_TARGET
+{
+    return g_Textures[g_Inputs[0].x].SampleLevel(g_LinearClamp, input.UV, 0);
 }
 
 // ==============================================================

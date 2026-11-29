@@ -71,6 +71,7 @@ internal sealed class ScriptReference
                 add("R:", type, "Components/Engine" + (info.Category.Length > 0 ? "/" + info.Category : ""));
             }
             else if (type == typeof(ISystem) || type == typeof(IFixedSystem) || type == typeof(GameSystemAttribute) || type == typeof(IComponent) || type == typeof(UserData) || type == typeof(UserDataAttribute)) add("R:", type, "Basics");   // v2.0 : UserData も
+            else if (isPostEffectType(type)) add("R:", type, "Post Effects");   // v2.5
             else add("R:", type, "Engine API");
         }
         foreach (var type in publicTypes(EditorAssembly)) add("E:", type, "Editor API");
@@ -82,6 +83,7 @@ internal sealed class ScriptReference
                 if (typeof(IComponent).IsAssignableFrom(type) && type.IsValueType) add("G:", type, "Components/Game");
                 else if (type.IsDefined(typeof(GameSystemAttribute), false)) add("G:", type, "Systems/Game");
                 else if (typeof(UserData).IsAssignableFrom(type)) add("G:", type, "UserData/Game");   // v2.0
+                else if (isPostEffectType(type)) add("G:", type, "Post Effects/Game");   // v2.5
                 else add("G:", type, "Game");
             }
         }
@@ -98,12 +100,23 @@ internal sealed class ScriptReference
         "Components/Game" => 2,
         "Systems/Game" => 3,
         "UserData/Game" => 3,   // v2.0
+        "Post Effects/Game" => 3,   // v2.5
+        "Post Effects" => 5,
         "Game" => 4,
         "Engine API" => 5,
         "Editor API" => 6,
         "Imaging API" => 6,   // v2.3
         _ => 7,
     };
+
+    // v2.5 : ポストエフェクトの型 (エフェクト / 値 / プロファイル / 文脈)
+    private static bool isPostEffectType(Type type) =>
+        typeof(GameEngine.Rendering.PostEffect).IsAssignableFrom(type) || typeof(GameEngine.Rendering.PostEffectSettings).IsAssignableFrom(type) ||
+        type == typeof(GameEngine.Rendering.PostEffectAttribute) || type == typeof(GameEngine.Rendering.PostEffectPoint) || type == typeof(GameEngine.Rendering.PostEffectContext) ||
+        type == typeof(GameEngine.Rendering.PostProcessProfile) || type == typeof(GameEngine.Rendering.PostProcessProfileEffect) || type == typeof(GameEngine.Rendering.PostProcessStack) ||
+        type == typeof(GameEngine.Rendering.PostEffectRegistry) || type == typeof(GameEngine.Rendering.PostEffectDefinition) || type == typeof(GameEngine.Rendering.ShaderPostEffect) ||
+        type == typeof(GameEngine.Rendering.PostEffectShader) || type == typeof(GameEngine.Rendering.PostEffectTextures) || type == typeof(GameEngine.Rendering.PostEffectField) ||
+        type == typeof(GameEngine.Rendering.ShaderPostEffectParam) || type == typeof(GameEngine.Rendering.BlurDownsample);
 
     private static IEnumerable<Type> publicTypes(Assembly assembly)
     {

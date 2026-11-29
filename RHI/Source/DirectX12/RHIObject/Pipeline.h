@@ -297,6 +297,11 @@ namespace RHI
              * @return uint32_t 番号 (失敗時 0xFFFFFFFF)。同じファイル・同じ entry は同じ番号を返す
              ************************************************************************************/
             uint32_t LoadFullscreenShader(const std::wstring& filePath, const std::string& entry);
+            /***********************************************************************************
+             * @brief v2.5 : 全画面のシェーダーをソースから作る (VSFullscreen と entry がソースに入っていること)
+             * @return uint32_t 番号 (失敗時 0xFFFFFFFF。error にコンパイラーの文)。いつも新しい番号
+             ************************************************************************************/
+            uint32_t CreateFullscreenShaderSource(const std::string& source, const std::string& name, const std::string& entry, std::string& error);
             ID3D12RootSignature* GetRootSignature()const;
 
             // ExecuteIndirect 用のコマンドシグネチャ (作れなかった環境では nullptr = 通常の描画だけ)

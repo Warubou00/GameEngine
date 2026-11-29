@@ -532,6 +532,9 @@ internal sealed partial class EditorApp
         var revertedUserData = _engine.Assets.RevertUserData();
         _inspector.ResetUserDataEditing();
         if (revertedUserData > 0) Console.WriteLine($"[Editor] Reverted {revertedUserData} UserData changed while playing");
+        var revertedProfiles = _engine.Assets.RevertPostProcessProfiles();   // v2.5 : ポストプロセスのプロファイルも
+        _inspector.ResetPostProcessEditing();
+        if (revertedProfiles > 0) Console.WriteLine($"[Editor] Reverted {revertedProfiles} post process profiles changed while playing");
         World.Clear();
         var warnings = new List<string>();
         SceneSerializer.Load(World, _playSnapshot!, _engine.Assets, warnings);

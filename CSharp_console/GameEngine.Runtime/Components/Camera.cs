@@ -45,6 +45,15 @@ public struct Camera : IComponent
     public Tonemapper Tonemapper = Tonemapper.ACES;
     [Range(1.0f, 3.0f)] public float Gamma = 2.2f;
 
+    // v2.5 : ポストエフェクト (Unity のカメラごと + UE の Volume)。プロファイルの値 → このカメラが入っている Volume の値 の順に混ぜる
+    [Header("Post Processing")]
+    [Tooltip("Apply post effects to this camera (cameras with Clear Flags = Depth Only never get them)")]
+    public bool PostProcessing = true;
+    [AssetPath(AssetKind.PostProcessProfile), Tooltip("Post process profile (.postprocess.json) used by this camera before volumes")]
+    public string PostProcessProfile = "";
+    [LayerMask, Tooltip("Only volumes on these layers affect this camera")]
+    public uint VolumeMask = 0xFFFFFFFFu;
+
     public Camera()
     {
     }

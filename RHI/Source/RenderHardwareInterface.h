@@ -103,6 +103,8 @@ namespace RHI
         void                   DestroyRenderTarget(RenderTargetHandle handle)override;
         uint32_t               GetMaxSampleCount() const override;
         FullscreenShaderHandle LoadFullscreenShader(const wchar_t* filePath, const char* entry)override;
+        FullscreenShaderHandle CreateFullscreenShaderSource(const char* source, const char* name, const char* entry, char* error, uint32_t errorCapacity)override;   // v2.5
+        void                   SetPassData(const float* data, uint32_t float4Count)override;   // v2.5
         void                   SetLights(const LightData* lights, uint32_t count)override;
         void                   SetLightingSettings(const LightingSettings& settings)override;
         void                   SetShadowSettings(const ShadowSettings& settings)override;

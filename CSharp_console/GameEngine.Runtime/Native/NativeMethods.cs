@@ -474,6 +474,17 @@ internal static unsafe class NativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern uint Renderer_LoadFullscreenShader([MarshalAs(UnmanagedType.LPWStr)] string filePath, [MarshalAs(UnmanagedType.LPStr)] string entry);
 
+    // v2.5 : 全画面のシェーダーをソースから (プロジェクトのポストエフェクト)。source / name / entry は UTF-8 の 0 終わり。いつも新しい番号
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_CreateFullscreenShaderSource(byte* source, byte* name, byte* entry, byte* error, uint errorCapacity);
+
+    // v2.5 : このフレームの全画面のパスが読む値の塊 (float4 × count)。Renderer_Render の直前に毎フレーム呼ぶ (0 個で空)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetPassData(Vector4* data, uint float4Count);
+
+    // v2.5 : DrawFullscreen の Arg1 (下の 8 bit がブレンド)。値の塊を t5 で読む印
+    public const uint FullscreenPassData = 0x100;
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_SetLights(LightData* lights, uint count);
 

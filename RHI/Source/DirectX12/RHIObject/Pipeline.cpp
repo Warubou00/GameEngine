@@ -906,6 +906,7 @@ namespace RHI
         {
             if (shader >= _fullscreenShaders.size() || rtvCount > RHI::MAX_PASS_COLOR_TARGETS) return nullptr;
 
+            blend &= RHI::FULLSCREEN_BLEND_MASK;   // v2.5 : 上の bit は値の塊の印 (PSO には関係ない)
             uint64_t key = fnv1a(&shader, sizeof(shader), 0xF0115C2Eull);
             key = fnv1a(&blend, sizeof(blend), key);
             key = fnv1a(&sampleCount, sizeof(sampleCount), key);
@@ -1168,6 +1169,25 @@ namespace RHI
                 !_shaderCompiler->Compile(filePath, entry, Shader::Stage::Pixel, shader->Ps))
             {
                 Core::Logger::Log(("[Pipeline] Failed compile fullscreen shader : " + entry).c_str());
+                return 0xFFFFFFFFu;
+            }
+            _fullscreenShaders.push_back(std::move(shader));
+            return static_cast<uint32_t>(_fullscreenShaders.size() - 1);
+        }
+
+        uint32_t Pipeline::CreateFullscreenShaderSource(const std::string& source, const std::string& name, const std::string& entry, std::string& error)
+        {
+            // v2.5 : プロジェクトのポストエフェクト (C# がテンプレートを前に付けたソース)。
+            //   作り直す時も新しい番号にする (前の番号の PSO は、まだ GPU が使っているかもしれないので消さない。保存した時だけなので数は少ない)
+            if (!_shaderCompiler) { error = "Pipeline is not initialized"; return 0xFFFFFFFFu; }
+            auto shader = std::make_unique<FullscreenShader>();
+            shader->Path  = std::wstring(name.begin(), name.end());   // 表示用 (ASCII の名前を想定)
+            shader->Entry = entry;
+            const std::wstring sourceName = shader->Path.empty() ? L"PostEffect" : shader->Path;
+            if (!_shaderCompiler->CompileSource(source, sourceName, "VSFullscreen", Shader::Stage::Vertex, shader->Vs, &error) ||
+                !_shaderCompiler->CompileSource(source, sourceName, entry, Shader::Stage::Pixel, shader->Ps, &error))
+            {
+                Core::Logger::Log(("[Pipeline] Failed compile fullscreen shader source : " + name + " : " + entry).c_str());
                 return 0xFFFFFFFFu;
             }
             _fullscreenShaders.push_back(std::move(shader));

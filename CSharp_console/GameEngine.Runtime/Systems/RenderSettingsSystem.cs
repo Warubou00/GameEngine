@@ -12,6 +12,8 @@ namespace GameEngine;
 //   2. Project Settings の Rendering に、メインのカメラの位置の Volume (環境光 / 影の距離) を混ぜて、同じく違う物だけ
 //   3. 2 台目からのカメラは、それぞれの位置で Volume を混ぜた値を Graphics の描くカメラの表へ (描く時に入れ替える)
 //   メインのカメラのエンティティが替わった時 (シーンを開いた時など) は、カメラの値を全部書き直す
+//   v2.5 : カメラごとのポストプロセスのプロファイル : カメラの PostProcessProfile (重み 1) → その位置で効く Volume の Profile
+//          (Priority の小さい順、入った深さ × Weight。カメラの VolumeMask にレイヤーが入っている Volume だけ) を Graphics.CameraPostLayers へ
 // ==========================================================================
 internal sealed class RenderSettingsSystem
 {
@@ -21,7 +23,7 @@ internal sealed class RenderSettingsSystem
     private Entity _source;   // 前のフレームのメインのカメラ
     private readonly List<(int Priority, float Weight, int Index)> _active = new();
 
-    public void Update(World world, GraphicsSettings graphics, CameraSystem cameraSystem)
+    public void Update(World world, GraphicsSettings graphics, CameraSystem cameraSystem, AssetManager? assets = null)
     {
         var cameras = cameraSystem.Cameras;
         var volumes = world.GetPool<Volume>();
@@ -43,6 +45,7 @@ internal sealed class RenderSettingsSystem
             _hasApplied = true;
         }
         graphics.RenderCameras.Add(mainValues);
+        collectPostLayers(world, volumes, assets, main.Position, mainValues, graphics.CameraPostLayers[0]);   // v2.5
 
         // 2. プロジェクト全体の値
         project.AmbientColor     = ambient;
@@ -57,6 +60,40 @@ internal sealed class RenderSettingsSystem
             var unusedShadow  = shadowDistance;
             blendVolumes(world, volumes, cameras[i].Position, ref values, ref unusedAmbient, ref unusedShadow);
             graphics.RenderCameras.Add(values);
+            if (i < graphics.CameraPostLayers.Length) collectPostLayers(world, volumes, assets, cameras[i].Position, values, graphics.CameraPostLayers[i]);   // v2.5
+        }
+    }
+
+    // v2.5 : カメラに効くポストプロセスのプロファイル (カメラの物 → Volume)
+    private readonly List<(int Priority, float Weight, int Index)> _postVolumes = new();
+
+    private void collectPostLayers(World world, ComponentPool<Volume> volumes, AssetManager? assets, Vector3 position, in Camera camera, PostProcessLayers layers)
+    {
+        layers.Clear();
+        layers.Enabled = camera.PostProcessing;
+        if (assets == null || !camera.PostProcessing) return;
+        if (assets.TryGetPostProcessProfile(camera.PostProcessProfile) is { } own) layers.Add(own, 1.0f);
+        if (volumes.Count == 0) return;
+        _postVolumes.Clear();
+        var volumeEntities = volumes.Entities;
+        var transforms = world.GetPool<Transform>();
+        var infos = world.GetPool<EntityInfo>();
+        for (int i = 0; i < volumeEntities.Length; i++)
+        {
+            ref var volume = ref volumes.Components[i];
+            if (string.IsNullOrEmpty(volume.Profile) || !world.IsActive(volumeEntities[i])) continue;
+            var id = volumeEntities[i].Id;
+            var layer = infos.Has(id) ? Math.Clamp(infos.Get(id).Layer, 0, 31) : 0;
+            if ((camera.VolumeMask & (1u << layer)) == 0) continue;
+            var hasTransform = transforms.Has(id);
+            var weight = volume.Weight * influence(volume, hasTransform ? transforms.Get(id).LocalToWorld : Matrix4x4.Identity, hasTransform, position);
+            if (weight > 0.0f) _postVolumes.Add((volume.Priority, Math.Clamp(weight, 0.0f, 1.0f), i));
+        }
+        if (_postVolumes.Count == 0) return;
+        _postVolumes.Sort((a, b) => a.Priority.CompareTo(b.Priority));
+        foreach (var (_, weight, index) in _postVolumes)
+        {
+            if (assets.TryGetPostProcessProfile(volumes.Components[index].Profile) is { } profile) layers.Add(profile, weight);
         }
     }
 
