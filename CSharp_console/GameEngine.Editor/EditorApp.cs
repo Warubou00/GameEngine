@@ -643,6 +643,20 @@ internal sealed partial class EditorApp
         ui.ViewportSize = size;
         ui.InputEnabled = show && (_sceneHovered || ForceGameUIInput);
         if (show) UIImGui.Draw(draw, ui.DrawList);
+        else if (_engine.CutscenePreview.IsActive) drawCutscenePreviewOverlay(draw, min, size);   // v3.4 : 編集中のカットシーンの確認のフェード / 字幕
+    }
+
+    // v3.4 : 編集中はゲームの UI を描かないので、カットシーンの確認のフェード / 字幕だけをシーンビューに描く (再生中は UI が描く)
+    private void drawCutscenePreviewOverlay(ImDrawListPtr draw, Vector2 min, Vector2 size)
+    {
+        var overlay = _engine.CutsceneOverlayStats;
+        if (overlay.Fade.W > 0.001f) draw.AddRectFilled(min, min + size, ImGui.ColorConvertFloat4ToU32(overlay.Fade));
+        if (string.IsNullOrEmpty(overlay.Subtitle)) return;
+        var fontSize = Math.Clamp(size.Y * 0.045f, 14f, 40f);
+        var textSize = ImGui.GetFont().CalcTextSizeA(fontSize, float.MaxValue, size.X * 0.85f, overlay.Subtitle);
+        var pos = new Vector2(min.X + (size.X - textSize.X) * 0.5f, min.Y + size.Y - textSize.Y - size.Y * 0.067f);
+        draw.AddText(ImGui.GetFont(), fontSize, pos + new Vector2(2, 2), 0xD8000000u, overlay.Subtitle, size.X * 0.85f);
+        draw.AddText(ImGui.GetFont(), fontSize, pos, 0xFFFFFFFFu, overlay.Subtitle, size.X * 0.85f);
     }
 
     private void drawToolbar()

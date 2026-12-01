@@ -55,17 +55,20 @@ internal sealed class SpriteAnimationSystem
             var entity = entities[i];
             a.Owner = entity;
             if (!world.IsActive(entity)) continue;
+            // v3.4 : カットシーンが時間を書いている物 (このフレームか前のフレーム) は、その時間のコマを出すだけ (時間を進めない / イベントを送らない)
+            var driven = a.CutsceneStamp >= Time.FrameCount - 1;
             var animation = a.Animation;
             if (animation != a.Applied || (animation != null && animation.Version != a.AnimationVersion))
             {
                 // 違うアニメーションになった / 中身が変わった : 最初から (イベントは今のコマから)
-                if (animation != a.Applied) { a.Time = 0; a.Step = -1; }
+                if (animation != a.Applied && !driven) { a.Time = 0; a.Step = -1; }
                 a.Applied = animation;
                 a.AnimationVersion = animation?.Version ?? -1;
             }
             if (animation == null || animation.FrameCount == 0) { a.Frame = 0; continue; }
 
-            if (!playing)
+            if (driven) { }
+            else if (!playing)
             {
                 // 編集中 : 再生ボタンで最初から始まるように、再生の状態は持たない
                 a.Started = false;
@@ -81,7 +84,8 @@ internal sealed class SpriteAnimationSystem
             var loop = animation.LoopFor(a.Loop);
             var sample = animation.Sample(a.Time, loop);
             a.Frame = sample.Frame;
-            if (playing && a.Playing)
+            if (driven) a.Step = sample.Step;   // v3.4 : カットシーンが動かしている間のコマのイベントは送らない (離した後に溜まった分を送らないように)
+            else if (playing && a.Playing)
             {
                 // 前のフレームから今までに入ったコマのイベント (速い / 重いフレームで飛ばしたコマの分も。多すぎる時は最後の 64 個)
                 long from = a.Step < 0 ? sample.Step : a.Step + 1;

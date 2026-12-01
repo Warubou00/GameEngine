@@ -23,8 +23,14 @@ internal sealed class CutscenePlayback
     public int BoundVersion = -1, BoundShape, BoundBindVersion = -1;
     public Entity[] BindingEntities = Array.Empty<Entity>();
     public CutsceneTrackRuntime[] Tracks = Array.Empty<CutsceneTrackRuntime>();
-    public readonly List<CutsceneRestore> Restores = new();
+    public List<CutsceneRestore> Restores = new();   // v3.4 : ショット (SubCutscene) は親と同じ物を使う
     public Entity Camera = Entity.Null;
+    // v3.4 : Spawn の役で出した物 (役の名前 → 根。ショットも親と同じ物) / 出せなかった役 (毎フレーム試さない)
+    public Dictionary<string, Entity> Spawned = new();
+    public HashSet<string>? SpawnFailed;
+    public int Depth;          // ショットの深さ (0 = CutscenePlayer の物)
+    public Vector4 Fade;       // v3.4 : このフレームの画面のフェード (A = 0 で無し)
+    public string? Subtitle;   // v3.4 : このフレームの字幕
 
     public Entity BoundEntity(string name)
     {
@@ -65,9 +71,15 @@ internal sealed class CutsceneTrackRuntime
     public Dictionary<string, AnimationClip?>? Clips;
     // Audio : 区間ごとのボイス (InvalidHandle = 鳴らしていない)
     public uint[] Voices = Array.Empty<uint>();
+    // v3.4 : SubCutscene : 区間ごとのショットの再生の様子 / 今の区間 / 読んだカットシーン
+    public CutscenePlayback?[] Subs = Array.Empty<CutscenePlayback?>();
+    public int ActiveSub = -1;
+    public Dictionary<string, Cutscene?>? SubAssets;
+    // v3.4 : SpriteAnimation
+    public Dictionary<string, SpriteAnimation?>? Sprites;
 }
 
-internal enum CutsceneRestoreKind : byte { Transform, Property, Active, Animator }
+internal enum CutsceneRestoreKind : byte { Transform, Property, Active, Animator, SpriteAnimator }   // v3.4 : SpriteAnimator
 
 // 元に戻す値 (RestoreOnStop)
 internal struct CutsceneRestore
@@ -83,6 +95,7 @@ internal struct CutsceneRestore
     public AnimationClip? Clip;
     public float AnimationTime;
     public bool AnimationPlaying;
+    public SpriteAnimation? Sprite;   // v3.4
 }
 
 // ==========================================================================
@@ -103,6 +116,7 @@ internal sealed class CutsceneSystem
     private readonly List<(Entity Target, CutsceneEvent Event, bool Finished)> _events = new();
     private readonly AssetManager? _assets;
     private readonly bool _audio;
+    private readonly List<CutscenePlayback> _despawn = new();   // 外された CutscenePlayer の Spawn した物 (次の更新で消す。Removed の中では World を変えない)
 
     /// <summary>今カットシーンが写しているカメラ (無ければ Entity.Null)</summary>
     public Entity ActiveCamera { get; private set; } = Entity.Null;
@@ -113,6 +127,11 @@ internal sealed class CutsceneSystem
     public int EventsSent { get; private set; }
     public int VoicesPlaying { get; private set; }
     public double LastMilliseconds { get; private set; }
+    /// <summary>v3.4 : 画面のフェードの色 (A = 0 で無し) / 字幕 (無ければ null)。Engine が UI に出す (CutsceneOverlay)</summary>
+    public Vector4 Fade { get; private set; }
+    public string? Subtitle { get; private set; }
+    /// <summary>v3.4 : Spawn の役で出している物の数 (確認用)</summary>
+    public int SpawnedCount { get; private set; }
 
     internal static void Post(Entity owner, CutsceneRequest request, Cutscene? cutscene = null, float time = 0)
     {
@@ -125,8 +144,8 @@ internal sealed class CutsceneSystem
     {
         _assets = assets;
         _audio = audio;
-        // 外された / 消された CutscenePlayer の音を止める
-        world.GetPool<CutscenePlayer>().Removed += (_, p) => { if (p.Playback != null) stopVoices(p.Playback); };
+        // 外された / 消された CutscenePlayer の音を止める (v3.4 : Spawn で出した物も消す)
+        world.GetPool<CutscenePlayer>().Removed += (_, p) => { if (p.Playback != null) { stopVoices(p.Playback); _despawn.Add(p.Playback); } };
     }
 
     public void Update(World world, bool playing, float deltaTime)
@@ -155,6 +174,10 @@ internal sealed class CutsceneSystem
         }
         ActiveCamera = Entity.Null;
         PlayingCount = 0;
+        Fade = Vector4.Zero;
+        Subtitle = null;
+        foreach (var gone in _despawn) despawn(world, gone);
+        _despawn.Clear();
         _pending.Clear();
         lock (_requests) { _pending.AddRange(_requests); _requests.Clear(); }
         if (pool.Count == 0) { EventsSent = 0; VoicesPlaying = 0; return; }
@@ -217,13 +240,20 @@ internal sealed class CutsceneSystem
             if (finished) pb.Time = cs.Duration;
             pb.Frame = frame;
 
-            evaluate(world, entity, pb, cs, frame, wrapped, length);
+            evaluate(world, entity, ref p, pb, cs, frame, wrapped, length);
             pb.PrevFrame = frame;
             if (finished) finish(world, ref p, pb, entity);
-            else if (pb.Camera != Entity.Null && world.IsAlive(pb.Camera)) ActiveCamera = pb.Camera;
-            foreach (var t in pb.Tracks) foreach (var v in t.Voices) if (v != AudioNativeMethods.InvalidHandle) voices++;
+            else
+            {
+                if (pb.Camera != Entity.Null && world.IsAlive(pb.Camera)) ActiveCamera = pb.Camera;
+                if (pb.Fade.W > Fade.W) Fade = pb.Fade;
+                if (pb.Subtitle != null) Subtitle = pb.Subtitle;
+            }
+            voices += countVoices(pb);
         }
         VoicesPlaying = voices;
+        SpawnedCount = 0;
+        foreach (ref var c in pool.Components) if (c.Playback != null) SpawnedCount += c.Playback.Spawned.Count;
         EventsSent = _events.Count;
     }
 
@@ -290,6 +320,7 @@ internal sealed class CutsceneSystem
         pb.Paused = false;
         pb.Camera = Entity.Null;
         if (p.RestoreOnStop) restore(world, pb);
+        despawn(world, pb);   // v3.4 : Spawn の役の物は止めると消す (UE の Spawnable と同じ)
         pb.Time = 0;
         pb.Frame = 0;
         pb.PrevFrame = -1;
@@ -302,6 +333,7 @@ internal sealed class CutsceneSystem
         pb.Paused = false;
         pb.Camera = Entity.Null;
         if (p.RestoreOnStop) restore(world, pb);
+        despawn(world, pb);   // v3.4
         _events.Add((player, new CutsceneEvent("", "", pb.Cutscene!, player, pb.Cutscene!.Length), true));
     }
 
@@ -335,16 +367,21 @@ internal sealed class CutsceneSystem
         var frame = Math.Clamp(seconds * cutscene.FrameRate, 0, length);
         pb.Time = frame / Math.Max(cutscene.FrameRate, 0.001f);
         pb.Frame = frame;
-        evaluate(world, player, pb, cutscene, frame, false, length, preview: true);
+        evaluate(world, player, ref p, pb, cutscene, frame, false, length, preview: true);
         pb.PrevFrame = frame;
         PreviewCamera = pb.Camera != Entity.Null && world.IsAlive(pb.Camera) ? pb.Camera : Entity.Null;
+        Fade = pb.Fade;          // v3.4 : 編集中もフェード / 字幕を出す
+        Subtitle = pb.Subtitle;
     }
 
     public void EndPreview(World world)
     {
         if (_preview == null) return;
         restore(world, _preview);
+        despawn(world, _preview);   // v3.4 : 確認で出した Spawn の物も消す
         _preview = null;
+        Fade = Vector4.Zero;
+        Subtitle = null;
         _previewPlayer = Entity.Null;
         PreviewCamera = Entity.Null;
     }
@@ -359,12 +396,17 @@ internal sealed class CutsceneSystem
             p.PendingRequest = CutsceneRequest.None;
             p.PendingCutscene = null;
         }
+        foreach (var gone in _despawn) despawn(world, gone);
+        _despawn.Clear();
         ActiveCamera = Entity.Null;
+        Fade = Vector4.Zero;
+        Subtitle = null;
     }
 
     private void resetForEdit(CutscenePlayback pb)
     {
         stopVoices(pb);
+        pb.Spawned.Clear();   // 再生の始め / 終わり : World は作り直される / 今のまま (出した物はエディターが消す)
         pb.Playing = pb.Paused = pb.Started = false;
         pb.Time = pb.Frame = 0;
         pb.PrevFrame = -1;
@@ -404,18 +446,45 @@ internal sealed class CutsceneSystem
                 if (!world.Has<Animator>(r.Entity)) break;
                 ref var a = ref world.Get<Animator>(r.Entity);
                 a.Clip = r.Clip; a.Time = r.AnimationTime; a.Playing = r.AnimationPlaying;
+                a.BlendClip = null; a.BlendWeight = 0;   // v3.4 : クロスフェードも止める
+                break;
+            case CutsceneRestoreKind.SpriteAnimator:   // v3.4
+                if (!world.Has<SpriteAnimator>(r.Entity)) break;
+                ref var sa = ref world.Get<SpriteAnimator>(r.Entity);
+                sa.Animation = r.Sprite; sa.Time = r.AnimationTime; sa.Playing = r.AnimationPlaying; sa.CutsceneStamp = -10;
                 break;
             }
         }
         pb.Restores.Clear();
-        foreach (var t in pb.Tracks) { t.Snapshotted = false; t.HasLast = false; t.LastActive = -1; t.LastEuler = new Vector3(float.NaN); }
+        forEachRuntime(pb, t => { t.Snapshotted = false; t.HasLast = false; t.LastActive = -1; t.LastEuler = new Vector3(float.NaN); });
     }
 
-    private static void stopVoices(CutscenePlayback pb)
+    // v3.4 : ショットの中のトラックも含めて全部
+    private static void forEachRuntime(CutscenePlayback pb, Action<CutsceneTrackRuntime> action)
     {
         foreach (var t in pb.Tracks)
-            for (int i = 0; i < t.Voices.Length; i++)
-                stopVoice(ref t.Voices[i]);
+        {
+            action(t);
+            foreach (var sub in t.Subs) if (sub != null) forEachRuntime(sub, action);
+        }
+    }
+
+    private static int countVoices(CutscenePlayback pb)
+    {
+        int n = 0;
+        forEachRuntime(pb, t => { foreach (var v in t.Voices) if (v != AudioNativeMethods.InvalidHandle) n++; });
+        return n;
+    }
+
+    private static void stopVoices(CutscenePlayback pb) =>
+        forEachRuntime(pb, t => { for (int i = 0; i < t.Voices.Length; i++) stopVoice(ref t.Voices[i]); });
+
+    // v3.4 : Spawn の役で出した物を消す
+    private static void despawn(World world, CutscenePlayback pb)
+    {
+        foreach (var e in pb.Spawned.Values) if (world.IsAlive(e)) Hierarchy.DestroyWithChildren(world, e);
+        pb.Spawned.Clear();
+        pb.SpawnFailed = null;
     }
 
     private static void stopVoice(ref uint voice)
@@ -441,14 +510,14 @@ internal sealed class CutsceneSystem
             for (int b = 0; b < be.Length && !rebind; b++)
             {
                 if (be[b] != Entity.Null) rebind = !world.IsAlive(be[b]);
-                else rebind = resolve(world, ref p, cs.Bindings[b]) != Entity.Null;
+                else rebind = resolve(world, ref p, pb, cs.Bindings[b]) != Entity.Null;
             }
         }
         if (!rebind) return;
 
         stopVoices(pb);
         var entities = new Entity[cs.Bindings.Count];
-        for (int b = 0; b < entities.Length; b++) entities[b] = resolve(world, ref p, cs.Bindings[b]);
+        for (int b = 0; b < entities.Length; b++) entities[b] = resolve(world, ref p, pb, cs.Bindings[b]);
         var tracks = new List<CutsceneTrackRuntime>();
         for (int b = 0; b < cs.Bindings.Count; b++)
             foreach (var track in cs.Bindings[b].Tracks) tracks.Add(createRuntime(world, track, b, entities[b]));
@@ -461,15 +530,40 @@ internal sealed class CutsceneSystem
         pb.BoundBindVersion = _bindVersion;
     }
 
-    private static Entity resolve(World world, ref CutscenePlayer p, CutsceneBinding binding)
+    private Entity resolve(World world, ref CutscenePlayer p, CutscenePlayback pb, CutsceneBinding binding)
     {
         if (p.Bindings != null)
             foreach (var o in p.Bindings)
                 if (o.Name == binding.Name && o.Target.IsValid && ReferenceEquals(o.Target.World, world)) return o.Target;
+        if (binding.Kind == CutsceneBindingKind.Spawn) return spawn(world, pb, binding);   // v3.4
         if (binding.Kind != CutsceneBindingKind.Scene) return Entity.Null;
         var e = world.FindById(binding.SceneObject);
         if (e == Entity.Null && !string.IsNullOrEmpty(binding.ObjectName)) e = world.Find(binding.ObjectName, includeInactive: true);
         return e;
+    }
+
+    // v3.4 : Spawn の役 : プレハブから出す (出した物は覚えておき、結び直しても出し直さない)。読めなければ以後は試さない
+    private Entity spawn(World world, CutscenePlayback pb, CutsceneBinding binding)
+    {
+        if (pb.Spawned.TryGetValue(binding.Name, out var existing))
+        {
+            // ゲームのコードが消した物は出し直さない (以前は毎フレーム出し直し、そのたびに全部を結び直していた)
+            return world.IsAlive(existing) ? existing : Entity.Null;
+        }
+        if (_assets == null || string.IsNullOrEmpty(binding.Prefab) || pb.SpawnFailed?.Contains(binding.Name) == true) return Entity.Null;
+        try
+        {
+            var e = _assets.LoadPrefab(binding.Prefab).Instantiate(world, Vector3.Zero);
+            if (world.Has<EntityInfo>(e)) world.SetName(e, binding.Name);
+            pb.Spawned[binding.Name] = e;
+            return e;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            (pb.SpawnFailed ??= new HashSet<string>()).Add(binding.Name);
+            Console.WriteLine($"[Cutscene] Spawn binding '{binding.Name}' : prefab not loaded {binding.Prefab} ({ex.Message})");
+            return Entity.Null;
+        }
     }
 
     private static CutsceneTrackRuntime createRuntime(World world, CutsceneTrack track, int binding, Entity target)
@@ -492,6 +586,9 @@ internal sealed class CutsceneSystem
             rt.Voices = new uint[at.Sections.Count];
             Array.Fill(rt.Voices, AudioNativeMethods.InvalidHandle);
             break;
+        case CutsceneSubCutsceneTrack st:   // v3.4
+            rt.Subs = new CutscenePlayback?[st.Sections.Count];
+            break;
         }
         return rt;
     }
@@ -501,9 +598,14 @@ internal sealed class CutsceneSystem
     // ---------------------------------------------------------------------
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // 最初から最適化 (Cutscene.cs の CutsceneCurve.Evaluate を参照)
-    private void evaluate(World world, Entity player, CutscenePlayback pb, Cutscene cs, float frame, bool wrapped, float length, bool preview = false)
+    private void evaluate(World world, Entity player, ref CutscenePlayer p, CutscenePlayback pb, Cutscene cs, float frame, bool wrapped, float length, bool preview = false)
     {
         pb.Camera = Entity.Null;
+        pb.Fade = Vector4.Zero;
+        pb.Subtitle = null;
+        var subCamera = Entity.Null;   // v3.4 : ショットのカメラ (親のカメラより強い)
+        Vector4 subFade = default;
+        string? subSubtitle = null;
         float prev = pb.PrevFrame;
         var transforms = world.GetPool<Transform>();
         foreach (var rt in pb.Tracks)
@@ -549,8 +651,124 @@ internal sealed class CutsceneSystem
                     break;
                 }
                 break;
+            // v3.4
+            case CutsceneSpriteAnimationTrack sp:
+                if (rt.Target != Entity.Null) evaluateSprite(world, pb, rt, sp, cs, frame);
+                break;
+            case CutsceneFadeTrack ft:
+            {
+                ref var c = ref rt.Cursors;
+                var color = new Vector4(ft.Color[0].Evaluate(frame, ref c[0]), ft.Color[1].Evaluate(frame, ref c[1]), ft.Color[2].Evaluate(frame, ref c[2]), ft.Color[3].Evaluate(frame, ref c[3]));
+                color = Vector4.Clamp(color, Vector4.Zero, Vector4.One);
+                if (color.W > pb.Fade.W) pb.Fade = color;
+                break;
+            }
+            case CutsceneSubtitleTrack su:
+                foreach (var s in su.Sections) if (s.Contains(frame)) { pb.Subtitle = s.Text; break; }
+                break;
+            case CutsceneSubCutsceneTrack st:
+                if (pb.Depth >= 8) break;   // 自分を中に入れた物 (無限に入れ子になる) は 8 段で止める
+                if (evaluateSub(world, player, ref p, pb, rt, st, cs, frame, prev, wrapped, preview) is { } sub)
+                {
+                    if (sub.Camera != Entity.Null) subCamera = sub.Camera;
+                    if (sub.Fade.W > subFade.W) subFade = sub.Fade;
+                    if (sub.Subtitle != null) subSubtitle = sub.Subtitle;
+                }
+                break;
             }
         }
+        if (subCamera != Entity.Null) pb.Camera = subCamera;
+        if (subFade.W > pb.Fade.W) pb.Fade = subFade;
+        pb.Subtitle ??= subSubtitle;
+    }
+
+    // v3.4 : ショット (SubCutscene) : 今の区間のカットシーンを、区間の中の時間で評価する (役は同じ CutscenePlayer の差し替え / シーンの物で結ぶ)
+    //   区間の始まりを越えて入った時はショットの最初からイベントを送り、途中から (Seek / 確認) の時は送らない。出た時は音を止める
+    private CutscenePlayback? evaluateSub(World world, Entity player, ref CutscenePlayer p, CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneSubCutsceneTrack st,
+                                          Cutscene cs, float frame, float prev, bool wrapped, bool preview)
+    {
+        if (rt.Subs.Length != st.Sections.Count) return null;   // 区間の数が変わった (次のフレームで結び直す)
+        int index = -1;
+        for (int i = 0; i < st.Sections.Count; i++) if (st.Sections[i].Contains(frame) || (frame >= cs.Length && st.Sections[i].End >= cs.Length && st.Sections[i].Start < cs.Length)) { index = i; break; }
+        var justActivated = index != rt.ActiveSub;
+        if (justActivated)
+        {
+            if (rt.ActiveSub >= 0 && rt.ActiveSub < rt.Subs.Length && rt.Subs[rt.ActiveSub] is { } old) stopVoices(old);
+            rt.ActiveSub = index;
+        }
+        if (index < 0) return null;
+        var section = st.Sections[index];
+        var subCs = subAssetOf(rt, section.Cutscene);
+        if (subCs == null || subCs == cs) return null;
+        var sub = rt.Subs[index];
+        if (sub == null || sub.Cutscene != subCs)
+        {
+            sub = rt.Subs[index] = new CutscenePlayback { Cutscene = subCs, Playing = true, Restores = pb.Restores, Spawned = pb.Spawned, Depth = pb.Depth + 1 };
+        }
+        ensureBound(world, ref p, sub, subCs);
+        var local = (frame - section.Start) / Math.Max(cs.FrameRate, 0.001f) * section.Speed + section.StartTime;
+        var subFrame = Math.Clamp(local * subCs.FrameRate, 0, subCs.Length);
+        // 区間の始まりを越えて入った (最初に戻った時も) → ショットの最初から / 戻った・飛んだ → 今から (イベント無し)
+        var effectivePrev = wrapped ? -1 : prev;
+        if (effectivePrev < section.Start) sub.PrevFrame = section.StartTime * subCs.FrameRate - 0.5f;
+        else if (justActivated || frame < prev) sub.PrevFrame = subFrame;   // 途中から入った (Seek) 時は飛ばした間のイベントを送らない
+        evaluate(world, player, ref p, sub, subCs, subFrame, false, subCs.Length, preview);
+        sub.PrevFrame = subFrame;
+        return sub;
+    }
+
+    private Cutscene? subAssetOf(CutsceneTrackRuntime rt, string path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        rt.SubAssets ??= new Dictionary<string, Cutscene?>(StringComparer.OrdinalIgnoreCase);
+        if (rt.SubAssets.TryGetValue(path, out var cs)) return cs;
+        try { cs = _assets?.LoadCutscene(path); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[Cutscene] Shot not loaded : {path} ({ex.Message})");
+        }
+        rt.SubAssets[path] = cs;
+        return cs;
+    }
+
+    // v3.4 : SpriteAnimation : 区間のアニメーションと時間を SpriteAnimator に書く (区間の外は前の区間の最後のまま)
+    private void evaluateSprite(World world, CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneSpriteAnimationTrack sp, Cutscene cs, float frame)
+    {
+        var e = rt.Target;
+        if (!world.IsAlive(e) || !world.Has<SpriteAnimator>(e)) return;
+        CutsceneSpriteSection? section = null;
+        float local = 0;
+        foreach (var s in sp.Sections)
+        {
+            if (frame < s.Start) continue;
+            if (section == null || s.Start >= section.Start) { section = s; local = Math.Min(frame, s.End) - s.Start; }
+        }
+        if (section == null || string.IsNullOrEmpty(section.Animation)) return;
+        rt.Sprites ??= new Dictionary<string, SpriteAnimation?>(StringComparer.OrdinalIgnoreCase);
+        if (!rt.Sprites.TryGetValue(section.Animation, out var anim))
+        {
+            try { anim = _assets?.LoadSpriteAnimation(section.Animation); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[Cutscene] Sprite animation not loaded : {section.Animation} ({ex.Message})");
+            }
+            rt.Sprites[section.Animation] = anim;
+        }
+        if (anim == null) return;
+        ref var a = ref world.Get<SpriteAnimator>(e);
+        if (!rt.Snapshotted)
+        {
+            rt.Snapshotted = true;
+            pb.Restores.Add(new CutsceneRestore { Kind = CutsceneRestoreKind.SpriteAnimator, Entity = e, Sprite = a.Animation, AnimationTime = a.Time, AnimationPlaying = a.Playing });
+        }
+        a.Animation = anim;
+        var time = section.StartTime + local / Math.Max(cs.FrameRate, 0.001f) * section.Speed;
+        if (a.Time != time) ValuesWritten++;
+        a.Time = Math.Max(0, time);
+        a.Playing = true;
+        a.Paused = false;
+        a.Started = true;
+        a.CutsceneStamp = GameEngine.Time.FrameCount;   // SpriteAnimationSystem はこの時間を使う (自分で進めない)
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // 最初から最適化 (Cutscene.cs の CutsceneCurve.Evaluate を参照)
@@ -666,32 +884,57 @@ internal sealed class CutsceneSystem
         ValuesWritten++;
     }
 
+    // 区間が重なった所はクロスフェード (v3.4) : 後から始まった区間へ、重なりの間に滑らかに移る (前の区間の重み = 重なりの残り)
     private void evaluateAnimation(World world, CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneAnimationTrack an, Cutscene cs, float frame)
     {
         var e = rt.Target;
         if (!world.IsAlive(e) || !world.Has<Animator>(e)) return;
-        // 今の区間 (無ければ前の区間の最後の姿勢のまま)
+        // 今の区間 = 始まりを越えた中で一番後に始まる物 (無ければ前の区間の最後の姿勢のまま)
         CutsceneAnimationSection? section = null;
-        float local = 0;
         foreach (var s in an.Sections)
         {
             if (frame < s.Start) continue;
-            if (section == null || s.Start >= section.Start) { section = s; local = Math.Min(frame, s.End) - s.Start; }
+            if (section == null || s.Start >= section.Start) section = s;
         }
         if (section == null || string.IsNullOrEmpty(section.Clip)) return;
         var clip = clipOf(rt, section.Clip);
         if (clip == null) return;
+        // 重なっている前の区間 (今の区間の始まりより前に始まり、まだ終わっていない物の中で一番後に始まる物)
+        CutsceneAnimationSection? from = null;
+        foreach (var s in an.Sections)
+        {
+            if (s == section || s.Start > section.Start || frame >= s.End || s.End <= section.Start || string.IsNullOrEmpty(s.Clip)) continue;
+            if (from == null || s.Start > from.Start) from = s;
+        }
+        var fromClip = from != null ? clipOf(rt, from.Clip) : null;
         ref var a = ref world.Get<Animator>(e);
         if (!rt.Snapshotted)
         {
             rt.Snapshotted = true;
             pb.Restores.Add(new CutsceneRestore { Kind = CutsceneRestoreKind.Animator, Entity = e, Clip = a.Clip, AnimationTime = a.Time, AnimationPlaying = a.Playing });
         }
-        var time = section.ClipStart + local / cs.FrameRate * section.Speed;
-        if (clip.Duration > 0) time = section.Loop ? ((time % clip.Duration) + clip.Duration) % clip.Duration : Math.Clamp(time, 0, clip.Duration);
+        var time = sectionTime(section, clip, cs, frame);
         if (a.Clip != clip) a.Clip = clip;
         a.Playing = false;
         if (a.Time != time) { a.Time = time; ValuesWritten++; }
+        if (from != null && fromClip != null)
+        {
+            var overlap = Math.Max(1, from.End - section.Start);
+            a.BlendClip = fromClip;
+            a.BlendTime = sectionTime(from, fromClip, cs, frame);
+            a.BlendWeight = Math.Clamp(1 - (frame - section.Start) / overlap, 0, 1);
+            a.FadeDuration = 0;   // 重みはカットシーンが毎フレーム書く
+        }
+        else if (a.BlendClip != null && a.FadeDuration == 0) { a.BlendClip = null; a.BlendWeight = 0; }
+    }
+
+    // 区間の中の Clip の時間 (秒)
+    private static float sectionTime(CutsceneAnimationSection section, AnimationClip clip, Cutscene cs, float frame)
+    {
+        var local = Math.Min(frame, section.End) - section.Start;
+        var time = section.ClipStart + local / cs.FrameRate * section.Speed;
+        if (clip.Duration > 0) time = section.Loop ? ((time % clip.Duration) + clip.Duration) % clip.Duration : Math.Clamp(time, 0, clip.Duration);
+        return time;
     }
 
     private AnimationClip? clipOf(CutsceneTrackRuntime rt, string path)

@@ -68,7 +68,7 @@ public static class CutsceneBinary
 {
     public const string Extension = ".cutscene.bin";
     private static readonly byte[] Magic = "TSMGCUT\0"u8.ToArray();
-    private const ushort FormatVersion = 1;
+    private const ushort FormatVersion = 2;   // v3.4 : 2 = 役にプレハブのパス (Spawn) / トラックの種類が増えた。1 (v3.2 / v3.3) も読む
     private const ushort FlagBrotli = 1;
     private const int HeaderSize = 68;
     private const int MacOffset = 36;
@@ -122,6 +122,7 @@ public static class CutsceneBinary
             body.WriteByte((byte)b.Kind);
             body.Write(b.SceneObject.ToByteArray());
             writeString(body, b.ObjectName, strings, indices);
+            writeString(body, b.Prefab, strings, indices);   // 版 2
             writeTracks(body, b.Tracks, options, curves, strings, indices, stats);
         }
         writeTracks(body, cutscene.Tracks, options, curves, strings, indices, stats);
@@ -297,6 +298,36 @@ public static class CutsceneBinary
                     writeString(s, sec.Camera, strings, indices);
                 }
                 break;
+            // v3.4 (版 2)
+            case CutsceneSubCutsceneTrack st:
+                writeVarint(s, (ulong)st.Sections.Count);
+                foreach (var sec in st.Sections)
+                {
+                    writeZigZag(s, sec.Start); writeZigZag(s, sec.End - sec.Start);
+                    writeString(s, sec.Cutscene, strings, indices);
+                    writeF32(s, sec.StartTime); writeF32(s, sec.Speed);
+                }
+                break;
+            case CutsceneSpriteAnimationTrack sp:
+                writeVarint(s, (ulong)sp.Sections.Count);
+                foreach (var sec in sp.Sections)
+                {
+                    writeZigZag(s, sec.Start); writeZigZag(s, sec.End - sec.Start);
+                    writeString(s, sec.Animation, strings, indices);
+                    writeF32(s, sec.StartTime); writeF32(s, sec.Speed);
+                }
+                break;
+            case CutsceneFadeTrack ft:
+                for (int i = 0; i < 4; i++) writeCurve(s, ft.Color[i], 0.002f, options, curves, stats);   // 色の差 0.002 (1/500) より小さいキーは間引く
+                break;
+            case CutsceneSubtitleTrack su:
+                writeVarint(s, (ulong)su.Sections.Count);
+                foreach (var sec in su.Sections)
+                {
+                    writeZigZag(s, sec.Start); writeZigZag(s, sec.End - sec.Start);
+                    writeString(s, sec.Text, strings, indices);
+                }
+                break;
             default:
                 throw new NotSupportedException($"Unknown cutscene track type {t.GetType().Name}");
             }
@@ -396,7 +427,7 @@ public static class CutsceneBinary
     {
         if (!IsBinary(data)) throw new InvalidDataException("Not a cutscene binary file.");
         var version = BinaryPrimitives.ReadUInt16LittleEndian(data[8..]);
-        if (version != FormatVersion) throw new InvalidDataException($"Unsupported cutscene binary version {version}.");
+        if (version < 1 || version > FormatVersion) throw new InvalidDataException($"Unsupported cutscene binary version {version}.");
         var salt = data.Slice(12, 16).ToArray();
         var payloadLength = BinaryPrimitives.ReadInt32LittleEndian(data[32..]);
         if (payloadLength < 0 || HeaderSize + payloadLength != data.Length) throw new InvalidDataException("The cutscene binary file is broken (size).");
@@ -434,6 +465,7 @@ public static class CutsceneBinary
             var b = target.AddBinding(stringAt(strings, s.Varint()), (CutsceneBindingKind)s.Byte());
             b.SceneObject = new Guid(s.Bytes(16));
             b.ObjectName = stringAt(strings, s.Varint());
+            if (version >= 2) b.Prefab = stringAt(strings, s.Varint());
             readTracks(ref s, b.Tracks, strings, curves);
         }
         readTracks(ref s, target.Tracks, strings, curves);
@@ -560,6 +592,52 @@ public static class CutsceneBinary
             case CutsceneTrackKind.CameraCut:
             {
                 var t = new CutsceneCameraCutTrack();
+                var n = checked((int)s.Varint());
+                for (int j = 0; j < n; j++)
+                {
+                    var start = s.ZigZag();
+                    var end = start + s.ZigZag();
+                    t.AddSection(start, end, stringAt(strings, s.Varint()));
+                }
+                track = t;
+                break;
+            }
+            case CutsceneTrackKind.SubCutscene:
+            {
+                var t = new CutsceneSubCutsceneTrack();
+                var n = checked((int)s.Varint());
+                for (int j = 0; j < n; j++)
+                {
+                    var start = s.ZigZag();
+                    var end = start + s.ZigZag();
+                    t.AddSection(start, end, stringAt(strings, s.Varint()), s.F32(), s.F32());
+                }
+                track = t;
+                break;
+            }
+            case CutsceneTrackKind.SpriteAnimation:
+            {
+                var t = new CutsceneSpriteAnimationTrack();
+                var n = checked((int)s.Varint());
+                for (int j = 0; j < n; j++)
+                {
+                    var start = s.ZigZag();
+                    var end = start + s.ZigZag();
+                    t.AddSection(start, end, stringAt(strings, s.Varint()), s.F32(), s.F32());
+                }
+                track = t;
+                break;
+            }
+            case CutsceneTrackKind.Fade:
+            {
+                var t = new CutsceneFadeTrack();
+                foreach (var c in t.Color) readCurve(ref s, c, curves);
+                track = t;
+                break;
+            }
+            case CutsceneTrackKind.Subtitle:
+            {
+                var t = new CutsceneSubtitleTrack();
                 var n = checked((int)s.Varint());
                 for (int j = 0; j < n; j++)
                 {

@@ -20,6 +20,32 @@ public sealed partial class AssetManager
         return asset;
     }
 
+    /// <summary>
+    /// v3.4 : 別のスレッドで読む (ファイルを読む + JSON / bin を解く)。戻り値の IsDone を見て、終わったら Result で受け取る (メインのスレッドで)。
+    /// 読み込み済みならすぐ終わる。同じパスを LoadCutscene で先に読んだ時は、そのインスタンスが Result になる (同じパスは同じインスタンス)
+    /// ※ ショット / アニメ / 音 / プレハブは、再生で初めて使う時に読む (このメソッドでは読まない)
+    /// </summary>
+    public CutsceneLoad LoadCutsceneAsync(string path)
+    {
+        (path, var file) = resolveCutscene(path);
+        if (_cutscenes.TryGetValue(path, out var cached)) return new CutsceneLoad(this, path, Task.FromResult(cached));
+        var key = path;
+        var task = Task.Run(() =>
+        {
+            if (!File.Exists(file)) throw new FileNotFoundException($"Failed to load cutscene: {key}", key);
+            return Cutscene.FromBytes(File.ReadAllBytes(file), key);
+        });
+        return new CutsceneLoad(this, key, task);
+    }
+
+    // 別のスレッドで読んだ物を覚える (先に同じパスを読んでいればそちら)
+    internal Cutscene AdoptCutscene(string key, Cutscene loaded)
+    {
+        if (_cutscenes.TryGetValue(key, out var existing)) return existing;
+        _cutscenes.Add(key, loaded);
+        return loaded;
+    }
+
     /// <summary>ファイルが変わった時 : 読み直す (同じインスタンスの中身を差し替える)</summary>
     public bool ReloadCutscene(string path)
     {
@@ -61,5 +87,39 @@ public sealed partial class AssetManager
         NoteOwnWrite(file);
         File.WriteAllText(file, asset.ToJson(), new System.Text.UTF8Encoding(false));
         _cutscenes.TryAdd(key, asset);
+    }
+}
+
+/// <summary>v3.4 : カットシーンの非同期の読み込み (AssetManager.LoadCutsceneAsync)</summary>
+public sealed class CutsceneLoad
+{
+    private readonly AssetManager _owner;
+    private readonly string _path;
+    private Cutscene? _result;
+
+    internal CutsceneLoad(AssetManager owner, string path, Task<Cutscene> task)
+    {
+        _owner = owner;
+        _path = path;
+        Task = task;
+    }
+
+    public string Path => _path;
+    /// <summary>読み込みの Task (await もできる。続きはスレッドプールで動くことがあるので、World を触る時は Result をメインのスレッドで)</summary>
+    public Task<Cutscene> Task { get; }
+    public bool IsDone => Task.IsCompleted;
+    /// <summary>失敗した理由 (無ければ null)</summary>
+    public Exception? Error => Task.IsFaulted ? Task.Exception?.GetBaseException() : null;
+
+    /// <summary>読んだカットシーン (まだ / 失敗なら null)。メインのスレッドで呼ぶ (AssetManager に覚える)</summary>
+    public Cutscene? Result
+    {
+        get
+        {
+            if (_result != null) return _result;
+            if (!Task.IsCompletedSuccessfully) return null;
+            _result = _owner.AdoptCutscene(_path, Task.Result);
+            return _result;
+        }
     }
 }

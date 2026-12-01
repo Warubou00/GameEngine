@@ -995,6 +995,19 @@ protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if
   <li>評価の速さ : よく呼ぶメソッド (曲線の評価 / オイラー角 / トラックの評価) は <code>MethodImplOptions.AggressiveOptimization</code>。
       エディターでは新しいメソッドの JIT が絶えず起き、ループの無い小さなメソッドが軽い JIT のまま残って数倍遅かった</li>
 </ul>
+<h3>大きな規模のための機能 (v3.4 CS4)</h3>
+<ul>
+  <li>ショット : 全体のトラック <a href="#/t/GameEngine.CutsceneSubCutsceneTrack">CutsceneSubCutsceneTrack</a> (区間 = カットシーンのパス / 始まりの時間 / 速さ)。区間の中の時間で入れ子に評価する (CutscenePlayback を区間ごとに持ち、元に戻す値と Spawn の物は親と共有)。
+      ショットの役は同じ CutscenePlayer の差し替え (名前) / シーンの物で結ぶ。ショットのカメラ・フェード・字幕は親より強い。区間の始まりを越えて入るとショットの最初からイベント、途中から (Seek) は送らない。自分を入れた物は 8 段で止める</li>
+  <li>Spawn の役 (<code>CutsceneBindingKind.Spawn</code> / <code>Cutscene.AddSpawnBinding(name, prefab)</code>) : 結ぶ時にプレハブを出し、止める / 終わる / 確認を終える / CutscenePlayer を外す時に消す。ゲームのコードが消した物は出し直さない (以前は毎フレーム出し直して全部を結び直した)</li>
+  <li>クロスフェード : <code>Animator.CrossFade(clip, 秒)</code> / <code>IsCrossFading</code> / <code>CrossFadeWeight</code>。AnimationSystem は前の Clip (BlendClip) の姿勢を重みで混ぜる (位置・大きさは直線、回転は球面線形。Clip が 1 つの時は今までと同じ道)。
+      Animation トラックの区間が重なった所は、後から始まった区間へ重なりの間に移る (カットシーンが重みを毎フレーム書く)</li>
+  <li>SpriteAnimation トラック : SpriteAnimator に Animation / 時間を書く (<code>SpriteAnimator.CutsceneStamp</code>。このフレームか前のフレームに書かれた物は、SpriteAnimationSystem が自分で時間を進めず、イベントも送らない)</li>
+  <li>Fade / Subtitle トラック : <a href="#/t/GameEngine.CutsceneOverlay">CutsceneOverlay</a> がコードで作った UserWidget (全画面の UImage + 下の UTextBlock) を ZOrder 100000 に出す。どちらも無い時は外す。編集中の確認はエディターがシーンビューに描く</li>
+  <li>曲線エディター (CutsceneEditor.Curves.cs) : キー = フレームと値 (Shift で値だけ) / 接線のつまみ (Alt で入る側と出る側を別々に)。右クリックで補い方 / 平らな接線 / 消す。ダブルクリックでキーを足す</li>
+  <li><code>AssetManager.LoadCutsceneAsync(path)</code> → <a href="#/t/GameEngine.CutsceneLoad">CutsceneLoad</a> (IsDone / Result / Error / Task)。別のスレッドでファイルを読んで解き、Result (メインのスレッド) で覚える (同じパスは同じインスタンス)</li>
+  <li>bin の形 2 : 役にプレハブのパス、トラックの種類が増えた。形 1 (v3.2 / v3.3 で書き出した物) も読める (v3.3 の DLL で書いた物を読んで確かめた)</li>
+</ul>
 <h3>エディター (v3.3 CS3)</h3>
 <ul>
   <li><a href="#/t/GameEngine.Editor.CutsceneEditor">CutsceneEditor</a> (CutsceneEditor.cs = 状態と操作 / CutsceneEditor.Draw.cs = 窓)。アセットはゲームと同じインスタンスを直に変え、0.5 秒後に自動で保存。
@@ -1005,7 +1018,7 @@ protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if
   <li>役の物 : 確認中は確認が結んだ物、無ければ CutscenePlayer.Bindings (このカットシーンを持つ物) → Id → 名前。回転のキーは前のキーに近いオイラー角で打つ (179 → -179 で 1 周しない)</li>
   <li>行は見えている物だけ描く。Project の Create &gt; Cutscene / .cutscene.json のダブルクリック / Hierarchy・シーンビューへ落とすと CutscenePlayer の物 / Inspector の Open Cutscene Editor / 起動オプション <code>--open-cutscene</code></li>
 </ul>
-<p>確認 : <code>--editor-test --editor-test-section cutscene</code> (bin も) / <code>cutscene-build</code> (書き出して Player で読む) / <code>cutscene-editor</code> (窓) / 撮影 <code>cutscene-view</code> / 計測 <code>cutscene-bench</code> (Engine.CutsceneStats)</p>
+<p>確認 : <code>--editor-test --editor-test-section cutscene</code> (bin も) / <code>cutscene-build</code> (書き出して Player で読む) / <code>cutscene-editor</code> (窓) / <code>cutscene-cs4</code> / 撮影 <code>cutscene-view</code> (CUTSCENE_VIEW_CURVES=1 で曲線エディターも) / 計測 <code>cutscene-bench</code> (Engine.CutsceneStats)</p>
 </article>
 
 <article data-id="test" data-title="テストを書く">
