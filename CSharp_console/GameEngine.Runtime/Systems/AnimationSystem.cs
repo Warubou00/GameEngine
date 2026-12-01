@@ -45,14 +45,52 @@ internal sealed class AnimationSystem
                 else animator.Time = Math.Clamp(animator.Time, 0, clip.Duration);
             }
             var time = Math.Clamp(animator.Time, 0, clip.Duration);
+            // v3.4 : クロスフェード (前の Clip を混ぜる)。CrossFade で始めた物は再生中に重みを下げ、前の Clip の時間も進める
+            var blend = animator.BlendClip is { FrameCount: > 0 } && animator.BlendWeight > 0 ? animator.BlendClip : null;
+            if (blend != null && advance && animator.FadeDuration > 0)
+            {
+                animator.BlendTime += deltaTime * animator.Speed;
+                if (blend.Duration > 0) animator.BlendTime %= blend.Duration;
+                animator.BlendWeight -= deltaTime / animator.FadeDuration;
+                if (animator.BlendWeight <= 0) { animator.BlendWeight = 0; animator.BlendClip = null; blend = null; }
+            }
+            if (blend != null && (animator.BoundBlendClip != blend || animator.BoundBlendClipVersion != blend.Version || animator.BlendTracks == null || animator.BlendTracks.Length != animator.Bones.Length))
+            {
+                animator.BlendTracks = skeleton.Bones.Select(bn => blend.TrackIndex(bn.Name)).ToArray();
+                animator.BoundBlendClip = blend;
+                animator.BoundBlendClipVersion = blend.Version;
+            }
+            var weight = blend != null ? Math.Clamp(animator.BlendWeight, 0, 1) : 0;
+            var blendTime = blend != null ? Math.Clamp(animator.BlendTime, 0, blend.Duration) : 0;
             // 骨に書く
             for (int b = 0; b < animator.Bones.Length; b++)
             {
                 var track = animator.Tracks[b];
                 var bone = animator.Bones[b];
-                if (track < 0 || bone == Entity.Null || !world.IsAlive(bone) || !world.Has<Transform>(bone)) continue;
-                clip.Sample(track, time, out var position, out var rotation, out var scale);
-                var info = clip.Tracks[track];
+                var other = blend != null ? animator.BlendTracks![b] : -1;
+                if ((track < 0 && other < 0) || bone == Entity.Null || !world.IsAlive(bone) || !world.Has<Transform>(bone)) continue;
+                Vector3 position, scale;
+                Quaternion rotation;
+                AnimationTrack info;
+                if (track >= 0)
+                {
+                    clip.Sample(track, time, out position, out rotation, out scale);
+                    info = clip.Tracks[track];
+                    if (other >= 0)
+                    {
+                        // 両方の Clip に列がある骨 : 前の Clip の姿勢と混ぜる (位置 / 大きさは直線、回転は球面線形)
+                        blend!.Sample(other, blendTime, out var p2, out var r2, out var s2);
+                        position = Vector3.Lerp(position, p2, weight);
+                        rotation = Quaternion.Slerp(rotation, r2, weight);
+                        scale = Vector3.Lerp(scale, s2, weight);
+                    }
+                }
+                else
+                {
+                    // 前の Clip にだけ列がある骨 : 前の Clip の姿勢 (混ぜる相手が無い)
+                    blend!.Sample(other, blendTime, out position, out rotation, out scale);
+                    info = blend.Tracks[other];
+                }
                 ref var transform = ref world.Get<Transform>(bone);
                 var changed = false;
                 if (info.HasTranslation && transform.Position != position) { transform.Position = position; changed = true; }

@@ -46,9 +46,11 @@ public enum CutsceneBindingKind : byte
     Scene,
     /// <summary>再生する時にスクリプトで渡す物 (CutscenePlayer.Bind / Inspector の Bindings)</summary>
     Runtime,
+    /// <summary>v3.4 : 再生している間だけプレハブ (Prefab) から出す物 (止める / 終わると消す)。CutscenePlayer の Bindings で差し替えると、出さずにその物を使う</summary>
+    Spawn,
 }
 
-public enum CutsceneTrackKind : byte { Transform, Property, Activation, Event, Animation, Audio, CameraCut }
+public enum CutsceneTrackKind : byte { Transform, Property, Activation, Event, Animation, Audio, CameraCut, SubCutscene, SpriteAnimation, Fade, Subtitle }   // v3.4 : 後ろに足す
 
 /// <summary>Property トラックの値の型</summary>
 public enum CutscenePropertyType : byte { Float, Int, Bool, Vector2, Vector3, Vector4 }
@@ -274,6 +276,31 @@ public sealed class CutsceneCameraSection : CutsceneSection
     public string Camera = "";
 }
 
+/// <summary>v3.4 : SubCutscene トラックの区間 : 別のカットシーン (ショット) をこの時間に流す</summary>
+public sealed class CutsceneSubSection : CutsceneSection
+{
+    /// <summary>カットシーンのパス (Assets/...cutscene.json)</summary>
+    public string Cutscene = "";
+    /// <summary>区間の始まりで見せる、そのカットシーンの時間 (秒)</summary>
+    public float StartTime;
+    public float Speed = 1;
+}
+
+/// <summary>v3.4 : SpriteAnimation トラックの区間 : 役の SpriteAnimator でスプライトのアニメーションを見せる</summary>
+public sealed class CutsceneSpriteSection : CutsceneSection
+{
+    /// <summary>スプライトのアニメーションのパス (Assets/...spriteanim.json)</summary>
+    public string Animation = "";
+    public float StartTime;
+    public float Speed = 1;
+}
+
+/// <summary>v3.4 : Subtitle トラックの区間 : 字幕 (画面の下に出す文字)</summary>
+public sealed class CutsceneSubtitleSection : CutsceneSection
+{
+    public string Text = "";
+}
+
 /// <summary>Event トラックのキー</summary>
 public sealed class CutsceneEventKey
 {
@@ -458,6 +485,63 @@ public sealed class CutsceneCameraCutTrack : CutsceneTrack
     }
 }
 
+/// <summary>v3.4 : (全体) 別のカットシーン (ショット) を区間の時間に流す。大きいカットシーンをショットに分けて、人ごとに編集できる。
+/// ショットの役は、同じ CutscenePlayer の差し替え (名前) / シーンの物で結ぶ。ショットのカメラの区間は、親のカメラより強い</summary>
+public sealed class CutsceneSubCutsceneTrack : CutsceneTrack
+{
+    public readonly List<CutsceneSubSection> Sections = new();
+    public override CutsceneTrackKind Kind => CutsceneTrackKind.SubCutscene;
+    public override int LastFrame => lastOf(Sections);
+    public CutsceneSubCutsceneTrack AddSection(int start, int end, string cutscene, float startTime = 0, float speed = 1)
+    {
+        Sections.Add(new CutsceneSubSection { Start = start, End = end, Cutscene = cutscene, StartTime = startTime, Speed = speed });
+        return this;
+    }
+}
+
+/// <summary>v3.4 : 役の SpriteAnimator にスプライトのアニメーション (.spriteanim.json) の時間を書く (区間の外は最後のコマのまま)</summary>
+public sealed class CutsceneSpriteAnimationTrack : CutsceneTrack
+{
+    public readonly List<CutsceneSpriteSection> Sections = new();
+    public override CutsceneTrackKind Kind => CutsceneTrackKind.SpriteAnimation;
+    public override int LastFrame => lastOf(Sections);
+    public CutsceneSpriteAnimationTrack AddSection(int start, int end, string animation, float startTime = 0, float speed = 1)
+    {
+        Sections.Add(new CutsceneSpriteSection { Start = start, End = end, Animation = animation, StartTime = startTime, Speed = speed });
+        return this;
+    }
+}
+
+/// <summary>v3.4 : (全体) 画面の色のフェード (R / G / B / A の曲線。A = 0 で見えない)。UI の一番手前に全画面の色を出す</summary>
+public sealed class CutsceneFadeTrack : CutsceneTrack
+{
+    public readonly CutsceneCurve[] Color = { new(), new(), new(), new() };
+    public override CutsceneTrackKind Kind => CutsceneTrackKind.Fade;
+    public override int LastFrame => Color.Max(c => c.LastFrame);
+    /// <summary>色のキー (R, G, B, A。0〜1)</summary>
+    public CutsceneFadeTrack AddKey(int frame, Vector4 color, CutsceneInterpolation interpolation = CutsceneInterpolation.Linear)
+    {
+        Color[0].AddKey(frame, color.X, interpolation); Color[1].AddKey(frame, color.Y, interpolation);
+        Color[2].AddKey(frame, color.Z, interpolation); Color[3].AddKey(frame, color.W, interpolation);
+        return this;
+    }
+    /// <summary>黒のフェード : 不透明度だけのキー (色は黒)</summary>
+    public CutsceneFadeTrack AddKey(int frame, float alpha, CutsceneInterpolation interpolation = CutsceneInterpolation.Linear) => AddKey(frame, new Vector4(0, 0, 0, alpha), interpolation);
+}
+
+/// <summary>v3.4 : (全体) 字幕。区間の間、画面の下に文字を出す</summary>
+public sealed class CutsceneSubtitleTrack : CutsceneTrack
+{
+    public readonly List<CutsceneSubtitleSection> Sections = new();
+    public override CutsceneTrackKind Kind => CutsceneTrackKind.Subtitle;
+    public override int LastFrame => lastOf(Sections);
+    public CutsceneSubtitleTrack AddSection(int start, int end, string text)
+    {
+        Sections.Add(new CutsceneSubtitleSection { Start = start, End = end, Text = text });
+        return this;
+    }
+}
+
 /// <summary>役 (誰を動かすか) と、その下のトラック</summary>
 public sealed class CutsceneBinding
 {
@@ -467,6 +551,8 @@ public sealed class CutsceneBinding
     public Guid SceneObject;
     /// <summary>Scene の時 : Id で見つからない時に探す名前 / パス (World.Find)</summary>
     public string ObjectName = "";
+    /// <summary>v3.4 : Spawn の時 : 出すプレハブのパス (Assets/...prefab.json)</summary>
+    public string Prefab = "";
     public readonly List<CutsceneTrack> Tracks = new();
 
     internal Cutscene? Owner;
@@ -488,6 +574,7 @@ public sealed class CutsceneBinding
     public CutsceneEventTrack AddEventTrack(string name = "Events") => add(new CutsceneEventTrack { Name = name });
     public CutsceneAnimationTrack AddAnimationTrack(string name = "Animation") => add(new CutsceneAnimationTrack { Name = name });
     public CutsceneAudioTrack AddAudioTrack(string name = "Audio") => add(new CutsceneAudioTrack { Name = name });
+    public CutsceneSpriteAnimationTrack AddSpriteAnimationTrack(string name = "Sprite Animation") => add(new CutsceneSpriteAnimationTrack { Name = name });   // v3.4
 
     public T FindTrack<T>(string? name = null) where T : CutsceneTrack => (T)Tracks.FirstOrDefault(t => t is T && (name == null || t.Name == name))!;
 
@@ -565,6 +652,14 @@ public sealed partial class Cutscene
         return binding;
     }
 
+    /// <summary>v3.4 : 再生している間だけプレハブから出す役を足す</summary>
+    public CutsceneBinding AddSpawnBinding(string name, string prefab)
+    {
+        var binding = AddBinding(name, CutsceneBindingKind.Spawn);
+        binding.Prefab = prefab ?? "";
+        return binding;
+    }
+
     public CutsceneBinding? FindBinding(string name)
     {
         foreach (var b in Bindings) if (b.Name == name) return b;
@@ -580,6 +675,9 @@ public sealed partial class Cutscene
 
     public CutsceneEventTrack AddEventTrack(string name = "Events") => addMaster(new CutsceneEventTrack { Name = name });
     public CutsceneAudioTrack AddAudioTrack(string name = "Audio") => addMaster(new CutsceneAudioTrack { Name = name });
+    public CutsceneSubCutsceneTrack AddSubCutsceneTrack(string name = "Shots") => addMaster(new CutsceneSubCutsceneTrack { Name = name });   // v3.4
+    public CutsceneFadeTrack AddFadeTrack(string name = "Fade") => addMaster(new CutsceneFadeTrack { Name = name });                       // v3.4
+    public CutsceneSubtitleTrack AddSubtitleTrack(string name = "Subtitles") => addMaster(new CutsceneSubtitleTrack { Name = name });     // v3.4
     public CutsceneCameraCutTrack AddCameraCutTrack(string name = "Camera Cuts") => addMaster(new CutsceneCameraCutTrack { Name = name });
 
     private T addMaster<T>(T track) where T : CutsceneTrack

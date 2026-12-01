@@ -113,6 +113,7 @@ public struct SpriteAnimator : IComponent
     internal bool Started;     // PlayOnStart を済ませた
     internal float Time;
     internal long Step = -1;   // 前のフレームの何コマ目か (イベントを送るため。-1 = まだ)
+    internal long CutsceneStamp = -10;   // v3.4 : カットシーンが時間を書いたフレーム (このフレームか前のフレームなら、SpriteAnimationSystem は自分で時間を進めない)
     internal int Frame;
     internal int AnimationVersion = -1;
     internal SpriteAnimation? Applied;

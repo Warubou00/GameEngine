@@ -222,6 +222,8 @@ internal sealed partial class EditorTest
         cs.AddCameraCutTrack().AddSection(40, 160, "Shot Camera");
         cs.AddEventTrack().AddKey(0, "Start").AddKey(230, "End");
         cs.AddAudioTrack().AddSection(10, 90, "Assets/Sounds/bgm.wav");
+        cs.AddFadeTrack().AddKey(0, 0f).AddKey(120, 0.35f);         // v3.4
+        cs.AddSubtitleTrack().AddSection(60, 120, "The cube flies past the camera.");
         _app.Engine.Assets.SaveCutscene(cs);
         database.Refresh();
         yield return 0;
@@ -229,8 +231,12 @@ internal sealed partial class EditorTest
         var editor = _app.CutsceneEditor;
         editor.Frame = 80;
         editor.Select(CutsceneEditor.SelectionKind.Key, 0, 0, 120);
+        editor.ShowCurves = Environment.GetEnvironmentVariable("CUTSCENE_VIEW_CURVES") == "1";   // v3.4 : 曲線エディターも撮る
         var seconds = float.TryParse(Environment.GetEnvironmentVariable("CUTSCENE_VIEW_SECONDS"), out var s) ? s : 30;
         var sw = Stopwatch.StartNew();
+        for (int i = 0; i < 5; i++) yield return 0;
+        var o = _app.Engine.CutsceneOverlayStats;
+        Console.WriteLine($"[Test] cutscene-view : preview {_app.Engine.CutscenePreview.IsActive}, fade {o.Fade.W:F2}, subtitle \"{o.Subtitle}\", cube {World.Get<Transform>(cube).Position}");
         while (sw.Elapsed.TotalSeconds < seconds) yield return 0;
         editor.Close();
         World.DestroyEntity(cube);

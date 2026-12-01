@@ -89,7 +89,7 @@ public sealed partial class CutsceneEditor
         if (ImGui.IsKeyPressed(ImGuiKey.RightArrow)) { Playing = false; Frame = MathF.Min(Asset!.Length, MathF.Round(Frame) + 1); }
         if (ImGui.IsKeyPressed(ImGuiKey.Home)) Frame = 0;
         if (ImGui.IsKeyPressed(ImGuiKey.End)) Frame = Asset!.Length;
-        if (ImGui.IsKeyPressed(ImGuiKey.S) && SelectedBinding >= 0 && SelectedTrack >= 0) KeyCurrent(SelectedBinding, SelectedTrack);
+        if (ImGui.IsKeyPressed(ImGuiKey.S) && SelectedTrack >= 0) KeyCurrent(SelectedBinding, SelectedTrack);
         if (ImGui.IsKeyPressed(ImGuiKey.Delete)) deleteSelection();
     }
 
@@ -152,7 +152,10 @@ public sealed partial class CutsceneEditor
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Moving a bound object in the scene view sets Transform keys at this time");
         ImGui.EndDisabled();
         ImGui.SameLine();
-        ImGui.BeginDisabled(SelectedBinding < 0 || SelectedTrack < 0 || SelectedTrackObject is not (CutsceneTransformTrack or CutscenePropertyTrack));
+        ImGui.Checkbox("Curves", ref ShowCurves);   // v3.4
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Show the curve editor of the selected track under the timeline");
+        ImGui.SameLine();
+        ImGui.BeginDisabled(SelectedTrack < 0 || SelectedTrackObject is not (CutsceneTransformTrack or CutscenePropertyTrack or CutsceneFadeTrack) || (SelectedBinding < 0 && SelectedTrackObject is not CutsceneFadeTrack));
         if (ImGui.Button("Key (S)")) KeyCurrent(SelectedBinding, SelectedTrack);
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Set a key at this time from the bound object's current value (select a Transform / Property track)");
@@ -182,6 +185,7 @@ public sealed partial class CutsceneEditor
             if (ImGui.MenuItem(selected.IsNull ? "Selected object (select one in Hierarchy)" : $"Selected object : {EditorApp.NameOf(_engine.World, selected)}")) AddBinding(selected);
             ImGui.EndDisabled();
             if (ImGui.MenuItem("Runtime binding (set by a script / Cutscene Player)")) AddBinding(Entity.Null, "Actor");
+            ImGui.TextDisabled("Spawn binding : drag a prefab from Project onto the track list");   // v3.4
             ImGui.EndPopup();
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Or drag objects from Hierarchy onto the track list");
@@ -198,7 +202,8 @@ public sealed partial class CutsceneEditor
         ImGui.SetCursorScreenPos(new Vector2(origin.X, rowsTop));
 
         // 行 (縦に動く子の窓)
-        ImGui.BeginChild("##rows", new Vector2(avail.X, Math.Max(40, avail.Y - RulerHeight - 2)), ImGuiChildFlags.None);
+        var curvesHeight = ShowCurves ? Math.Min(CurvesHeight, avail.Y * 0.55f) : 0;   // v3.4 : 曲線エディターの分
+        ImGui.BeginChild("##rows", new Vector2(avail.X, Math.Max(40, avail.Y - RulerHeight - 2 - curvesHeight)), ImGuiChildFlags.None);
         var rowDraw = ImGui.GetWindowDrawList();
         var list = rows();
         var top = ImGui.GetCursorScreenPos().Y;
@@ -222,6 +227,7 @@ public sealed partial class CutsceneEditor
         if (px >= left && px <= left + width) rowDraw.AddLine(new Vector2(px, clipMin.Y), new Vector2(px, clipMax.Y), 0xFF3080FFu, 1.5f);
         handleZoomAndPan(asset, left, width);
         ImGui.EndChild();
+        if (ShowCurves) drawCurves(origin.X, left, width, rowsTop + Math.Max(40, avail.Y - RulerHeight - 2 - curvesHeight) + 2, curvesHeight - 4);   // v3.4
     }
 
     private void drawRuler(ImDrawListPtr draw, Cutscene asset, float left, float y, float width)
@@ -268,6 +274,9 @@ public sealed partial class CutsceneEditor
                     if (ImGui.MenuItem("Camera Cuts")) AddTrack(-1, CutsceneTrackKind.CameraCut);
                     if (ImGui.MenuItem("Events")) AddTrack(-1, CutsceneTrackKind.Event);
                     if (ImGui.MenuItem("Audio")) AddTrack(-1, CutsceneTrackKind.Audio);
+                    if (ImGui.MenuItem("Shots (sub cutscenes)")) AddTrack(-1, CutsceneTrackKind.SubCutscene);   // v3.4
+                    if (ImGui.MenuItem("Fade")) AddTrack(-1, CutsceneTrackKind.Fade);
+                    if (ImGui.MenuItem("Subtitles")) AddTrack(-1, CutsceneTrackKind.Subtitle);
                     ImGui.EndPopup();
                 }
                 return;
@@ -275,7 +284,7 @@ public sealed partial class CutsceneEditor
             var b = asset.Bindings[row.Binding];
             var e = EntityOf(row.Binding);
             var found = !e.IsNull && _engine.World.IsAlive(e);
-            var label = $"{b.Name}{(b.Kind == CutsceneBindingKind.Runtime ? "  (runtime)" : "")}{(found ? "" : "  - not found")}";
+            var label = $"{b.Name}{(b.Kind == CutsceneBindingKind.Runtime ? "  (runtime)" : b.Kind == CutsceneBindingKind.Spawn ? "  (spawn)" : "")}{(found || b.Kind == CutsceneBindingKind.Spawn ? "" : "  - not found")}";
             if (ImGui.Selectable($"{label}##b", Selection == SelectionKind.Binding && SelectedBinding == row.Binding, ImGuiSelectableFlags.None, new Vector2(TreeWidth - 30, RowHeight - 2)))
                 Select(SelectionKind.Binding, row.Binding);
             if (ImGui.BeginDragDropTarget()) { acceptEntityOnBinding(row.Binding); ImGui.EndDragDropTarget(); }
@@ -336,6 +345,7 @@ public sealed partial class CutsceneEditor
         if (ImGui.MenuItem("Animation")) AddTrack(binding, CutsceneTrackKind.Animation);
         if (ImGui.MenuItem("Events")) AddTrack(binding, CutsceneTrackKind.Event);
         if (ImGui.MenuItem("Audio")) AddTrack(binding, CutsceneTrackKind.Audio);
+        if (ImGui.MenuItem("Sprite Animation")) AddTrack(binding, CutsceneTrackKind.SpriteAnimation);   // v3.4
     }
 
     private unsafe void acceptEntityDrop()
@@ -344,6 +354,7 @@ public sealed partial class CutsceneEditor
         var payload = ImGui.AcceptDragDropPayload("ENTITY");
         var dragged = DraggedEntity?.Invoke() ?? Entity.Null;
         if (payload.NativePtr != null && !dragged.IsNull) AddBinding(dragged);
+        if (ProjectPanel.AcceptDrop(AssetKind.Prefab) is { } prefab) AddSpawnBinding(prefab.Path);   // v3.4 : プレハブ = Spawn の役
         ImGui.EndDragDropTarget();
     }
 
@@ -394,7 +405,7 @@ public sealed partial class CutsceneEditor
 
         switch (track)
         {
-        case CutsceneTransformTrack or CutscenePropertyTrack:
+        case CutsceneTransformTrack or CutscenePropertyTrack or CutsceneFadeTrack:
         {
             var frames = KeyFramesOf(track);
             foreach (var f in frames)
@@ -440,7 +451,11 @@ public sealed partial class CutsceneEditor
                 var x1 = xOf(s.End, left);
                 if (x1 < left || x0 > max.X) continue;
                 var selected = Selection == SelectionKind.Section && SelectedBinding == row.Binding && SelectedTrack == row.Track && SelectedIndex == i;
-                var fill = track switch { CutsceneAnimationTrack => 0x3C8040u, CutsceneAudioTrack => 0x8C6030u, CutsceneCameraCutTrack => 0x305AA0u, _ => 0x607080u };
+                var fill = track switch
+                {
+                    CutsceneAnimationTrack => 0x3C8040u, CutsceneAudioTrack => 0x8C6030u, CutsceneCameraCutTrack => 0x305AA0u,
+                    CutsceneSubCutsceneTrack => 0x7040A0u, CutsceneSpriteAnimationTrack => 0x4C9090u, CutsceneSubtitleTrack => 0x505050u, _ => 0x607080u,   // v3.4
+                };
                 draw.AddRectFilled(new Vector2(x0, y + 2), new Vector2(x1, y + RowHeight - 3), color(fill), 3f);
                 draw.AddRect(new Vector2(x0, y + 2), new Vector2(x1, y + RowHeight - 3), selected ? 0xFF40D0FFu : color(0x101010), 3f, ImDrawFlags.None, selected ? 2f : 1f);
                 var text = s switch
@@ -448,6 +463,9 @@ public sealed partial class CutsceneEditor
                     CutsceneAnimationSection a => string.IsNullOrEmpty(a.Clip) ? "(no clip)" : System.IO.Path.GetFileName(a.Clip),
                     CutsceneAudioSection a => string.IsNullOrEmpty(a.Sound) ? "(no sound)" : System.IO.Path.GetFileName(a.Sound),
                     CutsceneCameraSection c => string.IsNullOrEmpty(c.Camera) ? "(no camera)" : c.Camera,
+                    CutsceneSubSection sub => string.IsNullOrEmpty(sub.Cutscene) ? "(no cutscene)" : System.IO.Path.GetFileName(sub.Cutscene).Replace(Cutscene.Extension, ""),   // v3.4
+                    CutsceneSpriteSection sp => string.IsNullOrEmpty(sp.Animation) ? "(no sprite animation)" : System.IO.Path.GetFileName(sp.Animation),
+                    CutsceneSubtitleSection su => string.IsNullOrEmpty(su.Text) ? "(empty)" : su.Text,
                     _ => "active",
                 };
                 draw.AddText(new Vector2(Math.Max(x0, left) + 4, y + 3), 0xFFFFFFFFu, text);
@@ -506,7 +524,7 @@ public sealed partial class CutsceneEditor
             ImGui.TextDisabled($"frame {pf}");
             switch (t)
             {
-            case CutsceneTransformTrack or CutscenePropertyTrack:
+            case CutsceneTransformTrack or CutscenePropertyTrack or CutsceneFadeTrack:
                 if (ImGui.MenuItem("Set key here (current value)")) { Frame = Math.Max(0, pf); KeyCurrent(pb, pt); }
                 if (KeyFramesOf(t).Contains(pf) && ImGui.MenuItem("Delete key")) DeleteKeys(pb, pt, pf);
                 break;
@@ -604,7 +622,12 @@ public sealed partial class CutsceneEditor
         var name = b.Name;
         if (ImGui.InputText("Name", ref name, 64, ImGuiInputTextFlags.EnterReturnsTrue)) RenameBinding(SelectedBinding, name);
         var kind = (int)b.Kind;
-        if (ImGui.Combo("Kind", ref kind, "Scene\0Runtime\0")) { b.Kind = (CutsceneBindingKind)kind; Changed(structure: true); }
+        if (ImGui.Combo("Kind", ref kind, "Scene\0Runtime\0Spawn\0")) { b.Kind = (CutsceneBindingKind)kind; Changed(structure: true); }
+        if (b.Kind == CutsceneBindingKind.Spawn)   // v3.4
+        {
+            assetPathField("Prefab", ref b.Prefab, AssetKind.Prefab);
+            ImGui.TextWrapped("Created from the prefab while the cutscene plays (and while previewing), removed when it stops.");
+        }
         if (b.Kind == CutsceneBindingKind.Scene)
         {
             var e = EntityOf(SelectedBinding);
@@ -643,7 +666,7 @@ public sealed partial class CutsceneEditor
         if (SectionsOf(t) is { } sections) ImGui.TextDisabled($"{sections.Count} sections");
         if (t is CutsceneEventTrack et) ImGui.TextDisabled($"{et.Keys.Count} events");
         ImGui.Spacing();
-        if (t is CutsceneTransformTrack or CutscenePropertyTrack && SelectedBinding >= 0 && ImGui.Button("Set key at the current time (S)")) KeyCurrent(SelectedBinding, SelectedTrack);
+        if ((t is CutsceneTransformTrack or CutscenePropertyTrack && SelectedBinding >= 0 || t is CutsceneFadeTrack) && ImGui.Button("Set key at the current time (S)")) KeyCurrent(SelectedBinding, SelectedTrack);
         if (t is CutsceneEventTrack && ImGui.Button("Add event at the current time")) AddEvent(SelectedBinding, SelectedTrack, (int)MathF.Round(Frame));
         if (SectionsOf(t) != null && ImGui.Button("Add section at the current time")) AddSection(SelectedBinding, SelectedTrack, (int)MathF.Round(Frame));
         if (ImGui.Button("Remove Track")) RemoveTrack(SelectedBinding, SelectedTrack);
@@ -668,6 +691,7 @@ public sealed partial class CutsceneEditor
             keyVector("Scale", tt.Scale, frame);
         }
         else if (t is CutscenePropertyTrack pt) keyVector(pt.Field, pt.Channels, frame);
+        else if (t is CutsceneFadeTrack ft) keyVector("Color (RGBA)", ft.Color, frame);   // v3.4
         ImGui.Spacing();
         if (ImGui.Button("Go to this key")) { Frame = frame; Playing = false; }
         ImGui.SameLine();
@@ -725,6 +749,25 @@ public sealed partial class CutsceneEditor
             if (ImGui.SliderFloat("Volume", ref a.Volume, 0, 2)) Changed();
             ImGui.TextDisabled("Sounds play when playing (not while scrubbing).");
             break;
+        // v3.4
+        case CutsceneSubSection sub:
+            assetPathField("Cutscene", ref sub.Cutscene, AssetKind.Cutscene);
+            if (ImGui.DragFloat("Start time (s)", ref sub.StartTime, 0.01f)) Changed();
+            if (ImGui.DragFloat("Speed", ref sub.Speed, 0.01f, 0, 10)) Changed();
+            if (!string.IsNullOrEmpty(sub.Cutscene) && ImGui.Button("Open this shot")) { var shot = sub.Cutscene; Flush(); Open(shot); return; }
+            ImGui.TextWrapped("The shot's bindings are found by name (this Cutscene Player's bindings) or in the scene. Its camera cuts win over this cutscene's.");
+            break;
+        case CutsceneSpriteSection sp:
+            assetPathField("Animation", ref sp.Animation, AssetKind.SpriteAnimation);
+            if (ImGui.DragFloat("Start time (s)", ref sp.StartTime, 0.01f)) Changed();
+            if (ImGui.DragFloat("Speed", ref sp.Speed, 0.01f, 0, 10)) Changed();
+            break;
+        case CutsceneSubtitleSection su:
+        {
+            var text = su.Text;
+            if (ImGui.InputTextMultiline("Text", ref text, 1024, new Vector2(-1, 80))) { su.Text = text; Changed(); }
+            break;
+        }
         case CutsceneCameraSection c:
         {
             var names = Asset.Bindings.Select(b => b.Name).ToList();

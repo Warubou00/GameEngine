@@ -44,6 +44,7 @@ public sealed partial class Cutscene
                 w.WriteString("kind", b.Kind.ToString());
                 if (b.SceneObject != Guid.Empty) w.WriteString("object", b.SceneObject.ToString());
                 if (!string.IsNullOrEmpty(b.ObjectName)) w.WriteString("objectName", b.ObjectName);
+                if (!string.IsNullOrEmpty(b.Prefab)) w.WriteString("prefab", b.Prefab);   // v3.4 : Spawn
                 writeTracks(w, b.Tracks);
                 w.WriteEndObject();
             }
@@ -130,6 +131,47 @@ public sealed partial class Cutscene
                 }
                 w.WriteEndArray();
                 break;
+            // v3.4
+            case CutsceneSubCutsceneTrack st:
+                w.WriteStartArray("sections");
+                foreach (var s in st.Sections)
+                {
+                    w.WriteStartObject();
+                    w.WriteNumber("start", s.Start); w.WriteNumber("end", s.End);
+                    w.WriteString("cutscene", s.Cutscene);
+                    if (s.StartTime != 0) w.WriteNumber("startTime", s.StartTime);
+                    if (s.Speed != 1) w.WriteNumber("speed", s.Speed);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                break;
+            case CutsceneSpriteAnimationTrack sp:
+                w.WriteStartArray("sections");
+                foreach (var s in sp.Sections)
+                {
+                    w.WriteStartObject();
+                    w.WriteNumber("start", s.Start); w.WriteNumber("end", s.End);
+                    w.WriteString("animation", s.Animation);
+                    if (s.StartTime != 0) w.WriteNumber("startTime", s.StartTime);
+                    if (s.Speed != 1) w.WriteNumber("speed", s.Speed);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                break;
+            case CutsceneFadeTrack ft:
+                writeCurves(w, "color", ft.Color);
+                break;
+            case CutsceneSubtitleTrack su:
+                w.WriteStartArray("sections");
+                foreach (var s in su.Sections)
+                {
+                    w.WriteStartObject();
+                    w.WriteNumber("start", s.Start); w.WriteNumber("end", s.End);
+                    w.WriteString("text", s.Text);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                break;
             }
             w.WriteEndObject();
         }
@@ -188,6 +230,7 @@ public sealed partial class Cutscene
                         Kind = Enum.TryParse<CutsceneBindingKind>(str(e, "kind"), true, out var kind) ? kind : CutsceneBindingKind.Scene,
                         SceneObject = Guid.TryParse(str(e, "object"), out var guid) ? guid : Guid.Empty,
                         ObjectName = str(e, "objectName"),
+                        Prefab = str(e, "prefab"),
                         Owner = this,
                     };
                     readTracks(e, b.Tracks);
@@ -222,6 +265,10 @@ public sealed partial class Cutscene
                 CutsceneTrackKind.Animation => readAnimation(e),
                 CutsceneTrackKind.Audio => readAudio(e),
                 CutsceneTrackKind.CameraCut => readCameraCut(e),
+                CutsceneTrackKind.SubCutscene => readSubCutscene(e),
+                CutsceneTrackKind.SpriteAnimation => readSpriteAnimation(e),
+                CutsceneTrackKind.Fade => readFade(e),
+                CutsceneTrackKind.Subtitle => readSubtitle(e),
                 _ => null,
             } : null;
             if (track == null) { Console.WriteLine($"[Cutscene] Unknown track type '{str(e, "type")}' was skipped"); continue; }
@@ -289,6 +336,34 @@ public sealed partial class Cutscene
     {
         var t = new CutsceneCameraCutTrack();
         foreach (var s in sections(e)) t.AddSection(integer(s, "start"), integer(s, "end"), str(s, "camera"));
+        return t;
+    }
+
+    private static CutsceneTrack readSubCutscene(JsonElement e)
+    {
+        var t = new CutsceneSubCutsceneTrack();
+        foreach (var s in sections(e)) t.AddSection(integer(s, "start"), integer(s, "end"), str(s, "cutscene"), number(s, "startTime", 0), number(s, "speed", 1));
+        return t;
+    }
+
+    private static CutsceneTrack readSpriteAnimation(JsonElement e)
+    {
+        var t = new CutsceneSpriteAnimationTrack();
+        foreach (var s in sections(e)) t.AddSection(integer(s, "start"), integer(s, "end"), str(s, "animation"), number(s, "startTime", 0), number(s, "speed", 1));
+        return t;
+    }
+
+    private static CutsceneTrack readFade(JsonElement e)
+    {
+        var t = new CutsceneFadeTrack();
+        readCurves(e, "color", t.Color);
+        return t;
+    }
+
+    private static CutsceneTrack readSubtitle(JsonElement e)
+    {
+        var t = new CutsceneSubtitleTrack();
+        foreach (var s in sections(e)) t.AddSection(integer(s, "start"), integer(s, "end"), str(s, "text"));
         return t;
     }
 

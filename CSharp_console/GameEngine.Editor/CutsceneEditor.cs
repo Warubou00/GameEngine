@@ -216,6 +216,22 @@ public sealed partial class CutsceneEditor
         return index;
     }
 
+    /// <summary>v3.4 : 再生している間だけプレハブから出す役を足す。戻り値 = 番号</summary>
+    public int AddSpawnBinding(string prefab, string? name = null)
+    {
+        if (Asset == null) return -1;
+        var baseName = name ?? System.IO.Path.GetFileName(prefab).Replace(".prefab.json", "", StringComparison.OrdinalIgnoreCase);
+        var unique = baseName;
+        for (int i = 2; Asset.FindBinding(unique) != null; i++) unique = $"{baseName} {i}";
+        var binding = Asset.AddSpawnBinding(unique, prefab);
+        binding.AddTransformTrack();
+        var index = Asset.Bindings.IndexOf(binding);
+        Select(SelectionKind.Binding, index);
+        Changed(structure: true);
+        Commit();
+        return index;
+    }
+
     public void RemoveBinding(int binding)
     {
         if (Asset == null || binding < 0 || binding >= Asset.Bindings.Count) return;
@@ -250,6 +266,9 @@ public sealed partial class CutsceneEditor
                 CutsceneTrackKind.Event => Asset.AddEventTrack(),
                 CutsceneTrackKind.Audio => Asset.AddAudioTrack(),
                 CutsceneTrackKind.CameraCut => Asset.AddCameraCutTrack(),
+                CutsceneTrackKind.SubCutscene => Asset.AddSubCutsceneTrack(),   // v3.4
+                CutsceneTrackKind.Fade => Asset.AddFadeTrack(),
+                CutsceneTrackKind.Subtitle => Asset.AddSubtitleTrack(),
                 _ => null,
             };
         }
@@ -265,6 +284,7 @@ public sealed partial class CutsceneEditor
                 CutsceneTrackKind.Event => b.AddEventTrack(),
                 CutsceneTrackKind.Animation => b.AddAnimationTrack(),
                 CutsceneTrackKind.Audio => b.AddAudioTrack(),
+                CutsceneTrackKind.SpriteAnimation => b.AddSpriteAnimationTrack(),   // v3.4
                 _ => null,
             };
         }
@@ -295,6 +315,7 @@ public sealed partial class CutsceneEditor
     {
         CutsceneTransformTrack t => t.Position.Concat(t.Rotation).Concat(t.Scale).ToArray(),
         CutscenePropertyTrack p => p.Channels,
+        CutsceneFadeTrack f => f.Color,   // v3.4
         _ => Array.Empty<CutsceneCurve>(),
     };
 
@@ -309,8 +330,22 @@ public sealed partial class CutsceneEditor
     /// <summary>役の物の今の値を、今の時間 (Frame) にキーとして打つ (Transform / Property)。戻り値 = 打ったか</summary>
     public bool KeyCurrent(int binding, int track)
     {
-        if (Asset == null || binding < 0) return false;
+        if (Asset == null) return false;
         var t = TrackAt(binding, track);
+        if (t is CutsceneFadeTrack fade)
+        {
+            // v3.4 : フェード : 今の時間の色をキーにする (キーが無ければ黒の不透明)
+            var f = (int)MathF.Round(Frame);
+            var empty = fade.Color.All(c => c.IsEmpty);
+            var color = empty ? new Vector4(0, 0, 0, 1) : new Vector4(fade.Color[0].Evaluate(f), fade.Color[1].Evaluate(f), fade.Color[2].Evaluate(f), fade.Color[3].Evaluate(f));
+            fade.AddKey(f, color);
+            Select(SelectionKind.Key, binding, track, f);
+            Asset.FitLength();
+            Changed();
+            Commit();
+            return true;
+        }
+        if (binding < 0) return false;
         var e = EntityOf(binding);
         var world = _engine.World;
         if (t == null || e.IsNull || !world.IsAlive(e)) return false;
@@ -431,9 +466,13 @@ public sealed partial class CutsceneEditor
             c.AddSection(start, start + length, Asset!.Bindings.FirstOrDefault(b => isCamera(b))?.Name ?? "");
             index = c.Sections.Count - 1;
             break;
+        // v3.4
+        case CutsceneSubCutsceneTrack st: st.AddSection(start, start + length, ""); index = st.Sections.Count - 1; break;
+        case CutsceneSpriteAnimationTrack sp: sp.AddSection(start, start + length, ""); index = sp.Sections.Count - 1; break;
+        case CutsceneSubtitleTrack su: su.AddSection(start, start + length, "Subtitle"); index = su.Sections.Count - 1; break;
         default: return -1;
         }
-        if (t is CutsceneAudioTrack or CutsceneAnimationTrack) Changed(structure: true);   // 音のボイスの数 / アニメの読み込みは結び直す
+        if (t is CutsceneAudioTrack or CutsceneAnimationTrack or CutsceneSubCutsceneTrack) Changed(structure: true);   // 音のボイスの数 / アニメの読み込みは結び直す
         else Changed();
         Asset!.FitLength();
         Select(SelectionKind.Section, binding, track, index: index);
@@ -447,6 +486,9 @@ public sealed partial class CutsceneEditor
         CutsceneAnimationTrack an => an.Sections.Cast<CutsceneSection>().ToList(),
         CutsceneAudioTrack au => au.Sections.Cast<CutsceneSection>().ToList(),
         CutsceneCameraCutTrack c => c.Sections.Cast<CutsceneSection>().ToList(),
+        CutsceneSubCutsceneTrack st => st.Sections.Cast<CutsceneSection>().ToList(),        // v3.4
+        CutsceneSpriteAnimationTrack sp => sp.Sections.Cast<CutsceneSection>().ToList(),
+        CutsceneSubtitleTrack su => su.Sections.Cast<CutsceneSection>().ToList(),
         _ => null,
     };
 
@@ -470,6 +512,9 @@ public sealed partial class CutsceneEditor
         case CutsceneAnimationTrack an when index < an.Sections.Count: an.Sections.RemoveAt(index); break;
         case CutsceneAudioTrack au when index < au.Sections.Count: au.Sections.RemoveAt(index); break;
         case CutsceneCameraCutTrack c when index < c.Sections.Count: c.Sections.RemoveAt(index); break;
+        case CutsceneSubCutsceneTrack st when index < st.Sections.Count: st.Sections.RemoveAt(index); break;   // v3.4
+        case CutsceneSpriteAnimationTrack sp when index < sp.Sections.Count: sp.Sections.RemoveAt(index); break;
+        case CutsceneSubtitleTrack su when index < su.Sections.Count: su.Sections.RemoveAt(index); break;
         default: return;
         }
         Select(SelectionKind.Track, binding, track);
@@ -547,7 +592,7 @@ public sealed partial class CutsceneEditor
         var player = PreviewPlayer;
         if (!player.IsNull && world.Get<CutscenePlayer>(player).Bindings is { } overrides)
             foreach (var o in overrides) if (o.Name == b.Name && o.Target.IsValid && ReferenceEquals(o.Target.World, world)) return o.Target;
-        if (b.Kind != CutsceneBindingKind.Scene) return Entity.Null;
+        if (b.Kind != CutsceneBindingKind.Scene) return Entity.Null;   // Spawn は確認 / 再生の間だけある (上の BoundEntity)
         var e = world.FindById(b.SceneObject);
         if (e.IsNull && !string.IsNullOrEmpty(b.ObjectName)) e = world.Find(b.ObjectName, includeInactive: true);
         return e;

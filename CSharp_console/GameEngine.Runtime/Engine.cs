@@ -698,6 +698,10 @@ public sealed class Engine : IDisposable
         (_cutsceneSystem.PlayerCount, _cutsceneSystem.PlayingCount, _cutsceneSystem.TracksEvaluated, _cutsceneSystem.ValuesWritten, _cutsceneSystem.EventsSent,
          _cutsceneSystem.VoicesPlaying, _cutsceneSystem.ActiveCamera, _cutsceneSystem.LastMilliseconds);
     private readonly CutsceneSystem   _cutsceneSystem;   // v3.1
+    private readonly CutsceneOverlay  _cutsceneOverlay = new();   // v3.4 : フェード / 字幕
+    /// <summary>v3.4 : カットシーンのフェード / 字幕 (確認用) : 出しているか / 字幕 / 色 / Spawn の役で出している物の数</summary>
+    public (bool Visible, string Subtitle, Vector4 Fade, int Spawned) CutsceneOverlayStats =>
+        (_cutsceneOverlay.Visible, _cutsceneOverlay.SubtitleText, _cutsceneOverlay.FadeColor, _cutsceneSystem.SpawnedCount);
 
     /// <summary>v3.3 : 編集中のカットシーンの確認 (Cutscene Editor のスクラブ / 確認再生)</summary>
     public CutscenePreview CutscenePreview { get; }
@@ -1093,6 +1097,7 @@ public sealed class Engine : IDisposable
             _cutsceneSystem.Update(World, IsPlaying, Time.DeltaTime);
             try { if (IsPlaying) _cutsceneSystem.Dispatch(World, _systems); }
             catch (Exception ex) when (GameCodeException != null) { GameCodeException(ex); }
+            _cutsceneOverlay.Apply(_cutsceneSystem.Fade, _cutsceneSystem.Subtitle);   // v3.4 : フェード / 字幕 (編集中の確認の物も)
             Profiler.EndSample();
             Profiler.BeginSample("Animation");
             _animationSystem.Update(World, IsPlaying, Time.DeltaTime);   // AN3 : 骨のエンティティに姿勢を書く (編集中は時間を進めず、その時間の姿勢)

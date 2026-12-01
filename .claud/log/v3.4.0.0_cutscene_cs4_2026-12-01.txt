@@ -1,0 +1,58 @@
+v3.4.0.0 カットシーン CS4 (大きな規模のための機能) (2026-12-01)
+==========================================================================
+設計 : .claud/log/v4.0.0.0_cutscene_design_2026-12-01.txt (CS4。AnimationSystem / Animator を変えることは承認済み)
+前の段 : v3.3.0.0_cutscene_cs3_2026-12-01.txt / ブランチ : feature/v34-cutscene-cs4
+
+■ やったこと
+  1. ショット (SubCutscene。全体のトラック)
+     - 区間 = 別のカットシーンのパス / 始まりの時間 (秒) / 速さ。区間の中の時間で、そのカットシーンを入れ子に評価する
+       (区間ごとに再生の様子 (CutscenePlayback) を持ち、元に戻す値と Spawn の物は親と共有。音は区間を出ると止める)
+     - ショットの役は、同じ CutscenePlayer の差し替え (名前) / シーンの物で結ぶ。ショットのカメラ / フェード / 字幕は親より強い
+     - 区間の始まりを越えて入った (最初に戻った時も) → ショットの最初からイベント / 途中から (Seek・確認) → 送らない。自分を入れた物は 8 段で止める
+  2. Spawn の役 (CutsceneBindingKind.Spawn / CutsceneBinding.Prefab / Cutscene.AddSpawnBinding)
+     - 結ぶ時にプレハブを出して役の名前を付け、止める / 終わる / 確認を終える / CutscenePlayer を外す時に消す
+     - CutscenePlayer の Bindings で差し替えた時は出さない。プレハブが読めない時は以後は試さない
+     - ゲームのコードが消した物は出し直さない (テストで見つけた : 自分を消すスクリプトのプレハブ (Bullet) で、毎フレーム出し直して全部を結び直していた)
+  3. クロスフェード
+     - Animator.CrossFade(clip, 秒) / IsCrossFading / CrossFadeWeight (ゲームのコードからも使える)
+     - AnimationSystem : 前の Clip (BlendClip) の姿勢を重みで混ぜる (位置 / 大きさは直線、回転は球面線形)。片方にしか列の無い骨はその Clip の姿勢。
+       Clip が 1 つの時 (BlendClip が無い) は今までと同じ道 (速さは変わらない。下の計測)
+     - Animation トラック : 区間が重なった所は、後から始まった区間へ重なりの間に移る (前の区間の重み = 重なりの残り。カットシーンが毎フレーム書く)
+  4. SpriteAnimation トラック (役の SpriteAnimator に Animation / 時間を書く)。SpriteAnimator.CutsceneStamp : このフレームか前のフレームに書かれた物は、
+     SpriteAnimationSystem が自分で時間を進めず、イベントも送らない (編集中の確認でも、その時間のコマが出る)
+  5. Fade / Subtitle トラック (全体) : CutsceneOverlay がコードで作った UserWidget (全画面の UImage + 下の UTextBlock) を一番手前 (ZOrder 100000) に出す。
+     どちらも無い時は外す。マウスは当たらない。編集中の確認ではエディターがシーンビューに描く (編集中はゲームの UI を描かないため)
+     ※ポストエフェクトの専用のトラックは作らない : Volume.Weight を Property トラックで動かせば同じ (設計の「PostFx」はこれで)
+  6. 曲線エディター (Editor/CutsceneEditor.Curves.cs。道具の Curves) : 選んだトラックの曲線をタイムラインの下に出す。曲線の一覧 (出す / 隠す) /
+     キーのドラッグ (フレームと値。Shift で値だけ) / Cubic のキーの接線のつまみ (Alt で入る側と出る側を別々に) / 右クリックで補い方・平らな接線・消す /
+     ダブルクリックでキーを足す。縦の範囲は見える曲線に合わせる (ドラッグ中は動かさない)
+  7. 窓 : 新しいトラック (Shots / Fade / Subtitles / Sprite Animation) の追加・区間の絵・設定 (ショットを開く、プレハブ / スプライト / カットシーンのドラッグ)、
+     Spawn の役 (Project のプレハブを木へドラッグ / 種類 Spawn / プレハブの欄)、Fade のキー (今の色)
+  8. AssetManager.LoadCutsceneAsync(path) → CutsceneLoad (IsDone / Result / Error / Task)。別のスレッドで読んで解き、Result (メインのスレッド) で覚える
+  9. JSON / bin : 新しい種類と役のプレハブ。bin の形 2 (形 1 = v3.2 / v3.3 で書いた物も読む)
+  10. 文書 (Docs/Manual / Docs/Reference) / 版 3.4.0.0
+
+■ 確認
+  ビルド (Release x64) : Runtime / Editor / Player / GameEngine_console 成功 (新しい警告なし)
+  --editor-test-section cutscene-cs4 : 19 / 0
+    JSON / bin の往復 / CrossFade (重みが下がって終わる) / Spawn (出す・動かす・終わると消す・ゲームが消した物は出し直さない) / Fade・Subtitle (UI に出る / 消える) /
+    SpriteAnimation (時間とコマ) / ショット (中の時間・カメラ・イベント) / 区間の重なりのクロスフェード (骨の姿勢 = 2 つの Clip を混ぜた物と一致) /
+    ショットの後は親のカメラ / LoadCutsceneAsync (同じインスタンス / 無いファイルはエラー) / 確認で Spawn / Spawn の役を足す / 字幕の区間 / Fade のキー /
+    曲線エディター (接線 / キーの値) / 閉じると Spawn の物が消える
+  bin の形 1 : v3.3.0.0 の Runtime.dll (Package) で書いた物を、新しい Runtime.dll で読んで JSON が同じ (scratchpad の小さなプログラム)
+  撮影 (cutscene-view、CUTSCENE_VIEW_CURVES=1) : 曲線エディター / 新しいトラックの行が出る。フェードはシーンビューの平均の明るさ 164 → 126 (alpha 0.23) で効いている
+    (字幕はシーンビューの下に出るので、撮影ではカットシーンの窓に隠れる)
+  全体の --editor-test : 985 / 0
+  Package : make_package.py 成功 (Editor/TsumugiEngine_v3.4.0.0。前の版は残る)
+  既存のプロジェクト (PazzleGame / AssetCheckProject) : 名前の重複 / ZOrder 100000 以上の Widget なし
+
+■ 計測 (Release、エディターの中)
+  cutscene-bench : Transform 1000 本 0.38 ms / + Property 200 本 0.32 ms / 5000 本 1.51 ms (v3.2 : 0.30〜0.36 / 0.29〜0.32 / 1.9 ms。誤差の内)
+
+■ 残した所
+  - 曲線エディターの縦の拡大 / 横に並んだ複数のトラックを同時に出すこと
+  - Audio の 3D (役の位置) と、区間の途中からの再生 (v5.0 のサウンドシステムで)
+  - LoadCutsceneAsync はショット / アニメ / 音 / プレハブを先に読まない (再生で初めて使う時に読む)
+
+■ 次 (CS5 v4.0.0.0)
+  見本のカットシーン (showcase のシーンで、カメラの切り替え / キャラのアニメ / 音 / イベント / 字幕) を Build Game の比較にも入れる / 文書 / リリースノート / パッケージ

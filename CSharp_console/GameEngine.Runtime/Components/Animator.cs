@@ -29,6 +29,15 @@ public struct Animator : IComponent
     internal int BoundSkeletonVersion;
     internal int BoundClipVersion;
     internal AnimationClip? BoundClip;
+    // v3.4 : クロスフェード。前の Clip (BlendClip) の BlendTime の姿勢を BlendWeight (1 = 前の Clip だけ) で混ぜる
+    //   CrossFade で始めた時は FadeDuration 秒で BlendWeight を 0 まで下げる (再生中だけ)。カットシーンは毎フレーム直接書く (FadeDuration = 0)
+    internal AnimationClip? BlendClip;
+    internal float BlendTime;
+    internal float BlendWeight;
+    internal float FadeDuration;
+    internal int[]? BlendTracks;              // 骨の番号 → BlendClip の列の番号
+    internal AnimationClip? BoundBlendClip;
+    internal int BoundBlendClipVersion;
     internal Skeleton? BoundSkeleton;
 
     public Animator()
@@ -43,6 +52,27 @@ public struct Animator : IComponent
         Skeleton = skeleton;
         Clip = clip;
     }
+
+    /// <summary>
+    /// v3.4 : 今の Clip から clip へ duration 秒で滑らかに移る (Time は 0 から。前の Clip はそのまま進めながら混ぜる)。
+    /// 同じ Clip なら何もしない。duration が 0 以下ならすぐ切り替える
+    /// </summary>
+    public void CrossFade(AnimationClip clip, float duration)
+    {
+        if (clip == Clip) return;
+        if (duration <= 0 || Clip == null) { Clip = clip; Time = 0; BlendClip = null; BlendWeight = 0; return; }
+        BlendClip = Clip;
+        BlendTime = Time;
+        BlendWeight = 1;
+        FadeDuration = duration;
+        Clip = clip;
+        Time = 0;
+        Playing = true;
+    }
+
+    /// <summary>v3.4 : クロスフェードの途中か / 前の Clip の重み (1 = 前の Clip だけ)</summary>
+    public readonly bool IsCrossFading => BlendClip != null && BlendWeight > 0;
+    public readonly float CrossFadeWeight => BlendClip != null ? BlendWeight : 0;
 
     /// <summary>見つけた骨の数 (AnimationSystem が探した後)</summary>
     public readonly int BoundBoneCount => Bones?.Count(b => b != Entity.Null) ?? 0;
