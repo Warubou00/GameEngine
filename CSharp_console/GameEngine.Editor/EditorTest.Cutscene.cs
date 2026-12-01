@@ -309,6 +309,195 @@ internal sealed partial class EditorTest
         return cs;
     }
 
+    // ==========================================================================
+    // v3.2 CS2 の確認 (cutscene の区画に入る) : bin (.cutscene.bin)
+    //   Lossless の往復 (JSON が同じ) / Default の間引き (誤差が許容値以下、キーが減る) / Compact (16 bit) / 塊 / 書き換え・壊れた物を断る /
+    //   AssetManager が .json の無い所で隣の .bin を読む / Build Game (--editor-test-section cutscene-build)
+    // ==========================================================================
+    private IEnumerable<int> cutsceneBinary()
+    {
+        var database = _app.Database;
+        var assets = _app.Engine.Assets;
+
+        // いろいろ入ったカットシーン : 長さ 40 秒 (塊 4 つ) / 負のフレーム / Cubic の接線 / 補い方が混ざった曲線 / 細かい曲線 (毎フレームのキー)
+        var cs = buildFullCutscene(Guid.NewGuid(), Guid.NewGuid());
+        cs.Length = 1200;
+        var dense = cs.AddBinding("Dense").AddTransformTrack();
+        for (int f = 0; f <= 1200; f++)
+        {
+            var t = f / 30f;
+            dense.AddPositionKey(f, new Vector3(MathF.Sin(t) * 3, t * 0.5f, 2), CutsceneInterpolation.Linear);   // 直線 (Z) は間引ける / sin は少し残る
+            dense.AddRotationKey(f, new Vector3(0, t * 45, 0), CutsceneInterpolation.Linear);
+        }
+        dense.Scale[0].AddKey(new CutsceneCurveKey(-15, 1, CutsceneInterpolation.Cubic, 0.1f, -0.2f)).AddKey(new CutsceneCurveKey(300, 2, CutsceneInterpolation.Cubic, 0.05f, 0))
+                      .AddKey(500, 2, CutsceneInterpolation.Constant).AddKey(900, 1, CutsceneInterpolation.Linear);
+        cs.AddBinding("Prop").AddPropertyTrack<PointLight>("CastShadows").AddKey(0, true).AddKey(100, false);
+        cs.MarkChanged();
+        var json = cs.ToJson();
+
+        var lossless = cs.Encode(new CutsceneEncodeOptions { Quality = CutsceneQuality.Lossless }, out var ls);
+        var back = Cutscene.Decode(lossless);
+        // 1200 フレーム / 塊 300 フレーム → 0-299 / 300-599 / 600-899 / 900-1199 / 1200 の 5 つ
+        check(CutsceneBinary.IsBinary(lossless) && back.ToJson() == json && ls.KeysIn == ls.KeysOut && ls.Chunks == 5,
+              $"[cutscene-bin] Lossless round trip gives the same JSON (same {back.ToJson() == json}, {json.Length / 1024} KB JSON -> {lossless.Length / 1024} KB, {ls.Chunks} chunks, {ls.KeysIn} keys)");
+
+        float worst(Cutscene a, Cutscene b)
+        {
+            float max = 0;
+            var ca = a.Bindings.SelectMany(x => x.Tracks).OfType<CutsceneTransformTrack>().SelectMany(t => t.Position.Concat(t.Rotation).Concat(t.Scale)).ToList();
+            var cb = b.Bindings.SelectMany(x => x.Tracks).OfType<CutsceneTransformTrack>().SelectMany(t => t.Position.Concat(t.Rotation).Concat(t.Scale)).ToList();
+            for (int i = 0; i < ca.Count; i++)
+            {
+                if (ca[i].IsEmpty != cb[i].IsEmpty) return float.MaxValue;
+                for (float f = -20; f <= 1210; f += 0.5f) max = MathF.Max(max, MathF.Abs(ca[i].Evaluate(f) - cb[i].Evaluate(f)));
+            }
+            return max;
+        }
+        var def = cs.Encode(new CutsceneEncodeOptions(), out var ds);
+        var defBack = Cutscene.Decode(def);
+        var defError = worst(cs, defBack);
+        var denseBack = defBack.FindBinding("Dense")!.FindTrack<CutsceneTransformTrack>();
+        check(defError <= 0.01f + 1e-5f && ds.KeysOut < ds.KeysIn / 2 && denseBack.Position[2].Count == 1 && denseBack.Position[1].Count <= 2 && def.Length < lossless.Length,
+              $"[cutscene-bin] Default drops keys within the tolerance (keys {ds.KeysIn} -> {ds.KeysOut}, max error {defError:G3}, {lossless.Length / 1024} -> {def.Length / 1024} KB, straight Y {denseBack.Position[1].Count} keys)");
+        check(defBack.FindBinding("Prop")!.FindTrack<CutscenePropertyTrack>().Channels[0].Count == 2 && defBack.FindBinding("Dense")!.FindTrack<CutsceneTransformTrack>().Scale[0].Count == 4,
+              "[cutscene-bin] step values (bool) and Cubic / Constant keys that change the curve are kept");
+        var compact = cs.Encode(new CutsceneEncodeOptions { Quality = CutsceneQuality.Compact }, out var cps);
+        var cpError = worst(cs, Cutscene.Decode(compact));
+        check(compact.Length < def.Length && cpError <= cps.MaxError + 0.01f + 1e-4f,
+              $"[cutscene-bin] Compact (16-bit values) is smaller ({def.Length / 1024} -> {compact.Length / 1024} KB, max error {cpError:G3})");
+        var again = cs.Encode(new CutsceneEncodeOptions { Quality = CutsceneQuality.Lossless });
+        check(!again.SequenceEqual(lossless) && Cutscene.Decode(again).ToJson() == json, "[cutscene-bin] every encode uses a new salt (bytes differ, contents are the same)");
+        bool refused(byte[] data) { try { Cutscene.Decode(data); return false; } catch (InvalidDataException) { return true; } }
+        var tampered = (byte[])def.Clone(); tampered[^3] ^= 0x10;
+        var header = (byte[])def.Clone(); header[30] ^= 0x01;
+        check(refused(tampered) && refused(header) && refused(def[..(def.Length - 5)]) && refused(new byte[10]) && !CutsceneBinary.IsBinary(System.Text.Encoding.UTF8.GetBytes(json)),
+              "[cutscene-bin] a modified / truncated / foreign file is refused");
+        check(Cutscene.FromBytes(System.Text.Encoding.UTF8.GetBytes(json)).ToJson() == json && Cutscene.FromBytes(def).Bindings.Count == cs.Bindings.Count, "[cutscene-bin] FromBytes reads JSON or binary");
+        var empty = Cutscene.Decode(new Cutscene().Encode());
+        check(empty.Bindings.Count == 0 && empty.Length == 0, "[cutscene-bin] an empty cutscene");
+
+        // 速さ (大きい物 : 役 500 × Transform 60 キー)
+        var large = new Cutscene(60, 30);
+        var rnd = new Random(5);
+        for (int i = 0; i < 500; i++)
+        {
+            var t = large.AddBinding($"Actor{i}").AddTransformTrack();
+            for (int k = 0; k < 60; k++)
+            {
+                t.AddPositionKey(k * 30, new Vector3((float)rnd.NextDouble() * 10, (float)rnd.NextDouble() * 10, (float)rnd.NextDouble() * 10));
+                t.AddRotationKey(k * 30, new Vector3(0, (float)rnd.NextDouble() * 360, 0));
+            }
+        }
+        var largeJson = large.ToJson();
+        var sw = Stopwatch.StartNew();
+        var largeBin = large.Encode(new CutsceneEncodeOptions { Quality = CutsceneQuality.Lossless });
+        var encodeMs = sw.Elapsed.TotalMilliseconds;
+        sw.Restart();
+        var largeBack = Cutscene.Decode(largeBin);
+        var decodeMs = sw.Elapsed.TotalMilliseconds;
+        sw.Restart();
+        Cutscene.FromJson(largeJson);
+        var jsonMs = sw.Elapsed.TotalMilliseconds;
+        Console.WriteLine($"[Test] cutscene-bin large : 180000 keys, JSON {largeJson.Length / 1024.0 / 1024.0:F2} MB read {jsonMs:F0} ms / bin {largeBin.Length / 1024.0 / 1024.0:F2} MB encode {encodeMs:F0} ms decode {decodeMs:F0} ms");
+        check(largeBack.Bindings.Count == 500 && largeBin.Length * 4 < largeJson.Length, $"[cutscene-bin] large : bin is {100.0 * largeBin.Length / largeJson.Length:F0} % of JSON, decode {decodeMs:F0} ms (JSON {jsonMs:F0} ms)");
+        yield return 0;
+
+        // アセット : .json が無く .bin だけがある (書き出したゲーム)
+        Directory.CreateDirectory(database.FullPath(CutsceneTestFolder));
+        var jsonPath = $"{CutsceneTestFolder}/FromBin.cutscene.json";
+        var binPath = CutsceneBinary.BinaryPathOf(jsonPath);
+        File.WriteAllBytes(database.FullPath(binPath), def);
+        database.Refresh();
+        yield return 0;
+        var fromBin = assets.LoadCutscene(jsonPath);
+        check(database.Find(binPath)?.Kind == AssetKind.Cutscene && fromBin == assets.LoadCutscene(binPath) && fromBin.Path == jsonPath && fromBin.Bindings.Count == cs.Bindings.Count,
+              "[cutscene-bin] AssetManager reads the .cutscene.bin next to a missing .cutscene.json (same instance for both paths)");
+        var version = fromBin.Version;
+        cs.Length = 900;
+        assets.NoteOwnWrite(database.FullPath(binPath));
+        File.WriteAllBytes(database.FullPath(binPath), cs.Encode());
+        check(assets.ReloadCutscene(binPath) && fromBin.Length == 900 && fromBin.Version > version, "[cutscene-bin] reloading a .cutscene.bin replaces the same instance");
+        File.WriteAllBytes(database.FullPath(binPath), tampered);
+        check(!assets.ReloadCutscene(binPath) && fromBin.Length == 900, "[cutscene-bin] a modified .cutscene.bin is not loaded (the previous contents stay)");
+        Directory.Delete(database.FullPath(CutsceneTestFolder), true);
+        if (File.Exists(database.FullPath(CutsceneTestFolder) + ".meta")) File.Delete(database.FullPath(CutsceneTestFolder) + ".meta");
+        database.Refresh();
+        yield return 0;
+    }
+
+    // Build Game : シーンの CutscenePlayer が使うカットシーンが .cutscene.bin で入り、書き出したゲームが読める (--editor-test-section cutscene-build)
+    private IEnumerable<int> cutsceneBuild()
+    {
+        var database = _app.Database;
+        Directory.CreateDirectory(database.FullPath(CutsceneTestFolder));
+        var csPath = $"{CutsceneTestFolder}/Build.cutscene.json";
+        var scenePath = $"{CutsceneTestFolder}/cutscene_build.scene.json";
+        var cs = new Cutscene(csPath) { FrameRate = 30, Length = 60 };
+        var t = cs.AddBinding("Box", CutsceneBindingKind.Scene);
+        t.ObjectName = "CutsceneBox";
+        var track = t.AddTransformTrack();
+        for (int f = 0; f <= 60; f++) track.AddPositionKey(f, new Vector3(0, f * 0.05f, 5), CutsceneInterpolation.Linear);   // 直線 : 2 キーに間引ける
+        cs.AddEventTrack().AddKey(30, "half");
+        _app.Engine.Assets.SaveCutscene(cs);
+        var box = World.CreateEntity("CutsceneBox");
+        World.Add(box, new Transform(new Vector3(0, 0, 5)));
+        var director = World.CreateEntity("CutsceneDirector");
+        World.Add(director, new CutscenePlayer(_app.Engine.Assets.LoadCutscene(csPath)));
+        File.WriteAllText(database.FullPath(scenePath), SceneSerializer.Save(World, new List<Entity> { box, director }));
+        World.DestroyEntity(box);
+        World.DestroyEntity(director);
+        database.Refresh();
+        yield return 0;
+
+        var builder = _app.BuildWindow.Builder;
+        var buildFolder = Path.Combine(Path.GetTempPath(), "ge_editor_test_build_cutscene");
+        if (Directory.Exists(buildFolder)) Directory.Delete(buildFolder, true);
+        var settings = new BuildSettings
+        {
+            ProductName = "Cutscene Test", Width = 640, Height = 360, VSync = false, OutputFolder = buildFolder,
+            IncludeDotnet = false, PackAssets = false, Scenes = { scenePath },
+        };
+        var dependencies = builder.CollectAssets(settings);
+        check(dependencies.Assets.Contains(csPath), "[cutscene-build] the cutscene used by the scene is a dependency");
+        var task = Task.Run(() => builder.Build(settings, dependencies));
+        while (!task.IsCompleted) yield return 0;
+        var build = task.Result;
+        check(build.Ok, $"[cutscene-build] build ({(build.Ok ? $"{build.TotalMs / 1000:F1} s" : build.Error)})");
+        if (build.Ok)
+        {
+            var folder = Path.Combine(buildFolder, "Data", CutsceneTestFolder.Replace('/', Path.DirectorySeparatorChar));
+            var files = Directory.EnumerateFiles(folder).Select(Path.GetFileName).ToList();
+            var bin = Path.Combine(folder, "Build.cutscene.bin");
+            check(files.Contains("Build.cutscene.bin") && files.Contains("Build.cutscene.bin.meta") && !files.Contains("Build.cutscene.json") &&
+                  build.CutsceneCount == 1 && build.CutsceneBinaryBytes * 5 < build.CutsceneJsonBytes,
+                  $"[cutscene-build] written as .cutscene.bin with its .meta ({build.CutsceneJsonBytes} -> {build.CutsceneBinaryBytes} bytes)");
+            var built = Cutscene.Decode(File.ReadAllBytes(bin));
+            check(built.Bindings[0].FindTrack<CutsceneTransformTrack>().Position[1].Count == 2, "[cutscene-build] Default quality dropped the keys of the straight line");
+
+            string run()
+            {
+                var info = new System.Diagnostics.ProcessStartInfo(build.ExePath) { UseShellExecute = false };
+                foreach (var argument in new[] { "--capture-dt", (1.0f / 60).ToString("R", System.Globalization.CultureInfo.InvariantCulture), "--frames", "30" }) info.ArgumentList.Add(argument);
+                using var player = System.Diagnostics.Process.Start(info)!;
+                if (!player.WaitForExit(60000)) player.Kill();
+                var log = Path.Combine(buildFolder, "Player.log");
+                return File.Exists(log) ? File.ReadAllText(log) : "";
+            }
+            var playerTask = Task.Run(run);
+            while (!playerTask.IsCompleted) yield return 0;
+            var playerLog = playerTask.Result;
+            var ok = playerLog.Length > 0 && !playerLog.Contains("Failed to load cutscene") && !playerLog.Contains("[Cutscene]") && !playerLog.Contains("binary file") &&
+                     !playerLog.Contains("[Error]") && playerLog.Contains("cutscene_build.scene.json (Single) : 2 entities") &&
+                     playerLog.Split('\n').Where(l => l.StartsWith("[Scene]")).All(l => l.Contains("Loaded"));   // シーンの警告 (読めないアセット) が無い
+            check(ok, "[cutscene-build] the built game loads the scene with the .cutscene.bin (no cutscene errors in Player.log)");
+            if (!ok) Console.WriteLine(playerLog);
+            Directory.Delete(buildFolder, true);
+        }
+        Directory.Delete(database.FullPath(CutsceneTestFolder), true);
+        if (File.Exists(database.FullPath(CutsceneTestFolder) + ".meta")) File.Delete(database.FullPath(CutsceneTestFolder) + ".meta");
+        database.Refresh();
+    }
+
     private IEnumerable<int> cutsceneBench()
     {
         Time.CaptureDeltaTime = 1f / 60f;

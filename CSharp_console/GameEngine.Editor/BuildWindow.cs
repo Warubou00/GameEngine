@@ -135,6 +135,12 @@ internal sealed class BuildWindow
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Pack the assets, shaders and Game.dll into one compressed Data.pak.\nSmaller, and the files cannot be opened directly. The game unpacks it when it starts.");
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Copy the .NET runtime next to the exe (about 100 MB).\nThe game then runs on PCs without .NET installed.");
 
+        // v3.2 CS2 : カットシーンを bin にする品質
+        var quality = (int)Settings.CutsceneQuality;
+        ImGui.SetNextItemWidth(160);
+        if (ImGui.Combo("Cutscene Quality", ref quality, "Lossless\0Default\0Compact\0")) { Settings.CutsceneQuality = (CutsceneQuality)quality; changed = true; }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("How cutscenes (.cutscene.json) are written into the game (.cutscene.bin).\nLossless : every key as it is\nDefault : drop keys that change the curve less than the tolerance\nCompact : Default + 16-bit values (smallest, tiny errors)");
+
         // ---------- シーン ----------
         ImGui.SeparatorText("Scenes (the first one starts)");
         changed |= drawScenes();

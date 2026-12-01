@@ -33,6 +33,7 @@ internal sealed class BuildSettings
     public bool         DebugSymbols { get; set; }            // .pdb も入れるか
     public bool         IncludeDotnet { get; set; } = true;   // .NET (動かすだけの物) を exe の隣の dotnet に入れるか (.NET を入れていない PC でも動く。約 100 MB)
     public bool         PackAssets    { get; set; } = true;   // v1.3 : アセット / シェーダー / Game.dll を Data.pak にまとめる (小さく、外から読みにくく)
+    public CutsceneQuality CutsceneQuality { get; set; } = CutsceneQuality.Default;   // v3.2 CS2 : カットシーンを bin にする品質
     public bool         TrimDotnet    { get; set; } = true;   // v1.3 : .NET から使わない物 (WPF / 言語ごとの文字 / デバッグの道具) を外す
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -61,6 +62,8 @@ internal sealed class BuildResult
     public long    DotnetBytes;                  // 入れた .NET の大きさ
     public int     UserDataCount;                // v2.0 UD3 : bin にした UserData の数
     public long    UserDataJsonBytes, UserDataBinaryBytes;   // v2.0 UD3 : 元の .userdata.json の合計 / .userdata.bin の合計
+    public int     CutsceneCount;                            // v3.2 CS2 : bin にしたカットシーンの数
+    public long    CutsceneJsonBytes, CutsceneBinaryBytes;   //           元の .cutscene.json の合計 / .cutscene.bin の合計
     public string? IconFile;                     // exe に付けたアイコン (Project Settings の Icon。無ければ null)
     public double  CompileMs, CopyMs, TotalMs;
     public List<string> Assets = new();
@@ -217,6 +220,22 @@ internal sealed class GameBuilder
                 result.UserDataJsonBytes += new FileInfo(source).Length;
                 result.UserDataBinaryBytes += binary.Length;
             }
+            // v3.2 CS2 : カットシーンも bin (CutsceneBinary : キーを間引いて詰め、混ぜて書き換えを確かめる) にして .cutscene.bin で書く
+            else if (AssetDatabase.KindOf(asset) == AssetKind.Cutscene && asset.EndsWith(Cutscene.Extension, StringComparison.OrdinalIgnoreCase))
+            {
+                byte[] binary;
+                try { binary = Cutscene.FromBytes(File.ReadAllBytes(source), asset).Encode(new CutsceneEncodeOptions { Quality = settings.CutsceneQuality }); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
+                {
+                    return fail($"Cannot convert {asset} to binary : {ex.Message}");
+                }
+                target = CutsceneBinary.BinaryPathOf(target);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.WriteAllBytes(target, binary);
+                result.CutsceneCount++;
+                result.CutsceneJsonBytes += new FileInfo(source).Length;
+                result.CutsceneBinaryBytes += binary.Length;
+            }
             else copyFile(source, target);
             result.AssetBytes += new FileInfo(source).Length;
             if (File.Exists(source + ".meta")) copyFile(source + ".meta", target + ".meta");   // Id (シーンは guid でアセットを探す)
@@ -293,6 +312,9 @@ internal sealed class GameBuilder
         if (result.UserDataCount > 0)   // v2.0 UD3
             Console.WriteLine($"[Build] UserData : {result.UserDataCount} files to binary, {result.UserDataJsonBytes} -> {result.UserDataBinaryBytes} bytes " +
                               $"({100.0 * result.UserDataBinaryBytes / Math.Max(1, result.UserDataJsonBytes):F0} %)");
+        if (result.CutsceneCount > 0)   // v3.2 CS2
+            Console.WriteLine($"[Build] Cutscenes : {result.CutsceneCount} files to binary ({settings.CutsceneQuality}), {result.CutsceneJsonBytes} -> {result.CutsceneBinaryBytes} bytes " +
+                              $"({100.0 * result.CutsceneBinaryBytes / Math.Max(1, result.CutsceneJsonBytes):F0} %)");
         foreach (var warning in result.Warnings) Console.WriteLine($"[Build] warning : {warning}");
         return result;
     }

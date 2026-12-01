@@ -207,7 +207,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <table>
 <tr><th>窓</th><th>開き方</th><th>できること</th></tr>
 <tr><td>Project Settings</td><td>Edit &gt; Project Settings...</td><td>Time (物理の固定の刻み / 1 フレームの刻みの上限)、Rendering (光の計算 / 環境光 / 空 / 影 / ローカルライト / パーティクル)、物理、Layers (名前と当たる組の表)、Tags、Input (InputActions のキー / ボタン / 軸)、Player (書き出す exe のアイコン)。元に戻せない (シーンの変更ではない)</td></tr>
-<tr><td>Build</td><td>File &gt; Build Game... (<kbd>Ctrl</kbd>+<kbd>B</kbd>)</td><td>ゲームを exe として書き出す (シーンの一覧 / 最初のシーン / .NET を同梱するか)</td></tr>
+<tr><td>Build</td><td>File &gt; Build Game... (<kbd>Ctrl</kbd>+<kbd>B</kbd>)</td><td>ゲームを exe として書き出す (シーンの一覧 / 最初のシーン / .NET を同梱するか / カットシーンの品質 (Cutscene Quality。v3.2))</td></tr>
 <tr><td>Shader Graph</td><td>View &gt; Shader Graph ・ <code>.shadergraph.json</code> をダブルクリック</td><td>ノードをつないでマテリアルのシェーダーを作る</td></tr>
 <tr><td>Widget Designer</td><td>View &gt; Widget Designer ・ <code>.widget.json</code></td><td>UI (Widget) を並べる。シーンでは <a href="#comp-UIWidget">UI Widget</a> で出す</td></tr>
 <tr><td>Collision Editor</td><td><code>.collision.json</code> をダブルクリック</td><td>モデルに箱 / 球 / カプセルの当たりを付ける。<a href="#comp-CompoundCollider">Compound Collider</a> で使う</td></tr>
@@ -531,6 +531,7 @@ player.Play(Assets.LoadCutscene("Assets/Cutscenes/Opening.cutscene.json"));
 protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if (e.Name == "Explosion") ... }
 protected override void OnCutsceneFinished(ref Director d, Cutscene cutscene) { ... }</code></pre>
 <p>時間は再生中だけ進みます (一時停止中は止まります)。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンを作る窓は v3.3 で入ります (それまではスクリプトか JSON で作ります)。</p>
+<p>書き出したゲームでは、カットシーンは <code>.cutscene.bin</code> (小さく詰め、書き換えを検出する形) になります。Build Game の <b>Cutscene Quality</b> で、キーをそのまま入れる (Lossless) / ほとんど変わらないキーを間引く (Default) / さらに値を 16 bit にする (Compact) を選べます。スクリプトやシーンからは今まで通り <code>.cutscene.json</code> のパスで読めます (v3.2)。</p>
 </section>
 <section data-comp="Animator">
 <p>骨のアニメーション (FBX)。<b>Skeleton</b> (<code>.skl.fbx</code>) の骨と同じ名前の子の物を、<b>Clip</b> (<code>.anm.fbx</code>) で動かします。<code>.skl.fbx</code> をシーンへドラッグすると、骨の物とこのコンポーネントがまとめてできます。骨の子に部品のメッシュ (<code>.mod.fbx#ノード</code>) を付けると一緒に動き、スキンのある部品は <a href="#comp-SkinnedMesh">Skinned Mesh</a> で曲がります。</p>

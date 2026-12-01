@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v3.1.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v3.2.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    3.1.0.0 / 2026-12-01 / 25 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    3.2.0.0 / 2026-12-01 / 25 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v3.1.0.0</div>
+  <div class="ver">エディター マニュアル v3.2.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -162,7 +162,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v3.1.0.0 ・ 2026-12-01 に作成 ・ 組み込みのコンポーネント 25 個</p>
+<p class="lead">Tsumugi Engine v3.2.0.0 ・ 2026-12-01 に作成 ・ 組み込みのコンポーネント 25 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -240,7 +240,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <table>
 <tr><th>窓</th><th>開き方</th><th>できること</th></tr>
 <tr><td>Project Settings</td><td>Edit &gt; Project Settings...</td><td>Time (物理の固定の刻み / 1 フレームの刻みの上限)、Rendering (光の計算 / 環境光 / 空 / 影 / ローカルライト / パーティクル)、物理、Layers (名前と当たる組の表)、Tags、Input (InputActions のキー / ボタン / 軸)、Player (書き出す exe のアイコン)。元に戻せない (シーンの変更ではない)</td></tr>
-<tr><td>Build</td><td>File &gt; Build Game... (<kbd>Ctrl</kbd>+<kbd>B</kbd>)</td><td>ゲームを exe として書き出す (シーンの一覧 / 最初のシーン / .NET を同梱するか)</td></tr>
+<tr><td>Build</td><td>File &gt; Build Game... (<kbd>Ctrl</kbd>+<kbd>B</kbd>)</td><td>ゲームを exe として書き出す (シーンの一覧 / 最初のシーン / .NET を同梱するか / カットシーンの品質 (Cutscene Quality。v3.2))</td></tr>
 <tr><td>Shader Graph</td><td>View &gt; Shader Graph ・ <code>.shadergraph.json</code> をダブルクリック</td><td>ノードをつないでマテリアルのシェーダーを作る</td></tr>
 <tr><td>Widget Designer</td><td>View &gt; Widget Designer ・ <code>.widget.json</code></td><td>UI (Widget) を並べる。シーンでは <a href="#comp-UIWidget">UI Widget</a> で出す</td></tr>
 <tr><td>Collision Editor</td><td><code>.collision.json</code> をダブルクリック</td><td>モデルに箱 / 球 / カプセルの当たりを付ける。<a href="#comp-CompoundCollider">Compound Collider</a> で使う</td></tr>
@@ -852,7 +852,8 @@ player.Play(Assets.LoadCutscene("Assets/Cutscenes/Opening.cutscene.json"));
 // Behaviour&lt;T&gt; : Event トラックのキーと、最後まで行った時
 protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if (e.Name == "Explosion") ... }
 protected override void OnCutsceneFinished(ref Director d, Cutscene cutscene) { ... }</code></pre>
-<p>時間は再生中だけ進みます (一時停止中は止まります)。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンを作る窓は v3.3 で入ります (それまではスクリプトか JSON で作ります)。</p></div>
+<p>時間は再生中だけ進みます (一時停止中は止まります)。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンを作る窓は v3.3 で入ります (それまではスクリプトか JSON で作ります)。</p>
+<p>書き出したゲームでは、カットシーンは <code>.cutscene.bin</code> (小さく詰め、書き換えを検出する形) になります。Build Game の <b>Cutscene Quality</b> で、キーをそのまま入れる (Lossless) / ほとんど変わらないキーを間引く (Default) / さらに値を 16 bit にする (Compact) を選べます。スクリプトやシーンからは今まで通り <code>.cutscene.json</code> のパスで読めます (v3.2)。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
 <tr data-field="Cutscene"><td><b>Cutscene</b></td><td><code>Cutscene?</code></td><td><code></code></td><td></td><td></td></tr>
 <tr data-field="PlayOnStart"><td><b>PlayOnStart</b></td><td><code>bool</code></td><td><code>true</code></td><td></td><td>Play from the start when the game starts (or when this object is created while playing)</td></tr>
@@ -1084,7 +1085,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v3.1.0.0 ・ Docs/Manual/make_manual.py が 2026-12-01 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v3.2.0.0 ・ Docs/Manual/make_manual.py が 2026-12-01 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

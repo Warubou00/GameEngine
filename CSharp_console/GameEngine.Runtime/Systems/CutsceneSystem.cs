@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using GameEngine.Native;
 
 namespace GameEngine;
@@ -135,6 +136,7 @@ internal sealed class CutsceneSystem
         finally { LastMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds; }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // 最初から最適化 (Cutscene.cs の CutsceneCurve.Evaluate を参照)
     private void update(World world, bool playing, float deltaTime)
     {
         _events.Clear();
@@ -384,6 +386,7 @@ internal sealed class CutsceneSystem
     // 結ぶ
     // ---------------------------------------------------------------------
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // 最初から最適化 (Cutscene.cs の CutsceneCurve.Evaluate を参照)
     private void ensureBound(World world, ref CutscenePlayer p, CutscenePlayback pb, Cutscene cs)
     {
         bool rebind = pb.BoundCutscene != cs || pb.BoundVersion != cs.Version || pb.BoundBindVersion != _bindVersion || pb.BoundShape != cs.ShapeStamp();
@@ -453,6 +456,7 @@ internal sealed class CutsceneSystem
     // 評価
     // ---------------------------------------------------------------------
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // 最初から最適化 (Cutscene.cs の CutsceneCurve.Evaluate を参照)
     private void evaluate(World world, Entity player, CutscenePlayback pb, Cutscene cs, float frame, bool wrapped, float length)
     {
         pb.Camera = Entity.Null;
@@ -505,6 +509,7 @@ internal sealed class CutsceneSystem
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // 最初から最適化 (Cutscene.cs の CutsceneCurve.Evaluate を参照)
     private void evaluateTransform(World world, ComponentPool<Transform> transforms, CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneTransformTrack tt, float frame)
     {
         var e = rt.Target;
@@ -541,6 +546,7 @@ internal sealed class CutsceneSystem
         ValuesWritten++;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // 最初から最適化 (Cutscene.cs の CutsceneCurve.Evaluate を参照)
     private void evaluateProperty(World world, CutscenePlayback pb, CutsceneTrackRuntime rt, CutscenePropertyTrack pt, float frame)
     {
         var e = rt.Target;

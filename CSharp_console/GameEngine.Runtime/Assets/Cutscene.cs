@@ -143,6 +143,9 @@ public sealed class CutsceneCurve
     }
 
     /// <summary>cursor (前に使ったキーの番号。最初は -1) を使って評価する (普通に進む / 戻る時は探さない)</summary>
+    // AggressiveOptimization : 最初から最適化して JIT する。エディターは新しいメソッドの JIT が絶えず起きるので、
+    //   ループの無い小さなメソッドが軽い JIT のまま残り、1000 本で数倍遅かった (回転の計算 21 ns → 293 ns)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public float Evaluate(float frame, ref int cursor, float fallback = 0)
     {
         int n = _count;
@@ -608,8 +611,16 @@ public sealed partial class Cutscene
 public static class CutsceneMath
 {
     /// <summary>オイラー角 (度。X = ピッチ / Y = ヨー / Z = ロール) → 回転 (Quaternion.CreateFromYawPitchRoll と同じ順)</summary>
-    public static Quaternion FromEulerDegrees(Vector3 degrees) =>
-        Quaternion.CreateFromYawPitchRoll(degrees.Y * MathEx.Deg2Rad, degrees.X * MathEx.Deg2Rad, degrees.Z * MathEx.Deg2Rad);
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    //   Quaternion.CreateFromYawPitchRoll と同じ式。sin / cos を SinCos で 3 回にまとめた (以前は CreateFromYawPitchRoll で 6 回)
+    public static Quaternion FromEulerDegrees(Vector3 degrees)
+    {
+        const float half = MathEx.Deg2Rad * 0.5f;
+        var (sp, cp) = MathF.SinCos(degrees.X * half);
+        var (sy, cy) = MathF.SinCos(degrees.Y * half);
+        var (sr, cr) = MathF.SinCos(degrees.Z * half);
+        return new Quaternion(cy * sp * cr + sy * cp * sr, sy * cp * cr - cy * sp * sr, cy * cp * sr - sy * sp * cr, cy * cp * cr + sy * sp * sr);
+    }
 
     /// <summary>回転 → オイラー角 (度。FromEulerDegrees の逆。ピッチは -90〜90)</summary>
     public static Vector3 ToEulerDegrees(Quaternion q)
