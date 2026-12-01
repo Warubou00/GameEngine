@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v3.0.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v3.1.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    3.0.0.0 / 2026-11-30 / 24 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    3.1.0.0 / 2026-12-01 / 25 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v3.0.0.0</div>
+  <div class="ver">エディター マニュアル v3.1.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -141,6 +141,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li><a href="#comp-Volume">Volume</a></li>
 <li class="navcat">Animation (アニメーション)</li>
 <li><a href="#comp-Animator">Animator</a></li>
+<li><a href="#comp-CutscenePlayer">Cutscene Player</a></li>
 <li><a href="#comp-SkinnedMesh">Skinned Mesh</a></li>
 <li class="navcat">Physics (物理 / 当たり判定)</li>
 <li><a href="#comp-Collider">Collider</a></li>
@@ -161,7 +162,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v3.0.0.0 ・ 2026-11-30 に作成 ・ 組み込みのコンポーネント 24 個</p>
+<p class="lead">Tsumugi Engine v3.1.0.0 ・ 2026-12-01 に作成 ・ 組み込みのコンポーネント 25 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -296,6 +297,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><td><code>.postprocess.json</code></td><td>ポストプロセスのプロファイル</td><td><code>.widget.json</code></td><td>UI の Widget</td></tr>
 <tr><td><code>.collision.json</code></td><td>コリジョンアセット</td><td><code>.spriteanim.json</code></td><td>スプライトのアニメーション</td></tr>
 <tr><td><code>.userdata.json</code></td><td>UserData (設定のファイル)</td><td><code>.mod.fbx</code> / <code>.skl.fbx</code> / <code>.anm.fbx</code></td><td>FBX のモデル / 骨 / アニメーション</td></tr>
+<tr><td><code>.cutscene.json</code></td><td>カットシーン (v3.1)</td><td></td><td></td></tr>
 <tr><td><code>.obj</code> <code>.pmx</code> <code>.pmd</code></td><td>モデル</td><td><code>.png</code> <code>.jpg</code> <code>.bmp</code> <code>.tga</code> <code>.dds</code> / <code>.wav</code></td><td>画像 / 音</td></tr>
 </table>
 
@@ -327,7 +329,7 @@ public sealed class SpinSystem : Behaviour&lt;Spin&gt;
     <rect class="s-engine" x="20"  y="10"  width="400" height="58" rx="6"/><text x="34" y="34">① メッセージ / 一時停止 / 時間</text><text class="sub" x="34" y="54">Application.DoEvents ・ 後ろなら眠る ・ Time.Tick ・ Gamepad.Update</text>
     <rect class="s-engine" x="20"  y="84"  width="400" height="58" rx="6"/><text x="34" y="108">② シーンの読み込み / 外す</text><text class="sub" x="34" y="128">Scenes.Update (前のフレームで頼まれた LoadScene など)</text>
     <rect class="s-game"   x="20"  y="158" width="400" height="58" rx="6"/><text x="34" y="182">③ 衝突のメソッド → Update</text><text class="sub" x="34" y="202">OnCollision* / OnTrigger* → ISystem.Update (登録順)。再生中だけ</text>
-    <rect class="s-engine" x="20"  y="232" width="400" height="58" rx="6"/><text x="34" y="256">④ スプライト / 骨のアニメーション</text><text class="sub" x="34" y="276">SpriteAnimator → OnSpriteEvent ・ Animator が骨の姿勢を書く</text>
+    <rect class="s-engine" x="20"  y="232" width="400" height="58" rx="6"/><text x="34" y="256">④ スプライト / カットシーン / 骨のアニメーション</text><text class="sub" x="34" y="276">OnSpriteEvent ・ CutscenePlayer → OnCutsceneEvent ・ Animator が骨の姿勢を書く</text>
     <rect class="s-engine" x="20"  y="306" width="400" height="58" rx="6"/><text x="34" y="330">⑤ Transform</text><text class="sub" x="34" y="350">変わった物のワールドの行列 (親から順に)</text>
     <rect class="s-game"   x="20"  y="380" width="400" height="74" rx="6"/><text x="34" y="404">⑥ 物理 (固定の刻み × 0〜5 回)</text><text class="sub" x="34" y="424">刻みごとに : FixedUpdate → 物理を 1 刻み → 剛体の位置を Transform へ</text><text class="sub" x="34" y="442">動いた剛体の子の行列を計算し直す</text>
     <rect class="s-game"   x="20"  y="470" width="400" height="58" rx="6"/><text x="34" y="494">⑦ LateUpdate</text><text class="sub" x="34" y="514">ILateSystem.LateUpdate → 変えた Transform の行列を計算し直す</text>
@@ -359,7 +361,7 @@ public sealed class SpinSystem : Behaviour&lt;Spin&gt;
 <tr><td>①</td><td>窓のメッセージを処理し、時間を進める</td><td><code>Application.DoEvents</code> / <code>Time.Tick</code> / <code>Gamepad.Update</code></td><td><code>Time.DeltaTime</code> は前のフレームからの秒 (0.1 秒で切る)。パッドはここで 1 回だけ読む</td></tr>
 <tr><td>②</td><td>シーンの読み込み / 外す / サブシーン</td><td><code>Scenes.Update</code></td><td>ゲームのコードで頼んだ <code>Scenes.LoadScene</code> はここで行う (次のフレームの頭)</td></tr>
 <tr><td>③</td><td>衝突のメソッド → ゲームの Update</td><td><code>OnCollision*</code> / <code>OnTrigger*</code> → <code>ISystem.Update</code></td><td>System は登録した順。<code>[GameSystem]</code> は自動で登録。再生中だけ</td></tr>
-<tr><td>④</td><td>スプライト / 骨のアニメーション</td><td><code>SpriteAnimationSystem</code> / <code>AnimationSystem</code></td><td>このフレームの Update で Play した物も今のフレームから。<code>OnSpriteEvent</code> / <code>OnSpriteFinished</code> もここ</td></tr>
+<tr><td>④</td><td>スプライト / カットシーン / 骨のアニメーション</td><td><code>SpriteAnimationSystem</code> / <code>CutsceneSystem</code> / <code>AnimationSystem</code></td><td>このフレームの Update で Play した物も今のフレームから。<code>OnSpriteEvent</code> / <code>OnSpriteFinished</code> / <code>OnCutsceneEvent</code> / <code>OnCutsceneFinished</code> もここ。カットシーンが書いた Transform / Animator はこの後の骨のアニメーションと行列に間に合う (v3.1)</td></tr>
 <tr><td>⑤</td><td>Transform の行列</td><td><code>TransformSystem</code></td><td>値を変えた物だけ計算する。<code>Static</code> の物は最初の 1 回だけ</td></tr>
 <tr><td>⑥</td><td>物理 (固定の時間刻み)</td><td><code>IFixedSystem.FixedUpdate</code> → <code>Physics_Simulate</code></td><td><a href="#loop-fixed">固定の時間刻み</a> を見てください</td></tr>
 <tr><td>⑦</td><td>ゲームの LateUpdate</td><td><code>ILateSystem.LateUpdate</code></td><td>Update / アニメーション / 物理の後。カメラを追いかけさせる時など。書いた Transform はこのフレームの描画に間に合う</td></tr>
@@ -372,7 +374,7 @@ public sealed class SpinSystem : Behaviour&lt;Spin&gt;
 <tr><td>⑭</td><td>描く</td><td><code>Graphics.RenderFrame</code> (C++)</td><td>前のフレームの GPU を待ち、命令を記録して Present。<code>DebugDraw</code> の線はこのフレームの最後</td></tr>
 <tr><td>⑮</td><td>後始末</td><td><code>Input.EndFrame</code> / <code>Profiler.EndFrame</code></td><td><code>Input.GetKeyDown</code> などの「押した瞬間」はここで下ろす</td></tr>
 </table>
-<p>Profiler の CPU Usage の窓には、この順番と同じ名前の区間 (Gamepad / Scenes / Update (game systems) / Sprite animation / Animation / Transform / Physics (FixedUpdate + step) / LateUpdate (game systems) / UI / Editor GUI / Cameras + render settings / Render sync / Skinning + previews / Lights + particles + audio / Render pipeline (commands) / Render (native)) が出ます。窓を開いている間は System ごとの時間も出ます。</p>
+<p>Profiler の CPU Usage の窓には、この順番と同じ名前の区間 (Gamepad / Scenes / Update (game systems) / Sprite animation / Cutscenes / Animation / Transform / Physics (FixedUpdate + step) / LateUpdate (game systems) / UI / Editor GUI / Cameras + render settings / Render sync / Skinning + previews / Lights + particles + audio / Render pipeline (commands) / Render (native)) が出ます。窓を開いている間は System ごとの時間も出ます。</p>
 
 <h3 id="loop-fixed">固定の時間刻み (物理)</h3>
 <p>物理は描画のフレームと関係なく、<code>Time.FixedDeltaTime</code> (既定 1/60 秒。Project Settings の Time で変えられる) の刻みで進みます。速さの違う PC でも同じ動きになります。</p>
@@ -840,6 +842,32 @@ v2.5 : Profile (.postprocess.json) のポストエフェクトも同じ重みで
 時間 (Time) は再生中だけ進む (Speed 倍。Loop なら最初に戻る)。編集中は Time の姿勢を見せる (Inspector で動かせる)
 動かすのは Clip に曲線がある骨だけ (他の骨は置いた時の値のまま)</pre></details>
 </section>
+<section class="comp" id="comp-CutscenePlayer" data-search="cutsceneplayer cutscene player animation">
+<h3>Cutscene Player <span class="tname">CutscenePlayer</span></h3>
+<p class="meta">分類 : Animation ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/CutscenePlayer.cs</code> 47 行目</p>
+<div class="note"><p>カットシーン (<code>.cutscene.json</code>) を再生します (v3.1。Unity の Timeline / UE の Sequencer に当たります)。カットシーンは「役」(動かす物) ごとのトラック (Transform / Property / Activation / Animation / Event / Audio) と、全体のトラック (カメラの切り替え / イベント / 音) でできています。<b>Play On Start</b> なら再生を始めた時に最初から再生します。<b>Wrap</b> で終わりの動き (アセットのまま / 1 回 / 繰り返し) を上書きでき、<b>Restore On Stop</b> なら止めた / 終わった時に動かした値を元に戻します。<b>Bindings</b> で役の名前にシーンの物を結びます (アセットの役を差し替える時、スクリプトで渡す役の時)。</p>
+<pre><code>ref var player = ref GetComponent&lt;CutscenePlayer&gt;();
+player.Bind("Hero", Find("Player"));
+player.Play(Assets.LoadCutscene("Assets/Cutscenes/Opening.cutscene.json"));
+// Behaviour&lt;T&gt; : Event トラックのキーと、最後まで行った時
+protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if (e.Name == "Explosion") ... }
+protected override void OnCutsceneFinished(ref Director d, Cutscene cutscene) { ... }</code></pre>
+<p>時間は再生中だけ進みます (一時停止中は止まります)。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンを作る窓は v3.3 で入ります (それまではスクリプトか JSON で作ります)。</p></div>
+<table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
+<tr data-field="Cutscene"><td><b>Cutscene</b></td><td><code>Cutscene?</code></td><td><code></code></td><td></td><td></td></tr>
+<tr data-field="PlayOnStart"><td><b>PlayOnStart</b></td><td><code>bool</code></td><td><code>true</code></td><td></td><td>Play from the start when the game starts (or when this object is created while playing)</td></tr>
+<tr data-field="Speed"><td><b>Speed</b></td><td><code>float</code></td><td><code>1</code></td><td>0 〜 4</td><td>Playback speed (1 = normal)</td></tr>
+<tr data-field="Wrap"><td><b>Wrap</b></td><td><code>CutsceneWrapOverride</code></td><td><code></code></td><td></td><td>What happens at the end (Asset = the cutscene&#x27;s own setting)</td></tr>
+<tr data-field="RestoreOnStop"><td><b>RestoreOnStop</b></td><td><code>bool</code></td><td><code></code></td><td></td><td>Put the changed values back when the cutscene stops or finishes</td></tr>
+<tr data-field="Bindings"><td><b>Bindings</b></td><td><code>List&lt;CutsceneBindingOverride&gt;</code></td><td><code>new List&lt;CutsceneBindingOverride&gt;()</code></td><td></td><td>Replace the objects of the cutscene&#x27;s bindings (binding name -&gt; scene object)</td></tr>
+</tbody></table>
+<details><summary>ソースのコメント</summary><pre class="srcdoc">カットシーンを再生する (v3.1 CS1。Unity の PlayableDirector / UE の Level Sequence Actor)
+再生 (ゲームの再生中) に、ゲームの Update の後・アニメーション / Transform の前で評価する (書いた値はこのフレームの描画に間に合う)
+PlayOnStart : 再生を始めた時 (/ 再生中に物ができた時) に最初から再生する
+Bindings : 役の名前 → シーンの物。カットシーンの役 (Scene の物も) をこの物に差し替える。Runtime の役はここか Bind で渡す
+RestoreOnStop : 止めた時 / 最後まで行った時に、動かした値 (Transform / Property / 有効 / Animator) を再生の前に戻す
+Play / Stop などはコンポーネントのコピーから呼んでも効く (Owner に宛てて積み、CutsceneSystem が本物に書く。AudioSource と同じ)</pre></details>
+</section>
 <section class="comp" id="comp-SkinnedMesh" data-search="skinnedmesh skinned mesh animation">
 <h3>Skinned Mesh <span class="tname">SkinnedMesh</span></h3>
 <p class="meta">分類 : Animation ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/SkinnedMesh.cs</code> 11 行目</p>
@@ -1056,7 +1084,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v3.0.0.0 ・ Docs/Manual/make_manual.py が 2026-11-30 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v3.1.0.0 ・ Docs/Manual/make_manual.py が 2026-12-01 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

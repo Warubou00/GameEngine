@@ -1,0 +1,70 @@
+v3.1.0.0 カットシーン CS1 (実行時の土台) (2026-12-01)
+==========================================================================
+設計 : .claud/log/v4.0.0.0_cutscene_design_2026-12-01.txt (2026-12-01 承認。推奨どおり : 段階と版 CS1 = 3.1 → CS5 = 4.0 /
+       Build Game の既定の品質 = Default / RestoreOnStop の既定 = false / CS4 で AnimationSystem を変えてよい)
+ブランチ : feature/v31-cutscene-cs1
+
+■ やったこと
+  1. データ (Runtime/Assets/Cutscene.cs)
+     - Cutscene : FrameRate / Length (フレームの数) / Wrap (Once / Loop) / Bindings (役) / Tracks (全体のトラック) / Version / FitLength。
+       コードで作る API (AddBinding / Add*Track / AddPositionKey など、続けて書ける形)
+     - CutsceneBinding : Scene (SceneObject の Guid → 無ければ ObjectName を World.Find) / Runtime (再生時に渡す)
+     - CutsceneCurve : キーはフレームの順。Constant / Linear / Cubic (接線つき Hermite) / Auto (Catmull-Rom。端と山 / 谷は平ら)。
+       cursor (前のキーの番号) で普通に進む時は探さない。評価用の配列 (Auto の接線も入れた物) を 1 つだけ読む
+     - トラック : Transform (位置 / 回転 = オイラー角 (度) / 大きさ。空の曲線は元の値) / Property (コンポーネントのフィールド。
+       float・double・int・uint・enum・bool・Vector2-4) / Activation / Event / Animation / Audio / CameraCut
+     - CutsceneMath : オイラー角 ⇔ Quaternion (CreateFromYawPitchRoll と同じ順)
+     - アセットのパス (アニメ / 音) は文字のまま持つ (JSON / CS2 の bin が AssetManager 無しで読めるように)
+  2. JSON (Runtime/Assets/CutsceneJson.cs) : ToJson / SetJson / FromJson。キー = [フレーム, 値(, 補い方(, 接線))] の 1 行の配列。
+     違う形 / 新しい版 (version > 1) は InvalidDataException。知らない種類のトラックは飛ばしてログに出す
+  3. アセット : AssetKind.Cutscene (最後に足した) / .cutscene.json / AssetManager.LoadCutscene・ReloadCutscene・FindLoadedCutscene・SaveCutscene /
+     シーンの保存 (SceneSerializer の Cutscene? の欄 = パス) / Project の読み直し / Inspector のアセットの欄
+  4. 再生 (Runtime/Components/CutscenePlayer.cs + Runtime/Systems/CutsceneSystem.cs)
+     - CutscenePlayer : Cutscene / PlayOnStart / Speed / Wrap (Asset / Once / Loop) / RestoreOnStop / Bindings (役の名前 → GameObject)。
+       Play / Stop / Pause / Resume / Seek / Skip / Bind / IsPlaying / Time / Frame / BoundEntity。
+       コピーから呼んでも効く (Owner に宛てて積む)。CutsceneSystem がまだ見ていない (Owner の無い) 物は、コンポーネントの中に頼みを持つ
+     - CutsceneSystem : ゲームの Update / スプライトの後、AnimationSystem / Transform の前。結ぶ → 時間 → 評価 → イベント → カメラ。
+       結び直し : カットシーンの Version / 役とトラックの数 / Bind / 結んだ物が消えた / まだ無い Scene の物が現れた時
+       RestoreOnStop : 最初に書く時に元の値を覚え、止めた / 終わった時に後ろから戻す (Transform / Property / 有効 / Animator)
+       音 : 区間の始まりを越えた時だけ鳴らす (Seek / 途中 / Pause の後は次の区間まで鳴らさない)。外された / 止めた / 終わった時に止める
+       秒を足し続けた誤差で整数のフレームのイベントが 1 フレーム遅れないように、整数のすぐ近く (1e-3) は丸める
+     - イベント : Behaviour<T>.OnCutsceneEvent(ref T, in CutsceneEvent) / OnCutsceneFinished(ref T, Cutscene)。
+       役のトラックは役の物、全体のトラックは CutscenePlayer の物へ。1 フレームで越えたキーは全部 (フレームの順)
+     - エディターの一時停止中は止まる (時間も頼みも進めない)。Engine.BeginPlay / EndPlay で全部の再生の様子を消す (音も止める)
+  5. カメラ : CameraSystem.CutsceneCamera (internal)。CameraCut の区間は、そのカメラだけを画面全体に写す (無効な物でもよい)。
+     エディターのカメラ (CameraOverride) の方が強い
+  6. Engine.CutsceneStats (Players / Playing / Tracks / ValuesWritten / Events / Voices / Camera / Milliseconds)、Profiler の区間 "Cutscenes"
+  7. 文書 : Docs/Reference (カットシーンの節、1 フレームの流れ) / Docs/Manual (CutscenePlayer の節、毎フレームの流れの④、拡張子の表) を作り直した。
+     Script Reference はソースのコメントから作られる (手を入れていない)
+  8. 版 3.1.0.0 (Engine.props)
+
+■ 設計から変えた所
+  - Wrap は Hold / Loop / None ではなく Once / Loop の 2 つにした (「最後のまま」と「元に戻す」は RestoreOnStop で決まるため、
+    None と Hold が RestoreOnStop と重なって分かりにくくなる)
+  - UseUnscaledTime は入れていない (エンジンに時間の倍率 (timeScale) がまだ無いため)
+  - Audio トラックは CS1 では 2D だけ (役の位置の 3D は v5.0 のサウンドシステムで)
+
+■ 確認
+  ビルド (Release x64) : GameEngine.Runtime / GameEngine.Editor / GameEngine.Player / GameEngine_console 成功 (新しい警告なし。エディターの警告 4 つは前からの物)
+  --editor-test-section cutscene : 35 / 0 (曲線 / オイラー角 / JSON / アセット / 再生 23 項目 / 古い Game.dll が残らない)
+  --editor-test-section cutscene-bench : 4 / 0
+  全体の --editor-test : 1 回目 927 / 4 → 2 回目 931 / 0
+    1 回目の 4 つ : help の 3 つはテストの途中でマニュアルを作り直したため (エディターのビルドで写す前の古いページを見ていた。
+    ビルドし直して help 18 / 0)。sprites-editor の autosave の 1 つは単独で 2 回 36 / 0、全体の 2 回目でも通った (ファイルの監視のタイミングの揺れ)
+  Package : make_package.py 成功 (Editor/TsumugiEngine_v3.1.0.0。v3.0.0.0 以前は残る。SampleProject はそのまま)
+  既存のプロジェクト (PazzleGame / AssetCheckProject) : 名前の重複 / .cutscene.json なし
+
+■ 計測 (Release、エディターの中で再生中。CutsceneSystem.Update の CPU 時間の中央値 / 120 フレーム、2 回)
+  Transform トラック 1000 本 (位置 + 回転、キー 5)            : 0.50〜0.53 ms
+  Transform 1000 本 + Property 200 本 (PointLight.Intensity)   : 0.61〜0.67 ms (Property 200 本で約 +0.1 ms)
+  Transform 5000 本                                            : 2.2〜2.6 ms
+  エディターの外 (scratchpad の csbench。同じ Runtime.dll を直接呼ぶ) : 1000 本 0.12 ms / 毎フレームキャッシュを冷やすと 0.23 ms / 5000 本 1.0 ms
+  → 設計の目標「1000 本で 0.2 ms 以下」は、エディターの中では届いていない (エディターの外 = 書き出したゲームに近い条件では 0.12〜0.23 ms)。
+     差はエディターの中ではキャッシュが毎フレーム冷えていること (描画などと同じ時間に動く) が大きいと見ている。
+     手を入れた物 : 曲線の評価用の配列を 1 つに (0.56 → 0.53)、カーソルをトラックの中に (InlineArray)、Transform の入れ物を 1 回だけ取る、
+     角度が同じなら三角関数を省く。これ以上は「トラックの物を詰めた並び (SoA)」が要るので、CS2 の bin を読む所で一緒に作る
+  JSON : 18 万キー (役 500) = 14.2 MB、書く 88〜103 ms / 読む 236〜250 ms (CS2 の bin で小さく速くする)
+
+■ 次 (CS2 v3.2.0.0)
+  bin の形 (.cutscene.bin) / キーの間引き / 量子化 / Brotli / HMAC / Encode・Decode / Build Game の書き出し / AssetManager が .bin を読む /
+  詰めた並びの評価 (上の計測の続き)

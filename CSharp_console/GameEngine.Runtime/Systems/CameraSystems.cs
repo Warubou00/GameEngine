@@ -39,6 +39,11 @@ internal sealed class CameraSystem : ISystem
 
     public void Update(World world) => Update(world, null, (0, 0));
 
+    // v3.1 : カットシーンのカメラ (CameraCut の区間。Engine が毎フレーム入れる)。あれば、そのカメラだけを画面全体に写す
+    //   (物が無効でも写す : 普段は写さないカメラを無効にして置いておける。TransformSystem は無効な物の行列も作る)
+    //   エディターのカメラ (CameraOverride) の方が強い
+    internal Entity CutsceneCamera = Entity.Null;
+
     // cameraOverride : エディターのカメラ (あればシーンのカメラの代わりに使う。ED3)
     // screen : シーンを描く大きさ (範囲の比を求める)
     public void Update(World world, CameraOverride? cameraOverride, (int Width, int Height) screen)
@@ -75,6 +80,31 @@ internal sealed class CameraSystem : ISystem
                 NearZ        = editor.NearClip,
                 FarZ         = editor.FarClip,
                 CullingMask  = 0xFFFFFFFFu,
+            };
+            send(1);
+            return;
+        }
+
+        var cut = CutsceneCamera;
+        if (!cut.IsNull && world.IsAlive(cut) && cameras.Has(cut.Id) && transforms.Has(cut.Id))
+        {
+            var camera = cameras.Get(cut.Id);
+            camera.ViewportRect = new Vector4(0.0f, 0.0f, 1.0f, 1.0f);
+            if (camera.ClearFlags == CameraClearFlags.DepthOnly) camera.ClearFlags = CameraClearFlags.Skybox;
+            ref var transform = ref transforms.Get(cut.Id);
+            var position = transform.WorldPosition;
+            Cameras.Add(new CameraFrame { Entity = cut, Camera = camera, Position = position });
+            _descs[0] = new NativeMethods.CameraDesc
+            {
+                Position     = position,
+                Forward      = transform.Forward,
+                Up           = transform.Up,
+                FieldOfViewY = camera.FieldOfView * MathEx.Deg2Rad,
+                NearZ        = camera.NearClip,
+                FarZ         = camera.FarClip,
+                Orthographic = camera.Orthographic ? 1u : 0u,
+                Aspect       = 0.0f,
+                CullingMask  = camera.CullingMask,
             };
             send(1);
             return;

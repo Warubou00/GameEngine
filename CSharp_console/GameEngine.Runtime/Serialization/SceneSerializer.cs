@@ -129,6 +129,10 @@ public static partial class SceneSerializer
         RegisterConverter<SpriteAnimation?>(
             (w, v, _) => writeAsset(w, string.IsNullOrEmpty(v?.Path) ? null : v.Path),
             (e, c) => readAsset<SpriteAnimation?>(e, c, path => c.Assets!.LoadSpriteAnimation(path), null));
+        // v3.1 : カットシーン (.cutscene.json)
+        RegisterConverter<Cutscene?>(
+            (w, v, _) => writeAsset(w, string.IsNullOrEmpty(v?.Path) ? null : v.Path),
+            (e, c) => readAsset<Cutscene?>(e, c, path => c.Assets!.LoadCutscene(path), null));
     }
 
     // ---------------------------------------------------------------------

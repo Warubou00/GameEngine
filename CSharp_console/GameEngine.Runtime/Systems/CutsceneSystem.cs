@@ -1,0 +1,733 @@
+using System.Diagnostics;
+using System.Numerics;
+using System.Reflection;
+using GameEngine.Native;
+
+namespace GameEngine;
+
+internal enum CutsceneRequest : byte { None, Play, Stop, Pause, Resume, Seek, Skip }
+
+// 再生の様子 (CutscenePlayer が持つ。class なので、コンポーネントのコピーも同じ物を見る)
+internal sealed class CutscenePlayback
+{
+    public Cutscene? Cutscene;
+    public bool Playing, Paused, Started;
+    public bool Fresh;          // 始めた / 飛んだばかり (このフレームは時間を進めない)
+    public bool SkipRequested;
+    public float Time;
+    public float Frame;
+    public float PrevFrame = -1;   // 前に評価したフレーム (-1 = 最初から。イベント / 音はこの次から)
+    // 結んだ物
+    public Cutscene? BoundCutscene;
+    public int BoundVersion = -1, BoundShape, BoundBindVersion = -1;
+    public Entity[] BindingEntities = Array.Empty<Entity>();
+    public CutsceneTrackRuntime[] Tracks = Array.Empty<CutsceneTrackRuntime>();
+    public readonly List<CutsceneRestore> Restores = new();
+    public Entity Camera = Entity.Null;
+
+    public Entity BoundEntity(string name)
+    {
+        if (BoundCutscene == null) return Entity.Null;
+        for (int i = 0; i < BoundCutscene.Bindings.Count && i < BindingEntities.Length; i++)
+            if (BoundCutscene.Bindings[i].Name == name) return BindingEntities[i];
+        return Entity.Null;
+    }
+}
+
+// 曲線ごとの「前に使ったキーの番号」(トラックの中に直接持つ。以前は int[] で、読むたびに別の物を辿っていた)
+[System.Runtime.CompilerServices.InlineArray(9)]
+internal struct CutsceneCursors { private int _first; }
+
+// トラック 1 本の再生の様子 (結んだ時に作る)
+internal sealed class CutsceneTrackRuntime
+{
+    public CutsceneTrack Track = null!;
+    public int Binding = -1;          // -1 = 全体のトラック
+    public Entity Target = Entity.Null;
+    public CutsceneCursors Cursors;
+    public Vector3 LastEuler = new(float.NaN);   // 回転 : 前のオイラー角 (同じなら三角関数を省く)
+    public Quaternion LastRotation;
+    // Transform / Property / 有効 / Animator : 最初に書く時に元の値を覚える
+    public bool Snapshotted;
+    public Vector3 BasePosition, BaseEuler, BaseScale;
+    public Quaternion BaseRotation;
+    // Property
+    public IComponentPool? Pool;
+    public FieldInfo? Field;
+    public bool Unresolved;           // 型 / フィールドが無い (警告は 1 回)
+    public Vector4 BaseValue;
+    public Vector4 LastValue;
+    public bool HasLast;
+    // Activation
+    public int LastActive = -1;       // -1 = まだ / 0 / 1
+    // Animation
+    public Dictionary<string, AnimationClip?>? Clips;
+    // Audio : 区間ごとのボイス (InvalidHandle = 鳴らしていない)
+    public uint[] Voices = Array.Empty<uint>();
+}
+
+internal enum CutsceneRestoreKind : byte { Transform, Property, Active, Animator }
+
+// 元に戻す値 (RestoreOnStop)
+internal struct CutsceneRestore
+{
+    public CutsceneRestoreKind Kind;
+    public Entity Entity;
+    public Vector3 Position, Scale;
+    public Quaternion Rotation;
+    public IComponentPool? Pool;
+    public FieldInfo? Field;
+    public object? Value;
+    public bool Active;
+    public AnimationClip? Clip;
+    public float AnimationTime;
+    public bool AnimationPlaying;
+}
+
+// ==========================================================================
+// カットシーンの System (v3.1 CS1。エンジン組み込み。ゲームの Update / スプライトの後、AnimationSystem / TransformSystem の前)
+//   1. 頼み (Play / Stop / Seek ...) を本物のコンポーネントに書く。PlayOnStart
+//   2. 結ぶ : 役 → 物 (CutscenePlayer.Bindings の差し替え → Scene は Id → 名前)。カットシーンの中身 / 差し替え / 物が消えた時に結び直す
+//   3. 時間を進め (Speed 倍。Loop は戻る / Once は最後で終わる)、全部のトラックを評価して書く (変わった値だけ)
+//   4. イベント : 前のフレームより後 〜 今のフレームのキーを集め、Dispatch で Behaviour<T> へ (OnCutsceneEvent / OnCutsceneFinished)
+//   5. カメラ : CameraCut の区間のカメラを ActiveCamera に (Engine が CameraSystem に渡す。エディターのカメラの方が強い)
+//   編集中 (ゲームを再生していない) は何もしない (CS3 のエディターの確認再生は別の道で作る)
+//   トラックの曲線はキーの番号を覚えておく (普通に進む時は探さない)。物ごとに覚える値は CutsceneTrackRuntime (結んだ時に 1 回だけ作る)
+// ==========================================================================
+internal sealed class CutsceneSystem
+{
+    private static readonly List<(Entity Entity, CutsceneRequest Request, Cutscene? Cutscene, float Time)> _requests = new();
+    private static int _bindVersion;
+    private readonly List<(Entity Entity, CutsceneRequest Request, Cutscene? Cutscene, float Time)> _pending = new();
+    private readonly List<(Entity Target, CutsceneEvent Event, bool Finished)> _events = new();
+    private readonly AssetManager? _assets;
+    private readonly bool _audio;
+
+    /// <summary>今カットシーンが写しているカメラ (無ければ Entity.Null)</summary>
+    public Entity ActiveCamera { get; private set; } = Entity.Null;
+    public int PlayerCount { get; private set; }
+    public int PlayingCount { get; private set; }
+    public int TracksEvaluated { get; private set; }
+    public int ValuesWritten { get; private set; }
+    public int EventsSent { get; private set; }
+    public int VoicesPlaying { get; private set; }
+    public double LastMilliseconds { get; private set; }
+
+    internal static void Post(Entity owner, CutsceneRequest request, Cutscene? cutscene = null, float time = 0)
+    {
+        if (!owner.IsNull) lock (_requests) _requests.Add((owner, request, cutscene, time));
+    }
+
+    internal static void BindingsChanged() => Interlocked.Increment(ref _bindVersion);
+
+    public CutsceneSystem(World world, AssetManager? assets, bool audio)
+    {
+        _assets = assets;
+        _audio = audio;
+        // 外された / 消された CutscenePlayer の音を止める
+        world.GetPool<CutscenePlayer>().Removed += (_, p) => { if (p.Playback != null) stopVoices(p.Playback); };
+    }
+
+    public void Update(World world, bool playing, float deltaTime)
+    {
+        var start = Stopwatch.GetTimestamp();
+        try { update(world, playing, deltaTime); }
+        finally { LastMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds; }
+    }
+
+    private void update(World world, bool playing, float deltaTime)
+    {
+        _events.Clear();
+        TracksEvaluated = 0;
+        ValuesWritten = 0;
+        var pool = world.GetPool<CutscenePlayer>();
+        PlayerCount = pool.Count;
+        if (!playing)
+        {
+            // 編集中 / 一時停止中 : 何もしない (時間も進めない。頼みは再生に戻った時に。カメラも一時停止の前のまま)。
+            //   再生の始め / 終わり (Engine.BeginPlay / EndPlay) で ResetAll
+            var owners = pool.Entities;
+            var players = pool.Components;
+            for (int i = 0; i < players.Length; i++) players[i].Owner = owners[i];
+            return;
+        }
+        ActiveCamera = Entity.Null;
+        PlayingCount = 0;
+        _pending.Clear();
+        lock (_requests) { _pending.AddRange(_requests); _requests.Clear(); }
+        if (pool.Count == 0) { EventsSent = 0; VoicesPlaying = 0; return; }
+
+        var entities = pool.Entities;
+        var components = pool.Components;
+        int voices = 0;
+        for (int i = 0; i < components.Length; i++)
+        {
+            ref var p = ref components[i];
+            var entity = entities[i];
+            p.Owner = entity;
+            var pb = p.Playback ??= new CutscenePlayback();
+            if (!pb.Started)
+            {
+                pb.Started = true;
+                if (p.PlayOnStart && p.Cutscene != null) startPlayback(world, ref p, pb, p.Cutscene);
+            }
+            if (p.PendingRequest != CutsceneRequest.None)
+            {
+                apply(world, ref p, pb, p.PendingRequest, p.PendingCutscene, p.PendingTime);
+                p.PendingRequest = CutsceneRequest.None;
+                p.PendingCutscene = null;
+            }
+            foreach (var (target, request, cutscene, time) in _pending)
+                if (target == entity) apply(world, ref p, pb, request, cutscene, time);
+
+            if (!pb.Playing || pb.Cutscene is not { } cs) continue;
+            PlayingCount++;
+            if (!world.IsActive(entity)) continue;   // 無効の間は止まる (時間も進めない)
+
+            ensureBound(world, ref p, pb, cs);
+
+            // 時間
+            if (!pb.Paused && !pb.Fresh) pb.Time += deltaTime * Math.Max(0, p.Speed);
+            pb.Fresh = false;
+            var wrap = p.Wrap switch { CutsceneWrapOverride.Once => CutsceneWrapMode.Once, CutsceneWrapOverride.Loop => CutsceneWrapMode.Loop, _ => cs.Wrap };
+            float length = cs.Length;
+            float frame = pb.Time * cs.FrameRate;
+            // 秒を足し続けた誤差 (29.99998 など) で、整数のフレームのイベントが 1 フレーム遅れないように、すぐ近くなら丸める
+            var nearest = MathF.Round(frame);
+            if (MathF.Abs(frame - nearest) < 1e-3f) frame = nearest;
+            bool finished = false, wrapped = false;
+            if (pb.SkipRequested)
+            {
+                pb.SkipRequested = false;
+                frame = length;
+                finished = true;
+            }
+            else if (frame >= length)
+            {
+                if (wrap == CutsceneWrapMode.Loop && length > 0)
+                {
+                    frame %= length;
+                    pb.Time = frame / cs.FrameRate;
+                    wrapped = true;
+                }
+                else { frame = length; finished = true; }
+            }
+            if (finished) pb.Time = cs.Duration;
+            pb.Frame = frame;
+
+            evaluate(world, entity, pb, cs, frame, wrapped, length);
+            pb.PrevFrame = frame;
+            if (finished) finish(world, ref p, pb, entity);
+            else if (pb.Camera != Entity.Null && world.IsAlive(pb.Camera)) ActiveCamera = pb.Camera;
+            foreach (var t in pb.Tracks) foreach (var v in t.Voices) if (v != AudioNativeMethods.InvalidHandle) voices++;
+        }
+        VoicesPlaying = voices;
+        EventsSent = _events.Count;
+    }
+
+    // ---------------------------------------------------------------------
+    // 頼み / 始める / 止める
+    // ---------------------------------------------------------------------
+
+    private void apply(World world, ref CutscenePlayer p, CutscenePlayback pb, CutsceneRequest request, Cutscene? cutscene, float time)
+    {
+        switch (request)
+        {
+        case CutsceneRequest.Play:
+            if ((cutscene ?? p.Cutscene) is { } cs) startPlayback(world, ref p, pb, cs);
+            break;
+        case CutsceneRequest.Stop:
+            if (pb.Playing) stopPlayback(world, ref p, pb);
+            break;
+        case CutsceneRequest.Pause:
+            if (pb.Playing) { pb.Paused = true; stopVoices(pb); }
+            break;
+        case CutsceneRequest.Resume:
+            pb.Paused = false;
+            break;
+        case CutsceneRequest.Seek:
+            if (pb.Playing && pb.Cutscene != null)
+            {
+                pb.Time = Math.Clamp(time, 0, pb.Cutscene.Duration);
+                pb.PrevFrame = pb.Time * pb.Cutscene.FrameRate;   // 飛ばした間のイベント / 音は無し
+                pb.Fresh = true;
+                stopVoices(pb);
+            }
+            break;
+        case CutsceneRequest.Skip:
+            if (pb.Playing && pb.Cutscene != null)
+            {
+                pb.SkipRequested = true;
+                pb.PrevFrame = pb.Cutscene.Length;
+                pb.Fresh = true;
+                stopVoices(pb);
+            }
+            break;
+        }
+    }
+
+    private void startPlayback(World world, ref CutscenePlayer p, CutscenePlayback pb, Cutscene cutscene)
+    {
+        if (pb.Playing) stopPlayback(world, ref p, pb);
+        pb.Cutscene = cutscene;
+        pb.Playing = true;
+        pb.Paused = false;
+        pb.Fresh = true;
+        pb.SkipRequested = false;
+        pb.Time = 0;
+        pb.Frame = 0;
+        pb.PrevFrame = -1;
+        pb.Restores.Clear();
+        pb.BoundVersion = -1;   // 結び直す (元の値も覚え直す)
+    }
+
+    private void stopPlayback(World world, ref CutscenePlayer p, CutscenePlayback pb)
+    {
+        stopVoices(pb);
+        pb.Playing = false;
+        pb.Paused = false;
+        pb.Camera = Entity.Null;
+        if (p.RestoreOnStop) restore(world, pb);
+        pb.Time = 0;
+        pb.Frame = 0;
+        pb.PrevFrame = -1;
+    }
+
+    private void finish(World world, ref CutscenePlayer p, CutscenePlayback pb, Entity player)
+    {
+        stopVoices(pb);
+        pb.Playing = false;
+        pb.Paused = false;
+        pb.Camera = Entity.Null;
+        if (p.RestoreOnStop) restore(world, pb);
+        _events.Add((player, new CutsceneEvent("", "", pb.Cutscene!, player, pb.Cutscene!.Length), true));
+    }
+
+    /// <summary>全部の再生の様子を消す (音も止める)。再生の始め / 終わり</summary>
+    public void ResetAll(World world)
+    {
+        lock (_requests) _requests.Clear();
+        foreach (ref var p in world.GetPool<CutscenePlayer>().Components)
+        {
+            if (p.Playback != null) resetForEdit(p.Playback);
+            p.PendingRequest = CutsceneRequest.None;
+            p.PendingCutscene = null;
+        }
+        ActiveCamera = Entity.Null;
+    }
+
+    private void resetForEdit(CutscenePlayback pb)
+    {
+        stopVoices(pb);
+        pb.Playing = pb.Paused = pb.Started = false;
+        pb.Time = pb.Frame = 0;
+        pb.PrevFrame = -1;
+        pb.Restores.Clear();
+        pb.Tracks = Array.Empty<CutsceneTrackRuntime>();
+        pb.BindingEntities = Array.Empty<Entity>();
+        pb.BoundVersion = -1;
+        pb.BoundCutscene = null;
+        pb.Camera = Entity.Null;
+    }
+
+    // 覚えた値を後から順に戻す (同じ物を何度も覚えた時は、最初の値 = 再生の前の値になる)
+    private static void restore(World world, CutscenePlayback pb)
+    {
+        for (int i = pb.Restores.Count - 1; i >= 0; i--)
+        {
+            var r = pb.Restores[i];
+            if (!world.IsAlive(r.Entity)) continue;
+            switch (r.Kind)
+            {
+            case CutsceneRestoreKind.Transform:
+                if (!world.Has<Transform>(r.Entity)) break;
+                ref var t = ref world.Get<Transform>(r.Entity);
+                t.Position = r.Position; t.Rotation = r.Rotation; t.Scale = r.Scale;
+                t.MarkDirty();
+                break;
+            case CutsceneRestoreKind.Property:
+                if (r.Pool == null || r.Field == null || !r.Pool.Has(r.Entity.Id)) break;
+                var boxed = r.Pool.GetBoxed(r.Entity.Id);
+                r.Field.SetValue(boxed, r.Value);
+                r.Pool.SetBoxed(r.Entity, boxed);
+                break;
+            case CutsceneRestoreKind.Active:
+                world.SetActive(r.Entity, r.Active);
+                break;
+            case CutsceneRestoreKind.Animator:
+                if (!world.Has<Animator>(r.Entity)) break;
+                ref var a = ref world.Get<Animator>(r.Entity);
+                a.Clip = r.Clip; a.Time = r.AnimationTime; a.Playing = r.AnimationPlaying;
+                break;
+            }
+        }
+        pb.Restores.Clear();
+        foreach (var t in pb.Tracks) { t.Snapshotted = false; t.HasLast = false; t.LastActive = -1; t.LastEuler = new Vector3(float.NaN); }
+    }
+
+    private static void stopVoices(CutscenePlayback pb)
+    {
+        foreach (var t in pb.Tracks)
+            for (int i = 0; i < t.Voices.Length; i++)
+                stopVoice(ref t.Voices[i]);
+    }
+
+    private static void stopVoice(ref uint voice)
+    {
+        if (voice == AudioNativeMethods.InvalidHandle) return;
+        try { AudioNativeMethods.Audio_Stop(voice); AudioNativeMethods.Audio_DestroyVoice(voice); }
+        catch (DllNotFoundException) { }
+        voice = AudioNativeMethods.InvalidHandle;
+    }
+
+    // ---------------------------------------------------------------------
+    // 結ぶ
+    // ---------------------------------------------------------------------
+
+    private void ensureBound(World world, ref CutscenePlayer p, CutscenePlayback pb, Cutscene cs)
+    {
+        bool rebind = pb.BoundCutscene != cs || pb.BoundVersion != cs.Version || pb.BoundBindVersion != _bindVersion || pb.BoundShape != cs.ShapeStamp();
+        if (!rebind)
+        {
+            // 結んだ物が消えた / まだ見つかっていない Scene の物が現れた
+            var be = pb.BindingEntities;
+            for (int b = 0; b < be.Length && !rebind; b++)
+            {
+                if (be[b] != Entity.Null) rebind = !world.IsAlive(be[b]);
+                else rebind = resolve(world, ref p, cs.Bindings[b]) != Entity.Null;
+            }
+        }
+        if (!rebind) return;
+
+        stopVoices(pb);
+        var entities = new Entity[cs.Bindings.Count];
+        for (int b = 0; b < entities.Length; b++) entities[b] = resolve(world, ref p, cs.Bindings[b]);
+        var tracks = new List<CutsceneTrackRuntime>();
+        for (int b = 0; b < cs.Bindings.Count; b++)
+            foreach (var track in cs.Bindings[b].Tracks) tracks.Add(createRuntime(world, track, b, entities[b]));
+        foreach (var track in cs.Tracks) tracks.Add(createRuntime(world, track, -1, Entity.Null));
+        pb.BindingEntities = entities;
+        pb.Tracks = tracks.ToArray();
+        pb.BoundCutscene = cs;
+        pb.BoundVersion = cs.Version;
+        pb.BoundShape = cs.ShapeStamp();
+        pb.BoundBindVersion = _bindVersion;
+    }
+
+    private static Entity resolve(World world, ref CutscenePlayer p, CutsceneBinding binding)
+    {
+        if (p.Bindings != null)
+            foreach (var o in p.Bindings)
+                if (o.Name == binding.Name && o.Target.IsValid && ReferenceEquals(o.Target.World, world)) return o.Target;
+        if (binding.Kind != CutsceneBindingKind.Scene) return Entity.Null;
+        var e = world.FindById(binding.SceneObject);
+        if (e == Entity.Null && !string.IsNullOrEmpty(binding.ObjectName)) e = world.Find(binding.ObjectName, includeInactive: true);
+        return e;
+    }
+
+    private static CutsceneTrackRuntime createRuntime(World world, CutsceneTrack track, int binding, Entity target)
+    {
+        var rt = new CutsceneTrackRuntime { Track = track, Binding = binding, Target = target };
+        ((Span<int>)rt.Cursors).Fill(-1);
+        switch (track)
+        {
+        case CutscenePropertyTrack pt:
+            var type = ComponentRegistry.Find(pt.Component);
+            var field = type?.Type.GetField(pt.Field, BindingFlags.Instance | BindingFlags.Public);
+            if (type == null || field == null || CutscenePropertyTrack.TypeOf(field.FieldType) == null)
+            {
+                rt.Unresolved = true;
+                Console.WriteLine($"[Cutscene] Property track '{pt.Name}' : {pt.Component}.{pt.Field} was not found (or cannot be animated)");
+            }
+            else { rt.Pool = world.GetPool(type.Type); rt.Field = field; }
+            break;
+        case CutsceneAudioTrack at:
+            rt.Voices = new uint[at.Sections.Count];
+            Array.Fill(rt.Voices, AudioNativeMethods.InvalidHandle);
+            break;
+        }
+        return rt;
+    }
+
+    // ---------------------------------------------------------------------
+    // 評価
+    // ---------------------------------------------------------------------
+
+    private void evaluate(World world, Entity player, CutscenePlayback pb, Cutscene cs, float frame, bool wrapped, float length)
+    {
+        pb.Camera = Entity.Null;
+        float prev = pb.PrevFrame;
+        var transforms = world.GetPool<Transform>();
+        foreach (var rt in pb.Tracks)
+        {
+            var track = rt.Track;
+            if (track.Muted)
+            {
+                for (int v = 0; v < rt.Voices.Length; v++) stopVoice(ref rt.Voices[v]);
+                continue;
+            }
+            TracksEvaluated++;
+            switch (track)
+            {
+            case CutsceneTransformTrack tt:
+                if (rt.Target != Entity.Null) evaluateTransform(world, transforms, pb, rt, tt, frame);
+                break;
+            case CutscenePropertyTrack pt:
+                if (rt.Target != Entity.Null && !rt.Unresolved) evaluateProperty(world, pb, rt, pt, frame);
+                break;
+            case CutsceneActivationTrack at:
+                if (rt.Target != Entity.Null) evaluateActivation(world, pb, rt, at, frame);
+                break;
+            case CutsceneEventTrack et:
+            {
+                var target = rt.Binding < 0 ? player : rt.Target;
+                if (target == Entity.Null) break;
+                if (wrapped) { collectEvents(et, prev, length, cs, player, target); collectEvents(et, -1, frame, cs, player, target); }
+                else collectEvents(et, prev, frame, cs, player, target);
+                break;
+            }
+            case CutsceneAnimationTrack an:
+                if (rt.Target != Entity.Null) evaluateAnimation(world, pb, rt, an, cs, frame);
+                break;
+            case CutsceneAudioTrack au:
+                evaluateAudio(pb, rt, au, frame, wrapped ? -1 : prev, wrapped);
+                break;
+            case CutsceneCameraCutTrack ct:
+                foreach (var s in ct.Sections)
+                {
+                    if (!s.Contains(frame) && !(frame >= length && s.End >= length && s.Start < length)) continue;
+                    var camera = pb.BoundEntity(s.Camera);
+                    if (camera != Entity.Null && world.IsAlive(camera) && world.Has<Camera>(camera)) pb.Camera = camera;
+                    break;
+                }
+                break;
+            }
+        }
+    }
+
+    private void evaluateTransform(World world, ComponentPool<Transform> transforms, CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneTransformTrack tt, float frame)
+    {
+        var e = rt.Target;
+        if (!world.IsAlive(e) || !transforms.Has(e.Id)) return;
+        ref var t = ref transforms.Get(e.Id);
+        if (!rt.Snapshotted)
+        {
+            rt.Snapshotted = true;
+            rt.BasePosition = t.Position; rt.BaseRotation = t.Rotation; rt.BaseScale = t.Scale;
+            rt.BaseEuler = CutsceneMath.ToEulerDegrees(t.Rotation);
+            pb.Restores.Add(new CutsceneRestore { Kind = CutsceneRestoreKind.Transform, Entity = e, Position = t.Position, Rotation = t.Rotation, Scale = t.Scale });
+        }
+        ref var c = ref rt.Cursors;
+        bool changed = false;
+        if (tt.HasPosition)
+        {
+            var p = new Vector3(tt.Position[0].Evaluate(frame, ref c[0], rt.BasePosition.X), tt.Position[1].Evaluate(frame, ref c[1], rt.BasePosition.Y), tt.Position[2].Evaluate(frame, ref c[2], rt.BasePosition.Z));
+            if (p != t.Position) { t.Position = p; changed = true; }
+        }
+        if (tt.HasRotation)
+        {
+            var euler = new Vector3(tt.Rotation[0].Evaluate(frame, ref c[3], rt.BaseEuler.X), tt.Rotation[1].Evaluate(frame, ref c[4], rt.BaseEuler.Y), tt.Rotation[2].Evaluate(frame, ref c[5], rt.BaseEuler.Z));
+            if (euler != rt.LastEuler) { rt.LastEuler = euler; rt.LastRotation = CutsceneMath.FromEulerDegrees(euler); }
+            var q = rt.LastRotation;
+            if (q != t.Rotation) { t.Rotation = q; changed = true; }
+        }
+        if (tt.HasScale)
+        {
+            var s = new Vector3(tt.Scale[0].Evaluate(frame, ref c[6], rt.BaseScale.X), tt.Scale[1].Evaluate(frame, ref c[7], rt.BaseScale.Y), tt.Scale[2].Evaluate(frame, ref c[8], rt.BaseScale.Z));
+            if (s != t.Scale) { t.Scale = s; changed = true; }
+        }
+        if (!changed) return;
+        t.MarkDirty();
+        ValuesWritten++;
+    }
+
+    private void evaluateProperty(World world, CutscenePlayback pb, CutsceneTrackRuntime rt, CutscenePropertyTrack pt, float frame)
+    {
+        var e = rt.Target;
+        var pool = rt.Pool!;
+        if (!world.IsAlive(e) || !pool.Has(e.Id)) return;
+        var field = rt.Field!;
+        if (!rt.Snapshotted)
+        {
+            var original = field.GetValue(pool.GetBoxed(e.Id));
+            rt.Snapshotted = true;
+            rt.BaseValue = toChannels(original);
+            pb.Restores.Add(new CutsceneRestore { Kind = CutsceneRestoreKind.Property, Entity = e, Pool = pool, Field = field, Value = original });
+        }
+        var ch = pt.Channels;
+        ref var c = ref rt.Cursors;
+        var v = rt.BaseValue;
+        if (ch.Length > 0) v.X = ch[0].Evaluate(frame, ref c[0], v.X);
+        if (ch.Length > 1) v.Y = ch[1].Evaluate(frame, ref c[1], v.Y);
+        if (ch.Length > 2) v.Z = ch[2].Evaluate(frame, ref c[2], v.Z);
+        if (ch.Length > 3) v.W = ch[3].Evaluate(frame, ref c[3], v.W);
+        if (rt.HasLast && v == rt.LastValue) return;
+        rt.LastValue = v;
+        rt.HasLast = true;
+        var boxed = pool.GetBoxed(e.Id);
+        field.SetValue(boxed, fromChannels(v, field.FieldType));
+        pool.SetBoxed(e, boxed);
+        ValuesWritten++;
+    }
+
+    private static Vector4 toChannels(object? value) => value switch
+    {
+        float f => new Vector4(f, 0, 0, 0),
+        double d => new Vector4((float)d, 0, 0, 0),
+        int i => new Vector4(i, 0, 0, 0),
+        uint u => new Vector4(u, 0, 0, 0),
+        bool b => new Vector4(b ? 1 : 0, 0, 0, 0),
+        Enum en => new Vector4(Convert.ToInt64(en), 0, 0, 0),
+        Vector2 v2 => new Vector4(v2, 0, 0),
+        Vector3 v3 => new Vector4(v3, 0),
+        Vector4 v4 => v4,
+        _ => Vector4.Zero,
+    };
+
+    private static object fromChannels(Vector4 v, Type type)
+    {
+        if (type == typeof(float)) return v.X;
+        if (type == typeof(double)) return (double)v.X;
+        if (type == typeof(int)) return (int)MathF.Round(v.X);
+        if (type == typeof(uint)) return (uint)Math.Max(0, MathF.Round(v.X));
+        if (type == typeof(bool)) return v.X >= 0.5f;
+        if (type.IsEnum) return Enum.ToObject(type, (long)MathF.Round(v.X));
+        if (type == typeof(Vector2)) return new Vector2(v.X, v.Y);
+        if (type == typeof(Vector3)) return new Vector3(v.X, v.Y, v.Z);
+        return v;
+    }
+
+    private void evaluateActivation(World world, CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneActivationTrack at, float frame)
+    {
+        var e = rt.Target;
+        if (!world.IsAlive(e)) return;
+        bool active = false;
+        foreach (var s in at.Sections) if (s.Contains(frame)) { active = true; break; }
+        int state = active ? 1 : 0;
+        if (rt.LastActive == state) return;
+        if (!rt.Snapshotted)
+        {
+            rt.Snapshotted = true;
+            var self = !world.Has<EntityInfo>(e) || world.Get<EntityInfo>(e).Active;
+            pb.Restores.Add(new CutsceneRestore { Kind = CutsceneRestoreKind.Active, Entity = e, Active = self });
+        }
+        rt.LastActive = state;
+        world.SetActive(e, active);
+        ValuesWritten++;
+    }
+
+    private void evaluateAnimation(World world, CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneAnimationTrack an, Cutscene cs, float frame)
+    {
+        var e = rt.Target;
+        if (!world.IsAlive(e) || !world.Has<Animator>(e)) return;
+        // 今の区間 (無ければ前の区間の最後の姿勢のまま)
+        CutsceneAnimationSection? section = null;
+        float local = 0;
+        foreach (var s in an.Sections)
+        {
+            if (frame < s.Start) continue;
+            if (section == null || s.Start >= section.Start) { section = s; local = Math.Min(frame, s.End) - s.Start; }
+        }
+        if (section == null || string.IsNullOrEmpty(section.Clip)) return;
+        var clip = clipOf(rt, section.Clip);
+        if (clip == null) return;
+        ref var a = ref world.Get<Animator>(e);
+        if (!rt.Snapshotted)
+        {
+            rt.Snapshotted = true;
+            pb.Restores.Add(new CutsceneRestore { Kind = CutsceneRestoreKind.Animator, Entity = e, Clip = a.Clip, AnimationTime = a.Time, AnimationPlaying = a.Playing });
+        }
+        var time = section.ClipStart + local / cs.FrameRate * section.Speed;
+        if (clip.Duration > 0) time = section.Loop ? ((time % clip.Duration) + clip.Duration) % clip.Duration : Math.Clamp(time, 0, clip.Duration);
+        if (a.Clip != clip) a.Clip = clip;
+        a.Playing = false;
+        if (a.Time != time) { a.Time = time; ValuesWritten++; }
+    }
+
+    private AnimationClip? clipOf(CutsceneTrackRuntime rt, string path)
+    {
+        rt.Clips ??= new Dictionary<string, AnimationClip?>(StringComparer.OrdinalIgnoreCase);
+        if (rt.Clips.TryGetValue(path, out var clip)) return clip;
+        try { clip = _assets?.LoadAnimationClip(path); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Console.WriteLine($"[Cutscene] Animation clip not loaded : {path} ({ex.Message})");
+        }
+        rt.Clips[path] = clip;
+        return clip;
+    }
+
+    private void evaluateAudio(CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneAudioTrack au, float frame, float prev, bool wrapped)
+    {
+        if (rt.Voices.Length != au.Sections.Count) return;   // 区間の数が変わった (次のフレームで結び直す)
+        for (int i = 0; i < au.Sections.Count; i++)
+        {
+            var s = au.Sections[i];
+            bool inside = s.Contains(frame);
+            if (rt.Voices[i] != AudioNativeMethods.InvalidHandle && (!inside || wrapped)) stopVoice(ref rt.Voices[i]);
+            // 区間の始まりを、このフレームで越えた時だけ鳴らす (途中から / Seek の後は鳴らさない)
+            if (!inside || pb.Paused || rt.Voices[i] != AudioNativeMethods.InvalidHandle || !(s.Start > prev && s.Start <= frame)) continue;
+            if (!_audio || _assets == null || string.IsNullOrEmpty(s.Sound)) continue;
+            Sound sound;
+            try { sound = _assets.LoadSound(s.Sound); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[Cutscene] Sound not loaded : {s.Sound} ({ex.Message})");
+                continue;
+            }
+            if (!sound.IsValid) continue;
+            var voice = AudioNativeMethods.Audio_CreateVoice(sound.Handle);
+            if (voice == AudioNativeMethods.InvalidHandle) continue;
+            AudioNativeMethods.Audio_SetVolume(voice, Math.Max(0, s.Volume));
+            AudioNativeMethods.Audio_SetLoop(voice, false);
+            if (AudioNativeMethods.Audio_Play(voice)) rt.Voices[i] = voice;
+            else AudioNativeMethods.Audio_DestroyVoice(voice);
+        }
+    }
+
+    private void collectEvents(CutsceneEventTrack et, float from, float to, Cutscene cs, Entity player, Entity target)
+    {
+        var keys = et.Keys;
+        if (keys.Count == 0 || to <= from) return;
+        // from より後の最初のキー (二分探索)
+        int lo = 0, hi = keys.Count;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >> 1;
+            if (keys[mid].Frame <= from) lo = mid + 1; else hi = mid;
+        }
+        for (int i = lo; i < keys.Count && keys[i].Frame <= to; i++)
+            _events.Add((target, new CutsceneEvent(keys[i].Name, keys[i].Argument, cs, player, keys[i].Frame), false));
+    }
+
+    // ---------------------------------------------------------------------
+    // イベントを Behaviour<T> へ (ゲームのコード)
+    // ---------------------------------------------------------------------
+
+    public void Dispatch(World world, IReadOnlyList<ISystem> systems)
+    {
+        if (_events.Count == 0) return;
+        foreach (var system in systems)
+        {
+            if (system is not ICutsceneEventReceiver receiver || !receiver.WantsCutsceneEvents) continue;
+            foreach (var (target, e, finished) in _events)
+                if (world.IsAlive(target)) receiver.ReceiveCutscene(world, target, e, finished);
+            receiver.AfterCutsceneEvents(world);
+        }
+    }
+
+    /// <summary>全部の音を止める (エンジンの終わり)</summary>
+    public void StopAll(World world)
+    {
+        foreach (ref var p in world.GetPool<CutscenePlayer>().Components)
+            if (p.Playback != null) stopVoices(p.Playback);
+    }
+}
+
+/// <summary>カットシーンのイベントを受け取る物 (Behaviour&lt;T&gt;)</summary>
+internal interface ICutsceneEventReceiver
+{
+    bool WantsCutsceneEvents { get; }
+    void ReceiveCutscene(World world, Entity entity, in CutsceneEvent e, bool finished);
+    void AfterCutsceneEvents(World world);
+}
