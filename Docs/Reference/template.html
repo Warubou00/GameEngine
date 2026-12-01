@@ -982,7 +982,20 @@ player.Bind("Hero", Find("Player"));
 player.Play(cs);
 // JSON : cs.ToJson() / Cutscene.FromJson(json)
 protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if (e.Name == "Explosion") ... }</code></pre>
-<p>確認 : <code>--editor-test --editor-test-section cutscene</code> / 計測 <code>cutscene-bench</code> (Engine.CutsceneStats)</p>
+<h3>bin (.cutscene.bin。v3.2 CS2)</h3>
+<ul>
+  <li><a href="#/t/GameEngine.CutsceneBinary">CutsceneBinary</a> / <code>cutscene.Encode(options)</code> / <code>Cutscene.Decode(bytes)</code> / <code>Cutscene.FromBytes(bytes)</code> (JSON か bin かを先頭の印で見分ける)</li>
+  <li>見出し 68 byte は UserData の bin と同じ並び ("TSMGCUT " / 版 / 印 / 塩 / 大きさ / HMAC-SHA256)。中身は Pak と同じ混ぜ方。1 byte でも変えると読まない</li>
+  <li>中身 = 作りの塊 (文字の表 / 役 / トラック / 区間 / イベント / 曲線の見出し) + キーの塊 (時間で区切る。既定 10 秒)。塊ごとに Brotli。
+      v3.2 は全部を解凍するが、塊の表を持つので、形を変えずに「再生位置の近くだけ解凍する」ストリーミングにできる</li>
+  <li>キー : フレームは差分の可変長、補い方は曲線で全部同じなら 1 byte、値は float32 (Compact は曲線ごとの最小 / 最大で 16 bit)、Cubic の接線は float32</li>
+  <li>品質 <code>CutsceneQuality</code> : Lossless (JSON に戻すと同じ) / Default (許容値 : 位置 0.1 mm・回転 0.01 度・大きさ 0.0001・Property は値の幅の 0.01 % より小さい差しか生まないキーを間引く。bool / int は間引かない) / Compact (+ 16 bit)</li>
+  <li>Build Game : <code>.cutscene.json</code> → <code>.cutscene.bin</code> (+ .meta)。品質は BuildSettings.CutsceneQuality (窓の Cutscene Quality。既定 Default)。
+      <code>AssetManager.LoadCutscene("....cutscene.json")</code> は .json が無ければ隣の .bin を読む (同じインスタンス)</li>
+  <li>評価の速さ : よく呼ぶメソッド (曲線の評価 / オイラー角 / トラックの評価) は <code>MethodImplOptions.AggressiveOptimization</code>。
+      エディターでは新しいメソッドの JIT が絶えず起き、ループの無い小さなメソッドが軽い JIT のまま残って数倍遅かった</li>
+</ul>
+<p>確認 : <code>--editor-test --editor-test-section cutscene</code> (bin も) / <code>cutscene-build</code> (書き出して Player で読む) / 計測 <code>cutscene-bench</code> (Engine.CutsceneStats)</p>
 </article>
 
 <article data-id="test" data-title="テストを書く">

@@ -1,0 +1,54 @@
+v3.2.0.0 カットシーン CS2 (bin のエンコード / デコード) (2026-12-01)
+==========================================================================
+設計 : .claud/log/v4.0.0.0_cutscene_design_2026-12-01.txt (CS2)。前の段 : v3.1.0.0_cutscene_cs1_2026-12-01.txt
+ブランチ : feature/v32-cutscene-cs2
+
+■ やったこと
+  1. bin の形 (Runtime/Assets/CutsceneBinary.cs。.cutscene.bin)
+     - 見出し 68 byte : "TSMGCUT\0" / 版 1 / 印 (1 = Brotli) / 塩 16 / 元の大きさ / 中身の大きさ / HMAC-SHA256 (UserDataBinary と同じ並び)。
+       中身は全体を Pak と同じ混ぜ方で混ぜる (塩ごとに違う鍵)。1 byte でも変えると読まない
+     - 中身 : 作りの塊の大きさ / 区切りのフレーム数 / 塊の数 / 塊ごとの大きさ / 作りの塊 / キーの塊 …
+       作りの塊 = 文字の表 / FrameRate・Length・Wrap・品質 / 役 / トラック (区間・イベントはここ) / 曲線の見出し (キーの数・値の形・最小と最大・補い方)
+       キーの塊 = 時間で区切った物 (既定 10 秒)。曲線ごとにその時間のキー (塊の始まりからの差 + キーの差の可変長 / 補い方 (混ざる時だけ) / 値 / Cubic の接線)
+       塊は別々に Brotli (小さくならなければそのまま)。v3.2 は全部を解凍する。塊の表があるので、形を変えずにストリーミングにできる
+     - 品質 CutsceneQuality : Lossless (float32 そのまま。JSON に戻すと同じ) / Default (間引き) / Compact (間引き + 曲線ごとの最小 / 最大で 16 bit)
+     - 間引き : 前から 1 つずつ「消しても元の曲線との差が許容値以下か」を、消したキーの前後 2 つまでの範囲を半フレームごとに比べて決める
+       (Auto の接線は隣のキーで決まるので、前後 3 つで小さい曲線を作って比べる)。全部ほぼ同じ値の曲線はキー 1 つ。
+       許容値 (CutsceneEncodeOptions) : 位置 0.0001 m / 回転 0.01 度 / 大きさ 0.0001 / Property は値の幅の 0.01 %。bool / int (段の値) は間引かない
+     - API : Cutscene.Encode(options[, out stats]) / Cutscene.Decode(bytes) / Cutscene.FromBytes(bytes) (JSON か bin を見分ける) /
+       CutsceneBinary.IsBinary・BinaryPathOf・JsonPathOf / CutsceneEncodeStats (曲線 / キーの数 / 塊 / 大きさ / 最大の誤差)
+  2. アセット : AssetKind.Cutscene に .cutscene.bin も。AssetManager.LoadCutscene / ReloadCutscene は .json が無ければ隣の .bin を読む
+     (.bin のパスでも .json の名前で覚える = 同じインスタンス)。読み直しは Cutscene.ReplaceWith (同じインスタンスの中身を入れ替える)
+  3. Build Game : .cutscene.json → .cutscene.bin (+ .bin.meta)。BuildSettings.CutsceneQuality (既定 Default) と窓の「Cutscene Quality」。
+     ログに「Cutscenes : n files to binary (品質), 元 -> 後 bytes」
+  4. 評価の速さ
+     - エディターの中で調べた結果 : 曲線の評価・回転の計算が、エディターの外の数倍遅かった (回転 1 回 21〜97 ns → 293 ns)。
+       エディターは新しいメソッドの JIT が絶えず起きるので、ループの無い小さなメソッドが軽い JIT (Tier0) のまま残る。
+       → CutsceneCurve.Evaluate / CutsceneMath.FromEulerDegrees / CutsceneSystem の評価のメソッドに MethodImplOptions.AggressiveOptimization
+     - FromEulerDegrees を MathF.SinCos で (sin / cos 6 回 → 3 回)。式は Quaternion.CreateFromYawPitchRoll と同じ
+     - 「詰めた並び (SoA)」は入れていない (下の計測で、まずは JIT の方が大きかったため。必要になれば CS4 で)
+  5. 文書 : Docs/Reference (カットシーンの節に bin) / Docs/Manual (Build の行、Cutscene Player の節) を作り直した
+  6. 版 3.2.0.0
+
+■ 確認
+  ビルド (Release x64) : Runtime / Editor / Player / GameEngine_console 成功 (新しい警告なし。CA2014 (ループの中の stackalloc) は直した)
+  --editor-test-section cutscene : 47 / 0 (CS1 の 35 + bin 12)
+  --editor-test-section cutscene-build : 6 / 0 (シーンの CutscenePlayer → 依存 → .cutscene.bin + .meta、.json は入らない → Player が読む)
+  全体の --editor-test : 943 / 0
+  Package : make_package.py 成功 (Editor/TsumugiEngine_v3.2.0.0。前の版は残る)
+  既存のプロジェクト (PazzleGame / AssetCheckProject) : 名前の重複 / .cutscene.* なし
+  テストで見つけて直した物 (テストの側) : 塊の数の期待値 (1200 フレームは 5 つ目の塊) / Player.log の "[Scene] Loaded" をエラーと見ていた
+
+■ 計測 (Release)
+  bin の大きさ (テスト) :
+    いろいろ入ったカットシーン (キー 7226、JSON 717 KB) : Lossless 10 KB / Default 4 KB (キー 1192、最大の誤差 0.00012) / Compact 3 KB
+    Build Game の見本 (直線 61 キー) : 18581 → 188 bytes
+    大きい物 (役 500 × 60 キー × 6 曲線 = 18 万キー、乱数の値) : JSON 14.19 MB 読む 178 ms / bin (Lossless) 0.43 MB (3 %)、エンコード 173 ms、デコード 17 ms
+  CutsceneSystem (エディターの中で再生中。中央値 / 120 フレーム) :
+    Transform 1000 本 : 0.50〜0.53 ms (v3.1) → 0.30〜0.36 ms
+    Transform 1000 本 + Property 200 本 : 0.61〜0.67 ms → 0.29〜0.32 ms
+    Transform 5000 本 : 2.2〜2.6 ms → 1.9 ms
+    設計の目標 (1000 本で 0.2 ms) にはエディターの中ではまだ届いていない (エディターの外の計測では v3.1 の時点で 0.12〜0.23 ms)
+
+■ 次 (CS3 v3.3.0.0)
+  Cutscene Editor の窓 (役 / トラックの木、タイムライン、区間 / キーの編集、スクラブ / 確認再生、カメラで見る、自動キー、Undo、保存)

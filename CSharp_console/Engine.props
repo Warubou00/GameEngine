@@ -53,12 +53,14 @@
                    インスペクターのコンポーネントの右クリック > Open Manual / Ctrl+F1)
          3.1.0.0 : カットシーン CS1 (Cutscene アセット .cutscene.json / 役とトラック (Transform・Property・Activation・Event・Animation・Audio・CameraCut) /
                    CutscenePlayer + CutsceneSystem / Behaviour の OnCutsceneEvent・OnCutsceneFinished / コードで作る API)
+         3.2.0.0 : カットシーン CS2 (bin .cutscene.bin : キーの間引き / 16 bit の量子化 / 時間の塊 / Brotli / 書き換えの検出、Cutscene.Encode・Decode・FromBytes /
+                   Build Game が .cutscene.bin を書く (Cutscene Quality) / AssetManager が隣の .bin を読む / 評価の高速化)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>3.1.0.0</EngineVersion>
+    <EngineVersion>3.2.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

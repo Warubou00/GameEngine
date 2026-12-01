@@ -65,6 +65,7 @@ public sealed class AssetDatabase
         if (name.EndsWith(".shadergraph.json")) return AssetKind.ShaderGraph;   // SH4
         if (name.EndsWith(".spriteanim.json")) return AssetKind.SpriteAnimation;   // v2.4 : スプライトのアニメーション
         if (name.EndsWith(".cutscene.json")) return AssetKind.Cutscene;   // v3.1 : カットシーン
+        if (name.EndsWith(".cutscene.bin")) return AssetKind.Cutscene;    // v3.2 CS2 : 書き出したゲームのカットシーン (CutsceneBinary)
         if (name.EndsWith(".postprocess.json")) return AssetKind.PostProcessProfile;   // v2.5 : ポストプロセスのプロファイル
         if (name.EndsWith(".posteffect.hlsl")) return AssetKind.PostEffectShader;      // v2.5 : ポストエフェクトのシェーダー (マテリアルのシェーダーではない)
         if (name.EndsWith(".mod.fbx")) return AssetKind.FbxModel;       // AN1 : FBX は名前で種類が決まる (ただの .fbx は Other)
