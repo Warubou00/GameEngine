@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v4.0.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v4.1.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    4.0.0.0 / 2026-12-01 / 25 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    4.1.0.0 / 2026-12-02 / 25 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v4.0.0.0</div>
+  <div class="ver">エディター マニュアル v4.1.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -162,7 +162,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v4.0.0.0 ・ 2026-12-01 に作成 ・ 組み込みのコンポーネント 25 個</p>
+<p class="lead">Tsumugi Engine v4.1.0.0 ・ 2026-12-02 に作成 ・ 組み込みのコンポーネント 25 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -412,7 +412,7 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <tr><td>物理の刻み / 剛体</td><td>進めない (Collider の形と位置は送るので、選ぶ / デバッグ表示はできる)</td><td>進める</td></tr>
 <tr><td>Animator</td><td>時間を進めず、Inspector の Time の姿勢を出す</td><td>Speed で進める</td></tr>
 <tr><td>SpriteAnimator</td><td>止めたまま</td><td>進める・イベントを呼ぶ</td></tr>
-<tr><td>音 (AudioSource)</td><td>鳴らさない</td><td>鳴らす</td></tr>
+<tr><td>音 (AudioSource)</td><td>鳴らさない</td><td>鳴らす (Pause の間は一時停止。v4.1)</td></tr>
 <tr><td>UI</td><td>出す (クリックは再生中だけ)</td><td>出す</td></tr>
 <tr><td>Transform / カメラ / ライト / パーティクル / 描画</td><td>動く</td><td>動く</td></tr>
 <tr><td><code>Time.PlayTime</code> / <code>Time.FixedTime</code></td><td>進まない</td><td>再生を始めてからの秒</td></tr>
@@ -853,7 +853,7 @@ player.Play(Assets.LoadCutscene("Assets/Cutscenes/Opening.cutscene.json"));
 // Behaviour&lt;T&gt; : Event トラックのキーと、最後まで行った時
 protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if (e.Name == "Explosion") ... }
 protected override void OnCutsceneFinished(ref Director d, Cutscene cutscene) { ... }</code></pre>
-<p>時間は再生中だけ進みます (一時停止中は止まります)。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンは Project の Create &gt; Cutscene で作り、ダブルクリック (またはこのコンポーネントの <b>Open Cutscene Editor</b>) で Cutscene Editor の窓で編集します。<code>.cutscene.json</code> を Hierarchy / シーンビューへドラッグすると、このコンポーネントを持つ物ができます。Hierarchy の物を窓の木へドラッグすると「役」になります。</p>
+<p>時間は再生中だけ進みます (一時停止中は止まります)。Audio のトラックの音は、区間の途中から再生した時 / Seek の後も区間の中の位置から鳴り、Pause で一時停止して Resume で続きから鳴ります。<b>Speed</b> は音の速さ (高さ) にも掛かります (v4.1。今は 2D だけ)。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンは Project の Create &gt; Cutscene で作り、ダブルクリック (またはこのコンポーネントの <b>Open Cutscene Editor</b>) で Cutscene Editor の窓で編集します。<code>.cutscene.json</code> を Hierarchy / シーンビューへドラッグすると、このコンポーネントを持つ物ができます。Hierarchy の物を窓の木へドラッグすると「役」になります。</p>
 <p>v3.4 から : 大きいカットシーンはショット (別のカットシーン) に分けて <b>Shots</b> トラックで並べられます (ショットのカメラの区間は親より強い)。プレハブから再生の間だけ物を出す <b>Spawn</b> の役、<b>Animation</b> の区間を重ねたクロスフェード、<b>Sprite Animation</b> / <b>Fade</b> (画面の色) / <b>Subtitles</b> (字幕) のトラックがあります。フェード / 字幕は UI の一番手前に出ます (編集中の確認ではシーンビューに出ます)。ポストエフェクトは Volume の <b>Weight</b> を Property トラックで動かします。</p>
 <p><b>見本 (v4.0)</b> : Assets &gt; Create Cutscene Samples で <code>Assets/Samples/Cutscenes</code> (Opening / Shot_Closeup / Spark のプレハブ / 音) と <code>Assets/Scenes/cutscene_demo.scene.json</code>、<code>Scripts/CutsceneDemo.cs</code> ができます。シーンを開いて再生すると、黒から出てロボットが扉へ歩き、アップのショット (歩きから走りへのクロスフェード)、扉が開いて光が上がり、黒で終わります。再生中は Space で飛ばす / R で最初から / P で一時停止。Director を選んで Open Cutscene Editor で中身を見られます。</p>
 <p>書き出したゲームでは、カットシーンは <code>.cutscene.bin</code> (小さく詰め、書き換えを検出する形) になります。Build Game の <b>Cutscene Quality</b> で、キーをそのまま入れる (Lossless) / ほとんど変わらないキーを間引く (Default) / さらに値を 16 bit にする (Compact) を選べます。スクリプトやシーンからは今まで通り <code>.cutscene.json</code> のパスで読めます (v3.2)。</p></div>
@@ -1025,9 +1025,11 @@ Volume は全部の音に掛かる (以前は engine.Audio.MasterVolume をコ�
 </section>
 <section class="comp" id="comp-AudioSource" data-search="audiosource audio source audio">
 <h3>Audio Source <span class="tname">AudioSource</span></h3>
-<p class="meta">分類 : Audio ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/AudioSource.cs</code> 12 行目</p>
+<p class="meta">分類 : Audio ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/AudioSource.cs</code> 15 行目</p>
 <div class="note"><p>音 (<code>.wav</code>) を鳴らします。<b>Play On Start</b> なら再生を始めた時に鳴り、コードからは <code>GetComponent&lt;AudioSource&gt;().Play()</code> / <code>Stop()</code> で鳴らす / 止めます (反映は ⑫)。編集中は鳴りません。</p>
-<p><b>Spatial</b> を付けると <a href="#comp-AudioListener">Audio Listener</a> (無ければカメラ) からの距離で小さくなります : <b>Min Distance</b> までは Volume のまま、<b>Max Distance</b> で 0 (Transform が要ります。左右の変化はありません)。Volume / Loop は再生中に変えても反映されます。</p></div>
+<p><b>Spatial</b> を付けると <a href="#comp-AudioListener">Audio Listener</a> (無ければカメラ) からの距離で小さくなります : <b>Min Distance</b> までは Volume のまま、<b>Max Distance</b> で 0 (Transform が要ります。左右の変化はありません)。Volume / Loop は再生中に変えても反映されます。</p>
+<p><b>v4.1</b> : <b>Pitch</b> (速さと高さ。2 で 1 オクターブ上の 2 倍速)、<b>Stereo Pan</b> (-1 左 〜 1 右)、<b>Low Pass</b> / <b>High Pass</b> (Hz。0 で切。こもった音 / 細い音)、<b>Mute</b> (位置は進む)、<b>Start Time</b> (Play で鳴らし始める秒) も再生中に変えると反映されます。コードからは <code>Pause()</code> / <code>UnPause()</code> (位置を残して止める / 続き)、<code>Time</code> (再生位置の秒。書くとそこへ飛ぶ)、<code>IsPaused</code>、<code>PlayOneShot(sound, volumeScale)</code> (同じ AudioSource で何個でも重ねて 1 回鳴らす。<code>Stop()</code> / <code>Pause()</code> はこれにも掛かる) が使えます。エディターの <b>Pause</b> では鳴っている音 (カットシーンの音も) が一時停止し、戻すと続きから鳴ります。</p>
+<p>音の数と XAudio2 の様子 (ボイス / 処理のスレッドの使用率 / 途切れた回数 / 遅延) は <code>engine.Audio.Stats</code> で分かります。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
 <tr data-field="Clip"><td><b>Clip</b></td><td><code>Sound</code></td><td><code></code></td><td></td><td></td></tr>
 <tr data-field="Volume"><td><b>Volume</b></td><td><code>float</code></td><td><code></code></td><td></td><td><span class="src">1 = そのまま、0 = 無音</span></td></tr>
@@ -1036,13 +1038,22 @@ Volume は全部の音に掛かる (以前は engine.Audio.MasterVolume をコ�
 <tr data-field="Spatial"><td><b>Spatial</b></td><td><code>bool</code></td><td><code></code></td><td></td><td><span class="src">距離による音量 (ED6)。MinDistance までは Volume のまま、MaxDistance で 0 (間はまっすぐ下がる)。Transform が要る</span></td></tr>
 <tr data-field="MinDistance"><td><b>MinDistance</b></td><td><code>float</code></td><td><code></code></td><td></td><td></td></tr>
 <tr data-field="MaxDistance"><td><b>MaxDistance</b></td><td><code>float</code></td><td><code></code></td><td></td><td></td></tr>
+<tr data-field="Pitch"><td><b>Pitch</b></td><td><code>float</code></td><td><code></code></td><td>0.1 〜 3.0</td><td><span class="src">速さと高さ (1 = そのまま、2 = 1 オクターブ上で 2 倍速。0.001〜4)。PlayOneShot の音にも掛かる</span></td></tr>
+<tr data-field="StereoPan"><td><b>StereoPan</b></td><td><code>float</code></td><td><code></code></td><td>-1.0 〜 1.0</td><td><span class="src">左右 (-1 = 左だけ、0 = そのまま、1 = 右だけ)。振った側と反対の出力を弱める (ステレオの音は左右のバランス)</span></td></tr>
+<tr data-field="LowPass"><td><b>LowPass</b></td><td><code>float</code></td><td><code></code></td><td>0.0 〜 22000.0</td><td><span class="src">ローパス / ハイパス (Hz。0 = 切)。1 次のフィルター (なだらか)。こもった音 (壁の向こう) / 細い音 (無線) に</span></td></tr>
+<tr data-field="HighPass"><td><b>HighPass</b></td><td><code>float</code></td><td><code></code></td><td>0.0 〜 22000.0</td><td></td></tr>
+<tr data-field="Mute"><td><b>Mute</b></td><td><code>bool</code></td><td><code></code></td><td></td><td><span class="src">音を出さない (鳴らしている扱いのまま、位置も進む)</span></td></tr>
+<tr data-field="StartTime"><td><b>StartTime</b></td><td><code>float</code></td><td><code></code></td><td></td><td><span class="src">Play() で鳴らし始める位置 (秒)</span></td></tr>
 </tbody></table>
 <details><summary>ソースのコメント</summary><pre class="srcdoc">音を鳴らす (Transform は要らない。Spatial にすると、聞く位置 (AudioListener) からの距離で小さくなる。左右の変化は無い)
 付けると、AudioSystem が C++ 側にボイスを作る (AudioSource 1 つに 1 個)。外す / エンティティを削除すると C++ 側も削除される
 鳴らす / 止める : world.Get&lt;AudioSource&gt;(entity).Play() / .Stop() (次の AudioSystem の更新で反映される)
 v1.6 : Behaviour のフィールドに取っておいたコピー (AudioSource a = GetComponent&lt;AudioSource&gt;()) の Play() / Stop() でも鳴る
 Volume / Loop は書き換えると、変わった時だけ C++ へ送られる
-Loop を再生中に false にすると今の周の終わりで止まる。再生中に true にした時は次の Play から</pre></details>
+Loop を再生中に false にすると今の周の終わりで止まる。再生中に true にした時は次の Play から
+v4.1 (SD1) : 一時停止 (Pause / UnPause) / 再生位置 (Time。読む / 書くと Seek) / ピッチ / パン / ローパス・ハイパス / Mute /
+StartTime (Play の位置) / PlayOneShot (同じ AudioSource で何個でも重ねて鳴らす)。
+Pitch / StereoPan / LowPass / HighPass / Mute も、変わった時だけ C++ へ送られる</pre></details>
 </section>
 <h2 class="cat" id="cat-UI">UI</h2>
 <section class="comp" id="comp-UIWidget" data-search="uiwidget ui widget ui">
@@ -1088,7 +1099,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v4.0.0.0 ・ Docs/Manual/make_manual.py が 2026-12-01 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v4.1.0.0 ・ Docs/Manual/make_manual.py が 2026-12-02 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 
