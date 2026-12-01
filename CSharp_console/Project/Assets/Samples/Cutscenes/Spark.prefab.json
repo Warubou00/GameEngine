@@ -1,0 +1,58 @@
+{
+  "format": "GameEngineScene",
+  "version": 1,
+  "entities": [
+    {
+      "id": "bf21159f-2c9d-422f-99c6-019f564b1378",
+      "name": "Spark",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Sphere"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.PointLight",
+          "Color": [
+            1,
+            0.8,
+            0.4
+          ],
+          "Intensity": 6,
+          "Range": 6,
+          "SourceRadius": 0,
+          "UseInverseSquaredFalloff": true,
+          "FalloffExponent": 8,
+          "CastShadows": false,
+          "ShadowBias": 1.5
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            0,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            0.35,
+            0.35,
+            0.35
+          ],
+          "Parent": null
+        }
+      ]
+    }
+  ]
+}

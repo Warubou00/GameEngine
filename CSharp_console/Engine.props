@@ -59,12 +59,14 @@
                    CameraCut のカメラで見る / 自動キー / Undo / 自動保存、engine.CutscenePreview、.cutscene.json を落とすと CutscenePlayer)
          3.4.0.0 : カットシーン CS4 (ショット (SubCutscene) / Spawn の役 / Animation のクロスフェード (Animator.CrossFade) / SpriteAnimation・Fade・Subtitle のトラック /
                    曲線エディター / LoadCutsceneAsync / bin の形 2)
+         4.0.0.0 : カットシーン CS5 = v4.0 (見本 : Assets > Create Cutscene Samples / cutscene_demo のシーン / Scripts/CutsceneDemo.cs、
+                   Build Game の比較に入れた / マニュアルとリファレンスの仕上げ)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>3.4.0.0</EngineVersion>
+    <EngineVersion>4.0.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

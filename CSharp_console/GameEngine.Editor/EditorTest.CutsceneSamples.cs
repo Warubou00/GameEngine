@@ -1,0 +1,104 @@
+using System.Numerics;
+
+namespace GameEngine.Editor;
+
+// ==========================================================================
+// v4.0 の確認 (--editor-test-section cutscene-samples。全体の確認にも入る) : カットシーンの見本 (Assets > Create Cutscene Samples)
+//   1. ファイル (カットシーン 2 / プレハブ / 音 / シーン / スクリプト) と種類
+//   2. 見本のシーンを再生 : フェードで始まる / Cam A / 字幕 / ショット (Cam Close) とクロスフェード / 扉と Spark (Spawn) / Cam B /
+//      最後 : CutsceneDemo に OnCutsceneFinished とイベント 4 つ / ゲームのカメラに戻る / Spark が消える
+//   3. R で最初から / Space で飛ばす (CutsceneDemo のキー)
+//   cutscene-samples-view : 撮影用 (見本を再生して、CUTSCENE_SAMPLES_VIEW_FRAME のフレームで止める)
+// ==========================================================================
+internal sealed partial class EditorTest
+{
+    private IEnumerable<int> cutsceneSamples()
+    {
+        var database = _app.Database;
+        var assets = _app.Engine.Assets;
+        _app.CloseToolWindowsForTest();
+        var written = CutsceneSamples.Write(database, assets);
+        yield return 0;
+        check(written.Contains(CutsceneSamples.OpeningPath) && written.Contains(CutsceneSamples.ShotPath) && written.Contains(CutsceneSamples.PrefabPath) &&
+              database.Find(CutsceneSamples.OpeningPath)?.Kind == AssetKind.Cutscene && database.Find(CutsceneSamples.ScenePath)?.Kind == AssetKind.Scene &&
+              database.Find(CutsceneSamples.ChimePath)?.Kind == AssetKind.Sound && database.Find(CutsceneSamples.PrefabPath)?.Kind == AssetKind.Prefab &&
+              File.Exists(Path.Combine(database.ProjectRoot, CutsceneSamples.Script)) && File.ReadAllText(Path.Combine(database.ProjectRoot, CutsceneSamples.Script)) == CutsceneSamples.ScriptText,
+              $"[cutscene-samples] samples written ({written.Count} files : 2 cutscenes / prefab / sound / scene, the script is in Scripts)");
+        var opening = assets.LoadCutscene(CutsceneSamples.OpeningPath);
+        check(opening.Length == 360 && opening.Bindings.Count == 6 && opening.Tracks.Count == 6 && opening.FindBinding("Spark")?.Kind == CutsceneBindingKind.Spawn,
+              "[cutscene-samples] Opening : 12 s, 6 bindings (one spawn), 6 master tracks");
+
+        _app.OpenScene(database.FullPath(CutsceneSamples.ScenePath));
+        yield return 0;
+        var director = findByName("Director");
+        var demoType = gameType("CutsceneDemo");
+        check(World.IsAlive(director) && World.Get<CutscenePlayer>(director).Cutscene == opening && World.GetPool(demoType).Has(director.Id) &&
+              World.Get<Animator>(findByName("Hero")).BoundBoneCount == 8,
+              "[cutscene-samples] the sample scene loads (Director with CutscenePlayer + CutsceneDemo, the robot's bones)");
+        int demoField(string name)
+        {
+            var d = findByName("Director");
+            var boxed = World.GetPool(demoType).GetBoxed(d.Id);
+            return (int)boxed.GetType().GetField(name)!.GetValue(boxed)!;
+        }
+
+        Time.CaptureDeltaTime = 1f / 30f;
+        _app.TogglePlay();
+        Entity camera(string name) => findByName(name);
+        for (int i = 0; i < 11; i++) yield return 0;   // フレーム 10
+        var o = _app.Engine.CutsceneOverlayStats;
+        check(o.Visible && o.Fade.W > 0.5f && _app.Engine.CutsceneStats.Camera == camera("Cam A"), $"[cutscene-samples-play] starts from black on Cam A (alpha {o.Fade.W:F2})");
+        for (int i = 0; i < 50; i++) yield return 0;   // フレーム 60
+        o = _app.Engine.CutsceneOverlayStats;
+        check(o.Subtitle.StartsWith("A small robot") && o.Fade.W < 0.01f, $"[cutscene-samples-play] subtitle \"{o.Subtitle}\"");
+        for (int i = 0; i < 105; i++) yield return 0;   // フレーム 165 : ショット + 歩き → 走り
+        var hero = findByName("Hero");
+        check(_app.Engine.CutsceneStats.Camera == camera("Cam Close") && World.Get<Animator>(hero).IsCrossFading && o is { } &&
+              _app.Engine.CutsceneOverlayStats.Subtitle.StartsWith("Closer"),
+              $"[cutscene-samples-play] the close-up shot (its camera and subtitle) while the robot cross-fades from walk to run (weight {World.Get<Animator>(hero).CrossFadeWeight:F2})");
+        for (int i = 0; i < 50; i++) yield return 0;   // フレーム 215 : 扉が開き始め、Spark が出る
+        var spark = findByName("Spark");
+        var doorY = World.Get<Transform>(findByName("Door")).Position.Y;
+        check(World.IsAlive(spark) && World.Has<PointLight>(spark) && World.IsActive(spark) && doorY > 1.2f,
+              $"[cutscene-samples-play] the door opens and the spawned Spark (prefab with a point light) appears (alive {World.IsAlive(spark)}, light {World.IsAlive(spark) && World.Has<PointLight>(spark)}, active {World.IsActive(spark)}, door y {doorY:F2}, spawned {_app.Engine.CutsceneOverlayStats.Spawned})");
+        for (int i = 0; i < 90; i++) yield return 0;   // フレーム 305
+        check(_app.Engine.CutsceneStats.Camera == camera("Cam B") && World.Get<DirectionalLight>(findByName("Sun")).Intensity < 1.2f,
+              $"[cutscene-samples-play] Cam B and the sun goes down (intensity {World.Get<DirectionalLight>(findByName("Sun")).Intensity:F2})");
+        for (int i = 0; i < 60; i++) yield return 0;   // 最後を越える
+        // Director に届くのは全体のトラックと、ショットの全体のトラックのイベント (start / closeup / door / end)。"run" は Hero の役のトラックなので Hero に届く
+        check(demoField("Finished") == 1 && demoField("Events") == 4 && _app.Engine.CutsceneStats.Camera == Entity.Null && !World.IsAlive(findByName("Spark")) &&
+              !_app.Engine.CutsceneOverlayStats.Visible,
+              $"[cutscene-samples-play] the end : OnCutsceneFinished, {demoField("Events")} events, the game camera again, Spark removed");
+        // R : 最初から / Space : 飛ばす
+        Input.SimulateKeyPress(Keys.R);
+        for (int i = 0; i < 20; i++) yield return 0;
+        var replaying = World.Get<CutscenePlayer>(findByName("Director")).IsPlaying;
+        Input.SimulateKeyPress(Keys.Space);
+        for (int i = 0; i < 3; i++) yield return 0;
+        check(replaying && !World.Get<CutscenePlayer>(findByName("Director")).IsPlaying && demoField("Finished") == 2,
+              "[cutscene-samples-play] R replays and Space skips to the end (CutsceneDemo)");
+        _app.TogglePlay();
+        Time.CaptureDeltaTime = 0;
+        yield return 0;
+    }
+
+    // 撮影用 : 見本を再生して、そのフレームで一時停止して待つ
+    private IEnumerable<int> cutsceneSamplesView()
+    {
+        CutsceneSamples.Write(_app.Database, _app.Engine.Assets);
+        _app.OpenScene(_app.Database.FullPath(CutsceneSamples.ScenePath));
+        _app.ProfilerWindows.ShowOverview = false;
+        _app.CloseToolWindowsForTest();
+        yield return 0;
+        var frame = int.TryParse(Environment.GetEnvironmentVariable("CUTSCENE_SAMPLES_VIEW_FRAME"), out var f) ? f : 200;
+        Time.CaptureDeltaTime = 1f / 30f;
+        _app.TogglePlay();
+        for (int i = 0; i <= frame; i++) yield return 0;
+        _app.TogglePause();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (sw.Elapsed.TotalSeconds < 20) yield return 0;
+        _app.TogglePause();
+        _app.TogglePlay();
+        Time.CaptureDeltaTime = 0;
+    }
+}
