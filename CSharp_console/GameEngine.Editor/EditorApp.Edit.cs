@@ -270,6 +270,7 @@ internal sealed partial class EditorApp
         if (_collisionEditor.IsOpen) _collisionEditor.Close();
         _images.CloseAll();   // v2.3
         if (_spriteEditor.IsOpen) _spriteEditor.Close();   // v2.4
+        if (_cutsceneEditor.IsOpen) _cutsceneEditor.Close();   // v3.3
     }   // v1.10 (確認用 : シーンビューの絵の位置と大きさ)
 
     /// <summary>画像エディターで開く (v2.3。アセットのパスかフルパス)。読めなければ null</summary>
@@ -366,6 +367,7 @@ internal sealed partial class EditorApp
     {
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
         if (_playing) stop();
+        _cutsceneEditor.EndPreview();   // v3.3
         _inspector.FlushUserData();   // v2.0 UD2 : 変えたままの UserData を先に書く (読み直すと古い型のインスタンスは捨てる)
         var dirty = _undo.State != _savedState;
         var json = SceneSerializer.Save(World);
@@ -523,6 +525,8 @@ internal sealed partial class EditorApp
 
     private void play()
     {
+        _cutsceneEditor.EndPreview();   // v3.3 : カットシーンの確認で書いた値を戻してから、シーンを写す
+        _cutsceneEditor.Flush();
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
         _playSnapshot = SceneSerializer.Save(World);
         _playing  = true;

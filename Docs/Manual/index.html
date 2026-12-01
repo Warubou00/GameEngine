@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v3.2.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v3.3.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    3.2.0.0 / 2026-12-01 / 25 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    3.3.0.0 / 2026-12-01 / 25 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v3.2.0.0</div>
+  <div class="ver">エディター マニュアル v3.3.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -162,7 +162,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v3.2.0.0 ・ 2026-12-01 に作成 ・ 組み込みのコンポーネント 25 個</p>
+<p class="lead">Tsumugi Engine v3.3.0.0 ・ 2026-12-01 に作成 ・ 組み込みのコンポーネント 25 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -219,8 +219,8 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 
 <h3 id="editor-project">Project</h3>
 <ul>
-<li>右クリック &gt; <b>Create</b> : Folder / Material / Shader (Unlit / PBR / Post Effect) / Shader Graph / Scripts (Behaviour / 例) / Widget / Collision Asset / Sprite Animation / Post Process Profile / UserData。</li>
-<li>ダブルクリックで開きます : シーン → 開く、<code>.cs</code> → コードのエディター、画像 → 画像エディター、<code>.widget.json</code> → Widget Designer、<code>.collision.json</code> → コリジョンの窓、<code>.spriteanim.json</code> → Sprite Animation Editor、<code>.shadergraph.json</code> → Shader Graph、FBX → プレビュー。</li>
+<li>右クリック &gt; <b>Create</b> : Folder / Material / Shader (Unlit / PBR / Post Effect) / Shader Graph / Scripts (Behaviour / 例) / Widget / Collision Asset / Sprite Animation / Cutscene / Post Process Profile / UserData。</li>
+<li>ダブルクリックで開きます : シーン → 開く、<code>.cs</code> → コードのエディター、画像 → 画像エディター、<code>.widget.json</code> → Widget Designer、<code>.collision.json</code> → コリジョンの窓、<code>.spriteanim.json</code> → Sprite Animation Editor、<code>.cutscene.json</code> → Cutscene Editor、<code>.shadergraph.json</code> → Shader Graph、FBX → プレビュー。</li>
 <li>Rename / Display Name (表示だけの名前) / Delete / Show in Explorer。エクスプローラーからファイルを落とすと Assets にコピーします。</li>
 <li>どのファイルも横に <code>.meta</code> (GUID) があります。シーンはアセットを GUID で覚えるので、エディターの中で名前を変えても参照は切れません。</li>
 </ul>
@@ -246,6 +246,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><td>Collision Editor</td><td><code>.collision.json</code> をダブルクリック</td><td>モデルに箱 / 球 / カプセルの当たりを付ける。<a href="#comp-CompoundCollider">Compound Collider</a> で使う</td></tr>
 <tr><td>FBX Preview</td><td>FBX をダブルクリック</td><td>モデル / 骨 / アニメーションを別の窓で見る</td></tr>
 <tr><td>画像エディター</td><td>画像をダブルクリック</td><td>色のフィルター / 画像処理 / 周波数フィルター / トーンカーブ / 法線マップ。保存・元に戻す</td></tr>
+<tr><td>Cutscene Editor (v3.3)</td><td><code>.cutscene.json</code> をダブルクリック / Cutscene Player の Open Cutscene Editor</td><td>役とトラックの木 / タイムライン (目盛りをドラッグで時間、キー・区間・イベントをドラッグ、右クリックで足す、Ctrl+ホイールで拡大) / 右の欄で値を変える / Preview in scene (シーンにその時間の値を出す。閉じる・保存・再生で元に戻す) / Camera (カットのカメラで見る) / Auto Key (シーンで動かすとキー) / Key (S)。Space で再生、← → で 1 フレーム、Delete で消す。<a href="#comp-CutscenePlayer">Cutscene Player</a> で再生</td></tr>
 <tr><td>Sprite Animation Editor</td><td><code>.spriteanim.json</code> をダブルクリック</td><td>コマを並べる / シートを切る / 速さ / イベント。<a href="#comp-SpriteAnimator">Sprite Animator</a> で再生</td></tr>
 <tr><td>Script Reference</td><td>Help &gt; Script Reference (<kbd>Ctrl</kbd>+<kbd>H</kbd>)</td><td>型のメンバー / 説明 / 使い方の例 / 今のシーンで持っている物</td></tr>
 <tr><td>Profiler など</td><td>View &gt; Analysis</td><td>Profiler (<kbd>F1</kbd>) / CPU Usage / GPU Usage / Rendering Stats / Memory</td></tr>
@@ -852,7 +853,7 @@ player.Play(Assets.LoadCutscene("Assets/Cutscenes/Opening.cutscene.json"));
 // Behaviour&lt;T&gt; : Event トラックのキーと、最後まで行った時
 protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if (e.Name == "Explosion") ... }
 protected override void OnCutsceneFinished(ref Director d, Cutscene cutscene) { ... }</code></pre>
-<p>時間は再生中だけ進みます (一時停止中は止まります)。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンを作る窓は v3.3 で入ります (それまではスクリプトか JSON で作ります)。</p>
+<p>時間は再生中だけ進みます (一時停止中は止まります)。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンは Project の Create &gt; Cutscene で作り、ダブルクリック (またはこのコンポーネントの <b>Open Cutscene Editor</b>) で Cutscene Editor の窓で編集します。<code>.cutscene.json</code> を Hierarchy / シーンビューへドラッグすると、このコンポーネントを持つ物ができます。Hierarchy の物を窓の木へドラッグすると「役」になります。</p>
 <p>書き出したゲームでは、カットシーンは <code>.cutscene.bin</code> (小さく詰め、書き換えを検出する形) になります。Build Game の <b>Cutscene Quality</b> で、キーをそのまま入れる (Lossless) / ほとんど変わらないキーを間引く (Default) / さらに値を 16 bit にする (Compact) を選べます。スクリプトやシーンからは今まで通り <code>.cutscene.json</code> のパスで読めます (v3.2)。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
 <tr data-field="Cutscene"><td><b>Cutscene</b></td><td><code>Cutscene?</code></td><td><code></code></td><td></td><td></td></tr>
@@ -1085,7 +1086,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v3.2.0.0 ・ Docs/Manual/make_manual.py が 2026-12-01 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v3.3.0.0 ・ Docs/Manual/make_manual.py が 2026-12-01 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

@@ -162,6 +162,7 @@ internal static class Program
         if (options.TryGetValue("--open-collision", out var collisionPath)) editor.OpenCollision(collisionPath);   // v1.9 : コリジョンの窓
         if (options.TryGetValue("--open-image", out var imagePath)) editor.OpenImage(imagePath);   // v2.3 : 画像エディター
         if (options.TryGetValue("--open-sprite", out var spritePath)) editor.OpenSpriteAnimation(spritePath);   // v2.4 : スプライトのアニメーション
+        if (options.TryGetValue("--open-cutscene", out var cutscenePath)) editor.OpenCutscene(cutscenePath);   // v3.3 : カットシーン
         if (options.TryGetValue("--open-help", out var helpAnchor)) editor.OpenHelp(HelpBrowser.ManualPage, helpAnchor.Length > 0 && helpAnchor != "-" ? helpAnchor : null);   // v3.0 : ヘルプの窓 (マニュアルのその場所。- で先頭)
         // v1.8 : --crash-test <managed|native|thread|stackoverflow> : 10 フレーム後にわざと落とす (クラッシュレポートの確認用)
         if (options.TryGetValue("--crash-test", out var crashKind))

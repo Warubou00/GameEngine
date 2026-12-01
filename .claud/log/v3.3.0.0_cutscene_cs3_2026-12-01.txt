@@ -1,0 +1,57 @@
+v3.3.0.0 カットシーン CS3 (エディターの窓) (2026-12-01)
+==========================================================================
+設計 : .claud/log/v4.0.0.0_cutscene_design_2026-12-01.txt (CS3)。前の段 : v3.2.0.0_cutscene_cs2_2026-12-01.txt
+ブランチ : feature/v33-cutscene-cs3
+
+■ やったこと
+  1. 実行時 : 編集中の確認 (engine.CutscenePreview。Runtime/Engine.cs + Systems/CutsceneSystem.cs)
+     - Show(cutscene, 秒, player) : ゲームを再生していない時に、その時間の値を編集中のシーンに書く。イベント / 音は無し。
+       最初に書く時に元の値を覚える (CS1 の RestoreOnStop と同じ仕組み)。CameraCut のカメラは CutscenePreview.Camera
+     - End() : 覚えた値を戻す。Engine.BeginPlay も呼ぶ。player = 役の差し替え (CutscenePlayer.Bindings) を使う物
+  2. Cutscene Editor の窓 (Editor/CutsceneEditor.cs = 状態と操作、CutsceneEditor.Draw.cs = 窓)
+     - 道具 : Save / Undo / Redo / |< Play Stop >| / Loop / 時間 / Preview in scene / Camera / Auto Key / Key (S) / 確認に使う CutscenePlayer の名前
+     - 左の木 : 役 (Scene / runtime / 見つからない印) とトラック (チェック = 有効 / 切ると Mute)。+ でトラックを足す
+       (Transform / Property (役の物のコンポーネントの動かせるフィールドの一覧) / Activation / Animation / Events / Audio、全体 : Camera Cuts / Events / Audio)。
+       + Binding (Hierarchy で選んだ物 / Runtime)、Hierarchy の物を木へドラッグで役、役の見出しへドラッグで役の物を差し替え
+     - タイムライン : 目盛りをドラッグで時間 / キー (Transform・Property は全部の曲線のキーを合わせた菱形) / 区間 (端で伸縮、中で移動) / イベント (三角 + 名前) を
+       選んでドラッグ / 右クリックで「ここにキー (今の値)・区間・イベントを足す / 消す」/ Ctrl+ホイールで拡大、Shift+ホイール・中ボタンで横に動かす /
+       長さの外は暗く / 見えている行だけ描く
+     - 右の欄 : キー (フレーム / 補い方 / 位置・回転・大きさ・チャンネルの値。キーの無い曲線は灰色で、触るとキーを足す) / 区間 (始まり / 終わり /
+       Clip・Sound は Project からドラッグ / カメラの役) / イベント (フレーム / 名前 / 引数) / トラック / 役 (名前 / 種類 / 物 / 名前で探す) / カットシーン (fps / 長さ / Wrap)
+     - キー : 役の物の今の値を今の時間に打つ (Key / S / 右クリック)。回転は前のキーに近いオイラー角 (179 → -179 で 1 周しない)
+     - Auto Key : 前に確認が書いた Transform と違っていれば (シーンビューで動かした)、今の時間にキー
+     - Camera : 確認の時間の CameraCut のカメラでシーンビューを見る (EditorApp.updateCamera が CameraOverride を作る)
+     - Undo / Redo (JSON を積む。変えた時だけ JSON を作る) / 0.5 秒後に自動で保存 / Ctrl+S / Space で再生 / ← → / Home / End / Delete
+  3. エディターへの組み込み
+     - Project : Create > Cutscene (10 秒 / 30 fps / Camera Cuts と Events)、.cutscene.json をダブルクリックで開く
+     - Hierarchy / シーンビューへ .cutscene.json を落とすと CutscenePlayer の物 (元に戻せる)
+     - Inspector の CutscenePlayer : 長さ / 役とトラックの数 / Open Cutscene Editor / 結んでいない Runtime の役の名前 / カットシーンが無ければ Create a cutscene
+     - 確認を終える所 : シーンの保存 (SaveSceneTo) / 再生 (play) / シーンを開く / スクリプトの読み直し / 窓を閉じる (次のフレームでまた確認する)
+     - 起動オプション --open-cutscene <パス>
+  4. 文書 : Docs/Manual (Cutscene Editor の行、Create / ダブルクリック、Cutscene Player の節) / Docs/Reference (エディターの節) を作り直した
+  5. 版 3.3.0.0
+
+■ 設計から変えた所 / 残した所
+  - 曲線エディター (接線を動かす) は CS4 (設計どおり)。Cubic の接線は JSON / スクリプトで決める
+  - Audio はスクラブ / 確認再生では鳴らさない (CS1 の確認と同じ。Play で鳴る)
+  - Auto Key で動かすと、シーンの Undo にも Transform の変更が残る (確認を終えると値は元に戻るが、シーンは「変えた」になることがある)
+
+■ 確認
+  ビルド (Release x64) : Runtime / Editor / Player / GameEngine_console 成功 (新しい警告なし)
+  --editor-test-section cutscene-editor : 25 / 0
+    作る / 開く / 役 3 種 / Property トラック / キー (回転の近い角度) / Runtime の役は CutscenePlayer の Bindings から / カメラの区間 /
+    確認 (フレーム 30 の値) / カメラで見る / 切ると元に戻る / 自動キー / キーを動かす (他のキーの上は断る) / 消す / イベント・区間を動かす /
+    Undo / Redo / 保存した中身 / 再生の前に確認を終える (シーンの写しは元の値) / 止めた後にまた確認 / 落とすと CutscenePlayer / 閉じると元に戻る /
+    大きいカットシーン (役 500 × 4 トラック = 2000) を開いてもフレームが重くならない
+  撮影 (--editor-test-section cutscene-view、PrintWindow) : 木 / 目盛り / キー / 区間 (Activation / Camera / Audio) / イベント / 右の欄が出ることを目で確かめた。
+    キーの無い曲線が灰色の 0.000 で紛らわしかったので「(not animated ...)」と出すようにした
+  全体の --editor-test : 967 / 0
+  Package : make_package.py 成功 (Editor/TsumugiEngine_v3.3.0.0。前の版は残る)
+  既存のプロジェクト (PazzleGame / AssetCheckProject) : 名前の重複なし
+
+■ 計測 (Release、エディターの 1 フレームの実時間の中央値 / 120 フレーム)
+  大きいカットシーン (役 500 / トラック 2000 / キー 3 万) : 窓を閉じた時 2.44〜2.53 ms → 開いた時 1.63 ms (差は誤差の内。窓がシーンビューを隠す分も入る)
+  直す前 : 27.4 ms (+25 ms。マウスを離している間、Undo のために毎フレーム JSON を作って比べていた → 変えた時だけ作るようにした)
+
+■ 次 (CS4 v3.4.0.0)
+  SubCutscene (ショット) / Spawn の役 (プレハブ) / Animation のクロスフェード (AnimationSystem) / SpriteAnimation / Fade・PostFx / Subtitle / 曲線エディター / 非同期の読み込み

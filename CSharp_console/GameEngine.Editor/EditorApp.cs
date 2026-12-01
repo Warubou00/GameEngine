@@ -59,6 +59,7 @@ internal sealed partial class EditorApp
     private readonly CollisionEditor _collisionEditor;  // v1.9 : コリジョンアセット
     private readonly ImageEditorManager _images;        // v2.3 : 画像エディター
     private readonly SpriteAnimationEditor _spriteEditor;   // v2.4 : スプライトのアニメーション
+    private readonly CutsceneEditor _cutsceneEditor;        // v3.3 : カットシーン
     private bool    _showWidgetDesigner;
     private readonly ScriptReference _reference;   // スクリプトリファレンス (ED9)
     private readonly HelpBrowser _help = new();    // v3.0 : ヘルプの窓 (Editor Manual / Developer Reference。WebView2)
@@ -114,12 +115,14 @@ internal sealed partial class EditorApp
         _collisionEditor = new CollisionEditor(engine, database);   // v1.9
         _images = new ImageEditorManager(engine, database);   // v2.3
         _spriteEditor = new SpriteAnimationEditor(engine, database);   // v2.4
+        _cutsceneEditor = new CutsceneEditor(engine, database) { SelectedEntity = () => _selected, DraggedEntity = draggedFromHierarchy };   // v3.3
         _profiler = new ProfilerWindows(engine) { ShowOverview = true, DrawEditorStats = drawEditorStats };   // v1.10
         _profiler.RenderGraphSource = () => _renderGraph.Snapshot;   // v1.12 P3 : Memory の窓のレンダーターゲットの一覧
         _frameDebugger = new FrameDebuggerWindow(this);              // v1.13 P4
         _project.OpenCollision = path => OpenCollision(path);
         _project.OpenImage = path => OpenImage(path);   // v2.3
         _project.OpenSpriteAnimation = path => OpenSpriteAnimation(path);   // v2.4
+        _project.OpenCutscene = path => OpenCutscene(path);   // v3.3
         _project.OpenPreview = path => OpenPreview(path);
         _scripts.BuildSucceeded += _ => ReloadScripts();
         engine.Assets.AssetReloaded += _ => _picker.Clear();   // 形が変わったかもしれないので、クリックの当たりの形を捨てる
@@ -133,6 +136,7 @@ internal sealed partial class EditorApp
         _inspector.ReadOnlyReason = readOnlyReason;    // v1.14 S3 : サブシーンの中の物は見るだけ
         _inspector.OpenOwningScene = OpenOwningScene;
         _inspector.DrawSubSceneInfo = drawSubSceneInfo;
+        _inspector.DrawCutscenePlayerInfo = drawCutscenePlayerInfo;   // v3.3 : Open Cutscene Editor
         _inspector.OpenReference = type => OpenReference(type);   // コンポーネントの右クリック > Open Reference (ED9)
         _inspector.OpenManual = type => OpenManual(type);         // v3.0 : コンポーネントの右クリック > Open Manual
         // v1.18 GO2 : 物の欄 (Hierarchy から落とす / Ping / 選ぶ / 別のシーンの物を断る)
@@ -185,6 +189,7 @@ internal sealed partial class EditorApp
     public void OpenScene(string path)
     {
         if (_playing) stop();
+        _cutsceneEditor.EndPreview();   // v3.3 : 確認で書いた値を戻してから
         try
         {
             _engine.LoadScene(path);
@@ -221,6 +226,7 @@ internal sealed partial class EditorApp
 
     public void SaveSceneTo(string path)
     {
+        _cutsceneEditor.EndPreview();   // v3.3 : カットシーンの確認で書いた値を保存しない (次のフレームでまた書く)
         _engine.SaveScene(path);
         _scenePath = path;
         _savedState = _undo.State;
@@ -313,6 +319,7 @@ internal sealed partial class EditorApp
         _collisionEditor.Draw();       // v1.9
         _images.Draw();                // v2.3 : 画像エディター
         _spriteEditor.Draw();          // v2.4 : スプライトのアニメーション
+        _cutsceneEditor.Draw();        // v3.3 : カットシーン (確認の値を書くのもここ)
         drawLayoutsWindow();           // v2.1
         _shaders?.Update();
         _scripts.Update();
@@ -526,6 +533,7 @@ internal sealed partial class EditorApp
         if (_collisionEditor.HasFocus) return;   // v1.9 : コリジョンの窓 (元に戻す / 消す / W E R)
         if (_images.HasFocus) return;   // v2.3 : 画像エディター (元に戻す / やり直す / 保存)
         if (_spriteEditor.HasFocus) return;   // v2.4 : スプライトのアニメーション (元に戻す / 消す / 保存)
+        if (_cutsceneEditor.HasFocus) return;   // v3.3 : カットシーン (元に戻す / 消す / 保存 / Space / S)
         if (io.KeyCtrl)
         {
             if (ImGui.IsKeyPressed(ImGuiKey.S)) saveScene(false);
@@ -570,11 +578,12 @@ internal sealed partial class EditorApp
             // Project からドラッグ : モデルはマウスの下 (当たった所 / 地面 / 10 m 先) に置く、シーンは開く
             if (ImGui.BeginDragDropTarget())
             {
-                if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Scene, AssetKind.Material, AssetKind.Prefab, AssetKind.FbxSkeleton, AssetKind.FbxAnimation) is { } asset)   // AN2 : FBX のモデルも / AN3 : スケルトン / アニメーション
+                if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Scene, AssetKind.Material, AssetKind.Prefab, AssetKind.FbxSkeleton, AssetKind.FbxAnimation, AssetKind.Cutscene) is { } asset)   // AN2 : FBX のモデルも / AN3 : スケルトン / アニメーション / v3.3 : カットシーン
                 {
                     var view = new SceneCamera(_cameraPosition, cameraRotation, FieldOfView, ImGui.GetItemRectMin(), new Vector2(width, height));
                     var ray = view.RayDirection(ImGui.GetIO().MousePos);
-                    if (asset.Kind == AssetKind.Scene) RequestOpenScene(_database.FullPath(asset.Path));
+                    if (asset.Kind == AssetKind.Cutscene) CreateCutscenePlayer(asset, Entity.Null);   // v3.3 : CutscenePlayer の物
+                    else if (asset.Kind == AssetKind.Scene) RequestOpenScene(_database.FullPath(asset.Path));
                     else if (asset.Kind == AssetKind.Material) AssignMaterial(_picker.Pick(_cameraPosition, ray, out _), asset);   // マウスの下の物に付ける
                     else if (asset.Kind == AssetKind.Prefab) InstantiatePrefab(asset, dropPoint(ray), Entity.Null);              // ED8
                     else if (asset.Kind == AssetKind.FbxSkeleton) CreateAnimated(asset, dropPoint(ray), Entity.Null);              // AN3 : 骨 (と部品) を作る
@@ -913,6 +922,17 @@ internal sealed partial class EditorApp
         {
             Position = _cameraPosition, Rotation = rotation, FieldOfView = FieldOfView, NearClip = 0.1f, FarClip = 10000.0f,
         };
+        // v3.3 : カットシーンの窓の「Camera」: 確認している時間の CameraCut のカメラで見る
+        if (!_gameView && _cutsceneEditor.IsOpen && _cutsceneEditor.LookThroughCamera && _engine.CutscenePreview.Camera is var cut && World.IsAlive(cut) &&
+            World.Has<Camera>(cut) && World.Has<Transform>(cut))
+        {
+            var t = World.Get<Transform>(cut);
+            var c = World.Get<Camera>(cut);
+            _engine.Graphics.CameraOverride = new CameraOverride
+            {
+                Position = t.WorldPosition, Rotation = t.WorldRotation, FieldOfView = c.FieldOfView, NearClip = c.NearClip, FarClip = c.FarClip,
+            };
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -962,9 +982,10 @@ internal sealed partial class EditorApp
             if (ImGui.BeginDragDropTarget())
             {
                 if (acceptEntity()) SetParent(_dragged, Entity.Null);
-                if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Prefab, AssetKind.Scene) is { } asset)
+                if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Prefab, AssetKind.Scene, AssetKind.Cutscene) is { } asset)
                 {
                     if (asset.Kind == AssetKind.Scene) CreateSubScene(asset, Entity.Null);   // v1.14 S3 : シーンをサブシーンとして置く
+                    else if (asset.Kind == AssetKind.Cutscene) CreateCutscenePlayer(asset, Entity.Null);   // v3.3 : CutscenePlayer の物
                     else if (asset.Kind == AssetKind.Prefab) InstantiatePrefab(asset, Vector3.Zero, Entity.Null);
                     else PlaceModel(asset, Vector3.Zero, Entity.Null);
                 }
