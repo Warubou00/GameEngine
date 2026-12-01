@@ -1,0 +1,160 @@
+v3.1.0.0〜v4.0.0.0 カットシーン 設計案 (2026-12-01) ※承認前。ソースはまだ変更していない
+==========================================================================
+
+■ 目的
+  エディター上で、シーンに置いた物 (GameObject) を時間に沿って動かすカットシーンを作り、
+  エディターで再生 / 保存し、ゲームのプレイ中にも再生できるようにする (Unity Timeline / UE Sequencer に近い物)。
+  スクリプトからカットシーンを作る / エンコード (bin に詰める) / デコード (bin から戻す) / 再生できる。
+  大きな規模 (数分の長さ / 数百の物 / 数千のトラック / 数十万のキー) でも、編集と再生が重くならないこと。
+
+■ 調査で分かったこと
+  - 毎フレームの順 (Engine.Run) : Scenes → ゲームの Update → スプライトのアニメ → AnimationSystem (骨に姿勢を書く)
+    → TransformSystem → 物理 → LateUpdate → UI → カメラ (CameraSystem) → RenderSync → スキニング → ライト / パーティクル / 音
+    → カットシーンの評価は「ゲームの Update の後、AnimationSystem の前」に入れれば、書いた Animator.Time / Transform が同じフレームの描画に間に合う
+  - Animator (AN3) は Clip 1 つ + Time + Playing。Clip を 2 つ混ぜる仕組みは無い (クロスフェードには AnimationSystem に手を入れる必要がある)
+  - SpriteAnimation (v2.4) : JSON アセット + イベント名 → Behaviour.OnSpriteEvent。イベントの渡し方はこれと同じ形にできる
+  - UserDataBinary (v2.0) : 文字の表 + 可変長 + Brotli + Pak の混ぜ方 + HMAC の bin。Build Game で .json → .bin、AssetManager が隣の .bin を読む
+    → カットシーンの bin も同じ流れ (書き出し / 読み込み / 改ざん検出) を使える
+  - GameObject の参照 (GO1-GO3) : Guid の索引 (World.Find)、ComponentRef、Prefab の参照、Inspector の ObjectField がある
+    → カットシーンの「役 (バインド)」をシーンの物に結ぶのに使える
+  - CameraSystem は Graphics.CameraOverride (エディターのカメラ) を持つ。プレイ中に「どのカメラで写すか」を外から決める口は無い
+    → カメラを切り替えるトラックのために、CameraSystem に「カットシーンのカメラ」の内部の口を足す
+  - Volume + PostProcessProfile (v2.5) : Weight で混ぜられる → フェード / 演出のポストエフェクトはプロファイルの Weight を動かせばよい
+  - AudioSource (v1.6) : Play / Stop。v5.0 でサウンドを作り直す予定なので、カットシーンの音のトラックは薄い層 (Sound を鳴らす) にしておく
+  - AssetDependencies は .json の中の "Assets/..." を辿る → カットシーンが使うプレハブ / 音 / アニメは Build Game に自動で入る
+  - 注意 (過去の落とし穴) : ゲームの型に MakeGenericMethod をすると ALC が外れない / 書いたファイルは NoteOwnWrite を先に /
+    コンポーネントは struct (コピーに書いても効かない) / Engine.props を上げてからエディターのテストを回す
+
+■ 方針
+  1. アセットは 2 つの形
+     - .cutscene.json : 編集用 (エディターが読み書き。git で差分が見える。キーは秒 + 値をそのまま)
+     - .cutscene.bin  : ゲーム用 (Build Game が書き出す / スクリプトの Encode でも作れる)。詰めて小さく、速く読める (下の「bin の形」)
+     ゲームのコードとシーンは今まで通り "Assets/.../名前.cutscene.json" で参照する (AssetManager が隣の .bin を読む。UserData と同じ)
+     ※一般のフォーマット (glTF のアニメ / USD) も考えたが、カメラの切り替え / イベント / 音 / プロパティを持てず、
+       結局拡張が必要になるので、エンジン独自の形にする (JSON にしておけば外のツールから書き出すのは簡単)
+  2. 役 (Binding) とトラック (Track) の 2 段 (UE の Possessable / Spawnable と同じ考え)
+     - 役 = 「誰を動かすか」。シーンの物 (Guid で結ぶ) / プレハブから出す物 (再生中だけ出して終わったら消す) / 再生する時にスクリプトで渡す物
+     - トラック = 「何を動かすか」。役の下にぶら下がる (役の無いトラック = カメラの切り替え / イベント / フェードなど全体の物)
+  3. 再生は CutscenePlayer (コンポーネント) + CutsceneSystem (エンジンが持つ)。
+     スクリプトからは CutscenePlayer の Play / Pause / Stop / Seek / Skip / Bind、または Cutscene を直接渡して再生
+  4. 終わった時 (止めた時) に、動かした値を元に戻せる (RestoreOnStop。Unity の Restore / UE の Restore State)。
+     エディターでの確認再生 / スクラブはいつも戻す (シーンを汚さない)
+
+■ データの形 (C#)
+  Cutscene (アセット。同じパスは同じインスタンス、読み直すと中身を差し替えて Version が上がる。SpriteAnimation と同じ)
+    Duration (秒) / FrameRate (キーを揃える刻み。30 / 60 など) / WrapMode (Hold / Loop / None)
+    Bindings[] : 名前 / 種類 (Scene = Guid, Spawn = Prefab のパス, Runtime = スクリプトで渡す) / Tracks[]
+    MasterTracks[] : 役の無いトラック
+  Track (共通) : 名前 / Muted / Locked (編集用) / Sections[] または Keys[]
+  キー (Key<T>) : 時間 (フレームの番号 = int。秒にすると誤差でずれるため) / 値 / 補間 (Constant / Linear / Cubic(接線つき) / Auto)
+  曲線の評価 : トラックごとに「前のキーの番号」を覚えておき、普通に進む時は O(1)、Seek の時だけ二分探索
+
+  トラックの種類 (v4.0 で作る物)
+    Transform      : 位置 / 回転 (Quaternion。Slerp / Squad) / 大きさ。ローカル or ワールド
+    Property       : コンポーネントの数 / ベクトル / 色 / bool のフィールド ("Light.Intensity" "Camera.FieldOfView" など)。
+                     エンジンの型は型つきの書き手を作る (速い)。ゲームの型は FieldInfo で書く (ALC が外れるよう、スクリプトの読み直しで捨てる)
+    Activation     : 区間の間だけ物を出す (EntityInfo.Active)
+    Animation      : 区間 = AnimationClip (.anm.fbx) + 開始のずれ + 速さ + ループ。重なった区間はクロスフェード
+    SpriteAnimation: 区間 = SpriteAnimation の再生
+    Audio          : 区間 = Sound を鳴らす (2D / 役の位置で 3D) + 音量の曲線。Seek / スクラブ中は鳴らさない (設定で鳴らす)
+    CameraCut      : (全体) 区間 = どのカメラの役で写すか。区間の境目で切り替え / ブレンド (位置 / 回転 / 画角を混ぜる)
+    Event          : (全体 / 役) 時間に名前 + 文字列の引数 → Behaviour.OnCutsceneEvent / C# の event
+    Fade / PostFx  : (全体) 画面の色のフェード (UI の上に全画面の色) / PostProcessProfile を Weight の曲線で効かせる
+    SubCutscene    : (全体) 区間 = 別のカットシーン (ショット)。大きいカットシーンをショットに分けて、人ごとに編集できる
+    Subtitle       : (全体) 区間 = 字幕の文字 (UI の Text に出す。Widget を指定できる)
+
+■ 実行時 (Runtime)
+  CutscenePlayer (コンポーネント)
+    Cutscene (アセット) / PlayOnStart / Speed / WrapMode の上書き / RestoreOnStop / UseUnscaledTime /
+    BindingOverrides (役の名前 → GameObject。シーンに保存。Inspector で差し替えられる)
+    Play() / Pause() / Resume() / Stop() / Seek(秒) / Skip() (最後へ飛ぶ。Skip で飛ばしたイベントを送るかは設定) /
+    Bind("Hero", gameObject) / IsPlaying / Time
+  CutsceneSystem (エンジンが持つ。ゲームの Update の後、AnimationSystem の前)
+    1. 結ぶ : 役を物に結ぶ (Guid → World.Find の索引 / Spawn はプレハブを出す / Runtime は Bind された物)。
+       Cutscene の Version が変わった時、物が消えた時に結び直す
+    2. 時間を進める (Speed 倍 / Wrap)
+    3. 評価して書く (変わった値だけ。Transform は Changed を立てる)。Animator は Playing=false にして Time / Clip を書く
+    4. イベント : 前の時間 → 今の時間の間にある物を送る (Behaviour は次と同じ順で呼ぶ : OnSpriteEvent と同じ流れ)
+    5. 終わり : OnCutsceneFinished。RestoreOnStop なら覚えておいた値を戻し、Spawn した物を消す
+  カメラ : CameraSystem に内部の口 (カットシーンのカメラ) を足す。CameraCut の区間の間はそのカメラを一番上 (全画面) で写す。
+           エディターのカメラ (CameraOverride) の方が強い (シーンビューは今まで通り)
+  AnimationSystem の変更 : Animator に「2 つ目の Clip + 時間 + 重み」(内部) を足し、骨ごとに Lerp / Slerp で混ぜる (クロスフェード用)。
+           Clip が 1 つの時は今と同じ道を通る (速さが変わらないことを測る)
+  スクリプトの API (例)
+    var cs = Assets.LoadCutscene("Assets/Cutscenes/Opening.cutscene.json");
+    player.Play(cs); player.Bind("Hero", Find("Player"));
+    // コードで作る
+    var cs = new Cutscene(duration: 10, frameRate: 30);
+    var hero = cs.AddBinding("Hero");
+    hero.AddTransformTrack().Position.AddKey(0, Vector3.Zero).AddKey(300, new Vector3(0, 0, 10));
+    cs.AddEventTrack().AddKey(150, "Explosion");
+    // エンコード / デコード
+    byte[] bin = cs.Encode(new CutsceneEncodeOptions { Quality = CutsceneQuality.Lossless });
+    var back = Cutscene.Decode(bin);
+    string json = cs.ToJson(); var c2 = Cutscene.FromJson(json);
+
+■ bin の形 (.cutscene.bin) : 「圧縮 / 解凍」を最初から考えた形
+  [見出し] "TSMGCUT\0" / 版 / 印 (Brotli / 混ぜ / 量子化あり) / 塩 / 元の大きさ / 中身の大きさ / HMAC-SHA256 (UserDataBinary と同じ並び)
+  [中身] 文字の表 → 役 / トラックの表 → キーの塊 (時間で区切った塊 = チャンク。既定 10 秒)
+  キーの詰め方
+    - 時間 : フレームの番号の差分を可変長 (ほとんど 1 byte)
+    - 変わらないトラック (キーが全部同じ値) : 値 1 つだけにする
+    - キーの間引き (エンコード時) : 消しても曲線の誤差が許容値以下のキーを除く (位置 0.1 mm / 回転 0.01 度 など。設定できる)
+    - 量子化 (Lossy の時) : トラックごとの最小 / 最大で 16 bit、回転は「最大の成分を除いた 3 つ」の 48 bit
+    - 全体を Brotli (小さくならなければそのまま) → ビルドの時だけ Pak と同じ混ぜ方 + HMAC (改ざん検出)
+  品質 : Lossless (間引きなし・float32) / Default (間引きだけ) / Compact (間引き + 量子化)。Build Game は Default (設定で変えられる)
+  チャンク : v4.0 は読み込み時に全部解凍する (別スレッドで読める)。チャンクの表を最初から持たせておくので、
+            将来、長いカットシーンを「再生位置の近くだけ解凍する」ストリーミングに変えても形を変えずに済む
+  互換 : 版の番号で読み分ける。JSON は "format": "GameEngineCutscene", "version": 1
+
+■ エディター (Cutscene Editor の窓。UE Sequencer に近い形)
+  - 左 : 役 / トラックの木 (追加 / 削除 / 名前 / Mute / Lock / Solo)。Hierarchy から物をドラッグすると役になる
+  - 右 : タイムライン (目盛り / 再生位置 / ズーム / スクロール / フレームに吸い付く)。区間をドラッグで移動 / 伸縮、キーの選択 / 移動 / 複製
+  - 下 : 曲線エディター (選んだトラックの曲線。接線を動かせる)
+  - キーを打つ : 選んでいる物の今の Transform / プロパティを、再生位置にキーとして打つ (ボタン / S キー)。
+                「自動キー」を入れると、シーンビューで動かすだけでキーになる
+  - 確認再生 / スクラブ : 編集中のシーンに評価して見せる (閉じる / 止めると元に戻す。シーンは未保存にならない)
+  - カメラ : 「カットのカメラで見る」でシーンビューをカメラの切り替えどおりに見る (CameraOverride を使う)
+  - Undo / Redo (UndoStack。AffectsScene = false)。保存は .cutscene.json (NoteOwnWrite を先に)
+  - 大きい物のために : トラックの行は ImGuiListClipper で見えている所だけ描く / キーは見えている時間の範囲だけ描く
+  - Inspector : CutscenePlayer に「Open Cutscene Editor」、役の差し替えの表。Create > Cutscene、.cutscene.json を Hierarchy に落とすと CutscenePlayer の物
+  - Build Game : .cutscene.json → .cutscene.bin (+ .bin.meta)
+
+■ 性能の目標 (RTX 2070 / Release / 1280x720 で測る)
+  - Transform トラック 1000 本の評価 + 書き込み : 0.2 ms 以下
+  - キー 10 万のカットシーンのデコード : 20 ms 以下 (別スレッドで読めばフレームは止まらない)
+  - bin の大きさ : JSON の 1/10 以下 (Default)
+  - タイムラインの窓 : トラック 2000 本でもエディターのフレームが 1 ms 以上増えない
+  - カットシーンが無いシーン : 増える時間は測定の誤差の内 (CutscenePlayer が 0 個なら何もしない)
+
+■ 段階 (各段階でビルド / エディターのテスト / ログ / バージョンを上げてパッケージ)
+  CS1 (v3.1.0.0) 実行時の土台
+     Cutscene のデータと JSON の読み書き / 曲線 / トラック (Transform, Property, Activation, Event, Animation(切り替えだけ), Audio, CameraCut) /
+     CutscenePlayer + CutsceneSystem / 役を結ぶ (Scene / Runtime) / RestoreOnStop / CameraSystem の口 / コードで作る API /
+     テスト --editor-test-section cutscene、cutscene-bench
+  CS2 (v3.2.0.0) エンコード / デコード
+     bin の形 / キーの間引き / 量子化 / Brotli / HMAC / Encode / Decode / Build Game の書き出し / AssetManager が .bin を読む /
+     テスト : 往復の誤差、大きさ、デコードの速さ、改ざん検出
+  CS3 (v3.3.0.0) エディター
+     Cutscene Editor の窓 (木 / タイムライン / 区間 / キー / スクラブ / 確認再生 / カメラで見る / 自動キー / Undo / 保存) /
+     Inspector / Create のメニュー / ドラッグ / テスト cutscene-editor、cutscene-view (PrintWindow で撮る)
+  CS4 (v3.4.0.0) 大きな規模のための機能
+     SubCutscene (ショット) / Spawn の役 (プレハブ) / Animation のクロスフェード (AnimationSystem の変更) / SpriteAnimation /
+     Fade / PostFx / Subtitle / 曲線エディター / 非同期の読み込み (LoadCutsceneAsync)
+  CS5 (v4.0.0.0) 見本と文書
+     見本のカットシーン (showcase のシーンで、カメラの切り替え / キャラのアニメ / 音 / イベント / 字幕) を Build Game の比較にも入れる /
+     Docs/Manual (エディターの使い方) / Developer Reference / Script Reference / リリースノート / パッケージ
+
+■ 新しく足す主なファイル (予定)
+  Runtime : Assets/Cutscene.cs, Assets/CutsceneTracks.cs, Assets/CutsceneCurves.cs, Assets/CutsceneJson.cs, Assets/CutsceneBinary.cs,
+            Assets/AssetManager.Cutscenes.cs, Components/CutscenePlayer.cs, Systems/CutsceneSystem.cs
+  Editor  : CutsceneEditor.cs (+ .Timeline.cs / .Curves.cs), Inspector.Cutscene.cs, EditorTest.Cutscene.cs, CutsceneSamples.cs
+  変える  : Engine.cs (System を入れる), Systems/CameraSystems.cs (カットシーンのカメラの口), Systems/AnimationSystem.cs + Components/Animator.cs (CS4 のクロスフェード),
+            Assets/AssetDatabase.cs (AssetKind.Cutscene を最後に足す), Ecs/Behaviour.cs (OnCutsceneEvent / OnCutsceneFinished), GameBuilder.cs
+  C++ の変更は無い予定 (全部 C# で済む)
+
+■ 決めてほしいこと
+  1. 段階と版 (CS1 = 3.1 → CS5 = 4.0) でよいか
+  2. Build Game の既定の品質 (Default = 間引きだけで値は float32。Compact = 量子化もして小さく、わずかに誤差)
+  3. RestoreOnStop の既定 (ゲームでは「終わった時の姿勢のまま (Hold)」が多いので既定は false、エディターの確認はいつも戻す)
+  4. CS4 のクロスフェードのために AnimationSystem / Animator を変えてよいか (Clip が 1 つの時の動きと速さは変えない)

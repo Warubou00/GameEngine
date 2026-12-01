@@ -152,6 +152,7 @@ internal sealed class ProjectPanel : IDisposable
                     AssetKind.UserData => _engine.Assets.ReloadUserData(path) ? 1 : 0,   // v2.0 : 同じインスタンスの中身を差し替える
                     AssetKind.SpriteAnimation => _engine.Assets.ReloadSpriteAnimation(path) ? 1 : 0,   // v2.4
                     AssetKind.PostProcessProfile => _engine.Assets.ReloadPostProcessProfile(path) ? 1 : 0,   // v2.5
+                    AssetKind.Cutscene => _engine.Assets.ReloadCutscene(path) ? 1 : 0,   // v3.1 : 同じインスタンスの中身を差し替える (再生中の物は結び直す)
                     AssetKind.PostEffectShader => _engine.Assets.ReloadPostEffectShader(path) ? 1 : 0,       // v2.5 : コンパイルし直す (失敗したら前の物のまま)
                     _ => 0,
                 };
@@ -517,6 +518,7 @@ internal sealed class ProjectPanel : IDisposable
         AssetKind.SpriteAnimation => ("Sprite", 0xFFC07030u),   // v2.4
         AssetKind.PostProcessProfile => ("PostFX", 0xFF3070D0u),   // v2.5
         AssetKind.PostEffectShader => ("FX HLSL", 0xFF5050C0u),    // v2.5
+        AssetKind.Cutscene => ("Cutscene", 0xFF2060D0u),   // v3.1
         AssetKind.UserData => ("Data", 0xFF9060C0u),   // v2.0 : UserData
         AssetKind.FbxModel     => ("FBX Mod", 0xFF5A7A2Au),   // AN1
         AssetKind.FbxSkeleton  => ("FBX Skl", 0xFF7A5A2Au),

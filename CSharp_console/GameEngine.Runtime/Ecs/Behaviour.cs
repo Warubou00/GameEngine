@@ -38,7 +38,7 @@ namespace GameEngine;
 //     Update の途中で World.DestroyEntity を呼ぶと、回している配列が変わるので、こちらを使う
 //   - 注意 : Update / OnCollision の中で、同じ T を別のエンティティに足す / 外すと、ref の data が古い場所を指すことがある
 // ==========================================================================
-public abstract class Behaviour<T> : ISystem, IFixedSystem, ILateSystem, ICollisionReceiver, ISpriteEventReceiver where T : struct
+public abstract class Behaviour<T> : ISystem, IFixedSystem, ILateSystem, ICollisionReceiver, ISpriteEventReceiver, ICutsceneEventReceiver where T : struct
 {
     /// <summary>今動いている World</summary>
     protected World World { get; private set; } = null!;
@@ -78,7 +78,12 @@ public abstract class Behaviour<T> : ISystem, IFixedSystem, ILateSystem, ICollis
         // v2.4 : スプライトのイベント
         _hasSpriteEvent = overrides(nameof(OnSpriteEvent), dataType, typeof(string));
         _hasSpriteFinished = overrides(nameof(OnSpriteFinished), dataType);
+        // v3.1 : カットシーンのイベント
+        _hasCutsceneEvent = overrides(nameof(OnCutsceneEvent), dataType, typeof(CutsceneEvent).MakeByRefType());
+        _hasCutsceneFinished = overrides(nameof(OnCutsceneFinished), dataType, typeof(Cutscene));
     }
+
+    private readonly bool _hasCutsceneEvent, _hasCutsceneFinished;
 
     private readonly bool _hasSpriteEvent, _hasSpriteFinished;
 
@@ -116,6 +121,15 @@ public abstract class Behaviour<T> : ISystem, IFixedSystem, ILateSystem, ICollis
 
     /// <summary>v2.4 : この物の SpriteAnimator が最後まで行って止まった (Loop = Once の時だけ)</summary>
     protected virtual void OnSpriteFinished(ref T data) { }
+
+    /// <summary>
+    /// v3.1 : カットシーンのイベント (Event トラックのキー)。役のトラックのキーは役の物、全体のトラックのキーは CutscenePlayer の物で呼ばれる。
+    /// 呼ばれる時 : カットシーンの時間を進めた直後 (Update の後、LateUpdate の前)。1 フレームで何個も越えた時は越えた数だけ (フレームの順)
+    /// </summary>
+    protected virtual void OnCutsceneEvent(ref T data, in CutsceneEvent e) { }
+
+    /// <summary>v3.1 : この物の CutscenePlayer のカットシーンが最後まで行って終わった (Skip した時も。Loop / Stop では呼ばれない)</summary>
+    protected virtual void OnCutsceneFinished(ref T data, Cutscene cutscene) { }
 
     // ---------------------------------------------------------------------
     // GetComponent
@@ -314,6 +328,21 @@ public abstract class Behaviour<T> : ISystem, IFixedSystem, ILateSystem, ICollis
     }
 
     void ISpriteEventReceiver.AfterSpriteEvents(World world) => flushDestroy(world);
+
+    bool ICutsceneEventReceiver.WantsCutsceneEvents => _hasCutsceneEvent || _hasCutsceneFinished;
+
+    void ICutsceneEventReceiver.ReceiveCutscene(World world, Entity entity, in CutsceneEvent e, bool finished)
+    {
+        var pool = world.GetPool<T>();
+        if (!pool.Has(entity.Id) || !world.IsActive(entity)) return;
+        World = world;
+        Entity = entity;
+        if (finished) { if (_hasCutsceneFinished) OnCutsceneFinished(ref pool.Get(entity.Id), e.Cutscene); }
+        else if (_hasCutsceneEvent) OnCutsceneEvent(ref pool.Get(entity.Id), e);
+        Entity = default;
+    }
+
+    void ICutsceneEventReceiver.AfterCutsceneEvents(World world) => flushDestroy(world);
 
     private void flushDestroy(World world)
     {

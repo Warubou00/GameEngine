@@ -689,6 +689,15 @@ public sealed class Engine : IDisposable
 
     /// <summary>アニメーション (AN3) : 動かした Animator の数 / このフレームで書いた骨の数 / かかった時間 (ms)</summary>
     public (int Animators, int BonesWritten, double Milliseconds) AnimationStats => (_animationSystem.AnimatorCount, _animationSystem.BonesWritten, _animationSystem.LastMilliseconds);
+
+    /// <summary>
+    /// カットシーン (v3.1。確認 / プロファイラー用) : CutscenePlayer の数 / 再生中の数 / 評価したトラック / 書いた値 / 送ったイベント / 鳴らしている音 /
+    /// 写しているカメラ / かかった時間 (ms)
+    /// </summary>
+    public (int Players, int Playing, int Tracks, int ValuesWritten, int Events, int Voices, Entity Camera, double Milliseconds) CutsceneStats =>
+        (_cutsceneSystem.PlayerCount, _cutsceneSystem.PlayingCount, _cutsceneSystem.TracksEvaluated, _cutsceneSystem.ValuesWritten, _cutsceneSystem.EventsSent,
+         _cutsceneSystem.VoicesPlaying, _cutsceneSystem.ActiveCamera, _cutsceneSystem.LastMilliseconds);
+    private readonly CutsceneSystem   _cutsceneSystem;   // v3.1
     private readonly AudioSystem      _audioSystem;
     private readonly bool             _audioLoaded;
     private readonly CollisionSystem  _collisionSystem;
@@ -777,6 +786,7 @@ public sealed class Engine : IDisposable
         PostEffectRegistry.Assets = Assets;   // v2.5 : シェーダーだけのポストエフェクト (.posteffect.hlsl) を読む
         _audioSystem = new AudioSystem(World, _audioLoaded);
         Audio.System = _audioSystem;
+        _cutsceneSystem = new CutsceneSystem(World, Assets, audioAvailable);   // v3.1 : カットシーン
 
         // 衝突判定 (Physics.dll)。無い時も描画はそのまま動かす (衝突判定だけしない)
         try
@@ -832,6 +842,7 @@ public sealed class Engine : IDisposable
         Time.ResetPlayTime();
         _collisionSystem.ResetForPlay();
         _collisionCallbacks.Reset(Physics);
+        _cutsceneSystem.ResetAll(World);   // v3.1 : カットシーンは PlayOnStart から始め直す
         IsPlaying = true;
         CrashReporter.SetInfo("Playing", "True");   // v1.8 : C++ で落ちた時のレポートにも書く
     }
@@ -845,6 +856,7 @@ public sealed class Engine : IDisposable
         IsPlaying = false;
         CrashReporter.SetInfo("Playing", "False");   // v1.8
         _audioSystem.StopAll();
+        _cutsceneSystem.ResetAll(World);   // v3.1 : カットシーンの音も止める
         GameEngine.UI.Manager?.Clear();   // v1.7 : 画面の UI も全部外す
     }
 
@@ -1071,6 +1083,12 @@ public sealed class Engine : IDisposable
             try { if (IsPlaying) _spriteAnimationSystem.Dispatch(World, _systems); }
             catch (Exception ex) when (GameCodeException != null) { GameCodeException(ex); }
             Profiler.EndSample();
+            // v3.1 : カットシーン (ゲームの Update で Play した物も、このフレームから)。書いた Animator / Transform はこの後のアニメーション / 行列に間に合う
+            Profiler.BeginSample("Cutscenes");
+            _cutsceneSystem.Update(World, IsPlaying, Time.DeltaTime);
+            try { if (IsPlaying) _cutsceneSystem.Dispatch(World, _systems); }
+            catch (Exception ex) when (GameCodeException != null) { GameCodeException(ex); }
+            Profiler.EndSample();
             Profiler.BeginSample("Animation");
             _animationSystem.Update(World, IsPlaying, Time.DeltaTime);   // AN3 : 骨のエンティティに姿勢を書く (編集中は時間を進めず、その時間の姿勢)
             Profiler.EndSample();
@@ -1112,6 +1130,7 @@ public sealed class Engine : IDisposable
             Profiler.EndSample();
             Graphics.ScreenSize = Graphics.RenderSize is { Width: > 0 } size ? size : ClientSize;   // v1.5 : カメラの範囲の比 / 描く範囲のピクセル
             Profiler.BeginSample("Cameras + render settings");
+            _cameraSystem.CutsceneCamera = _cutsceneSystem.ActiveCamera;   // v3.1 : CameraCut の区間はそのカメラで写す
             _cameraSystem.Update(World, Graphics.CameraOverride, Graphics.ScreenSize);   // v1.5 : 全部のカメラ (Depth の順)
             _renderSettingsSystem.Update(World, Graphics, _cameraSystem, Assets);   // カメラの描き方 / Project Settings + Volume (ED6 / v1.5)
             Profiler.EndSample();
@@ -1224,6 +1243,7 @@ public sealed class Engine : IDisposable
             Console.WriteLine($"[Engine] C# update average {_updateTotalMs / _updateFrames:F3} ms ({_updateFrames} frames, entities {World.EntityCount})");
         }
         Gamepad.Shutdown();                 // 振動を止めてから解放される
+        if (_audioLoaded) _cutsceneSystem.StopAll(World);   // v3.1 : カットシーンの音のボイス
         if (_audioLoaded) AudioNativeMethods.Audio_Shutdown();   // ボイス → XAudio2 → PCM の順に解放される
         if (_physicsLoaded) PhysicsNativeMethods.Physics_Shutdown();
         Graphics.Shutdown();                // レンダーターゲットを先に返す

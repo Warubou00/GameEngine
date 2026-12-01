@@ -953,6 +953,38 @@ float4 PostEffect(PostEffectInput IN)
 <p>確認 : <code>--editor-test --editor-test-section help</code> (ファイル / 版 / 全コンポーネントと欄 / 窓が開き、JavaScript でページと飛んだ先を確かめる / 閉じる)</p>
 </article>
 
+<article data-id="cutscene" data-title="カットシーン (v3.1 -)">
+<h2>カットシーン (v3.1 -。Unity の Timeline / UE の Sequencer)</h2>
+<p class="lead">シーンの物 (役 = Binding) を、時間に沿ってトラックで動かすアセット <code>.cutscene.json</code> (<a href="#/t/GameEngine.Cutscene">Cutscene</a>) と、それを再生する <a href="#/t/GameEngine.CutscenePlayer">CutscenePlayer</a> + <a href="#/t/GameEngine.CutsceneSystem">CutsceneSystem</a>。v4.0 までの段階 : CS1 実行時 (v3.1) → CS2 bin のエンコード / デコード → CS3 エディターの窓 → CS4 大きな規模の機能 → CS5 見本と文書 (v4.0)</p>
+<h3>データ</h3>
+<ul>
+  <li>Cutscene : FrameRate (キーの刻み) / Length (フレームの数) / Wrap (Once / Loop) / Bindings (役) / Tracks (全体のトラック)。時間はフレームの番号 (int) で持ち、評価はフレームの途中 (float) でもできる</li>
+  <li>役 (<code>CutsceneBinding</code>) : Scene = シーンの物 (<code>SceneObject</code> の Guid → 無ければ <code>ObjectName</code> を World.Find) / Runtime = 再生する時に渡す物 (<code>CutscenePlayer.Bindings</code> / <code>Bind</code>)。どちらも CutscenePlayer.Bindings の同じ名前で差し替えられる</li>
+  <li>役のトラック : Transform (位置 / 回転 = オイラー角 (度) / 大きさ。空の曲線は元の値) / Property (コンポーネントのフィールド。float / int / enum / bool / Vector2-4) / Activation (区間の間だけ有効) / Event / Animation (Animator に AnimationClip の時間を書く) / Audio</li>
+  <li>全体のトラック : Event (CutscenePlayer の物へ) / Audio (2D) / CameraCut (区間の間はその役のカメラだけを画面全体に写す。無効なカメラでもよい)</li>
+  <li>曲線 <a href="#/t/GameEngine.CutsceneCurve">CutsceneCurve</a> : キーの間は Constant / Linear / Cubic (接線つき Hermite) / Auto (前後のキーから接線。端と山 / 谷は平ら)。前のキーの番号 (cursor) を覚えて、普通に進む時は探さない</li>
+  <li>アセットのパス (アニメ / 音) は文字のまま持つ。<code>AssetManager.LoadCutscene</code> は同じパスに同じインスタンス、読み直すと中身を差し替えて Version が上がる (再生中の物は結び直す)</li>
+</ul>
+<h3>再生</h3>
+<ul>
+  <li>毎フレームの順 : ゲームの Update → スプライトのアニメ → <b>カットシーン</b> (評価 → イベントを Behaviour へ) → アニメーション → Transform。書いた値はそのフレームの描画に間に合う。CameraCut は CameraSystem に渡す (エディターのカメラの方が強い)</li>
+  <li>CutscenePlayer : Cutscene / PlayOnStart / Speed / Wrap (Asset / Once / Loop) / RestoreOnStop (止めた / 終わった時に Transform・Property・有効・Animator を戻す) / Bindings。<code>Play(cutscene)</code> / <code>Stop</code> / <code>Pause</code> / <code>Resume</code> / <code>Seek(秒)</code> (飛ばしたイベントは送らない) / <code>Skip</code> (最後の値で終わる) / <code>Bind(name, GameObject)</code>、<code>IsPlaying</code> / <code>Time</code> / <code>Frame</code> / <code>BoundEntity</code>。コンポーネントのコピーから呼んでも効く</li>
+  <li>イベント : <code>Behaviour&lt;T&gt;.OnCutsceneEvent(ref T, in CutsceneEvent e)</code> (役のトラックは役の物、全体のトラックは CutscenePlayer の物。1 フレームで越えたキーは全部、フレームの順) / <code>OnCutsceneFinished(ref T, Cutscene)</code> (最後まで行った / Skip)</li>
+  <li>音 : 区間の始まりを越えた時だけ鳴らす (途中から / Seek の後 / Pause の後は次の区間まで鳴らさない。v5.0 のサウンドシステムで広げる)</li>
+  <li>エディターの一時停止中は止まり、再生の始め / 終わり (<code>Engine.BeginPlay</code> / <code>EndPlay</code>) で全部の再生の様子を消す</li>
+</ul>
+<pre><code>var cs = new Cutscene(durationSeconds: 3, frameRate: 30);
+var hero = cs.AddBinding("Hero");                          // Runtime の役
+hero.AddTransformTrack().AddPositionKey(0, Vector3.Zero).AddPositionKey(90, new Vector3(0, 0, 10));
+cs.AddEventTrack().AddKey(45, "Explosion", "big");
+ref var player = ref GetComponent&lt;CutscenePlayer&gt;();
+player.Bind("Hero", Find("Player"));
+player.Play(cs);
+// JSON : cs.ToJson() / Cutscene.FromJson(json)
+protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if (e.Name == "Explosion") ... }</code></pre>
+<p>確認 : <code>--editor-test --editor-test-section cutscene</code> / 計測 <code>cutscene-bench</code> (Engine.CutsceneStats)</p>
+</article>
+
 <article data-id="test" data-title="テストを書く">
 <h2>テストを書く</h2>
 <p><a href="#/t/GameEngine.Editor.EditorTest">EditorTest</a> はフレームを進めるコルーチン。<code>yield return 0</code> で 1 フレーム進み、<code>check(条件, "説明")</code> が PASS / FAIL を出す。</p>
@@ -1302,6 +1334,7 @@ function overview() {
     <ol class="steps">
       <li><b>ウィンドウのメッセージ / Time / ゲームパッド</b><small><a href="#/t/GameEngine.Engine">Engine</a>.Run のループ。<a href="#/t/GameEngine.Time">Time</a>.Tick、<a href="#/t/GameEngine.Input">Input</a></small></li>
       <li><b>登録した System (登録順) と FixedUpdate → 物理</b><small><a href="#/t/GameEngine.ISystem">ISystem</a> / <a href="#/t/GameEngine.IFixedSystem">IFixedSystem</a> → <a href="#/t/GameEngine.CollisionSystem">CollisionSystem</a> (Physics.dll)</small></li>
+      <li><b>(System の後、物理の前) スプライト / カットシーン (v3.1) / アニメーション</b><small><a href="#/t/GameEngine.CutsceneSystem">CutsceneSystem</a> が役の Transform / Animator などに書き、イベントを Behaviour へ送る</small></li>
       <li><b>LateUpdate</b><small>エディターの GUI (ImGui) はここで作る</small></li>
       <li><b>Transform の行列 → カメラ (全部。Depth の順) → 描き方の設定 → 描画オブジェクトへ反映</b><small><a href="#/t/GameEngine.TransformSystem">TransformSystem</a> / <a href="#/t/GameEngine.CameraSystem">CameraSystem</a> / <a href="#/t/GameEngine.RenderSettingsSystem">RenderSettingsSystem</a> / <a href="#/t/GameEngine.RenderSyncSystem">RenderSyncSystem</a> (変わった物だけまとめて C++ へ)</small></li>
       <li><b>ライト / パーティクル / 音</b><small><a href="#/t/GameEngine.LightSystem">LightSystem</a> / <a href="#/t/GameEngine.ParticleSystem">ParticleSystem</a> / <a href="#/t/GameEngine.AudioSystem">AudioSystem</a></small></li>

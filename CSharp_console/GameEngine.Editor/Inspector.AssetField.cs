@@ -38,6 +38,7 @@ internal sealed partial class Inspector
         RegisterAssetField<AnimationClip>(new[] { AssetKind.FbxAnimation }, c => c?.Path, assets.LoadAnimationClip);
         RegisterAssetField<WidgetAsset>(new[] { AssetKind.Widget }, w => w?.Path, assets.LoadWidget);   // v1.7
         RegisterAssetField<SpriteAnimation>(new[] { AssetKind.SpriteAnimation }, s => s?.Path, assets.LoadSpriteAnimation, path => OpenSpriteAnimation?.Invoke(path));   // v2.4
+        RegisterAssetField<Cutscene>(new[] { AssetKind.Cutscene }, c => c?.Path, assets.LoadCutscene);   // v3.1 (エディターの窓は CS3)
         RegisterAssetField<CollisionAsset>(new[] { AssetKind.Collision }, c => c?.Path, assets.LoadCollisionAsset,
                                            path => OpenCollision?.Invoke(path));   // v1.9 : ダブルクリックで窓を開く
         RegisterAssetField<CollisionMesh>(new[] { AssetKind.Model, AssetKind.FbxModel }, m => m?.Path, path => assets.LoadCollisionMesh(assets.LoadModel(path)));

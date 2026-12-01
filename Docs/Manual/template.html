@@ -264,6 +264,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><td><code>.postprocess.json</code></td><td>ポストプロセスのプロファイル</td><td><code>.widget.json</code></td><td>UI の Widget</td></tr>
 <tr><td><code>.collision.json</code></td><td>コリジョンアセット</td><td><code>.spriteanim.json</code></td><td>スプライトのアニメーション</td></tr>
 <tr><td><code>.userdata.json</code></td><td>UserData (設定のファイル)</td><td><code>.mod.fbx</code> / <code>.skl.fbx</code> / <code>.anm.fbx</code></td><td>FBX のモデル / 骨 / アニメーション</td></tr>
+<tr><td><code>.cutscene.json</code></td><td>カットシーン (v3.1)</td><td></td><td></td></tr>
 <tr><td><code>.obj</code> <code>.pmx</code> <code>.pmd</code></td><td>モデル</td><td><code>.png</code> <code>.jpg</code> <code>.bmp</code> <code>.tga</code> <code>.dds</code> / <code>.wav</code></td><td>画像 / 音</td></tr>
 </table>
 
@@ -295,7 +296,7 @@ public sealed class SpinSystem : Behaviour&lt;Spin&gt;
     <rect class="s-engine" x="20"  y="10"  width="400" height="58" rx="6"/><text x="34" y="34">① メッセージ / 一時停止 / 時間</text><text class="sub" x="34" y="54">Application.DoEvents ・ 後ろなら眠る ・ Time.Tick ・ Gamepad.Update</text>
     <rect class="s-engine" x="20"  y="84"  width="400" height="58" rx="6"/><text x="34" y="108">② シーンの読み込み / 外す</text><text class="sub" x="34" y="128">Scenes.Update (前のフレームで頼まれた LoadScene など)</text>
     <rect class="s-game"   x="20"  y="158" width="400" height="58" rx="6"/><text x="34" y="182">③ 衝突のメソッド → Update</text><text class="sub" x="34" y="202">OnCollision* / OnTrigger* → ISystem.Update (登録順)。再生中だけ</text>
-    <rect class="s-engine" x="20"  y="232" width="400" height="58" rx="6"/><text x="34" y="256">④ スプライト / 骨のアニメーション</text><text class="sub" x="34" y="276">SpriteAnimator → OnSpriteEvent ・ Animator が骨の姿勢を書く</text>
+    <rect class="s-engine" x="20"  y="232" width="400" height="58" rx="6"/><text x="34" y="256">④ スプライト / カットシーン / 骨のアニメーション</text><text class="sub" x="34" y="276">OnSpriteEvent ・ CutscenePlayer → OnCutsceneEvent ・ Animator が骨の姿勢を書く</text>
     <rect class="s-engine" x="20"  y="306" width="400" height="58" rx="6"/><text x="34" y="330">⑤ Transform</text><text class="sub" x="34" y="350">変わった物のワールドの行列 (親から順に)</text>
     <rect class="s-game"   x="20"  y="380" width="400" height="74" rx="6"/><text x="34" y="404">⑥ 物理 (固定の刻み × 0〜5 回)</text><text class="sub" x="34" y="424">刻みごとに : FixedUpdate → 物理を 1 刻み → 剛体の位置を Transform へ</text><text class="sub" x="34" y="442">動いた剛体の子の行列を計算し直す</text>
     <rect class="s-game"   x="20"  y="470" width="400" height="58" rx="6"/><text x="34" y="494">⑦ LateUpdate</text><text class="sub" x="34" y="514">ILateSystem.LateUpdate → 変えた Transform の行列を計算し直す</text>
@@ -327,7 +328,7 @@ public sealed class SpinSystem : Behaviour&lt;Spin&gt;
 <tr><td>①</td><td>窓のメッセージを処理し、時間を進める</td><td><code>Application.DoEvents</code> / <code>Time.Tick</code> / <code>Gamepad.Update</code></td><td><code>Time.DeltaTime</code> は前のフレームからの秒 (0.1 秒で切る)。パッドはここで 1 回だけ読む</td></tr>
 <tr><td>②</td><td>シーンの読み込み / 外す / サブシーン</td><td><code>Scenes.Update</code></td><td>ゲームのコードで頼んだ <code>Scenes.LoadScene</code> はここで行う (次のフレームの頭)</td></tr>
 <tr><td>③</td><td>衝突のメソッド → ゲームの Update</td><td><code>OnCollision*</code> / <code>OnTrigger*</code> → <code>ISystem.Update</code></td><td>System は登録した順。<code>[GameSystem]</code> は自動で登録。再生中だけ</td></tr>
-<tr><td>④</td><td>スプライト / 骨のアニメーション</td><td><code>SpriteAnimationSystem</code> / <code>AnimationSystem</code></td><td>このフレームの Update で Play した物も今のフレームから。<code>OnSpriteEvent</code> / <code>OnSpriteFinished</code> もここ</td></tr>
+<tr><td>④</td><td>スプライト / カットシーン / 骨のアニメーション</td><td><code>SpriteAnimationSystem</code> / <code>CutsceneSystem</code> / <code>AnimationSystem</code></td><td>このフレームの Update で Play した物も今のフレームから。<code>OnSpriteEvent</code> / <code>OnSpriteFinished</code> / <code>OnCutsceneEvent</code> / <code>OnCutsceneFinished</code> もここ。カットシーンが書いた Transform / Animator はこの後の骨のアニメーションと行列に間に合う (v3.1)</td></tr>
 <tr><td>⑤</td><td>Transform の行列</td><td><code>TransformSystem</code></td><td>値を変えた物だけ計算する。<code>Static</code> の物は最初の 1 回だけ</td></tr>
 <tr><td>⑥</td><td>物理 (固定の時間刻み)</td><td><code>IFixedSystem.FixedUpdate</code> → <code>Physics_Simulate</code></td><td><a href="#loop-fixed">固定の時間刻み</a> を見てください</td></tr>
 <tr><td>⑦</td><td>ゲームの LateUpdate</td><td><code>ILateSystem.LateUpdate</code></td><td>Update / アニメーション / 物理の後。カメラを追いかけさせる時など。書いた Transform はこのフレームの描画に間に合う</td></tr>
@@ -340,7 +341,7 @@ public sealed class SpinSystem : Behaviour&lt;Spin&gt;
 <tr><td>⑭</td><td>描く</td><td><code>Graphics.RenderFrame</code> (C++)</td><td>前のフレームの GPU を待ち、命令を記録して Present。<code>DebugDraw</code> の線はこのフレームの最後</td></tr>
 <tr><td>⑮</td><td>後始末</td><td><code>Input.EndFrame</code> / <code>Profiler.EndFrame</code></td><td><code>Input.GetKeyDown</code> などの「押した瞬間」はここで下ろす</td></tr>
 </table>
-<p>Profiler の CPU Usage の窓には、この順番と同じ名前の区間 (Gamepad / Scenes / Update (game systems) / Sprite animation / Animation / Transform / Physics (FixedUpdate + step) / LateUpdate (game systems) / UI / Editor GUI / Cameras + render settings / Render sync / Skinning + previews / Lights + particles + audio / Render pipeline (commands) / Render (native)) が出ます。窓を開いている間は System ごとの時間も出ます。</p>
+<p>Profiler の CPU Usage の窓には、この順番と同じ名前の区間 (Gamepad / Scenes / Update (game systems) / Sprite animation / Cutscenes / Animation / Transform / Physics (FixedUpdate + step) / LateUpdate (game systems) / UI / Editor GUI / Cameras + render settings / Render sync / Skinning + previews / Lights + particles + audio / Render pipeline (commands) / Render (native)) が出ます。窓を開いている間は System ごとの時間も出ます。</p>
 
 <h3 id="loop-fixed">固定の時間刻み (物理)</h3>
 <p>物理は描画のフレームと関係なく、<code>Time.FixedDeltaTime</code> (既定 1/60 秒。Project Settings の Time で変えられる) の刻みで進みます。速さの違う PC でも同じ動きになります。</p>
@@ -520,6 +521,16 @@ animator.Play(Assets.LoadSpriteAnimation("Assets/Sprites/Run.spriteanim.json"));
 protected override void OnSpriteEvent(ref Player p, string name) { if (name == "step") ... }
 protected override void OnSpriteFinished(ref Player p) { ... }</code></pre>
 <p>時間は再生中だけ進みます。GameObject &gt; 2D &gt; Animated Sprite で作れます。</p>
+</section>
+<section data-comp="CutscenePlayer">
+<p>カットシーン (<code>.cutscene.json</code>) を再生します (v3.1。Unity の Timeline / UE の Sequencer に当たります)。カットシーンは「役」(動かす物) ごとのトラック (Transform / Property / Activation / Animation / Event / Audio) と、全体のトラック (カメラの切り替え / イベント / 音) でできています。<b>Play On Start</b> なら再生を始めた時に最初から再生します。<b>Wrap</b> で終わりの動き (アセットのまま / 1 回 / 繰り返し) を上書きでき、<b>Restore On Stop</b> なら止めた / 終わった時に動かした値を元に戻します。<b>Bindings</b> で役の名前にシーンの物を結びます (アセットの役を差し替える時、スクリプトで渡す役の時)。</p>
+<pre><code>ref var player = ref GetComponent&lt;CutscenePlayer&gt;();
+player.Bind("Hero", Find("Player"));
+player.Play(Assets.LoadCutscene("Assets/Cutscenes/Opening.cutscene.json"));
+// Behaviour&lt;T&gt; : Event トラックのキーと、最後まで行った時
+protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if (e.Name == "Explosion") ... }
+protected override void OnCutsceneFinished(ref Director d, Cutscene cutscene) { ... }</code></pre>
+<p>時間は再生中だけ進みます (一時停止中は止まります)。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンを作る窓は v3.3 で入ります (それまではスクリプトか JSON で作ります)。</p>
 </section>
 <section data-comp="Animator">
 <p>骨のアニメーション (FBX)。<b>Skeleton</b> (<code>.skl.fbx</code>) の骨と同じ名前の子の物を、<b>Clip</b> (<code>.anm.fbx</code>) で動かします。<code>.skl.fbx</code> をシーンへドラッグすると、骨の物とこのコンポーネントがまとめてできます。骨の子に部品のメッシュ (<code>.mod.fbx#ノード</code>) を付けると一緒に動き、スキンのある部品は <a href="#comp-SkinnedMesh">Skinned Mesh</a> で曲がります。</p>
