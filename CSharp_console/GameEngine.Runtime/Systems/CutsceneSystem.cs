@@ -305,6 +305,50 @@ internal sealed class CutsceneSystem
         _events.Add((player, new CutsceneEvent("", "", pb.Cutscene!, player, pb.Cutscene!.Length), true));
     }
 
+    // ---------------------------------------------------------------------
+    // 編集中の確認 (v3.3 CS3。Cutscene Editor のスクラブ / 確認再生)
+    //   ゲームを再生していない時に、カットシーンをその時間で評価して、編集中のシーンに書く (イベント / 音は無し)。
+    //   最初に書く時に元の値を覚え、EndPreview で戻す (シーンを汚さない。保存 / 再生の前にエディターが呼ぶ)
+    // ---------------------------------------------------------------------
+
+    private CutscenePlayback? _preview;
+    private Entity _previewPlayer = Entity.Null;
+
+    public bool IsPreviewing => _preview != null;
+    public Cutscene? PreviewCutscene => _preview?.Cutscene;
+    /// <summary>確認している時間の CameraCut のカメラ (無ければ Entity.Null)</summary>
+    public Entity PreviewCamera { get; private set; } = Entity.Null;
+    /// <summary>確認で結んだ物 (役の名前 → 物。まだなら Entity.Null)</summary>
+    public Entity PreviewBoundEntity(string binding) => _preview?.BoundEntity(binding) ?? Entity.Null;
+
+    public void Preview(World world, Cutscene cutscene, float seconds, Entity player)
+    {
+        if (_preview != null && (_preview.Cutscene != cutscene || _previewPlayer != player)) EndPreview(world);
+        var pb = _preview ??= new CutscenePlayback { Cutscene = cutscene, Playing = true };
+        _previewPlayer = player;
+        // 役の差し替えは、その CutscenePlayer の Bindings を使う (無ければ空の物)
+        var dummy = new CutscenePlayer();
+        ref var p = ref dummy;
+        if (!player.IsNull && world.IsAlive(player) && world.Has<CutscenePlayer>(player)) p = ref world.Get<CutscenePlayer>(player);
+        ensureBound(world, ref p, pb, cutscene);
+        float length = cutscene.Length;
+        var frame = Math.Clamp(seconds * cutscene.FrameRate, 0, length);
+        pb.Time = frame / Math.Max(cutscene.FrameRate, 0.001f);
+        pb.Frame = frame;
+        evaluate(world, player, pb, cutscene, frame, false, length, preview: true);
+        pb.PrevFrame = frame;
+        PreviewCamera = pb.Camera != Entity.Null && world.IsAlive(pb.Camera) ? pb.Camera : Entity.Null;
+    }
+
+    public void EndPreview(World world)
+    {
+        if (_preview == null) return;
+        restore(world, _preview);
+        _preview = null;
+        _previewPlayer = Entity.Null;
+        PreviewCamera = Entity.Null;
+    }
+
     /// <summary>全部の再生の様子を消す (音も止める)。再生の始め / 終わり</summary>
     public void ResetAll(World world)
     {
@@ -457,7 +501,7 @@ internal sealed class CutsceneSystem
     // ---------------------------------------------------------------------
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // 最初から最適化 (Cutscene.cs の CutsceneCurve.Evaluate を参照)
-    private void evaluate(World world, Entity player, CutscenePlayback pb, Cutscene cs, float frame, bool wrapped, float length)
+    private void evaluate(World world, Entity player, CutscenePlayback pb, Cutscene cs, float frame, bool wrapped, float length, bool preview = false)
     {
         pb.Camera = Entity.Null;
         float prev = pb.PrevFrame;
@@ -485,7 +529,7 @@ internal sealed class CutsceneSystem
             case CutsceneEventTrack et:
             {
                 var target = rt.Binding < 0 ? player : rt.Target;
-                if (target == Entity.Null) break;
+                if (target == Entity.Null || preview) break;   // 編集中の確認ではイベントを送らない
                 if (wrapped) { collectEvents(et, prev, length, cs, player, target); collectEvents(et, -1, frame, cs, player, target); }
                 else collectEvents(et, prev, frame, cs, player, target);
                 break;
@@ -494,7 +538,7 @@ internal sealed class CutsceneSystem
                 if (rt.Target != Entity.Null) evaluateAnimation(world, pb, rt, an, cs, frame);
                 break;
             case CutsceneAudioTrack au:
-                evaluateAudio(pb, rt, au, frame, wrapped ? -1 : prev, wrapped);
+                if (!preview) evaluateAudio(pb, rt, au, frame, wrapped ? -1 : prev, wrapped);   // 編集中の確認では鳴らさない
                 break;
             case CutsceneCameraCutTrack ct:
                 foreach (var s in ct.Sections)

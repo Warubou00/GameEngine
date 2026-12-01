@@ -698,6 +698,9 @@ public sealed class Engine : IDisposable
         (_cutsceneSystem.PlayerCount, _cutsceneSystem.PlayingCount, _cutsceneSystem.TracksEvaluated, _cutsceneSystem.ValuesWritten, _cutsceneSystem.EventsSent,
          _cutsceneSystem.VoicesPlaying, _cutsceneSystem.ActiveCamera, _cutsceneSystem.LastMilliseconds);
     private readonly CutsceneSystem   _cutsceneSystem;   // v3.1
+
+    /// <summary>v3.3 : 編集中のカットシーンの確認 (Cutscene Editor のスクラブ / 確認再生)</summary>
+    public CutscenePreview CutscenePreview { get; }
     private readonly AudioSystem      _audioSystem;
     private readonly bool             _audioLoaded;
     private readonly CollisionSystem  _collisionSystem;
@@ -787,6 +790,7 @@ public sealed class Engine : IDisposable
         _audioSystem = new AudioSystem(World, _audioLoaded);
         Audio.System = _audioSystem;
         _cutsceneSystem = new CutsceneSystem(World, Assets, audioAvailable);   // v3.1 : カットシーン
+        CutscenePreview = new CutscenePreview(this, _cutsceneSystem);           // v3.3
 
         // 衝突判定 (Physics.dll)。無い時も描画はそのまま動かす (衝突判定だけしない)
         try
@@ -842,6 +846,7 @@ public sealed class Engine : IDisposable
         Time.ResetPlayTime();
         _collisionSystem.ResetForPlay();
         _collisionCallbacks.Reset(Physics);
+        _cutsceneSystem.EndPreview(World);   // v3.3 : 確認で書いた値を戻してから
         _cutsceneSystem.ResetAll(World);   // v3.1 : カットシーンは PlayOnStart から始め直す
         IsPlaying = true;
         CrashReporter.SetInfo("Playing", "True");   // v1.8 : C++ で落ちた時のレポートにも書く
@@ -1250,4 +1255,40 @@ public sealed class Engine : IDisposable
         NativeMethods.Renderer_CleanUp();   // GPU の完了を待ってから解放される
         if (!_window.IsDisposed) _window.Dispose();
     }
+}
+
+// ==========================================================================
+// 編集中のカットシーンの確認 (v3.3 CS3。engine.CutscenePreview。Cutscene Editor が使う)
+//   Show(cutscene, 秒, player) : ゲームを再生していない時に、その時間の値を編集中のシーンに書く (イベント / 音は無し。CameraCut のカメラは Camera に)
+//   End() : 書いた値を全部元に戻す。シーンを保存する / 再生する前に必ず呼ぶ (Engine.BeginPlay も呼ぶ)
+//   player : 役の差し替え (CutscenePlayer.Bindings) を使う物 (無ければ Entity.Null)
+// ==========================================================================
+public sealed class CutscenePreview
+{
+    private readonly Engine _engine;
+    private readonly CutsceneSystem _system;
+
+    internal CutscenePreview(Engine engine, CutsceneSystem system)
+    {
+        _engine = engine;
+        _system = system;
+    }
+
+    public bool IsActive => _system.IsPreviewing;
+    public Cutscene? Cutscene => _system.PreviewCutscene;
+    /// <summary>確認している時間の CameraCut のカメラ (無ければ Entity.Null)</summary>
+    public Entity Camera => _system.PreviewCamera;
+
+    /// <summary>その時間 (秒) の値を書く。ゲームの再生中は何もしない</summary>
+    public void Show(Cutscene cutscene, float seconds, Entity player = default)
+    {
+        if (_engine.IsPlaying) return;
+        _system.Preview(_engine.World, cutscene, seconds, player);
+    }
+
+    /// <summary>書いた値を元に戻して、確認を終える</summary>
+    public void End() => _system.EndPreview(_engine.World);
+
+    /// <summary>確認で役に結んだ物 (まだなら Entity.Null)</summary>
+    public Entity BoundEntity(string binding) => _system.PreviewBoundEntity(binding);
 }

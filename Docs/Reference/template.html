@@ -995,7 +995,17 @@ protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if
   <li>評価の速さ : よく呼ぶメソッド (曲線の評価 / オイラー角 / トラックの評価) は <code>MethodImplOptions.AggressiveOptimization</code>。
       エディターでは新しいメソッドの JIT が絶えず起き、ループの無い小さなメソッドが軽い JIT のまま残って数倍遅かった</li>
 </ul>
-<p>確認 : <code>--editor-test --editor-test-section cutscene</code> (bin も) / <code>cutscene-build</code> (書き出して Player で読む) / 計測 <code>cutscene-bench</code> (Engine.CutsceneStats)</p>
+<h3>エディター (v3.3 CS3)</h3>
+<ul>
+  <li><a href="#/t/GameEngine.Editor.CutsceneEditor">CutsceneEditor</a> (CutsceneEditor.cs = 状態と操作 / CutsceneEditor.Draw.cs = 窓)。アセットはゲームと同じインスタンスを直に変え、0.5 秒後に自動で保存。
+      Undo は JSON を積む (変えた時だけ JSON を作る。以前は毎フレーム作って、大きいカットシーンで +25 ms だった)</li>
+  <li>確認 : <a href="#/t/GameEngine.CutscenePreview">engine.CutscenePreview</a>.Show(cutscene, 秒, player) が編集中のシーンにその時間の値を書く (イベント / 音は無し。最初に書く時に元の値を覚える)。
+      End() で戻す。エディターは保存 (SaveSceneTo) / 再生 (play) / シーンを開く / スクリプトの読み直し / 窓を閉じる時に End を呼ぶ (次のフレームでまた Show)。Engine.BeginPlay も End を呼ぶ</li>
+  <li>Camera : 確認の時間の CameraCut のカメラで Graphics.CameraOverride を作る (EditorApp.updateCamera)。Auto Key : 前に確認が書いた Transform と違えば、ユーザーが動かした → 今の時間にキー</li>
+  <li>役の物 : 確認中は確認が結んだ物、無ければ CutscenePlayer.Bindings (このカットシーンを持つ物) → Id → 名前。回転のキーは前のキーに近いオイラー角で打つ (179 → -179 で 1 周しない)</li>
+  <li>行は見えている物だけ描く。Project の Create &gt; Cutscene / .cutscene.json のダブルクリック / Hierarchy・シーンビューへ落とすと CutscenePlayer の物 / Inspector の Open Cutscene Editor / 起動オプション <code>--open-cutscene</code></li>
+</ul>
+<p>確認 : <code>--editor-test --editor-test-section cutscene</code> (bin も) / <code>cutscene-build</code> (書き出して Player で読む) / <code>cutscene-editor</code> (窓) / 撮影 <code>cutscene-view</code> / 計測 <code>cutscene-bench</code> (Engine.CutsceneStats)</p>
 </article>
 
 <article data-id="test" data-title="テストを書く">

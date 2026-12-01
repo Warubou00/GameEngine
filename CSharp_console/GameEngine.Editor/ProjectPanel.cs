@@ -53,6 +53,7 @@ internal sealed class ProjectPanel : IDisposable
     public Action<string>? OpenCollision;   // v1.9 : コリジョンアセット
     public Action<string>? OpenImage;       // v2.3 : 画像エディター (.png / .jpg / .jpeg / .bmp / .tga)
     public Action<string>? OpenSpriteAnimation;   // v2.4 : スプライトのアニメーションの窓
+    public Action<string>? OpenCutscene;          // v3.3 : カットシーンの窓
     public Action<string>? OpenPreview;   // AN5 : FBX をダブルクリック
     // Project の窓にフォーカスがあるか (前のフレーム。Delete キーをシーンの物ではなくアセットに使う。v1.1)
     public bool HasFocus { get; private set; }
@@ -474,6 +475,7 @@ internal sealed class ProjectPanel : IDisposable
             else if (entry.Kind == AssetKind.Widget) OpenWidget?.Invoke(entry.Path);   // v1.7 : Widget Designer
             else if (entry.Kind == AssetKind.Collision) OpenCollision?.Invoke(entry.Path);   // v1.9 : コリジョンの窓
             else if (entry.Kind == AssetKind.SpriteAnimation) OpenSpriteAnimation?.Invoke(entry.Path);   // v2.4
+            else if (entry.Kind == AssetKind.Cutscene && entry.Path.EndsWith(Cutscene.Extension, StringComparison.OrdinalIgnoreCase)) OpenCutscene?.Invoke(entry.Path);   // v3.3
             else if (entry.Kind is AssetKind.FbxModel or AssetKind.FbxSkeleton or AssetKind.FbxAnimation) OpenPreview?.Invoke(entry.Path);   // AN5
             else if (entry.Kind == AssetKind.Script) OpenScript(entry.Path);   // v1.1 : Visual Studio で sln と .cs を開く
             else if (entry.Kind == AssetKind.Texture && ImageEditorManager.CanOpen(entry.Path)) OpenImage?.Invoke(entry.Path);   // v2.3 : 画像エディター (.dds は開かない)
@@ -904,6 +906,37 @@ internal sealed class ProjectPanel : IDisposable
         }
     }
 
+    /// <summary>v3.3 : 空のカットシーン (10 秒 / 30 fps / 全体のトラックに Camera Cuts と Events) を今のフォルダに作る。戻り値 = パス</summary>
+    /// <summary>フォルダを決めてカットシーンを作る (Inspector の Create a cutscene)</summary>
+    public string? CreateCutsceneIn(string folder, string name)
+    {
+        _folder = folder;
+        return CreateCutscene(name);
+    }
+
+    public string? CreateCutscene(string name = "New Cutscene")
+    {
+        try
+        {
+            var path = $"{_folder}/{name}{Cutscene.Extension}";
+            for (int i = 1; File.Exists(_database.FullPath(path)); i++) path = $"{_folder}/{name} {i}{Cutscene.Extension}";
+            var asset = new Cutscene(10, 30);
+            asset.AddCameraCutTrack();
+            asset.AddEventTrack();
+            _engine.Assets.NoteOwnWrite(_database.FullPath(path));
+            File.WriteAllText(_database.FullPath(path), asset.ToJson(), new System.Text.UTF8Encoding(false));
+            _database.Refresh();
+            Select(_database.Find(path));
+            Console.WriteLine($"[Assets] Created {path}");
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[Assets] Failed to create a cutscene : {ex.Message}");
+            return null;
+        }
+    }
+
     public string? CreateSpriteAnimation(string name = "New Sprite Animation", string? image = null)
     {
         try
@@ -1110,6 +1143,7 @@ internal sealed class ProjectPanel : IDisposable
         if (ImGui.MenuItem("Widget")) { _folder = folder; if (CreateWidget() is { } widget) OpenWidget?.Invoke(widget); }   // v1.7 : UI
         if (ImGui.MenuItem("Collision Asset")) { _folder = folder; if (CreateCollisionAsset() is { } collision) OpenCollision?.Invoke(collision); }   // v1.9
         if (ImGui.MenuItem("Sprite Animation")) { _folder = folder; if (CreateSpriteAnimation() is { } sprite) OpenSpriteAnimation?.Invoke(sprite); }   // v2.4
+        if (ImGui.MenuItem("Cutscene")) { _folder = folder; if (CreateCutscene() is { } cutscene) OpenCutscene?.Invoke(cutscene); }   // v3.3
         ImGui.Separator();
         if (ImGui.MenuItem("Post Process Profile")) { _folder = folder; CreatePostProcessProfile(); }   // v2.5
         if (ImGui.MenuItem("Post Effect Shader"))   { _folder = folder; CreatePostEffectShader(); }     // v2.5
