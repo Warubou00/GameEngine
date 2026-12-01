@@ -31,6 +31,7 @@ internal sealed class CutscenePlayback
     public int Depth;          // ショットの深さ (0 = CutscenePlayer の物)
     public Vector4 Fade;       // v3.4 : このフレームの画面のフェード (A = 0 で無し)
     public string? Subtitle;   // v3.4 : このフレームの字幕
+    public float AudioRate = 1;   // v4.1 : 音の速さ (= CutscenePlayer.Speed × ショットの Speed。0 = 一時停止 / 止まっている)
 
     public Entity BoundEntity(string name)
     {
@@ -71,6 +72,8 @@ internal sealed class CutsceneTrackRuntime
     public Dictionary<string, AnimationClip?>? Clips;
     // Audio : 区間ごとのボイス (InvalidHandle = 鳴らしていない)
     public uint[] Voices = Array.Empty<uint>();
+    // v4.1 : 区間ごとの今の音の速さ (C++ に送った物。0 = 一時停止している)
+    public float[] VoiceRates = Array.Empty<float>();
     // v3.4 : SubCutscene : 区間ごとのショットの再生の様子 / 今の区間 / 読んだカットシーン
     public CutscenePlayback?[] Subs = Array.Empty<CutscenePlayback?>();
     public int ActiveSub = -1;
@@ -240,6 +243,7 @@ internal sealed class CutsceneSystem
             if (finished) pb.Time = cs.Duration;
             pb.Frame = frame;
 
+            pb.AudioRate = pb.Paused ? 0 : Math.Max(0, p.Speed);   // v4.1 : 音の速さ (ピッチ)。0 なら音も一時停止
             evaluate(world, entity, ref p, pb, cs, frame, wrapped, length);
             pb.PrevFrame = frame;
             if (finished) finish(world, ref p, pb, entity);
@@ -272,7 +276,8 @@ internal sealed class CutsceneSystem
             if (pb.Playing) stopPlayback(world, ref p, pb);
             break;
         case CutsceneRequest.Pause:
-            if (pb.Playing) { pb.Paused = true; stopVoices(pb); }
+            // v4.1 : 音は止めずに一時停止する (評価の evaluateAudio で。Resume で続きから鳴る)。以前は止めて捨てていた
+            if (pb.Playing) pb.Paused = true;
             break;
         case CutsceneRequest.Resume:
             pb.Paused = false;
@@ -469,10 +474,25 @@ internal sealed class CutsceneSystem
         }
     }
 
+    // v4.1 : 最初に見つかった、鳴らしている (一時停止中を含む) 音の再生位置 (秒。無ければ -1)。確認用
+    public float FirstVoiceTime(World world)
+    {
+        if (!_audio) return -1;
+        foreach (ref var p in world.GetPool<CutscenePlayer>().Components)
+        {
+            if (p.Playback == null) continue;
+            uint found = AudioNativeMethods.InvalidHandle;
+            forEachRuntime(p.Playback, t => { foreach (var v in t.Voices) if (found == AudioNativeMethods.InvalidHandle && v != AudioNativeMethods.InvalidHandle) found = v; });
+            if (found != AudioNativeMethods.InvalidHandle) return AudioNativeMethods.Audio_GetTime(found);
+        }
+        return -1;
+    }
+
+    // 鳴らしている音の数 (v4.1 : 一時停止している物は数えない)
     private static int countVoices(CutscenePlayback pb)
     {
         int n = 0;
-        forEachRuntime(pb, t => { foreach (var v in t.Voices) if (v != AudioNativeMethods.InvalidHandle) n++; });
+        forEachRuntime(pb, t => { for (int i = 0; i < t.Voices.Length; i++) if (t.Voices[i] != AudioNativeMethods.InvalidHandle && t.VoiceRates[i] > 0) n++; });
         return n;
     }
 
@@ -585,6 +605,7 @@ internal sealed class CutsceneSystem
         case CutsceneAudioTrack at:
             rt.Voices = new uint[at.Sections.Count];
             Array.Fill(rt.Voices, AudioNativeMethods.InvalidHandle);
+            rt.VoiceRates = new float[at.Sections.Count];
             break;
         case CutsceneSubCutsceneTrack st:   // v3.4
             rt.Subs = new CutscenePlayback?[st.Sections.Count];
@@ -640,7 +661,7 @@ internal sealed class CutsceneSystem
                 if (rt.Target != Entity.Null) evaluateAnimation(world, pb, rt, an, cs, frame);
                 break;
             case CutsceneAudioTrack au:
-                if (!preview) evaluateAudio(pb, rt, au, frame, wrapped ? -1 : prev, wrapped);   // 編集中の確認では鳴らさない
+                if (!preview) evaluateAudio(pb, rt, au, cs, frame, wrapped);   // 編集中の確認では鳴らさない
                 break;
             case CutsceneCameraCutTrack ct:
                 foreach (var s in ct.Sections)
@@ -706,6 +727,7 @@ internal sealed class CutsceneSystem
             sub = rt.Subs[index] = new CutscenePlayback { Cutscene = subCs, Playing = true, Restores = pb.Restores, Spawned = pb.Spawned, Depth = pb.Depth + 1 };
         }
         ensureBound(world, ref p, sub, subCs);
+        sub.AudioRate = pb.AudioRate * Math.Max(0, section.Speed);   // v4.1 : ショットの音も同じ速さで
         var local = (frame - section.Start) / Math.Max(cs.FrameRate, 0.001f) * section.Speed + section.StartTime;
         var subFrame = Math.Clamp(local * subCs.FrameRate, 0, subCs.Length);
         // 区間の始まりを越えて入った (最初に戻った時も) → ショットの最初から / 戻った・飛んだ → 今から (イベント無し)
@@ -950,17 +972,36 @@ internal sealed class CutsceneSystem
         return clip;
     }
 
-    private void evaluateAudio(CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneAudioTrack au, float frame, float prev, bool wrapped)
+    // 音 : 区間の中にいる間、区間の中の時間の位置で鳴らす
+    //   v4.1 (SD1) : 区間の途中から始めた時 / Seek の後 / ループで戻った時も、区間の中の位置 (秒) から鳴らす
+    //               (以前は区間の始まりを越えたフレームでしか鳴らさず、途中からは次に区間に入るまで無音だった)
+    //               一時停止 (Pause / Speed 0) では音も一時停止し、Resume で続きから。Speed は音の速さ (ピッチ) に掛かる
+    //               鳴り終わった短い音は、区間を出るまで鳴らし直さない (ボイスは区間を出る時に消す)
+    private void evaluateAudio(CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneAudioTrack au, Cutscene cs, float frame, bool wrapped)
     {
         if (rt.Voices.Length != au.Sections.Count) return;   // 区間の数が変わった (次のフレームで結び直す)
+        var rate = Math.Min(pb.AudioRate, 4.0f);   // XAudio2 のボイスの最大の周波数の比 (C++ の MAX_PITCH)
         for (int i = 0; i < au.Sections.Count; i++)
         {
             var s = au.Sections[i];
             bool inside = s.Contains(frame);
             if (rt.Voices[i] != AudioNativeMethods.InvalidHandle && (!inside || wrapped)) stopVoice(ref rt.Voices[i]);
-            // 区間の始まりを、このフレームで越えた時だけ鳴らす (途中から / Seek の後は鳴らさない)
-            if (!inside || pb.Paused || rt.Voices[i] != AudioNativeMethods.InvalidHandle || !(s.Start > prev && s.Start <= frame)) continue;
-            if (!_audio || _assets == null || string.IsNullOrEmpty(s.Sound)) continue;
+            if (!inside) continue;
+            if (rt.Voices[i] != AudioNativeMethods.InvalidHandle)
+            {
+                // 鳴らしている : 速さが変わった時だけ送る (0 ⇔ 0 より大きい は一時停止 / 続き)
+                var last = rt.VoiceRates[i];
+                if (rate == last) continue;
+                if (rate <= 0) AudioNativeMethods.Audio_PauseVoice(rt.Voices[i]);
+                else
+                {
+                    AudioNativeMethods.Audio_SetPitch(rt.Voices[i], rate);
+                    if (last <= 0) AudioNativeMethods.Audio_ResumeVoice(rt.Voices[i]);
+                }
+                rt.VoiceRates[i] = rate;
+                continue;
+            }
+            if (rate <= 0 || !_audio || _assets == null || string.IsNullOrEmpty(s.Sound)) continue;
             Sound sound;
             try { sound = _assets.LoadSound(s.Sound); }
             catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
@@ -969,11 +1010,15 @@ internal sealed class CutsceneSystem
                 continue;
             }
             if (!sound.IsValid) continue;
+            // 区間の中の位置 (秒)。音の長さより後なら鳴らさない (区間を出るまで何もしない : 空のボイスは作らない)
+            var offset = Math.Max(0, (frame - s.Start) / Math.Max(cs.FrameRate, 0.001f));
+            if (offset >= sound.Length) continue;
             var voice = AudioNativeMethods.Audio_CreateVoice(sound.Handle);
             if (voice == AudioNativeMethods.InvalidHandle) continue;
             AudioNativeMethods.Audio_SetVolume(voice, Math.Max(0, s.Volume));
             AudioNativeMethods.Audio_SetLoop(voice, false);
-            if (AudioNativeMethods.Audio_Play(voice)) rt.Voices[i] = voice;
+            if (rate != 1) AudioNativeMethods.Audio_SetPitch(voice, rate);
+            if (AudioNativeMethods.Audio_PlayAt(voice, offset)) { rt.Voices[i] = voice; rt.VoiceRates[i] = rate; }
             else AudioNativeMethods.Audio_DestroyVoice(voice);
         }
     }

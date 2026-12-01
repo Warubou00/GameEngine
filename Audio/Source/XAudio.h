@@ -9,8 +9,8 @@
 *          使う側 (Engine/main.cpp) が管理し、IXAudio2 / マスターボイスは解放されていなかった
 *
 * @author  Keigo Onari
-* @date    2026/01/29
-* @version v_1.1.0
+* @date    2026/12/02
+* @version v_1.2.0 (v4.1 SD1 : 位置 / 一時停止 / ピッチ / パン / フィルター / まとめて更新)
 *
 * @copyright
 * Copyright (c) 2024 Keigo Onari. All rights reserved.
@@ -37,6 +37,64 @@
 
 namespace Audio
 {
+    // ==========================================================================
+    // v4.1 (SD1) : 1 フレームに 1 回まとめて送る / 受け取る (C# の AudioNativeMethods と同じ並び)
+    // ==========================================================================
+
+    // VoiceUpdate::flags (変わった物 / 頼みだけ立てる。0 なら状態を調べるだけ)
+    enum VoiceUpdateFlags : uint32_t
+    {
+        VOICE_SET_VOLUME = 1u << 0,
+        VOICE_SET_PITCH  = 1u << 1,
+        VOICE_SET_PAN    = 1u << 2,
+        VOICE_SET_FILTER = 1u << 3,   // lowPassHz / highPassHz (0 = 切)
+        VOICE_LOOP_ON    = 1u << 4,
+        VOICE_LOOP_OFF   = 1u << 5,
+        VOICE_STOP       = 1u << 6,
+        VOICE_PLAY       = 1u << 7,   // time (秒) の位置から鳴らす
+        VOICE_SEEK       = 1u << 8,   // time (秒) へ飛ぶ (鳴っていない時は何もしない)
+        VOICE_PAUSE      = 1u << 9,
+        VOICE_RESUME     = 1u << 10,
+    };
+
+    struct VoiceUpdate
+    {
+        uint32_t voice;
+        uint32_t flags;
+        float    volume;
+        float    pitch;        // 周波数の比 (1 = そのまま。1/1024〜4)
+        float    pan;          // -1 (左) 〜 1 (右)
+        float    lowPassHz;    // 0 = 切
+        float    highPassHz;   // 0 = 切
+        float    time;         // PLAY / SEEK の位置 (秒)
+    };
+
+    struct VoiceStatus
+    {
+        uint8_t playing;   // 鳴らしている (一時停止中も 1。鳴り終わる / Stop で 0)
+        uint8_t paused;    // Pause された (ゲーム全体の一時停止は含まない)
+        uint8_t valid;     // ハンドルが生きている
+        uint8_t reserved;
+        float   time;      // 再生位置 (秒。ループ中は周の中の位置)
+    };
+
+    struct AudioStats
+    {
+        uint32_t sounds;            // 読み込んだサウンド
+        uint32_t voices;            // 作ったボイス
+        uint32_t voicesPlaying;     // 鳴らしている (一時停止中を含む)
+        uint32_t activeSourceVoices;// XAudio2 が処理しているボイス (GetPerformanceData)
+        uint64_t soundBytes;        // サウンドのメモリ (ファイル全体)
+        uint64_t audioCycles;       // 前に調べてから XAudio2 の処理に使った CPU のサイクル
+        uint64_t totalCycles;       // 前に調べてから経った時間 (audioCycles と同じ単位。audio / total = 処理のスレッドの使用率。スレッドが複数なら足した物)
+        uint32_t glitches;          // 音が途切れた回数 (エンジンを作ってから)
+        uint32_t latencySamples;    // 今の遅延 (サンプル)
+        uint32_t sampleRate;        // マスターボイスの周波数
+        uint32_t outputChannels;    // マスターボイスのチャンネル数
+        uint8_t  gamePaused;
+        uint8_t  reserved[7];
+    };
+
     class XAudio
     {
     public:          /*---コンストラクタ・デストラクタ---*/
@@ -99,6 +157,24 @@ namespace Audio
         // 再生中か (最後まで鳴り終わったら false)。まとめて調べる (outPlaying は 0 / 1)
         void GetPlaying(const uint32_t* voices, uint32_t count, uint8_t* outPlaying);
 
+        // ---------- v4.1 (SD1) ----------
+        // 位置 (秒) から鳴らす。Play(voice) は PlayAt(voice, 0)
+        bool PlayAt(uint32_t voice, float seconds);
+        // 位置を残して止める / 続きから鳴らす (以前は Stop で位置を捨てるしかなかった)
+        void Pause(uint32_t voice);
+        void Resume(uint32_t voice);
+        // 鳴らしている物の位置を変える (鳴っていない時は false)
+        bool Seek(uint32_t voice, float seconds);
+        float GetTime(uint32_t voice);
+        void SetPitch(uint32_t voice, float ratio);
+        void SetPan(uint32_t voice, float pan);
+        void SetFilter(uint32_t voice, float lowPassHz, float highPassHz);
+        // まとめて反映して、状態を返す (results は count 個。null なら返さない)
+        void Update(const VoiceUpdate* updates, uint32_t count, VoiceStatus* results);
+        // ゲーム全体の一時停止 (エディターの Pause)。Pause された物とは別に覚えるので、戻しても Pause された物は止まったまま
+        void SetGamePaused(bool paused);
+        void GetStats(AudioStats* out);
+
     private:         /*---内部処理---*/
         struct SoundSlot
         {
@@ -115,6 +191,18 @@ namespace Audio
             bool     alive      = false;
             bool     loop       = false;
             bool     started    = false;   // Play してから Stop / 鳴り終わりまで
+            // v4.1 (SD1)
+            bool     userPaused = false;   // Pause された
+            bool     running    = false;   // XAudio2 のボイスを Start している (started で、どちらの一時停止でもない)
+            float    volume     = 1.0f;
+            float    pitch      = 1.0f;
+            float    pan        = 0.0f;
+            float    lowPassHz  = 0.0f;
+            float    highPassHz = 0.0f;
+            uint32_t startFrame = 0;       // 入れたバッファの最初のフレーム (Seek / 途中から)
+            uint64_t playedBase = 0;       // 入れた時の SamplesPlayed (再生位置 = startFrame + (SamplesPlayed - playedBase))
+            uint8_t  filters    = 0;       // 付けたフィルター (FILTER_LOW / FILTER_HIGH。初めて使う時に作り直して付ける)
+            std::vector<float> baseMatrix; // 作った時の出力の行列 (パン 0 = これ)
         };
 
         static uint32_t makeHandle(uint32_t index, uint16_t generation) { return (static_cast<uint32_t>(generation) << 16) | index; }
@@ -124,8 +212,26 @@ namespace Audio
         const SoundSlot* findSound(uint32_t handle) const;
         VoiceSlot*       findVoice(uint32_t handle);
         void destroyVoiceSlot(uint32_t index);
-        bool submit(VoiceSlot& voice);
+        bool submit(VoiceSlot& voice, uint32_t startFrame = 0);
         bool isQueued(const VoiceSlot& voice) const;
+        // v4.1 (SD1)
+        // existing = null : 作るだけ / existing あり : slot.source に入れた後の設定 (行列を覚える・音量・ピッチ・パン・フィルター)
+        IXAudio2SourceVoice* createSource(const SoundSlot& sound, VoiceSlot& slot, IXAudio2SourceVoice* existing = nullptr);
+        float timeFromState(const VoiceSlot& slot, uint64_t samplesPlayed) const;
+        static constexpr float MAX_PITCH = 4.0f;   // CreateSourceVoice の MaxFrequencyRatio (以前は既定の 2)
+        bool restart(uint32_t index, uint32_t startFrame);   // 止めて空にし、startFrame から入れ直す (鳴らすかは running)
+        bool rebuild(uint32_t index, uint8_t filters);       // フィルターを付けて作り直す (鳴らしていれば同じ位置から続ける)
+        static constexpr uint8_t FILTER_LOW = 1, FILTER_HIGH = 2;
+        void applyRunning(VoiceSlot& slot);                  // started / 一時停止から Start / Stop を決める
+        void applyPan(VoiceSlot& slot);
+        void applyFilter(VoiceSlot& slot);
+        uint32_t frameOf(const VoiceSlot& slot, float seconds) const;
+        float timeOf(VoiceSlot& slot) const;
+
+        bool _gamePaused = false;
+        uint32_t _outputChannels = 0;
+        uint32_t _outputSampleRate = 0;
+        int _leftChannel = -1, _rightChannel = -1;   // マスターの出力で前の左 / 右のチャンネルの番号
 
     private:         /*---メンバ変数---*/
         IXAudio2* _pXAudio2 = nullptr;

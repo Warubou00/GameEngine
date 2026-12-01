@@ -135,6 +135,75 @@ extern "C"
 	{
 		if (g_audio) g_audio->GetPlaying(voices, count, outPlaying);
 	}
+
+	// ==============================================================
+	// v4.1 (SD1) : 位置 / 一時停止 / ピッチ / パン / フィルター / まとめて更新 / 全体の一時停止 / 統計
+	// ==============================================================
+
+	// 位置 (秒) から鳴らす (再生中 / 一時停止中でも、その位置から鳴らし直す)。ループしない音の長さより後なら false
+	AUDIO_API bool Audio_PlayAt(uint32_t voice, float seconds)
+	{
+		return g_audio ? g_audio->PlayAt(voice, seconds) : false;
+	}
+
+	// 位置を残して止める / 続きから
+	AUDIO_API void Audio_PauseVoice(uint32_t voice)
+	{
+		if (g_audio) g_audio->Pause(voice);
+	}
+
+	AUDIO_API void Audio_ResumeVoice(uint32_t voice)
+	{
+		if (g_audio) g_audio->Resume(voice);
+	}
+
+	// 鳴らしている物の位置を変える (鳴っていない時は false)
+	AUDIO_API bool Audio_Seek(uint32_t voice, float seconds)
+	{
+		return g_audio ? g_audio->Seek(voice, seconds) : false;
+	}
+
+	AUDIO_API float Audio_GetTime(uint32_t voice)
+	{
+		return g_audio ? g_audio->GetTime(voice) : 0.0f;
+	}
+
+	// 周波数の比 (1 = そのまま、2 = 1 オクターブ上で 2 倍速。1/1024〜4)
+	AUDIO_API void Audio_SetPitch(uint32_t voice, float ratio)
+	{
+		if (g_audio) g_audio->SetPitch(voice, ratio);
+	}
+
+	// -1 (左) 〜 1 (右)
+	AUDIO_API void Audio_SetPan(uint32_t voice, float pan)
+	{
+		if (g_audio) g_audio->SetPan(voice, pan);
+	}
+
+	// ローパス / ハイパス (Hz。0 = 切)
+	AUDIO_API void Audio_SetFilter(uint32_t voice, float lowPassHz, float highPassHz)
+	{
+		if (g_audio) g_audio->SetFilter(voice, lowPassHz, highPassHz);
+	}
+
+	// 1 フレームの変更と頼みをまとめて反映し、状態 (再生中 / 一時停止 / 位置) を返す。results は count 個 (null 可)
+	AUDIO_API void Audio_Update(const Audio::VoiceUpdate* updates, uint32_t count, Audio::VoiceStatus* results)
+	{
+		if (g_audio) g_audio->Update(updates, count, results);
+	}
+
+	// ゲーム全体の一時停止 (エディターの Pause)。Pause した物は戻しても止まったまま
+	AUDIO_API void Audio_SetGamePaused(bool paused)
+	{
+		if (g_audio) g_audio->SetGamePaused(paused);
+	}
+
+	AUDIO_API void Audio_GetStats(Audio::AudioStats* out)
+	{
+		if (!out) return;
+		if (g_audio) g_audio->GetStats(out);
+		else *out = Audio::AudioStats{};
+	}
 }
 
 /************************************

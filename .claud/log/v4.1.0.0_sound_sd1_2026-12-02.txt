@@ -1,0 +1,76 @@
+v4.1.0.0 サウンド SD1 : ボイスの操作と 1 回の更新 (2026-12-02)
+==========================================================================
+ブランチ : feature/v41-sound-sd1 (develop 8888849 から)
+設計 : .claud/log/v5.0.0.0_sound_design_2026-12-02.txt の SD1。決めてほしいことは推奨どおりで進めた
+      (4a エディターの Pause で音も一時停止 / 4c カットシーンの音を途中から・Pause で続き・Speed でピッチ)
+
+■ やったこと
+  C++ (Audio.dll。Audio/Source/XAudio.h / XAudio.cpp / audioDll.cpp)
+  - PlayAt (位置から鳴らす。XAUDIO2_BUFFER.PlayBegin) / PauseVoice・ResumeVoice (Stop(0) だけ = 位置を残す。以前の Stop は Flush もして位置を捨てていた) /
+    Seek / GetTime (再生位置 = 入れた時の位置 + (SamplesPlayed - 入れた時の SamplesPlayed)) / SetPitch (MaxFrequencyRatio 2 → 4) /
+    SetPan (作った時の出力の行列を覚え、前の左 / 右を弱める) / SetFilter (1 次のローパス = ボイスのフィルター、1 次のハイパス = 送りのフィルター)
+  - Audio_Update : 変わった値 (音量 / ピッチ / パン / フィルター / ループ) と頼み (Stop / Play / Seek / Pause / Resume) を配列で受け、
+    同じ呼び出しで「再生中か / 一時停止か / 位置」を返す (GetState 1 回で両方)
+  - Audio_SetGamePaused : 全体の一時停止 (エディターの Pause)。Pause() された物とは別に覚える (userPaused / ゲームの一時停止 → running を決める)
+  - Audio_GetStats : サウンド / ボイス / XAudio2 の GetPerformanceData (処理の使用率・途切れ・遅延)
+  - ループ + 途中から : 1 つのバッファ (PlayBegin + 全体のループ) で通った (通らない時は 2 つに分ける道も入れた)
+  - 今までの関数 (Play / Stop / SetVolume / SetLoop / GetPlaying ...) は残した。Audio_Pause / Audio_Resume はエンジン全体 (v1.8) の名前なので、
+    ボイスの物は Audio_PauseVoice / Audio_ResumeVoice にした
+  C# (GameEngine.Runtime)
+  - AudioSource : Pitch / StereoPan / LowPass / HighPass / Mute / StartTime (保存される)、Time (読む / 書くと Seek。コピーからでも)、IsPaused、
+    Pause() / UnPause() / PlayOneShot(Sound, volumeScale)。IsPlaying は一時停止中 false (Unity と同じ)
+  - AudioSystem : C++ の呼び出しを 1 フレーム 1 回 (Audio_Update) にまとめた。PlayOneShot の音 (持ち主に付いた別のボイス。最大 256) も同じ配列。
+    鳴っていない・頼みも無い AudioSource は何もしない (早い道)。何も鳴っていなければ P/Invoke 0 回 (今まで通り)。
+    UpdateStopped (編集中 / 一時停止中) で SetGamePaused(true)、Update で false
+  - engine.Audio.Stats (AudioStats) / engine.Audio.UpdateMilliseconds / engine.CutsceneAudioTime (確認用)
+  - カットシーン (CutsceneSystem.evaluateAudio) : 区間の中にいてボイスが無ければ、区間の中の位置 (秒) から鳴らす (途中から / Seek / ループで戻った時も)。
+    鳴り終わった短い音は区間を出るまで鳴らし直さない。CutscenePlayback.AudioRate (= Paused ? 0 : Speed × ショットの Speed) を音の速さにし、
+    0 なら一時停止、戻ったら続き。Pause の頼みは音を捨てなくなった。CutsceneStats.Voices は一時停止中の音を数えない
+  エディター : EditorTest.Audio.cs (区画 audio / audio-bench。audio は全体のテストにも入れた)
+  文書 : Docs/Manual (AudioSource / 編集中と再生中の表 / Cutscene Player)、Reference と Script Reference は生成 / 埋め込み
+  版 : Engine.props 4.1.0.0
+
+■ 測って分かったこと / 直した物
+  - XAudio2 の GetPerformanceData : AudioCycles と TotalCycles はどちらも QueryPerformanceCounter の刻み (1 秒で TotalCycles ≈ 1000 万) で、
+    比はそのまま使える。最初は Stats を同じフレームで続けて読んでいて (間が 0 に近い) 何万 % と出た → ベンチは区間の始めと終わりでだけ読む
+    (AudioStats.AudioThreadUsage の説明に書いた)。処理のスレッドが複数の時は足した値 (1 コアに対する割合)
+  - フィルターをいつも付けると XAudio2 の処理が重い (7.1 の出力 = 8 チャンネル分の送りのフィルター) :
+      64 ボイス : フィルター無し 0.95〜0.99 % → 2 つ付き 2.55〜2.73 %、200 ボイス : 2.65〜3.18 % → 7.86〜9.19 % (1 コアに対して)
+    → 初めて LowPass / HighPass を使う時だけ、そのボイスを作り直して付ける (鳴っていれば同じ位置から続ける。テストで確認)
+    最大のピッチ 4 (以前 2) は差が無かった (64 ボイス 0.91〜1.00 %)
+  - 5000 個の止まった AudioSource : 0.245 ms → 早い道を入れて 0.052〜0.068 ms (+ AggressiveOptimization)
+  - エディターのテストはフレームが速い (100 fps 以上) ので、フレームの数で待つと短すぎた → 実際の時間で待つ (waitReal)
+  - C++ だけの確認 (scratchpad の audio_native_test.ps1。P/Invoke) : 位置 / Pause / Resume / Seek / ピッチ 2 / 全体の一時停止 / 最後の後の再生 /
+    ループの途中から / ループ中の Pause : 9 / 9
+
+■ テスト (Release x64。RTX 2070 の PC、音の出る機器あり (48 kHz / 8 チャンネル)、C:\Windows\Media\Ring05.wav = 12.8 秒 22 kHz ステレオ、音量 0)
+  ビルド : Audio (Release / Debug)、Runtime / Editor / Player / GameEngine_console (Release) 成功 (新しい警告なし)
+  --editor-test-section audio : 26 / 0
+    位置が実際の時間どおり (0.400 s / 0.401 s) / 1 回の呼び出し / Pause で位置が残り C++ を呼ばない / UnPause で続き / コピーから Time = 5 /
+    Pitch・Pan・フィルターが同じ 1 回 / 初めてのフィルターで作り直しても同じ位置 (5.000 → 5.000) / Pitch 2 で 0.800 s / 0.400 s /
+    最後まで鳴ると止まる / StartTime 3 / ループの途中から最初へ / PlayOneShot 3 つ重なる (1 回の呼び出し) / Stop で全部止まる /
+    鳴っていなければ 0 回 / エディターの Pause (0.40 秒止めても 0.200 → 0.210) / カットシーン : Seek で 4.000 秒から /
+    Pause で止まり Resume で続き / Speed 2 で 2 倍 / エディターの Pause でも止まる / 区間を出ると止まる / Stop で全部消える
+  --editor-test-section audio-bench : 4 / 0 (下)
+  --editor-test-section cutscene : 47 / 0 (今までの「Pause で音が止まる (Voices 0)」もそのまま通る)
+  全体の --editor-test : 1021 / 2 → 2 つは help (マニュアルの版 / AudioSource の新しい項目がマニュアルの表に無い)。
+    テストのビルドの後にマニュアルを作り直したため (エディターがビルドの時に写した古い index.html を読んだ)。エディターを作り直して
+    --editor-test-section help : 18 / 0 (作り直した後の全体は回していない)
+  テストが書き換えた見本 (Samples/Cutscenes / NightVision.posteffect.hlsl / cutscene_demo.scene.json) と ProjectVersion.txt は git checkout で戻した
+  パッケージ : python Tools/make_package.py → Package/Editor/TsumugiEngine_v4.1.0.0 (Audio.dll は今回の物と同じ)。v4.0.0.0 以前の版は残した
+
+■ 性能 (Release。エディターの中。120 フレームの中央値 / 最大)
+  AudioSystem.Update (C#。C++ の呼び出しを含む)
+    1000 個 (200 個鳴らす、3D の距離で毎フレーム全部送る) : 0.060 ms / 0.220 ms、1 回の呼び出しで 200 ボイス   (目標 0.2 ms : 達成)
+    1000 個 (64 個鳴らす)                                 : 0.021 ms / 0.077 ms
+    5000 個 (止まっている)                                : 0.052 ms / 0.110 ms、呼び出し 0 回             (目標 0.02 ms : 未達。下)
+  XAudio2 の処理のスレッド (1 コアに対して) : 64 ボイス 1.24 % / 200 ボイス 3.49 % (エディターの中)、C++ だけで 64 ボイス 0.95〜0.99 %   (目標 5 % 以下 : 達成)
+  途切れ 0、遅延 (CurrentLatencyInSamples) 約 40 ms
+  未達の理由 (5000 個) : 止まった物も AudioSource の配列 (5000 × 約 90 バイト) と状態の表を毎フレーム 1 回なめるため。
+    鳴っている物だけの一覧を持てば 0 に近くなる (SD2 のボイスの管理 (仮想ボイス) で、鳴っている物の一覧を持つ時に一緒にやる)
+
+■ 残した物 / 次 (SD2 以降)
+  - 3D の定位 (X3DAudio) / 減衰の曲線 / ドップラー / コーン / 仮想ボイス / 優先度 (Priority は SD2 で足す) → SD2 (v4.2.0.0)
+  - カットシーンの区間の「途中からは鳴らさない」の切り替え / Offset / Fade / 確認再生で鳴らす → SD6 (bin の形 3 と一緒に)
+  - Mute は音量 0 で送るだけ (ボイスは鳴らし続ける)
+  - Play() と Pause() を同じフレームで呼ぶと、後に呼んだ物だけが効く (AudioSource の頼みの欄が 1 つのため)

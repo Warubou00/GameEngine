@@ -261,7 +261,7 @@ public sealed class CutsceneAnimationSection : CutsceneSection
     public bool Loop = true;
 }
 
-/// <summary>Audio トラックの区間 : 区間に入った時に音を鳴らす (出た時に止める)</summary>
+/// <summary>Audio トラックの区間 : 区間の中にいる間、区間の中の位置から音を鳴らす (出た時に止める)</summary>
 public sealed class CutsceneAudioSection : CutsceneSection
 {
     /// <summary>音のパス (Assets/...wav)</summary>
@@ -459,7 +459,7 @@ public sealed class CutsceneAnimationTrack : CutsceneTrack
     }
 }
 
-/// <summary>音を鳴らす (CS1 は 2D。区間の途中から始めた時 / Seek の後は、次に区間に入るまで鳴らさない)</summary>
+/// <summary>音を鳴らす (2D。v4.1 : 区間の途中から始めた時 / Seek の後も、区間の中の位置から鳴らす。一時停止で音も一時停止し、Speed が音の速さに掛かる)</summary>
 public sealed class CutsceneAudioTrack : CutsceneTrack
 {
     public readonly List<CutsceneAudioSection> Sections = new();

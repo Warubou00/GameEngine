@@ -1,0 +1,282 @@
+v4.1.0.0〜v5.0.0.0 高機能なサウンドシステム 設計案 (2026-12-02) ※承認前。ソースはまだ変更していない
+==========================================================================
+
+■ 目的
+  今の「wav を 1 つ鳴らす / 止める / 音量 / 距離で小さくする」だけの音を、Unity の AudioSource + AudioMixer、
+  UE の Sound Cue / Submix、Wwise / FMOD の基本 (イベント・バス・ボイスの管理) に近いところまで広げる。
+  - 3D の音 (左右・前後の定位、距離の減衰の曲線、ドップラー、コーン)
+  - 再生位置 / Seek / 一時停止 / ピッチ / パン / フィルター
+  - ミキサー (バス・エフェクト・ダッキング・スナップショット・リバーブのゾーン)
+  - 音のイベントのアセット (ランダム・レイヤー・順番・音量 / ピッチの揺らぎ・同時発音の制限)
+  - 長い BGM のストリーミング再生と BGM のクロスフェード
+  - WAV 以外の形式 (OGG Vorbis を自前で読む / MS-ADPCM) と、書き出したゲームでの圧縮
+  - 同時発音数と優先度 (ボイスの管理。聞こえない音は仮想ボイスにする)
+  - エディター : 試聴 / 波形 / ミキサーの窓 / 音のプロファイラー / 3D の範囲のギズモ
+  - v4.0 で約束した「カットシーンの音のトラックの 3D と、区間の途中からの再生 (+ 一時停止で続ける)」
+  大きな規模 (数千の AudioSource / 同時に 100 以上の音) でも、ゲームのフレームと音の処理が重くならないこと。
+
+■ 調査で分かったこと
+  C++ (Audio/Source。全部 UTF-8 BOM + CRLF。Shift-JIS の物は無かった)
+  - XAudio.h / XAudio.cpp (377 行) : IXAudio2 + マスターボイスだけ。サウンド = ファイル全体の bytes (PCM はその中を指す) /
+    ボイス = IXAudio2SourceVoice 1 個。どちらも「番号 + 世代」のハンドル (uint32)。呼ぶのは C# のメインスレッドだけ、
+    XAudio2 のコールバックは使っていない (鳴り終わりは GetPlaying でまとめて調べる)
+  - 再生は PCM 全体を 1 つの XAUDIO2_BUFFER で渡す (LoopCount でループ)。PlayBegin / LoopBegin は使っていない
+    → 途中からの再生 (Seek) は PlayBegin を入れれば今の形のままできる
+  - Stop は Stop(0) + FlushSourceBuffers (= 位置を捨てる)。XAudio2 は Stop(0) だけなら位置が残る (= 一時停止) のに使っていない
+  - CreateSourceVoice の MaxFrequencyRatio は既定 (2.0)、フィルター (XAUDIO2_VOICE_USEFILTER) なし、送り先はマスター固定
+    → ピッチ / フィルター / バスはボイスを作る時の引数を変えれば足せる
+  - Suspend / Resume (v1.8) は XAudio2 全体の StopEngine / StartEngine (ウィンドウが後ろの時)
+  - wavSoundLoader.cpp : RIFF を自前で読む。PCM 8/16/24/32、float、EXTENSIBLE。ADPCM / xWMA は「対応外」で弾いている
+    (XAudio2 2.9 は MS-ADPCM と xWMA を自分で解凍して鳴らせるので、読み込みを通すだけで使える)
+  - audioDll.cpp の C の関数 : Initialize / Shutdown / IsAvailable / Suspend / Resume / SetMasterVolume / LoadSound / DestroySound /
+    CreateVoice / DestroyVoice / Play / Stop / SetVolume / SetLoop / GetPlaying (再生位置 / ピッチ / パン / フィルター / バス / 3D は無い)
+  - X3DAudio / XAPOFX (リバーブ・EQ・エコー・リミッター) / XAudio2CreateReverb / XAudio2CreateVolumeMeter はどこでも使っていない
+    (どれも Windows SDK の xaudio2.lib / xaudio2_9.dll に入っている OS の部品。外から足すライブラリではない)
+
+  C# (GameEngine.Runtime)
+  - AudioSource (struct) : Clip(Sound) / Volume / Loop / PlayOnStart / Spatial / MinDistance / MaxDistance。Play() / Stop() / IsPlaying。
+    コピーから Play() しても Owner を通して届く (v1.6)
+  - AudioListener : Volume だけ (向きは使っていない)
+  - AudioSystem : 3D は「距離で音量を直線で下げる」だけを C# で計算している (Vector3.Distance → 1 - (d - Min) / (Max - Min))。
+    左右 / 前後の定位、ドップラー、コーンは無い。聞く位置は最初の AudioListener (無ければカメラの位置)
+    変わった時だけ SetVolume / SetLoop を送る。ループしない再生中の物だけ GetPlaying をまとめて 1 回。何も無ければ P/Invoke 0 回 (これは守る)
+    ボイスは「エンティティの番号 → VoiceState」の表。ボイスは AudioSource 1 つに 1 個 (同じ AudioSource で重ねて鳴らせない = PlayOneShot が無い)
+  - Sound (readonly struct) : Handle / Length / Path。AssetManager.LoadSound (Model.cs) が C++ の LoadSound を呼び、パスで覚える。読み直し (ホットリロード) は無い
+  - Engine : AudioSystem.Update は IsPlaying の時だけ (Engine.cs:1158)。それ以外は UpdateStopped (削除だけ)
+    → エディターの Pause (TogglePause は IsPlaying = false にする) の間、鳴っている音は止まらずに鳴り続ける (今の動き。直すなら承認が要る)
+  - 音の数は Profiler に "Sounds playing" を出している
+  - AssetKind.Sound は .wav だけ。.meta は guid + kind だけで、取り込みの設定は無い
+  - Build Game : wav は Data.pak に Brotli で入る (PCM は Brotli でほとんど小さくならない)。Player は起動時に pak を展開してファイルとして読む
+    → ストリーミングは「ファイルから読む」形で、書き出したゲームでもそのまま動く
+
+  カットシーン (Systems/CutsceneSystem.cs の evaluateAudio / Assets/Cutscene.cs の CutsceneAudioSection)
+  - 区間 = Sound のパス + Volume だけ。区間の始まりを越えたフレームでボイスを作って鳴らす (2D だけ)
+  - 区間の途中から再生 / Seek の後は鳴らさない、Pause で stopVoices (止めて捨てる)、Resume しても鳴らない、
+    Speed を変えても音の速さは変わらない、エディターの確認再生 (preview) では鳴らさない
+  - トラックは役の下にも付けられる (= 役の位置で 3D にする材料はある)
+
+  エディター
+  - 音のアセットの扱いは : Project の種類の色 ("WAV")、Inspector の AssetField (Sound)、取り込み (wav)、カットシーンの区間のパスの欄だけ
+  - 試聴 / 波形 / 音の Inspector / ミキサーの窓 / 3D の範囲のギズモは無い
+  - テストは EditorTest.cs の音の所 (C:\Windows\Media の wav を使う) と EditorTest.Cutscene.cs
+
+■ 方針
+  1. 音を混ぜる所は XAudio2 のまま (自前のミキサーは作らない)
+     - バス = サブミックスボイス、エフェクト = XAPO (XAPOFX の FXReverb / FXEQ / FXEcho / FXMasteringLimiter、XAudio2CreateReverb、
+       XAudio2CreateVolumeMeter)、3D = X3DAudio。全部 Windows SDK に入っている OS の部品なので「新しい外部ライブラリ」ではない
+       (CLAUD.md 6 の確認のため、決めてほしいことの 1 に入れた)
+     - 自前のミキサー (C++ で全部混ぜて 1 本のボイスで出す) は、HRTF やサンプル単位の同期が欲しくなった時の将来の選択肢として残す
+  2. 3D の計算と毎フレームの反映は C++ でまとめてやる
+     - C# は「変わったボイス / 3D のボイスの値」を 1 つの配列にして、1 フレームに 1 回 Audio_Update で渡す。
+       C++ がその中で X3DAudioCalculate → 出力の行列 / 周波数の比 (ピッチ × ドップラー) / フィルター / リバーブへの送りを設定し、
+       同じ呼び出しで「再生中か / 再生位置」を返す (P/Invoke の回数は音の数に関係なく 1〜2 回)
+     - 今の「距離で直線に下げる」計算は C# から消して、C++ の減衰の曲線 (Linear を既定) に移す。既定値のシーンの聞こえ方は今と同じにする
+  3. 解凍 / ストリーミングは C++ の Audio.dll の中 (自前)
+     - WAV : PCM / float / MS-ADPCM / xWMA (後の 2 つは XAudio2 がそのまま鳴らすので、読み込みを通すだけ)
+     - OGG Vorbis : 仕様 (Vorbis I) から自前で書く (GameEngine.Imaging の自前のコーデック、FBX の自前の inflate と同じ考え)。
+       stb_vorbis などを使えば早いが外部ライブラリなので、決めてほしいことに入れた
+     - MP3 / FLAC / AAC は v5.0 では対応しない (必要なら Media Foundation (OS の部品) で後から足せる)
+     - 読み方 3 つ (Unity の Load Type と同じ考え) : Decompress (読み込み時に全部 PCM にする。短い効果音) /
+       Compressed (圧縮のまま持つ。ADPCM / xWMA は XAudio2 が鳴らしながら解凍) / Stream (ファイルから少しずつ。長い BGM / 環境音)
+  4. 「鳴らす物」を 3 段に分ける
+     - Sound      : 音のデータ (今と同じ readonly struct。ハンドル + 長さ + パス + チャンネル数 / 周波数 / 読み方)
+     - SoundEvent : 鳴らし方のアセット (.soundevent.json。Sound Cue / FMOD Event の小さい版。下の「データの形」)
+     - Voice      : C++ の再生中の 1 本 (今と同じハンドル)。AudioSource は Sound か SoundEvent を持ち、PlayOneShot で何本でも重ねられる
+  5. ボイスの管理は C# (AudioSystem の中の VoiceManager)
+     - 全体の上限 (実ボイス。既定 64) とイベントごとの上限。超えたら「優先度 × 聞こえる大きさ」の低い物を仮想ボイスにする
+       (C++ のボイスは止めて、時間だけ C# で進める。聞こえるようになったら Seek して続きから鳴らす = Wwise / FMOD の virtual voice)
+     - 聞こえない (MaxDistance の外 / 音量 0) 音は最初から仮想にする (数千の AudioSource を置いても XAudio2 は重くならない)
+  6. ミキサーは 1 つのアセット (.mixer.json) で、プロジェクトの設定 (ProjectSettings) で使う物を選ぶ。無ければ既定のバス
+     (Master → Music / SFX / Voice / UI / Ambience) を作る。今の AudioSource は全部 SFX に流れる (= 今と同じ聞こえ方)
+  7. 今の動きは変えない (変える物は決めてほしいことに挙げる)
+     - 既存のシーンの AudioSource (Clip / Volume / Loop / PlayOnStart / Spatial / MinDistance / MaxDistance) はそのまま読めて、同じに聞こえる
+       (Spatial = true の物は定位が付く (今は左右が変わらない) ので、ここだけ聞こえ方が変わる → 決めてほしいこと)
+     - AudioNativeMethods の今の関数は残す (古い Audio.dll / 新しい Audio.dll の組み合わせは今まで通り、無い関数は EntryPointNotFound で諦める)
+
+■ データの形
+  C++ (Audio.dll) の新しい関数 (C ABI。ハンドルは今と同じ)
+    Audio_InitializeEx(const AudioInitDesc*)      : 周波数 / チャンネル (既定はデバイスのまま) / 実ボイスの上限 / ストリームのバッファの長さ
+    Audio_LoadSoundEx(path, const SoundLoadDesc*, SoundInfo* out) : 読み方 (Decompress / Compressed / Stream) / ループ点。
+                                                    out = 長さ / チャンネル数 / 周波数 / 形式 / メモリの大きさ
+    Audio_GetSoundWaveform(sound, float* minMax, count) : エディターの波形 (区間ごとの最小 / 最大。C++ が解凍して作る)
+    Audio_CreateVoiceEx(sound, const VoiceDesc*)  : 送り先のバス / 3D か / 最大ピッチ / フィルターを使うか
+    Audio_Pause / Audio_Resume(voice)             : Stop(0) だけ (位置を残す) / Start
+    Audio_Seek(voice, float seconds)              : メモリの物は PlayBegin で入れ直す、ADPCM はブロックの境、Stream はストリームのスレッドに頼む
+    Audio_Update(const VoiceParams* params, count, const ListenerParams* listener, VoiceResult* results)
+        VoiceParams  : voice / 変わった印 / 音量 / ピッチ / パン / ローパス / ハイパス / 3D (位置・速度・前・減衰の曲線の番号・
+                       Min / Max・SpatialBlend・ドップラーの強さ・コーンの内 / 外の角度と外の音量・リバーブへの送り)
+        VoiceResult  : 再生中か / 再生位置 (秒。SamplesPlayed から) / 仮想にしてよいか (計算した聞こえる大きさ)
+    Audio_CreateBus(parent, channels) / Audio_DestroyBus / Audio_SetBusVolume / Audio_SetBusEffects(bus, const EffectDesc*, count) /
+    Audio_SetEffectParams(bus, index, const void*) / Audio_GetBusMeters(buses, count, float* peakRms) (メーター = VolumeMeter の XAPO)
+    Audio_SetCurve(id, const float* points, count) : 減衰の曲線 (距離 0〜1 → 音量 / ローパス / リバーブへの送り。X3DAUDIO_DISTANCE_CURVE)
+    Audio_GetStats(AudioStats*) : 実ボイス数 / ストリーム数 / XAudio2 の CPU (GetPerformanceData) / 欠けたバッファ (GlitchesSinceEngineStarted) / メモリ
+
+  C# の型 (GameEngine.Runtime)
+    Sound (今の struct に足す) : Channels / SampleRate / LoadType / LoopStart / LoopEnd。Sound.Load / Reload (ファイルが変わったらエディターが読み直す)
+    AudioSource (struct。今のフィールドは名前も既定値も変えない。足す物)
+      Event (SoundEvent。Clip より優先) / Output (バスの名前。空 = SFX) / Pitch (1) / StereoPan (-1〜1) / Priority (0〜255。128) / Mute /
+      SpatialBlend (0 = 2D, 1 = 3D。Spatial = true の時 1) / Rolloff (Linear (既定 = 今と同じ) / InverseSquare / Logarithmic / Custom) /
+      RolloffCurve (Custom の時。AnimationCurve と同じキー) / DopplerLevel (1) / ConeInnerAngle (360) / ConeOuterAngle (360) /
+      ConeOuterVolume (0) / LowPass (Hz。0 = 切) / HighPass / ReverbSend (1。ゾーンへの送りの倍率) / StartTime
+      Play() / Stop() / Pause() / UnPause() / PlayOneShot(Sound or SoundEvent, volume) / Time (get / set = Seek) / IsPlaying / IsPaused
+    AudioListener (今の Volume に足す) : 向き (Transform の前 / 上を使う) / DopplerFactor / VelocityUpdate (Auto = 位置の差 / dt)
+    AudioReverbZone (新しいコンポーネント) : 形 (球 / 箱) / 半径 / 混ぜ始める幅 / リバーブのプリセット (I3DL2 の 30 種 + 自分で) / 強さ
+                   聞く位置が入っている (一番強い) ゾーンのリバーブを Reverb のバスに設定し、境目は幅で混ぜる
+    SoundEvent (.soundevent.json。アセット)
+      Mode : Single / Random (重み、同じ物の連続を避ける数) / Sequence / Layer (全部同時) / Switch (パラメーターの値で選ぶ)
+      Entries[] : Sound のパス / 重み / 音量 / ピッチ / 遅らせる秒
+      VolumeRange / PitchRange (鳴らすたびに揺らす) / Output (バス) / Loop / 3D の設定 (AudioSource と同じ項目。AudioSource の方が上書きできる) /
+      MaxInstances + Steal (Oldest / Quietest / None) / Cooldown (同じイベントを続けて鳴らせない秒) / Priority /
+      FadeIn / FadeOut (Stop の時)
+    AudioMixer (.mixer.json。アセット)
+      Buses[] (木) : 名前 / 親 / 音量 (dB) / Mute / Solo / Effects[] (Reverb / EQ (4 帯) / LowPass / HighPass / Echo / Limiter / Compressor)
+      Ducking[] : 「Voice のバスが鳴っている間 Music を -8 dB」(トリガーのバス / 下げるバス / 量 / Attack / Release / しきい値)
+      Snapshots[] : 名前 + バスごとの音量・エフェクトの値。Audio.TransitionTo("Pause", 0.5) で時間をかけて移る
+      ※Compressor は XAPOFX に無いので、自前の XAPO (C++。数十行のエンベロープ + ゲイン) で作る
+      ※Ducking はフレームごと (C#) にメーターを見て音量を動かす (Attack は 1 フレーム (16 ms) 遅れる。サイドチェインの XAPO にはしない)
+    Audio (静的。Behaviour から使える。engine.Audio (AudioSettings) にも同じ物)
+      PlayOneShot(sound / event, position?, volume) / PlayMusic(event or sound, crossFadeSeconds) / StopMusic(fade) /
+      SetBusVolume("Music", 0.5f) / GetBusVolume / TransitionTo(snapshot, seconds) / PauseAll(except: "UI") / ResumeAll /
+      SetParameter("Surface", 2) (Switch の SoundEvent 用の全体のパラメーター) / Stats (実 / 仮想ボイス数、CPU)
+
+  .meta の取り込みの設定 (Sound だけ。今の guid / kind に足す。無ければ既定)
+    "audio": { "loadType": "Auto" (10 秒より長いと Stream、それ以外 Decompress) , "buildFormat": "Auto" (下), "forceMono": false,
+               "loopStart": 0, "loopEnd": 0 }
+
+  書き出したゲームでの形 (Build Game)
+    - buildFormat = Auto : Stream の WAV (BGM) → MS-ADPCM の wav (1/3.5)、短い WAV → そのまま PCM (小さいので Brotli に任せる)、OGG → そのまま
+      (ADPCM : XAudio2 が鳴らしながら解凍するので CPU はほぼ 0。少し高い音がにごる → 設定で PCM にできる)
+    - ADPCM のエンコーダーは C# で自前 (MS-ADPCM は係数 7 組 + 4bit の差分。数百行)。拡張子は .wav のまま (パスを変えない)
+    - 新しい独自の bin (.sound.bin) は作らない : WAV / OGG はそれ自体が「詰めた形 + 標準の形」で、作っても得が少ない
+
+■ 実行時 (Runtime)
+  毎フレームの順 : 今と同じ所 (ライト / パーティクルの後) で AudioSystem.Update
+    1. 頼みの反映 (Play / Stop / Pause / Seek / PlayOneShot / PlayMusic)。SoundEvent はここで Entry を選ぶ (Random / Sequence / Layer)
+    2. 聞く位置 (AudioListener の位置 / 向き / 速度。無ければカメラ)
+    3. 各音の「聞こえる大きさ」を C# で粗く出す (距離と減衰の曲線を表で引くだけ) → 優先度で並べて、上限までを実ボイス、残りを仮想
+       (並べるのは鳴っている物だけ。数千の AudioSource が止まっていれば何もしない)
+    4. 実ボイスの変わった値 + 3D の物を配列に詰めて Audio_Update 1 回 → 結果 (再生中か / 位置) を受け取る
+    5. ミキサー : スナップショットの移り / ダッキング (メーターは 1 フレームに 1 回 Audio_GetBusMeters。ダッキングが無ければ呼ばない) / リバーブのゾーン
+    6. BGM : クロスフェード中の 2 本の音量を動かす
+    何も鳴っていない・何も変わっていないシーンでは P/Invoke 0 回 (今と同じ)
+  ストリーミング (C++)
+    - 1 本のストリームのスレッド (Audio.dll の中) が全部のストリームを受け持つ。バッファ 3 つ × 既定 250 ms を回す
+    - XAudio2 のコールバック (OnBufferEnd) では SetEvent だけ (前の版で std::cout をして途切れた失敗を繰り返さない)
+    - 読み込み : ファイルを開いたまま、OGG は 1 ページずつ解凍、WAV / ADPCM はそのまま読む。Seek は OGG のページを二分探索
+    - ループ点 (smpl チャンク / OGG の LOOPSTART / LOOPLENGTH のコメント) で切れ目なくつなぐ
+  一時停止
+    - AudioSource.Pause() / Audio.PauseAll(except) は位置を残して止める。カットシーンの Pause も同じ (下)
+    - エディターの Pause : 全部の音を一時停止し、Resume で続きから (今は鳴り続ける → 決めてほしいこと)
+  カットシーンの音のトラック (v4.0 の約束)
+    - 役の下のトラックは役の位置で 3D (区間ごとに 2D / 3D と 3D の設定を選べる)。全体のトラックは 2D
+    - 区間の途中から始めた時 / Seek の後 / ループで戻った時 : 区間の中の時間 (+ 区間の Offset) へ Seek して鳴らす
+      (設定 PlayFromMiddle = true が既定。短い効果音で「途中から鳴るとおかしい」物は区間ごとに切れる)
+    - Pause → ボイスを一時停止、Resume → 続きから。Speed → ピッチに掛ける (設定で切れる)。Stop / Skip → フェードアウト (既定 0.1 秒)
+    - 区間に足す物 : Offset (音のどこから鳴らすか) / FadeIn / FadeOut / 音量の曲線 / Output (バス) / SoundEvent も置ける / Loop
+    - 音と絵のずれ : 1 秒ごとに「カットシーンの時間」と「ボイスの再生位置」を比べ、50 ms 以上ずれたら Seek し直す (長い BGM で効く)
+    - エディターの確認再生 : 鳴らす (設定で切れる)。スクラブ中は 1 フレーム分 (~60 ms) だけ鳴らす (UE の Scrub と同じ。設定で切れる)
+
+■ エディター
+  - Project : 音のアセットを選ぶと Inspector に「波形 (チャンネルごと) / 長さ / 形式 / 周波数 / チャンネル / メモリ / 読み方 / 書き出しの形 /
+             ループ点」+ ▶ 試聴 (再生位置の線、クリックでその位置から)。Project の行にも ▶ (Unity の Preview と同じ)。OGG / ADPCM の取り込み
+  - Audio Mixer の窓 : バスの帯 (縦のフェーダー / dB / メーター (ピークと RMS) / Mute / Solo / エフェクトの一覧と値) / スナップショットの切り替え /
+             ダッキングの設定。プレイ中はメーターが動き、値をいじると即座に聞こえる (プレイ中に変えた値は止めた時に戻すか聞く)
+  - Sound Event の Inspector : Entries の表 (ドラッグで足す) / Mode / 揺らぎ / 上限 / 3D の設定 / ▶ 試聴 (押すたびに選び直す)
+  - AudioSource の Inspector : 新しい項目 + 減衰の曲線のグラフ (Custom はキーを動かせる。カットシーンの曲線エディターの部品を使う)
+  - シーンビュー : 選んだ AudioSource / AudioReverbZone の Min / Max の球、コーン、ゾーンの形をギズモで描く
+  - 音のプロファイラー (Profiler の窓に足す) : 実 / 仮想ボイスの一覧 (音 / バス / 音量 / 距離 / 優先度 / 状態) / XAudio2 の CPU / 欠け / メモリ / ストリーム
+  - カットシーンの区間 : 波形を区間の中に描く (Audio_GetSoundWaveform。音ごとに 1 回作って覚える) / Offset / Fade のつまみ
+  - Create メニュー : Sound Event / Audio Mixer / Audio Reverb Zone。.soundevent.json を Hierarchy に落とすと AudioSource の物
+  - Build Game : WAV → ADPCM (設定どおり) / 依存を辿る (SoundEvent / Mixer の中の "Assets/..." は AssetDependencies が今のまま辿れる)
+
+■ 性能の目標 (RTX 2070 の PC / Release で測る。音は GPU を使わないので CPU と遅延と同時発音数)
+  - AudioSystem.Update (C#) : AudioSource 1000 個 (鳴っている 200、実ボイス 64、3D) で 0.2 ms 以下。止まった 5000 個は 0.02 ms 以下
+  - P/Invoke : 1 フレーム 3 回以下 (Update / メーター / 頼みがある時だけ Play など)。何も鳴っていない時 0 回 (今と同じ)
+  - XAudio2 の処理のスレッドの CPU (GetPerformanceData) : 実ボイス 64 本 + 3D + バス 6 + リバーブ 1 + EQ 2 で、1 コアの 5% 以下
+  - 遅延 : Play() からボイスが鳴り始める (SamplesPlayed > 0) まで 1 フレーム + 20 ms 以下 (XAudio2 の 1 回の処理 = 10 ms)
+  - ストリーミング : 同時 16 本 (OGG 48 kHz ステレオ) で欠け (Glitches) 0、ストリームのスレッドの CPU はコアの 3% 以下、メモリは 1 本 200 KB 以下
+  - 自前の Vorbis の解凍 : 1 コアで実時間の 100 倍以上 (3 分の曲を読み込み時に全部解凍しても 2 秒以下。別スレッドで読める)
+  - Seek : メモリの音 1 ms 以下、ストリーム 30 ms 以下で次の音が出る
+  - 音の無いシーン : 増える時間は測定の誤差の内
+
+■ 段階 (各段階でビルド / エディターのテスト / ログ / バージョンを上げてパッケージ / リリースノート)
+  SD1 (v4.1.0.0) 土台 : ボイスの操作と 1 回の更新
+     C++ : Pause / Resume / Seek / 再生位置 / ピッチ (MaxFrequencyRatio 4) / パン (出力の行列) / フィルター / Audio_Update (まとめて送って結果を受ける) /
+           Audio_GetStats / ボイスの送り先をバスにできる形 (この段はマスターだけ)
+     C# : AudioSource に Pitch / StereoPan / LowPass / HighPass / Priority / Mute / StartTime / Pause / UnPause / Time / PlayOneShot、
+          AudioSystem を Audio_Update に乗せかえ (距離の計算は今と同じ式のまま)、エディターの Pause で音も止める (承認されたら)
+     カットシーン : 途中から再生 / Seek / Pause で続ける / Speed をピッチに (2D のまま)
+     テスト --editor-test-section audio (C:\Windows\Media の wav : 位置が進む / Seek / Pause で位置が止まる / ピッチで速く終わる / PlayOneShot が重なる)、
+            audio-bench (AudioSource 1000 / 5000 の Update の時間、P/Invoke の回数)、cutscene の音の所
+  SD2 (v4.2.0.0) 3D とボイスの管理
+     C++ : X3DAudio (定位 / ドップラー / コーン / 距離でローパス) / 減衰の曲線 (Audio_SetCurve)
+     C# : SpatialBlend / Rolloff / RolloffCurve / DopplerLevel / Cone / AudioListener の向きと速度 / 実ボイスの上限と仮想ボイス / 優先度
+     エディター : AudioSource の新しい項目と減衰のグラフ / ギズモ (Min / Max の球・コーン)
+     カットシーン : 役の位置で 3D
+     テスト audio-3d (左右の行列の値 : 右に置くと右が大きい / 後ろでコーンの外の音量 / 近づくと周波数の比が上がる)、audio-voices (上限を超えると
+            優先度の低い物が仮想になり、上限が空くと続きの位置から鳴る)、audio-bench に 3D を足す
+  SD3 (v4.3.0.0) 形式とストリーミング
+     C++ : MS-ADPCM / xWMA を通す / 自前の OGG Vorbis の解凍 (Vorbis I : 床 (floor 1)・残り・MDCT・ページ / パケット) / 読み方 3 つ /
+           ストリームのスレッド / ループ点 / 波形 (Audio_GetSoundWaveform)
+     C# : Sound の情報 / .meta の取り込みの設定 / Sound の読み直し (ファイルが変わった時)
+     エディター : OGG の取り込み / 音の Inspector (波形 / 情報 / 設定 / 試聴) / Project の ▶
+     Build Game : WAV → ADPCM (自前のエンコーダー) / 書き出し前後の大きさを Build の結果に出す
+     テスト audio-formats (同じ音の PCM / ADPCM / OGG を読み、長さが合う / 解凍した波形の差が小さい / 壊れたファイルで落ちない)、
+            audio-stream (ストリームで鳴らして Seek / ループ点 / 欠け 0 / メモリ)、vorbis-bench (解凍の速さ)
+     ※テスト用の OGG : Windows に OGG は無いので、テストの中で作れない。小さい OGG (数 KB、自分で作った物か CC0 の物) をテストの素材として
+       リポジトリに入れたい → 決めてほしいこと
+  SD4 (v4.4.0.0) ミキサーとエフェクト
+     C++ : バス (サブミックスボイスの木) / XAPO (Reverb / EQ / LowPass / HighPass / Echo / Limiter / 自前の Compressor) / メーター
+     C# : AudioMixer (.mixer.json) / Output / Ducking / Snapshots / AudioReverbZone / Audio.SetBusVolume / TransitionTo / PauseAll(except)
+     エディター : Audio Mixer の窓 / Create のメニュー / ProjectSettings で使うミキサーを選ぶ / ゾーンのギズモ
+     テスト audio-mixer (バスの音量がメーターに出る / Mute / Solo / ダッキングで Music が下がって戻る / スナップショットの移り / ゾーンに入るとリバーブ)、
+            audio-bench に XAudio2 の CPU を足す
+  SD5 (v4.5.0.0) 音のイベントと BGM
+     C# : SoundEvent (.soundevent.json の読み書き / Random / Sequence / Layer / Switch / 揺らぎ / 上限と奪い方 / Cooldown / Fade) /
+          Audio.PlayOneShot / PlayMusic (クロスフェード) / SetParameter
+     エディター : Sound Event の Inspector / Hierarchy に落とす
+     テスト audio-event (Random の偏り / 連続を避ける / 上限 / Cooldown / Layer で同時に鳴る / クロスフェードで 2 本の音量が入れ替わる)
+  SD6 (v4.6.0.0) カットシーンとエディターの仕上げ
+     カットシーン : 区間の Offset / Fade / 音量の曲線 / Output / SoundEvent / 確認再生で鳴らす / スクラブの音 / ずれの直し / 区間の波形
+     エディター : 音のプロファイラー / Audio Listener が無い時の警告 / 取り込みの一括設定
+     bin : カットシーンの bin の形 3 (区間に足した値を持たせる。形 2 も読める)
+     テスト cutscene-audio (途中から鳴る位置 / Pause の後の位置 / Speed 2 でピッチ 2 / 確認再生で鳴る)、cutscene-view で波形を撮る
+  SD7 (v5.0.0.0) 見本と文書
+     見本 : 音のデモのシーン (足音の Random の SoundEvent / 3D の環境音 / リバーブのゾーンの洞窟 / BGM のクロスフェード / 声でダッキング /
+            一時停止のメニューのスナップショット) / Build Game の比較 (PCM と ADPCM の大きさ) / cutscene_demo に 3D の音
+     文書 : Docs/Manual (音・ミキサー・イベント・取り込み) / Developer Reference / Script Reference / リリースノート / パッケージ
+
+■ 新しく足す主なファイル (予定)
+  C++ (Audio/Source) : audioVoice.cpp (Pause / Seek / Update / X3DAudio), audioBus.cpp (バス / エフェクト / メーター), compressorXapo.h/.cpp,
+                       audioStream.h/.cpp (ストリームのスレッド), vorbis/ (oggReader.h/.cpp, vorbisDecoder.h/.cpp), adpcm.h (読み込みの検査),
+                       soundData.h (読み方 3 つの共通の形)
+  Runtime : Assets/SoundEvent.cs, Assets/AudioMixer.cs, Assets/SoundImportSettings.cs, Assets/AdpcmEncoder.cs, Components/AudioReverbZone.cs,
+            Systems/AudioSystem.Voices.cs (ボイスの管理), Systems/AudioSystem.Mixer.cs, Audio.cs (静的 API)
+  Editor  : AudioMixerWindow.cs, Inspector.Sound.cs (波形 / 試聴 / 取り込みの設定), Inspector.SoundEvent.cs, AudioProfiler.cs (ProfilerWindows に足す),
+            AudioSamples.cs, EditorTest.Audio.cs (audio / audio-3d / audio-voices / audio-formats / audio-stream / audio-mixer / audio-event / audio-bench)
+  変える  : Audio/Source/XAudio.h/.cpp, audioDll.cpp, wavSoundLoader.cpp (ADPCM / xWMA / smpl), Audio.vcxproj (新しいファイル。xaudio2.lib だけで足りる) /
+            Native/AudioNativeMethods.cs, Components/AudioSource.cs, Components/AudioListener.cs, Systems/AudioSystem.cs, Assets/Sound.cs,
+            Assets/Model.cs (LoadSound), Assets/AssetDatabase.cs (.ogg = Sound、SoundEvent / AudioMixer を最後に足す), Engine.cs (AudioSettings /
+            エディターの Pause), Systems/CutsceneSystem.cs + Assets/Cutscene.cs (+ CutsceneJson / CutsceneBinary), GameBuilder.cs, ProjectPanel.cs,
+            Inspector.AssetField.cs, CutsceneEditor.Draw.cs, ProjectSettings (ミキサーの選択)
+
+■ 決めてほしいこと (推奨つき)
+  1. 音を混ぜる所 : XAudio2 のまま、X3DAudio / XAPOFX / XAudio2CreateReverb / VolumeMeter (Windows SDK の OS の部品) を使ってよいか
+     → 推奨 : 使う。外のライブラリを入れずに済み、XAudio2 の処理のスレッドで動くのでゲームのフレームを使わない
+  2. OGG Vorbis : 自前で解凍を書く (SD3 が大きくなる。目安 2000〜2500 行) か、stb_vorbis (パブリックドメインの 1 ファイル) を承認して使うか
+     → 推奨 : 自前 (今までの方針 : FBX / inflate / 画像のコーデックも自前)。遅れたら SD3 を「ADPCM + ストリーミング」と「OGG」に分ける
+  3. 書き出したゲームでの既定の形 (buildFormat = Auto) : 長い WAV (Stream) だけ ADPCM、短い WAV は PCM のまま
+     → 推奨 : これ (効果音の音質は変えず、BGM を 1/3.5 にする)。全部 PCM のままにもできる
+  4. 今の動きを変える所 (CLAUD.md 6)
+     a. エディターの Pause で音も一時停止する (今は Pause 中も鳴り続ける) → 推奨 : 変える
+     b. Spatial = true の AudioSource に左右 / 前後の定位が付く (今は音量だけ) → 推奨 : 変える (距離の減衰は今と同じ直線が既定)
+     c. カットシーンの音のトラック : 区間の途中から / Seek の後も鳴る (今は鳴らない)、Pause の後に続きから鳴る、Speed でピッチが変わる
+        → 推奨 : 変える (v4.0 の約束)。区間ごとに「途中からは鳴らさない」も選べる
+     d. カットシーンの確認再生 (エディター) で音を鳴らす → 推奨 : 鳴らす (エディターの設定で切れる)
+  5. 実ボイスの上限の既定 : 64 (Unity は 32、UE は 32〜) → 推奨 : 64 (ProjectSettings で変えられる)
+  6. テストの素材 : 自作 (テストの中で sine 波から作れない OGG だけ) の小さい OGG を Project/Assets/Samples/Audio に入れてよいか
+     (どこかの音を使うなら CC0 の物だけ) → 推奨 : 入れる。見本 (SD7) の音も同じ所に置く。見本の BGM / 環境音は C:\Windows\Media の wav は
+     再配布できないので、自分で作るか (合成)、CC0 の物を選ぶ
+  7. 段階と版 (SD1 = 4.1 → SD7 = 5.0。v4.0 より 2 段多い) でよいか → 推奨 : これ。SD3 (OGG) が遅れても他の段は先に進める順にしてある
+  8. 将来 (v5.0 の外) にする物 : HRTF / 音の遮蔽 (物理のレイ。v6.0 の Tsumugi PysiX の後) / MP3・FLAC / サンプル単位の同期 (音楽のビート) /
+     MetaSounds のような音のグラフ → 推奨 : 外す (v5.0 の後に必要なら)

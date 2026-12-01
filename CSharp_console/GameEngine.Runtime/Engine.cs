@@ -598,6 +598,15 @@ public sealed class AudioSettings
     public int PlayingCount => System?.PlayingCount ?? 0;
     internal AudioSystem? System;
 
+    /// <summary>
+    /// v4.1 : 音の数と C++ (XAudio2) の様子 (読み込んだ音 / ボイス / 処理のスレッドの使用率 / 途切れた回数 / 遅延 / 最後の更新で送った数)。
+    /// 読むたびに C++ を 1 回呼ぶ (使用率は前に読んでからの平均)
+    /// </summary>
+    public AudioStats Stats => System?.GetStats() ?? default;
+
+    /// <summary>v4.1 : 最後の AudioSystem の更新 (C#) にかかった時間 (ms。C++ の呼び出しを含む。C++ は呼ばない)</summary>
+    public double UpdateMilliseconds => System?.LastMilliseconds ?? 0;
+
     // 全体の音量 (1 = そのまま)
     public float MasterVolume
     {
@@ -697,6 +706,8 @@ public sealed class Engine : IDisposable
     public (int Players, int Playing, int Tracks, int ValuesWritten, int Events, int Voices, Entity Camera, double Milliseconds) CutsceneStats =>
         (_cutsceneSystem.PlayerCount, _cutsceneSystem.PlayingCount, _cutsceneSystem.TracksEvaluated, _cutsceneSystem.ValuesWritten, _cutsceneSystem.EventsSent,
          _cutsceneSystem.VoicesPlaying, _cutsceneSystem.ActiveCamera, _cutsceneSystem.LastMilliseconds);
+    /// <summary>v4.1 : カットシーンの音のトラックで鳴らしている最初の音の再生位置 (秒。無ければ -1。確認用)</summary>
+    public float CutsceneAudioTime => _cutsceneSystem.FirstVoiceTime(World);
     private readonly CutsceneSystem   _cutsceneSystem;   // v3.1
     private readonly CutsceneOverlay  _cutsceneOverlay = new();   // v3.4 : フェード / 字幕
     /// <summary>v3.4 : カットシーンのフェード / 字幕 (確認用) : 出しているか / 字幕 / 色 / Spawn の役で出している物の数</summary>
@@ -1157,6 +1168,7 @@ public sealed class Engine : IDisposable
             _particleSystem.Update(World);   // GPU パーティクルのエミッター (出す数) を C++ へ
             if (IsPlaying) _audioSystem.Update(World, _cameraSystem.Position);   // 編集中は鳴らさない (ED3)。聞く位置が無ければカメラ (ED6)
             else           _audioSystem.UpdateStopped();   // v1.6 : 外された AudioSource のボイスは編集中も消す (以前は Stop 後も鳴り続けた)
+                                                           // v4.1 : 一時停止中は鳴っている音 (カットシーンの音も) を一時停止する (以前は鳴り続けた)
 
             // 描画パイプラインが 1 フレーム分の命令を積む (以前は C++ が決まった描き方で描いていた)
             Profiler.EndSample();
