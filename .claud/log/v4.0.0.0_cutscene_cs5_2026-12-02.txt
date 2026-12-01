@@ -1,0 +1,52 @@
+v4.0.0.0 カットシーン CS5 = v4.0 (見本と仕上げ) (2026-12-01 〜 12-02)
+==========================================================================
+設計 : .claud/log/v4.0.0.0_cutscene_design_2026-12-01.txt (CS5)。前の段 : v3.4.0.0_cutscene_cs4_2026-12-01.txt
+ブランチ : feature/v40-cutscene-cs5
+
+■ v4.0 のまとめ (CS1 〜 CS5)
+  v3.1 CS1 実行時 : Cutscene (.cutscene.json) / 役 (Scene / Runtime) とトラック (Transform / Property / Activation / Event / Animation / Audio / CameraCut) /
+                    CutscenePlayer + CutsceneSystem / OnCutsceneEvent・OnCutsceneFinished / RestoreOnStop / コードで作る API
+  v3.2 CS2 bin    : .cutscene.bin (間引き / 16 bit / 時間の塊 / Brotli / HMAC) / Encode・Decode・FromBytes / Build Game が bin を書く / 評価の高速化
+  v3.3 CS3 窓     : Cutscene Editor (木 / タイムライン / キー・区間・イベント / 確認再生 / カメラで見る / 自動キー / Undo / 自動保存) / engine.CutscenePreview
+  v3.4 CS4 大規模 : ショット / Spawn の役 / クロスフェード (Animator.CrossFade) / SpriteAnimation・Fade・Subtitle / 曲線エディター / LoadCutsceneAsync / bin の形 2
+  v4.0 CS5        : 見本 / Build Game の比較 / 文書
+
+■ やったこと (CS5)
+  1. 見本 (Editor/CutsceneSamples.cs。Assets > Create Cutscene Samples。素材はコードで作る)
+     - Assets/Samples/Cutscenes/Opening.cutscene.json (12 秒 / 30 fps) :
+       役 Hero (Transform / Animation = 歩き → 走り (速さ 1.8) のクロスフェード (150〜180) / Events "run") / Door (上がって薄くなる) /
+       Spark (Spawn : Spark.prefab.json = 球 + 点光源。Activation 205〜330、上がる) / Sun (Property : DirectionalLight.Intensity が最後に落ちる) / Cam A / Cam B
+       全体 : Camera Cuts (Cam A 0〜150 / Cam B 270〜360) / Shots (Shot_Closeup 150〜270) / Fade (黒から出て黒へ) / Subtitles 2 つ /
+             Events (start / door(open) / end) / Audio (Chime.wav 200〜260)
+     - Shot_Closeup.cutscene.json (4 秒) : Cam Close が近づく (Transform + Property : Camera.FieldOfView 50 → 32) / 字幕 / Event "closeup"
+     - Chime.wav : 880 Hz + 倍音、0.9 秒で消える (16 bit / 44.1 kHz / モノ。コードで作る)
+     - Assets/Scenes/cutscene_demo.scene.json : Main Camera / Sun / Ground / Door + 枠 / Hero (Robot.skl.fbx の骨と部品) / Cam A・B・Close (無効) /
+       Director (CutscenePlayer : Opening + CutsceneDemo)。物は作業用の World で作って JSON にし (エンジンの World は触らない)、ゲームの型 CutsceneDemo は JSON に足す
+     - Project/Scripts/CutsceneDemo.cs : イベントと終わりをログに出す / Space で飛ばす / R で最初から / P で一時停止。
+       正本は Project/Scripts。エディターに EmbeddedResource で埋め込み、見本を作る時にプロジェクトの Scripts へ写す (同じ中身なら書かない)
+  2. Build Game の比較 (書き出したゲームとエディターの再生で、120 フレーム後の全部の Transform が同じ) に cutscene_demo を入れた。
+     書き出したゲームに Opening / Shot_Closeup の .cutscene.bin、Spark.prefab.json、Chime.wav が入り、.cutscene.json は入らないことも確かめる
+  3. .gitignore : *.cutscene.json と Samples/Cutscenes/*.wav を入れる
+  4. 文書 : Docs/Manual (Assets のメニュー / Cutscene Player の節に見本) / Docs/Reference (カットシーンの節を v3.1 - v4.0 に、見本の節) を作り直した
+  5. 版 4.0.0.0
+
+■ テストで見つけて直した物
+  - 見本の扉が動かなかった : 200 フレームのキーを Constant (次のキーまで同じ値) にしていた → Auto
+  - 最後のカット (Cam B) が扉の裏から撮っていて、柱でロボットと光が隠れた → ロボットの斜め後ろから扉を見る位置に
+  - テストの期待 : Director に届くイベントは 4 つ ("run" は Hero の役のトラックなので Hero に届く。仕様どおり)
+
+■ 確認
+  ビルド (Release x64) : Runtime / Editor / Player / GameEngine_console 成功
+  --editor-test-section cutscene-samples : 11 / 0 (ファイルと種類 / シーンを読む / 黒から Cam A / 字幕 / ショットとクロスフェード / 扉と Spark / Cam B と日が落ちる /
+    最後 : OnCutsceneFinished・イベント 4 つ・ゲームのカメラ・Spark が消える / R で最初から・Space で飛ばす)
+  撮影 (cutscene-samples-view、CUTSCENE_SAMPLES_VIEW_FRAME = 100 / 180 / 300) : 字幕 / アップのショット / 開いた扉と上がる光を目で確かめた
+  全体の --editor-test : 998 / 0
+    Build Game の比較 : cutscene_demo を書き出したゲームで 3.6 秒、カットシーン 2 つ 12166 -> 1183 bytes (.cutscene.bin)、
+    120 フレーム後の Transform がエディターの再生と同じ (26 entities、最大の誤差 0)
+  既存のプロジェクト (PazzleGame / AssetCheckProject) : 見本と同じ名前の型 / パスなし
+
+■ 残した所 (v5.0 以降)
+  - 音の 3D / 区間の途中からの再生 (v5.0 のサウンドシステム)
+  - 曲線エディターの縦の拡大 / 複数のトラックを一緒に出す
+  - Package の SampleProject には見本を入れていない (make_package.py は SampleProject を残す。入れるなら --fresh-project = 今の SampleProject を上書き)。
+    プロジェクトでは Assets > Create Cutscene Samples で作れる

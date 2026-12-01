@@ -45,6 +45,8 @@
     <EmbeddedResource Include="**\*.cs" Exclude="obj\**;bin\**" LogicalName="EditorSource/%(RecursiveDir)%(Filename)%(Extension)" Visible="false" />
     <!-- v2.3 : 画像の処理 (GameEngine.Imaging) もリファレンスに出す -->
     <EmbeddedResource Include="..\GameEngine.Imaging\**\*.cs" Exclude="..\GameEngine.Imaging\obj\**;..\GameEngine.Imaging\bin\**" LogicalName="ImagingSource/%(RecursiveDir)%(Filename)%(Extension)" Visible="false" />
+    <!-- v4.0 : カットシーンの見本のスクリプト (Assets > Create Cutscene Samples がプロジェクトの Scripts へ写す。正本は Project/Scripts/CutsceneDemo.cs) -->
+    <EmbeddedResource Include="..\Project\Scripts\CutsceneDemo.cs" LogicalName="Samples/CutsceneDemo.cs" Visible="false" />
   </ItemGroup>
 
   <Import Project="..\NativeEngine.targets" />

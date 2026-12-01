@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v3.4.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v4.0.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    3.4.0.0 / 2026-12-01 / 25 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    4.0.0.0 / 2026-12-01 / 25 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v3.4.0.0</div>
+  <div class="ver">エディター マニュアル v4.0.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -162,7 +162,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v3.4.0.0 ・ 2026-12-01 に作成 ・ 組み込みのコンポーネント 25 個</p>
+<p class="lead">Tsumugi Engine v4.0.0.0 ・ 2026-12-01 に作成 ・ 組み込みのコンポーネント 25 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -261,7 +261,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><td>Edit</td><td>Undo / Redo / Duplicate / Delete / Play (Stop) / Pause / Project Settings...</td></tr>
 <tr><td>GameObject</td><td>Create Empty / Create Empty Child / 3D Object (Cube, Sphere, Capsule, Cylinder, Cone, Torus, Plane, Quad) / Light (Directional, Point, Spot) / 2D (Sprite, Animated Sprite) / Camera / Volume (Box) / Volume (Global)。<kbd>Shift</kbd> を押しながら 3D Object を選ぶと、選んでいる物の子になる</td></tr>
 <tr><td>Scripts</td><td>Rebuild / Open C# Project / Open Scripts Folder</td></tr>
-<tr><td>Assets</td><td>Create Material / Reload Shaders / Unload Unused Assets / Create FBX Samples / Create Sprite Samples / Create Post Effect Samples</td></tr>
+<tr><td>Assets</td><td>Create Material / Reload Shaders / Unload Unused Assets / Create FBX Samples / Create Sprite Samples / Create Post Effect Samples / Create Cutscene Samples (v4.0)</td></tr>
 <tr><td>View</td><td>Hierarchy / Inspector / Console / Project / Shader Graph / Widget Designer / Collision Editor / FBX Preview / Debug Display (Colliders, Contacts, Joints, Shadow Cascades, SSAO Only) / Analysis (Profiler, CPU Usage, GPU Usage, Rendering Stats, Memory, Render Graph Viewer, Frame Debugger) / Run In Background / Layout / Reset Layout</td></tr>
 <tr><td>Help</td><td>Script Reference / Editor Manual / Frame Loop (Engine.Run) / Built-in Components / Developer Reference</td></tr>
 </table>
@@ -855,6 +855,7 @@ protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if
 protected override void OnCutsceneFinished(ref Director d, Cutscene cutscene) { ... }</code></pre>
 <p>時間は再生中だけ進みます (一時停止中は止まります)。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンは Project の Create &gt; Cutscene で作り、ダブルクリック (またはこのコンポーネントの <b>Open Cutscene Editor</b>) で Cutscene Editor の窓で編集します。<code>.cutscene.json</code> を Hierarchy / シーンビューへドラッグすると、このコンポーネントを持つ物ができます。Hierarchy の物を窓の木へドラッグすると「役」になります。</p>
 <p>v3.4 から : 大きいカットシーンはショット (別のカットシーン) に分けて <b>Shots</b> トラックで並べられます (ショットのカメラの区間は親より強い)。プレハブから再生の間だけ物を出す <b>Spawn</b> の役、<b>Animation</b> の区間を重ねたクロスフェード、<b>Sprite Animation</b> / <b>Fade</b> (画面の色) / <b>Subtitles</b> (字幕) のトラックがあります。フェード / 字幕は UI の一番手前に出ます (編集中の確認ではシーンビューに出ます)。ポストエフェクトは Volume の <b>Weight</b> を Property トラックで動かします。</p>
+<p><b>見本 (v4.0)</b> : Assets &gt; Create Cutscene Samples で <code>Assets/Samples/Cutscenes</code> (Opening / Shot_Closeup / Spark のプレハブ / 音) と <code>Assets/Scenes/cutscene_demo.scene.json</code>、<code>Scripts/CutsceneDemo.cs</code> ができます。シーンを開いて再生すると、黒から出てロボットが扉へ歩き、アップのショット (歩きから走りへのクロスフェード)、扉が開いて光が上がり、黒で終わります。再生中は Space で飛ばす / R で最初から / P で一時停止。Director を選んで Open Cutscene Editor で中身を見られます。</p>
 <p>書き出したゲームでは、カットシーンは <code>.cutscene.bin</code> (小さく詰め、書き換えを検出する形) になります。Build Game の <b>Cutscene Quality</b> で、キーをそのまま入れる (Lossless) / ほとんど変わらないキーを間引く (Default) / さらに値を 16 bit にする (Compact) を選べます。スクリプトやシーンからは今まで通り <code>.cutscene.json</code> のパスで読めます (v3.2)。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
 <tr data-field="Cutscene"><td><b>Cutscene</b></td><td><code>Cutscene?</code></td><td><code></code></td><td></td><td></td></tr>
@@ -1087,7 +1088,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v3.4.0.0 ・ Docs/Manual/make_manual.py が 2026-12-01 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v4.0.0.0 ・ Docs/Manual/make_manual.py が 2026-12-01 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

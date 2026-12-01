@@ -953,8 +953,8 @@ float4 PostEffect(PostEffectInput IN)
 <p>確認 : <code>--editor-test --editor-test-section help</code> (ファイル / 版 / 全コンポーネントと欄 / 窓が開き、JavaScript でページと飛んだ先を確かめる / 閉じる)</p>
 </article>
 
-<article data-id="cutscene" data-title="カットシーン (v3.1 -)">
-<h2>カットシーン (v3.1 -。Unity の Timeline / UE の Sequencer)</h2>
+<article data-id="cutscene" data-title="カットシーン (v3.1 - v4.0)">
+<h2>カットシーン (v3.1 - v4.0。Unity の Timeline / UE の Sequencer)</h2>
 <p class="lead">シーンの物 (役 = Binding) を、時間に沿ってトラックで動かすアセット <code>.cutscene.json</code> (<a href="#/t/GameEngine.Cutscene">Cutscene</a>) と、それを再生する <a href="#/t/GameEngine.CutscenePlayer">CutscenePlayer</a> + <a href="#/t/GameEngine.CutsceneSystem">CutsceneSystem</a>。v4.0 までの段階 : CS1 実行時 (v3.1) → CS2 bin のエンコード / デコード → CS3 エディターの窓 → CS4 大きな規模の機能 → CS5 見本と文書 (v4.0)</p>
 <h3>データ</h3>
 <ul>
@@ -1008,6 +1008,15 @@ protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if
   <li><code>AssetManager.LoadCutsceneAsync(path)</code> → <a href="#/t/GameEngine.CutsceneLoad">CutsceneLoad</a> (IsDone / Result / Error / Task)。別のスレッドでファイルを読んで解き、Result (メインのスレッド) で覚える (同じパスは同じインスタンス)</li>
   <li>bin の形 2 : 役にプレハブのパス、トラックの種類が増えた。形 1 (v3.2 / v3.3 で書き出した物) も読める (v3.3 の DLL で書いた物を読んで確かめた)</li>
 </ul>
+<h3>見本 (v4.0)</h3>
+<ul>
+  <li><a href="#/t/GameEngine.Editor.CutsceneSamples">CutsceneSamples</a> (Assets &gt; Create Cutscene Samples) : 作業用の World で物を作って JSON にする (エンジンの World は触らない)。
+      Opening (12 秒。役 6 = Hero (Transform / 歩き → 走りのクロスフェード / Events) / Door / Spark (Spawn) / Sun (DirectionalLight.Intensity) / Cam A / Cam B、
+      全体 = Camera Cuts / Shots / Fade / Subtitles / Events / Audio) と Shot_Closeup (4 秒。カメラの移動 + Camera.FieldOfView)。音 (Chime.wav) はコードで作る</li>
+  <li>見本のスクリプトの正本は <code>Project/Scripts/CutsceneDemo.cs</code>。エディターに埋め込んで (EmbeddedResource) プロジェクトの Scripts へ写す (同じ中身なら書かない)</li>
+  <li>Director に届くイベントは全体のトラック (ショットの全体のトラックも) の物。役のトラックのイベント ("run") は役の物 (Hero) に届く</li>
+  <li>Build Game の比較 (書き出したゲームとエディターの再生の Transform が同じ) に cutscene_demo を入れた。書き出したゲームは .cutscene.bin を読む</li>
+</ul>
 <h3>エディター (v3.3 CS3)</h3>
 <ul>
   <li><a href="#/t/GameEngine.Editor.CutsceneEditor">CutsceneEditor</a> (CutsceneEditor.cs = 状態と操作 / CutsceneEditor.Draw.cs = 窓)。アセットはゲームと同じインスタンスを直に変え、0.5 秒後に自動で保存。
@@ -1018,7 +1027,7 @@ protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if
   <li>役の物 : 確認中は確認が結んだ物、無ければ CutscenePlayer.Bindings (このカットシーンを持つ物) → Id → 名前。回転のキーは前のキーに近いオイラー角で打つ (179 → -179 で 1 周しない)</li>
   <li>行は見えている物だけ描く。Project の Create &gt; Cutscene / .cutscene.json のダブルクリック / Hierarchy・シーンビューへ落とすと CutscenePlayer の物 / Inspector の Open Cutscene Editor / 起動オプション <code>--open-cutscene</code></li>
 </ul>
-<p>確認 : <code>--editor-test --editor-test-section cutscene</code> (bin も) / <code>cutscene-build</code> (書き出して Player で読む) / <code>cutscene-editor</code> (窓) / <code>cutscene-cs4</code> / 撮影 <code>cutscene-view</code> (CUTSCENE_VIEW_CURVES=1 で曲線エディターも) / 計測 <code>cutscene-bench</code> (Engine.CutsceneStats)</p>
+<p>確認 : <code>--editor-test --editor-test-section cutscene</code> (bin も) / <code>cutscene-build</code> (書き出して Player で読む) / <code>cutscene-editor</code> (窓) / <code>cutscene-cs4</code> / <code>cutscene-samples</code> / 撮影 <code>cutscene-view</code> / <code>cutscene-samples-view</code> (CUTSCENE_SAMPLES_VIEW_FRAME) (CUTSCENE_VIEW_CURVES=1 で曲線エディターも) / 計測 <code>cutscene-bench</code> (Engine.CutsceneStats)</p>
 </article>
 
 <article data-id="test" data-title="テストを書く">

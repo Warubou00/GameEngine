@@ -1,0 +1,499 @@
+{
+  "format": "GameEngineCutscene",
+  "version": 1,
+  "frameRate": 30,
+  "length": 360,
+  "wrap": "Once",
+  "bindings": [
+    {
+      "name": "Hero",
+      "kind": "Scene",
+      "object": "b7fc5ee1-6cff-4cd8-ba28-99f0c15e505e",
+      "objectName": "Hero",
+      "tracks": [
+        {
+          "type": "Transform",
+          "name": "Transform",
+          "position": [
+            [
+              [
+                0,
+                0,
+                "L"
+              ],
+              [
+                150,
+                0,
+                "L"
+              ],
+              [
+                260,
+                0
+              ],
+              [
+                300,
+                0
+              ]
+            ],
+            [
+              [
+                0,
+                0,
+                "L"
+              ],
+              [
+                150,
+                0,
+                "L"
+              ],
+              [
+                260,
+                0
+              ],
+              [
+                300,
+                0
+              ]
+            ],
+            [
+              [
+                0,
+                -4,
+                "L"
+              ],
+              [
+                150,
+                0.5,
+                "L"
+              ],
+              [
+                260,
+                4.4
+              ],
+              [
+                300,
+                4.6
+              ]
+            ]
+          ]
+        },
+        {
+          "type": "Animation",
+          "name": "Animation",
+          "sections": [
+            {
+              "start": 0,
+              "end": 180,
+              "clip": "Assets/Samples/Fbx/Robot_Walk.anm.fbx"
+            },
+            {
+              "start": 150,
+              "end": 270,
+              "clip": "Assets/Samples/Fbx/Robot_Walk.anm.fbx",
+              "clipStart": 0.3,
+              "speed": 1.8
+            }
+          ]
+        },
+        {
+          "type": "Event",
+          "name": "Events",
+          "keys": [
+            {
+              "frame": 150,
+              "name": "run"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Door",
+      "kind": "Scene",
+      "object": "c4b7b275-5bb6-4479-8b85-b57f8ab43567",
+      "objectName": "Door",
+      "tracks": [
+        {
+          "type": "Transform",
+          "name": "Transform",
+          "position": [
+            [
+              [
+                200,
+                0
+              ],
+              [
+                240,
+                0
+              ]
+            ],
+            [
+              [
+                200,
+                1.2
+              ],
+              [
+                240,
+                3.6
+              ]
+            ],
+            [
+              [
+                200,
+                6
+              ],
+              [
+                240,
+                6
+              ]
+            ]
+          ],
+          "scale": [
+            [
+              [
+                200,
+                1.6
+              ],
+              [
+                240,
+                1.6
+              ]
+            ],
+            [
+              [
+                200,
+                2.4
+              ],
+              [
+                240,
+                0.2
+              ]
+            ],
+            [
+              [
+                200,
+                0.2
+              ],
+              [
+                240,
+                0.2
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Spark",
+      "kind": "Spawn",
+      "prefab": "Assets/Samples/Cutscenes/Spark.prefab.json",
+      "tracks": [
+        {
+          "type": "Activation",
+          "name": "Activation",
+          "sections": [
+            [
+              205,
+              330
+            ]
+          ]
+        },
+        {
+          "type": "Transform",
+          "name": "Transform",
+          "position": [
+            [
+              [
+                205,
+                0
+              ],
+              [
+                330,
+                0
+              ]
+            ],
+            [
+              [
+                205,
+                1.2
+              ],
+              [
+                330,
+                5.5
+              ]
+            ],
+            [
+              [
+                205,
+                6.2
+              ],
+              [
+                330,
+                6.2
+              ]
+            ]
+          ],
+          "scale": [
+            [
+              [
+                205,
+                0.1
+              ],
+              [
+                240,
+                0.45
+              ],
+              [
+                330,
+                0.2
+              ]
+            ],
+            [
+              [
+                205,
+                0.1
+              ],
+              [
+                240,
+                0.45
+              ],
+              [
+                330,
+                0.2
+              ]
+            ],
+            [
+              [
+                205,
+                0.1
+              ],
+              [
+                240,
+                0.45
+              ],
+              [
+                330,
+                0.2
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Sun",
+      "kind": "Scene",
+      "object": "9c82abe3-30ec-4630-b596-c9acaefaebd9",
+      "objectName": "Sun",
+      "tracks": [
+        {
+          "type": "Property",
+          "name": "DirectionalLight.Intensity",
+          "component": "GameEngine.DirectionalLight",
+          "field": "Intensity",
+          "valueType": "Float",
+          "channels": [
+            [
+              [
+                0,
+                1.2
+              ],
+              [
+                270,
+                1.2
+              ],
+              [
+                360,
+                0.4
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Cam A",
+      "kind": "Scene",
+      "object": "4b386609-7989-44b9-96d2-6e2d49a167e4",
+      "objectName": "Cam A",
+      "tracks": []
+    },
+    {
+      "name": "Cam B",
+      "kind": "Scene",
+      "object": "b581ce63-e58a-4f3e-a0e8-26e83f35d81d",
+      "objectName": "Cam B",
+      "tracks": []
+    }
+  ],
+  "tracks": [
+    {
+      "type": "CameraCut",
+      "name": "Camera Cuts",
+      "sections": [
+        {
+          "start": 0,
+          "end": 150,
+          "camera": "Cam A"
+        },
+        {
+          "start": 270,
+          "end": 360,
+          "camera": "Cam B"
+        }
+      ]
+    },
+    {
+      "type": "SubCutscene",
+      "name": "Shots",
+      "sections": [
+        {
+          "start": 150,
+          "end": 270,
+          "cutscene": "Assets/Samples/Cutscenes/Shot_Closeup.cutscene.json"
+        }
+      ]
+    },
+    {
+      "type": "Fade",
+      "name": "Fade",
+      "color": [
+        [
+          [
+            0,
+            0,
+            "L"
+          ],
+          [
+            30,
+            0,
+            "L"
+          ],
+          [
+            330,
+            0,
+            "L"
+          ],
+          [
+            360,
+            0,
+            "L"
+          ]
+        ],
+        [
+          [
+            0,
+            0,
+            "L"
+          ],
+          [
+            30,
+            0,
+            "L"
+          ],
+          [
+            330,
+            0,
+            "L"
+          ],
+          [
+            360,
+            0,
+            "L"
+          ]
+        ],
+        [
+          [
+            0,
+            0,
+            "L"
+          ],
+          [
+            30,
+            0,
+            "L"
+          ],
+          [
+            330,
+            0,
+            "L"
+          ],
+          [
+            360,
+            0,
+            "L"
+          ]
+        ],
+        [
+          [
+            0,
+            1,
+            "L"
+          ],
+          [
+            30,
+            0,
+            "L"
+          ],
+          [
+            330,
+            0,
+            "L"
+          ],
+          [
+            360,
+            1,
+            "L"
+          ]
+        ]
+      ]
+    },
+    {
+      "type": "Subtitle",
+      "name": "Subtitles",
+      "sections": [
+        {
+          "start": 40,
+          "end": 140,
+          "text": "A small robot walks toward the old door."
+        },
+        {
+          "start": 275,
+          "end": 340,
+          "text": "The door opens, and a light rises."
+        }
+      ]
+    },
+    {
+      "type": "Event",
+      "name": "Events",
+      "keys": [
+        {
+          "frame": 0,
+          "name": "start"
+        },
+        {
+          "frame": 200,
+          "name": "door",
+          "argument": "open"
+        },
+        {
+          "frame": 359,
+          "name": "end"
+        }
+      ]
+    },
+    {
+      "type": "Audio",
+      "name": "Audio",
+      "sections": [
+        {
+          "start": 200,
+          "end": 260,
+          "sound": "Assets/Samples/Cutscenes/Chime.wav",
+          "volume": 0.8
+        }
+      ]
+    }
+  ]
+}
