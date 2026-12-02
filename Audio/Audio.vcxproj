@@ -146,6 +146,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="framework.h" />
+    <ClInclude Include="Source\audioEffects.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="Source\byteSource.h" />
     <ClInclude Include="Source\common.h" />
@@ -164,6 +165,8 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="Source\audioDll.cpp" />
+    <ClCompile Include="Source\audioEffects.cpp" />
+    <ClCompile Include="Source\audioMixer.cpp" />
     <ClCompile Include="Source\msAdpcm.cpp" />
     <ClCompile Include="Source\oggVorbis.cpp" />
     <ClCompile Include="Source\soundStream.cpp" />

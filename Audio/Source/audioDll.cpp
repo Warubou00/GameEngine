@@ -282,6 +282,62 @@ extern "C"
 		}
 		return static_cast<int32_t>(text.size());
 	}
+
+	// ==============================================================
+	// v4.4 (SD4) : バス (サブミックスボイス) / エフェクト / メーター / ボイスの出力先
+	// ==============================================================
+
+	// バスを作る。parent = INVALID_HANDLE ならマスター (出力) へ。channels 0 = 出力と同じ。失敗時 INVALID_HANDLE
+	AUDIO_API uint32_t Audio_CreateBus(uint32_t parent, uint32_t channels)
+	{
+		return g_audio ? g_audio->CreateBus(parent, channels) : Audio::INVALID_HANDLE;
+	}
+
+	// 中のボイスはマスターへ、子のバスは親へつなぎ直してから壊す
+	AUDIO_API void Audio_DestroyBus(uint32_t bus)
+	{
+		if (g_audio) g_audio->DestroyBus(bus);
+	}
+
+	AUDIO_API void Audio_SetBusVolume(uint32_t bus, float volume)
+	{
+		if (g_audio) g_audio->SetBusVolume(bus, volume);
+	}
+
+	// エフェクトを並べる (種類が同じなら値だけ変える)。失敗時 false (理由は Audio_GetLastError / ログ)
+	AUDIO_API bool Audio_SetBusEffects(uint32_t bus, const Audio::EffectDesc* effects, uint32_t count)
+	{
+		return g_audio ? g_audio->SetBusEffects(bus, effects, count) : false;
+	}
+
+	// そのバスへ直接出しているボイスを一時停止する
+	AUDIO_API void Audio_SetBusPaused(uint32_t bus, bool paused)
+	{
+		if (g_audio) g_audio->SetBusPaused(bus, paused);
+	}
+
+	AUDIO_API void Audio_SetBusMeter(uint32_t bus, bool enabled)
+	{
+		if (g_audio) g_audio->SetBusMeter(bus, enabled);
+	}
+
+	// メーター (out は count 個。メーターを動かしていないバスは 0)
+	AUDIO_API void Audio_GetBusMeters(const uint32_t* buses, uint32_t count, Audio::BusMeter* out)
+	{
+		if (g_audio) g_audio->GetBusMeters(buses, count, out);
+		else if (out) for (uint32_t i = 0; i < count; i++) out[i] = Audio::BusMeter{};
+	}
+
+	AUDIO_API uint32_t Audio_GetBusChannels(uint32_t bus)
+	{
+		return g_audio ? g_audio->GetBusChannels(bus) : 0;
+	}
+
+	// ボイスの出力先 (INVALID_HANDLE = マスター) とリバーブへの送り (reverbBus = INVALID か level 0 で送らない)
+	AUDIO_API void Audio_SetVoiceOutput(uint32_t voice, uint32_t bus, uint32_t reverbBus, float reverbLevel)
+	{
+		if (g_audio) g_audio->SetVoiceOutput(voice, bus, reverbBus, reverbLevel);
+	}
 }
 
 /************************************

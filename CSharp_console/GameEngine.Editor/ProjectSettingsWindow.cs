@@ -135,6 +135,15 @@ internal sealed class ProjectSettingsWindow
         }
     }
 
+    /// <summary>v4.4 : 使うミキサーを決めて保存する (Audio Mixer の窓の Create / Use)</summary>
+    public void SetMixer(string path)
+    {
+        Settings.Mixer = path ?? "";
+        Settings.Apply(_engine);
+        _dirty = true;
+        saveIfDirty();
+    }
+
     private void saveIfDirty()
     {
         if (!_dirty) return;

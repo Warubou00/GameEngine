@@ -161,6 +161,59 @@ internal static unsafe class AudioNativeMethods
     // v4.2 (SD2) : 確認用 (今の出力の左右の大きさ / 周波数の比 / 仮想か)
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Audio_GetVoiceDebug(uint voice, out NativeVoiceDebug debug);
+
+    // ---------- v4.4 (SD4) : バス (サブミックスボイス) / エフェクト / メーター / ボイスの出力先 ----------
+
+    // parent = InvalidHandle ならマスター (出力) へ。channels 0 = 出力と同じ (Reverb を持つバスは 2)。失敗時 InvalidHandle
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Audio_CreateBus(uint parent, uint channels);
+
+    // 中のボイスはマスターへ、子のバスは親へつなぎ直してから壊す
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Audio_DestroyBus(uint bus);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Audio_SetBusVolume(uint bus, float volume);
+
+    // エフェクトを並べる (種類が同じなら値だけ)。失敗時 false
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool Audio_SetBusEffects(uint bus, NativeEffectDesc* effects, uint count);
+
+    // そのバスへ直接出しているボイスを一時停止する
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Audio_SetBusPaused(uint bus, [MarshalAs(UnmanagedType.I1)] bool paused);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Audio_SetBusMeter(uint bus, [MarshalAs(UnmanagedType.I1)] bool enabled);
+
+    // メーター (count 個。メーターを動かしていないバスは 0)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Audio_GetBusMeters(uint* buses, uint count, NativeBusMeter* output);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Audio_GetBusChannels(uint bus);
+
+    // ボイスの出力先 (InvalidHandle = マスター) とリバーブへの送り (reverbBus = InvalidHandle か level 0 で送らない)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Audio_SetVoiceOutput(uint voice, uint bus, uint reverbBus, float reverbLevel);
+}
+
+// v4.4 (SD4) : C++ の Audio::EffectDesc と同じ並び (64 バイト)
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct NativeEffectDesc
+{
+    public uint Type;      // AudioEffectType
+    public uint Enabled;
+    public fixed float Params[14];
+}
+
+// v4.4 (SD4) : C++ の Audio::BusMeter と同じ並び
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeBusMeter
+{
+    public float Peak;
+    public float Rms;
 }
 
 // C++ の Audio::VoiceUpdateFlags と同じ
@@ -280,6 +333,9 @@ internal struct NativeAudioStats
     public uint  StreamStarves;
     public ulong StreamMemoryBytes;
     public ulong StreamBusyTicks;
+    // v4.4 (SD4) : 後ろに足した (96 バイト)
+    public uint  Buses;
+    public uint  BusEffects;
 }
 
 // v4.3 (SD3) : C++ の Audio::SoundLoadDesc と同じ並び (24 バイト)

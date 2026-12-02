@@ -603,6 +603,7 @@ public sealed class AudioSettings
         {
             _system = value;
             if (value != null) value.MaxRealVoices = _maxRealVoices;   // v4.2 : 先に決めた上限も渡す
+            if (value != null && _mixer != null) value.SetMixer(_mixer);   // v4.4 : 先に決めたミキサーも
         }
     }
     private AudioSystem? _system;
@@ -640,6 +641,55 @@ public sealed class AudioSettings
 
     /// <summary>v4.2 : その AudioSource の C++ のボイスの今の様子 (左右の大きさ / 周波数の比 / 仮想か。確認 / テスト用。C++ を 1 回呼ぶ)</summary>
     public AudioVoiceDebug DebugVoice(Entity entity) => System?.DebugVoice(entity) ?? default;
+
+    // ---------- v4.4 (SD4) : ミキサー ----------
+    private AudioMixer? _mixer;
+    private AudioMixer? _defaultMixer;
+
+    /// <summary>
+    /// v4.4 : 使うミキサー (.mixer.json。ProjectSettings の Audio > Mixer でも決める)。null を入れると既定 (Master > Music / SFX / Voice / UI / Reverb)。
+    /// 値を変えたら mixer.Changed() を呼ぶ (鳴っている音にすぐ効く)
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.AllowNull]
+    public AudioMixer Mixer
+    {
+        get => System?.Mixer?.Mixer ?? _mixer ?? (_defaultMixer ??= AudioMixer.CreateDefault());
+        set
+        {
+            _mixer = value ?? (_defaultMixer ??= AudioMixer.CreateDefault());
+            System?.SetMixer(_mixer);
+        }
+    }
+
+    /// <summary>v4.4 : バスの音量の倍率 (1 = そのまま。ミキサーの dB / スナップショット / ダッキングに掛かる。ゲームの設定の音量に)。無いバスなら false</summary>
+    public bool SetBusVolume(string bus, float volume) => System?.Mixer?.SetBusVolume(bus, volume) ?? false;
+    public float GetBusVolume(string bus) => System?.Mixer?.GetBusVolume(bus) ?? 0.0f;
+    /// <summary>v4.4 : バスを消音する (ミキサーの Mute とは別。コードから)</summary>
+    public bool SetBusMute(string bus, bool mute) => System?.Mixer?.SetBusMute(bus, mute) ?? false;
+    public bool GetBusMute(string bus) => System?.Mixer?.GetBusMute(bus) ?? false;
+    /// <summary>v4.4 : スナップショットへ seconds 秒で移る (null = ミキサーの値へ戻る)。見つからなければ false</summary>
+    public bool TransitionTo(string? snapshot, float seconds = 0.0f) => System?.Mixer?.TransitionTo(snapshot, seconds) ?? false;
+    /// <summary>v4.4 : 今のスナップショット (null = ミキサーの値)</summary>
+    public string? CurrentSnapshot => System?.Mixer?.CurrentSnapshot;
+    /// <summary>v4.4 : except のバス (とその子) 以外の音を一時停止する (ポーズのメニューで UI の音だけ鳴らす)。位置は残る</summary>
+    public void PauseAll(params string[] except) => System?.Mixer?.PauseAll(except);
+    public void ResumeAll() => System?.Mixer?.ResumeAll();
+    public bool IsPausedAll => System?.Mixer?.IsPaused ?? false;
+    /// <summary>v4.4 : バスのメーター (初めて読んだバスは次のフレームから値が出る)。C++ を 1 回呼ぶ</summary>
+    public AudioBusMeter GetBusMeter(string bus) => System?.Mixer?.ReadMeter(bus) ?? default;
+    /// <summary>v4.4 : 全部のバスのメーター (C++ を 1 回呼ぶ)。editorMeters = true ならメーターを 30 フレームの間つけておく (エディターの窓)</summary>
+    public AudioBusMeter[] GetBusMeters(bool editorMeters = false)
+    {
+        if (System?.Mixer is not { } mixer) return Array.Empty<AudioBusMeter>();
+        if (editorMeters) mixer.RequestEditorMeters();
+        return mixer.ReadMeters();
+    }
+    /// <summary>v4.4 : ダッキングで今そのバスを下げている量 (dB。0 = 下げていない)</summary>
+    public float GetBusDuckDb(string bus) => System?.Mixer?.GetBusDuckDb(bus) ?? 0.0f;
+    /// <summary>v4.4 : ミキサーが動いているか (音の初期化に失敗した時は false)</summary>
+    public bool MixerRunning => System?.Mixer != null;
+    /// <summary>v4.4 : 聞く位置のリバーブのゾーン (シーンにゾーンがあるか / 一番強い物のプリセット / 重み 0〜1)</summary>
+    public (bool Present, ReverbPreset Preset, float Weight) ReverbZone => System?.Zone ?? default;
 
     // 全体の音量 (1 = そのまま)
     public float MasterVolume

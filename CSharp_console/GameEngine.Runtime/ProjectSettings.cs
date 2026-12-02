@@ -38,6 +38,9 @@ public sealed class ProjectSettings
     // v4.2 (SD2) : 同時に音を出すボイスの上限 (超えた分は優先度の低い / 聞こえにくい物から仮想ボイス。engine.Audio.MaxRealVoices)
     [Header("Audio")]
     [Range(1, 512)] public int MaxRealVoices = AudioSettings.DefaultMaxRealVoices;
+    // v4.4 (SD4) : 使うミキサー (.mixer.json)。空 = 既定 (Master > Music / SFX / Voice / UI / Reverb)
+    [Tooltip("Audio mixer asset (.mixer.json). Empty = the default buses (Master > Music / SFX / Voice / UI / Reverb)")]
+    [AssetPath(AssetKind.AudioMixer)] public string Mixer = "";
 
     [Header("Layers")]
     [Tooltip("Collider.Layer の名前 (空の所は Layer N と出る)")]
@@ -98,6 +101,7 @@ public sealed class ProjectSettings
         Time.FixedDeltaTime = FixedDeltaTime;
         Time.MaxFixedSteps  = Math.Clamp(MaxFixedSteps, 1, 20);
         engine.Audio.MaxRealVoices = MaxRealVoices;
+        engine.Audio.Mixer = string.IsNullOrWhiteSpace(Mixer) ? null : engine.Assets.TryLoadAudioMixer(Mixer);   // v4.4 (読めなければ既定)
         var solver = engine.Physics.Solver;
         var p = Physics;
         if (solver.Gravity != p.Gravity)                             solver.Gravity = p.Gravity;

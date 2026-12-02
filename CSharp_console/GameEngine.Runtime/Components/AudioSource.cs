@@ -55,6 +55,12 @@ public struct AudioSource : IComponent
     // Play() で鳴らし始める位置 (秒)
     public float StartTime;
 
+    // ---------- v4.4 (SD4) : ミキサー ----------
+    // 出すバスの名前 (空 = ミキサーの SFX。無ければ根)。PlayOneShot の音も同じバスへ
+    [AudioBus] public string Output;
+    // リバーブのゾーンへの送りの大きさ (0 = 送らない、1 = そのまま)。3D (Spatial) の音だけ、シーンに AudioReverbZone がある時
+    [Range(0.0f, 1.0f)] public float ReverbSend;
+
     internal AudioRequest Request;
     internal bool         Playing;    // 鳴らしている (一時停止中は false)
     internal bool         Paused;     // v4.1 : Pause() された
@@ -87,6 +93,9 @@ public struct AudioSource : IComponent
         ConeOuterAngle  = 360.0f;
         ConeOuterVolume = 0.0f;
         Priority        = 128;
+        // v4.4
+        Output     = "";
+        ReverbSend = 1.0f;
     }
 
     // v4.2 : 仮想ボイスか (鳴っているが、実ボイスの上限 / 距離で音を出していない。IsPlaying は true のまま)

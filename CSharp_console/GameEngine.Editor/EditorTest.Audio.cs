@@ -11,6 +11,7 @@ namespace GameEngine.Editor;
 //           カットシーンの音 : 途中から (Seek) 区間の中の位置で鳴る / Pause で一時停止して Resume で続き / Speed 2 で音も 2 倍速
 //   audio-bench : AudioSource 1000 個 (200 個鳴らす) / 止まった 5000 個 の AudioSystem の更新の時間、XAudio2 の処理のスレッドの使用率
 //                 v4.2 : 3D (X3DAudio) で、実ボイスは上限 64 (残りは仮想ボイス)。1000 個 (200 個) は 64 実 + 136 仮想
+//                 v4.4 : ミキサーの重さ。64 実ボイス (3D) を、既定のバスだけ / 6 バス + リバーブ 1 (ゾーンの中で全部の音を送る) + EQ 2 で比べる (目標 5 % 以下。6 % を超えたら失敗)
 // ==========================================================================
 internal sealed partial class EditorTest
 {
@@ -302,6 +303,57 @@ internal sealed partial class EditorTest
             foreach (var e in list) World.DestroyEntity(e);
             for (int i = 0; i < 3; i++) yield return 0;
         }
+
+        // v4.4 (SD4) : ミキサーの重さ (64 実ボイス、3D、半分を Music / 半分を SFX)
+        var usage = new List<double>();
+        foreach (var effects in new[] { false, true })
+        {
+            var mixer = AudioMixer.CreateDefault();
+            Entity zone = Entity.Null;
+            if (effects)
+            {
+                mixer.Find("Music")!.Effects.Add(AudioEffect.Create(AudioEffectType.EQ));
+                mixer.Find("SFX")!.Effects.Add(AudioEffect.Create(AudioEffectType.EQ));
+                zone = World.CreateEntity("_AudioBenchZone");   // 全部の 3D の音をリバーブへ送る
+                World.Add(zone, new Transform(Vector3.Zero));
+                World.Add(zone, new AudioReverbZone { Radius = 500.0f });
+            }
+            else mixer.Find("Reverb")!.Effects.Clear();   // バスだけ (リバーブも無し)
+            _app.Engine.Audio.Mixer = mixer;
+            var list = new List<Entity>();
+            for (int i = 0; i < 64; i++)
+            {
+                var e = World.CreateEntity("_AudioBench");
+                World.Add(e, new Transform(new Vector3(i % 8 * 3, 0, i / 8 * 3)));
+                World.Add(e, new AudioSource(sound) { PlayOnStart = true, Loop = true, Volume = 0.0f, Spatial = true, MinDistance = 1, MaxDistance = 200, Output = i % 2 == 0 ? "Music" : "SFX" });
+                list.Add(e);
+            }
+            for (int i = 0; i < 30; i++) yield return 0;
+            _ = _app.Engine.Audio.Stats;
+            var window = Stopwatch.StartNew();
+            var samples = new List<double>();
+            for (int i = 0; window.Elapsed.TotalSeconds < 2.0; i++)   // 2 秒 (使用率は短いと揺れる)
+            {
+                World.Get<Transform>(listener).Position = new Vector3(MathF.Sin(i * 0.01f) * 5, 0, 0);
+                yield return 0;
+                samples.Add(_app.Engine.Audio.UpdateMilliseconds);
+            }
+            var stats = _app.Engine.Audio.Stats;
+            samples.Sort();
+            usage.Add(stats.AudioThreadUsage);
+            Console.WriteLine($"[Test] audio-bench mixer {(effects ? "6 buses + Reverb (zone) + 2 EQ" : "6 buses, no effects")} : 64 real 3D voices, {stats.Buses} buses, {stats.BusEffects} effects, " +
+                              $"update median {samples[samples.Count / 2]:F3} ms, mixer calls {stats.MixerCallsLastFrame}, routes {stats.RouteCallsLastFrame}, " +
+                              $"XAudio2 thread {stats.AudioThreadUsage * 100:F2} % of a core over {window.Elapsed.TotalSeconds:F2} s, glitches {stats.Glitches}");
+            check(stats.RealVoices == 64 && stats.Buses == 6 && stats.BusEffects == (effects ? 3 : 0) && (!effects || _app.Engine.Audio.ReverbZone.Weight == 1.0f),
+                  $"[audio-bench] mixer bench setup ({stats.RealVoices} real voices, {stats.Buses} buses, {stats.BusEffects} effects)");
+            foreach (var e in list) World.DestroyEntity(e);
+            if (effects) World.DestroyEntity(zone);
+            for (int i = 0; i < 3; i++) yield return 0;
+        }
+        // 目標は 5 % (7.1ch の出力ではバスが 8 チャンネル。このPCでは 4.7〜5.3 % を行き来する)。6 % を超えたら悪くなったとみて失敗にする
+        Console.WriteLine($"[Test] audio-bench mixer goal 5 % : {(usage[1] <= 0.05 ? "met" : "over")} ({usage[1] * 100:F2} %)");
+        check(usage[1] <= 0.06, $"[audio-bench] 64 real 3D voices + 6 buses + Reverb + 2 EQ use {usage[1] * 100:F2} % of a core (no effects {usage[0] * 100:F2} %, goal 5 %, fails over 6 %)");
+        _app.Engine.Audio.Mixer = null;
         World.DestroyEntity(listener);
         _app.TogglePlay();
         yield return 0;

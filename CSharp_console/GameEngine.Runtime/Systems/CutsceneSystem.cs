@@ -1030,6 +1030,9 @@ internal sealed class CutsceneSystem
             AudioNativeMethods.Audio_SetLoop(voice, false);
             if (rate != 1) AudioNativeMethods.Audio_SetPitch(voice, rate);
             if (spatialOf(world, transforms, rt, s, out var first)) setSpatialNow(voice, first);   // 最初のフレームから 3D (2D で一瞬鳴らない)
+            // v4.4 (SD4) : ミキサーの既定のバス (DefaultBus。既定 SFX) へ出す (バスの音量 / Mute / PauseAll が効く。リバーブには送らない)
+            if (AudioSystem.Current?.Mixer is { } mixer && mixer.Resolve(null) is var bus && bus != AudioNativeMethods.InvalidHandle)
+                AudioNativeMethods.Audio_SetVoiceOutput(voice, bus, AudioNativeMethods.InvalidHandle, 0.0f);
             if (AudioNativeMethods.Audio_PlayAt(voice, offset)) { rt.Voices[i] = voice; rt.VoiceRates[i] = rate; }
             else AudioNativeMethods.Audio_DestroyVoice(voice);
         }

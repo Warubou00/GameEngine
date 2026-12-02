@@ -48,6 +48,12 @@ public sealed class TagAttribute : Attribute
 {
 }
 
+/// <summary>インスペクターで、この string をミキサーのバスの名前 (今のミキサーのバス) から選ぶ (v4.4 SD4)</summary>
+[AttributeUsage(AttributeTargets.Field)]
+public sealed class AudioBusAttribute : Attribute
+{
+}
+
 /// <summary>インスペクターで、この uint をレイヤーのビットの組 (名前のチェックの並び) で出す (ED6)</summary>
 [AttributeUsage(AttributeTargets.Field)]
 public sealed class LayerMaskAttribute : Attribute

@@ -60,6 +60,7 @@ internal sealed partial class EditorApp
     private readonly ImageEditorManager _images;        // v2.3 : 画像エディター
     private readonly SpriteAnimationEditor _spriteEditor;   // v2.4 : スプライトのアニメーション
     private readonly CutsceneEditor _cutsceneEditor;        // v3.3 : カットシーン
+    private readonly AudioMixerWindow _audioMixer;          // v4.4 : Audio Mixer
     private bool    _showWidgetDesigner;
     private readonly ScriptReference _reference;   // スクリプトリファレンス (ED9)
     private readonly HelpBrowser _help = new();    // v3.0 : ヘルプの窓 (Editor Manual / Developer Reference。WebView2)
@@ -123,6 +124,8 @@ internal sealed partial class EditorApp
         _project.OpenImage = path => OpenImage(path);   // v2.3
         _project.OpenSpriteAnimation = path => OpenSpriteAnimation(path);   // v2.4
         _project.OpenCutscene = path => OpenCutscene(path);   // v3.3
+        _audioMixer = new AudioMixerWindow(this, engine);   // v4.4
+        _project.OpenAudioMixer = path => _audioMixer.Open(path);   // v4.4
         _project.OpenPreview = path => OpenPreview(path);
         _scripts.BuildSucceeded += _ => ReloadScripts();
         engine.Assets.AssetReloaded += _ => _picker.Clear();   // 形が変わったかもしれないので、クリックの当たりの形を捨てる
@@ -320,6 +323,7 @@ internal sealed partial class EditorApp
         _images.Draw();                // v2.3 : 画像エディター
         _spriteEditor.Draw();          // v2.4 : スプライトのアニメーション
         _cutsceneEditor.Draw();        // v3.3 : カットシーン (確認の値を書くのもここ)
+        _audioMixer.Draw();            // v4.4 : Audio Mixer (閉じていても、再生を止めた時の「残すか」を出す)
         drawLayoutsWindow();           // v2.1
         _shaders?.Update();
         _scripts.Update();
@@ -400,6 +404,7 @@ internal sealed partial class EditorApp
             }
             drawLightMenu();   // v2.2 : Directional / Point / Spot
             drawSpriteMenu();  // v2.4 : 2D > Sprite / Animated Sprite
+            drawAudioMenu();   // v4.4 : Audio > Audio Source / Audio Reverb Zone
             ImGui.Separator();
             if (ImGui.MenuItem("Camera"))          CreateCamera();   // v1.5 (以前は Render Settings。描き方はカメラごとになった)
             if (ImGui.MenuItem("Volume (Box)"))    CreateVolume(VolumeShape.Box);
@@ -442,6 +447,11 @@ internal sealed partial class EditorApp
                 else if (World.IsAlive(Selected) && World.Has<CompoundCollider>(Selected) &&
                          World.Get<CompoundCollider>(Selected).Assets?.FirstOrDefault(a => a != null) is { } collision) OpenCollision(collision.Path);
                 else Console.WriteLine("[Collision] Double-click a .collision.json in Project (right-click > Create > Collision Asset to make one)");
+            }
+            if (ImGui.MenuItem("Audio Mixer", null, _audioMixer.Show))   // v4.4
+            {
+                if (_audioMixer.Show) _audioMixer.Show = false;
+                else _audioMixer.Open(null);
             }
             if (ImGui.MenuItem("FBX Preview", null, _preview.IsOpen))   // AN5
             {

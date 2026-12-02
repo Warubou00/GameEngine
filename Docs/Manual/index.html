@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v4.3.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v4.4.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    4.3.0.0 / 2026-12-02 / 25 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    4.4.0.0 / 2026-12-03 / 26 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v4.3.0.0</div>
+  <div class="ver">エディター マニュアル v4.4.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -150,6 +150,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li><a href="#comp-Rigidbody">Rigidbody</a></li>
 <li class="navcat">Audio (音)</li>
 <li><a href="#comp-AudioListener">Audio Listener</a></li>
+<li><a href="#comp-AudioReverbZone">Audio Reverb Zone</a></li>
 <li><a href="#comp-AudioSource">Audio Source</a></li>
 <li class="navcat">UI</li>
 <li><a href="#comp-UIWidget">UI Widget</a></li>
@@ -162,7 +163,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v4.3.0.0 ・ 2026-12-02 に作成 ・ 組み込みのコンポーネント 25 個</p>
+<p class="lead">Tsumugi Engine v4.4.0.0 ・ 2026-12-03 に作成 ・ 組み込みのコンポーネント 26 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -239,7 +240,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <h2 id="editor-tools">道具の窓</h2>
 <table>
 <tr><th>窓</th><th>開き方</th><th>できること</th></tr>
-<tr><td>Project Settings</td><td>Edit &gt; Project Settings...</td><td>Time (物理の固定の刻み / 1 フレームの刻みの上限)、Rendering (光の計算 / 環境光 / 空 / 影 / ローカルライト / パーティクル)、物理、Layers (名前と当たる組の表)、Tags、Input (InputActions のキー / ボタン / 軸)、Audio (同時に音を出すボイスの上限。v4.2)、Player (書き出す exe のアイコン)。元に戻せない (シーンの変更ではない)</td></tr>
+<tr><td>Project Settings</td><td>Edit &gt; Project Settings...</td><td>Time (物理の固定の刻み / 1 フレームの刻みの上限)、Rendering (光の計算 / 環境光 / 空 / 影 / ローカルライト / パーティクル)、物理、Layers (名前と当たる組の表)、Tags、Input (InputActions のキー / ボタン / 軸)、Audio (同時に音を出すボイスの上限。v4.2 / 使うミキサー <b>Mixer</b> (<code>.mixer.json</code>。空なら既定のバス。v4.4))、Player (書き出す exe のアイコン)。元に戻せない (シーンの変更ではない)</td></tr>
 <tr><td>Build</td><td>File &gt; Build Game... (<kbd>Ctrl</kbd>+<kbd>B</kbd>)</td><td>ゲームを exe として書き出す (シーンの一覧 / 最初のシーン / .NET を同梱するか / カットシーンの品質 (Cutscene Quality。v3.2))。v4.3 : 長い WAV は MS-ADPCM にして小さくする (音の取り込みの設定の Build Format。結果に音ごとの前後の大きさ)</td></tr>
 <tr><td>Shader Graph</td><td>View &gt; Shader Graph ・ <code>.shadergraph.json</code> をダブルクリック</td><td>ノードをつないでマテリアルのシェーダーを作る</td></tr>
 <tr><td>Widget Designer</td><td>View &gt; Widget Designer ・ <code>.widget.json</code></td><td>UI (Widget) を並べる。シーンでは <a href="#comp-UIWidget">UI Widget</a> で出す</td></tr>
@@ -247,6 +248,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><td>FBX Preview</td><td>FBX をダブルクリック</td><td>モデル / 骨 / アニメーションを別の窓で見る</td></tr>
 <tr><td>画像エディター</td><td>画像をダブルクリック</td><td>色のフィルター / 画像処理 / 周波数フィルター / トーンカーブ / 法線マップ。保存・元に戻す</td></tr>
 <tr><td>Cutscene Editor (v3.3)</td><td><code>.cutscene.json</code> をダブルクリック / Cutscene Player の Open Cutscene Editor</td><td>役とトラックの木 / タイムライン (目盛りをドラッグで時間、キー・区間・イベントをドラッグ、右クリックで足す、Ctrl+ホイールで拡大) / 右の欄で値を変える / Preview in scene (シーンにその時間の値を出す。閉じる・保存・再生で元に戻す) / Camera (カットのカメラで見る) / Auto Key (シーンで動かすとキー) / Key (S)。Space で再生、← → で 1 フレーム、Delete で消す。Curves (v3.4) で選んだトラックの曲線をタイムラインの下に出し、キーと接線をドラッグで直せる。Project のプレハブを木へドラッグすると Spawn の役。<a href="#comp-CutscenePlayer">Cutscene Player</a> で再生</td></tr>
+<tr><td>Audio Mixer (v4.4)</td><td>View &gt; Audio Mixer / GameObject &gt; Audio &gt; Audio Mixer... / <code>.mixer.json</code> をダブルクリック</td><td>バスの帯 (名前 / 親 / フェーダー (dB。ダブルクリックで 0) / メーター (音量の後のピークと RMS) / <b>M</b> (Mute) / <b>S</b> (Solo) / エフェクト (チェックで有効、右クリックで消す・並べ替え) / <b>+ Effect</b> / Delete Bus) と <b>+ Bus</b>、上の <b>Edit</b> で編集する値 (ミキサーの値 / スナップショット。選んだ物で鳴る)、<b>+ Snapshot</b> (今の値から) / Delete Snapshot / 再生中は <b>Transition</b> (秒を指定して移る)、<b>Reverb Zone Bus</b>、下にダッキングの表。値はすぐ鳴っている音に効き、編集中は触り終わるとファイルに書きます。再生中に変えた値は、止めた時に <b>Keep</b> (残す) か <b>Revert</b> (ファイルに戻す) を聞きます。既定のミキサーを開いた時は <b>Create Mixer Asset</b> で Assets に書いてプロジェクトで使い、プロジェクトのミキサーでない物には <b>Use In Project</b> が出ます。Project の Create &gt; Audio Mixer でも作れます</td></tr>
 <tr><td>Sprite Animation Editor</td><td><code>.spriteanim.json</code> をダブルクリック</td><td>コマを並べる / シートを切る / 速さ / イベント。<a href="#comp-SpriteAnimator">Sprite Animator</a> で再生</td></tr>
 <tr><td>Script Reference</td><td>Help &gt; Script Reference (<kbd>Ctrl</kbd>+<kbd>H</kbd>)</td><td>型のメンバー / 説明 / 使い方の例 / 今のシーンで持っている物</td></tr>
 <tr><td>Profiler など</td><td>View &gt; Analysis</td><td>Profiler (<kbd>F1</kbd>) / CPU Usage / GPU Usage / Rendering Stats / Memory</td></tr>
@@ -259,10 +261,10 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><th>メニュー</th><th>項目</th></tr>
 <tr><td>File</td><td>New Scene / Open Scene... / Save Scene / Save Scene As... / Build Game... / Exit</td></tr>
 <tr><td>Edit</td><td>Undo / Redo / Duplicate / Delete / Play (Stop) / Pause / Project Settings...</td></tr>
-<tr><td>GameObject</td><td>Create Empty / Create Empty Child / 3D Object (Cube, Sphere, Capsule, Cylinder, Cone, Torus, Plane, Quad) / Light (Directional, Point, Spot) / 2D (Sprite, Animated Sprite) / Camera / Volume (Box) / Volume (Global)。<kbd>Shift</kbd> を押しながら 3D Object を選ぶと、選んでいる物の子になる</td></tr>
+<tr><td>GameObject</td><td>Create Empty / Create Empty Child / 3D Object (Cube, Sphere, Capsule, Cylinder, Cone, Torus, Plane, Quad) / Light (Directional, Point, Spot) / 2D (Sprite, Animated Sprite) / Audio (Audio Source, Audio Reverb Zone, Audio Mixer... v4.4) / Camera / Volume (Box) / Volume (Global)。<kbd>Shift</kbd> を押しながら 3D Object を選ぶと、選んでいる物の子になる</td></tr>
 <tr><td>Scripts</td><td>Rebuild / Open C# Project / Open Scripts Folder</td></tr>
 <tr><td>Assets</td><td>Create Material / Reload Shaders / Unload Unused Assets / Create FBX Samples / Create Sprite Samples / Create Post Effect Samples / Create Cutscene Samples (v4.0)</td></tr>
-<tr><td>View</td><td>Hierarchy / Inspector / Console / Project / Shader Graph / Widget Designer / Collision Editor / FBX Preview / Debug Display (Colliders, Contacts, Joints, Shadow Cascades, SSAO Only) / Analysis (Profiler, CPU Usage, GPU Usage, Rendering Stats, Memory, Render Graph Viewer, Frame Debugger) / Run In Background / Layout / Reset Layout</td></tr>
+<tr><td>View</td><td>Hierarchy / Inspector / Console / Project / Shader Graph / Widget Designer / Collision Editor / Audio Mixer (v4.4) / FBX Preview / Debug Display (Colliders, Contacts, Joints, Shadow Cascades, SSAO Only) / Analysis (Profiler, CPU Usage, GPU Usage, Rendering Stats, Memory, Render Graph Viewer, Frame Debugger) / Run In Background / Layout / Reset Layout</td></tr>
 <tr><td>Help</td><td>Script Reference / Editor Manual / Frame Loop (Engine.Run) / Built-in Components / Developer Reference</td></tr>
 </table>
 <p>ゲームのエディター拡張 (<code>Project/Scripts/Editor</code>) が足したメニューも、この並びに出ます。</p>
@@ -1025,6 +1027,24 @@ AudioSource.Spatial の音は、この位置 (無ければカメラの位置) �
 Volume は全部の音に掛かる (以前は engine.Audio.MasterVolume をコードで設定するだけだった)
 v4.2 (SD2) : Transform の向き (前 +Z / 上 +Y) で左右 / 前後を決める (無ければカメラの向き)。動く速さはドップラーに使う</pre></details>
 </section>
+<section class="comp" id="comp-AudioReverbZone" data-search="audioreverbzone audio reverb zone audio">
+<h3>Audio Reverb Zone <span class="tname">AudioReverbZone</span></h3>
+<p class="meta">分類 : Audio ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/AudioReverbZone.cs</code> 13 行目</p>
+<div class="note"><p>この範囲 (<b>Shape</b> : <b>Sphere</b> は <b>Radius</b>、<b>Box</b> は <b>Size</b> (Transform の向きに合わせる)) の中で聞くと、ミキサーの Reverb Zone Bus (既定 Reverb) のリバーブが <b>Preset</b> の響きになり、<b>Strength</b> の大きさで鳴ります (v4.4。Unity の Audio Reverb Zone に当たります)。範囲の外側 <b>Blend Distance</b> の間は少しずつ弱くなり、外ではリバーブを止めます。ゾーンが重なる所では一番強い物を使います。シーンにゾーンがある間、3D の AudioSource は <b>Reverb Send</b> の量でリバーブのバスへ送ります (2D の音は送りません)。選ぶとシーンビューに範囲 (と混ぜる幅) が出ます。GameObject &gt; Audio &gt; Audio Reverb Zone で作れます。</p></div>
+<table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
+<tr data-field="Shape"><td><b>Shape</b></td><td><code>ReverbZoneShape</code></td><td><code>ReverbZoneShape.Sphere</code></td><td></td><td></td></tr>
+<tr data-field="Radius"><td><b>Radius</b></td><td><code>float</code></td><td><code>10.0</code></td><td>0.0 〜 500.0</td><td><span class="src">球の半径 (m)</span></td></tr>
+<tr data-field="Size"><td><b>Size</b></td><td><code>Vector3</code></td><td><code>new Vector3(10.0, 5.0, 10.0)</code></td><td></td><td><span class="src">箱の大きさ (m。Transform の向きに合わせる。拡大縮小は使わない)</span></td></tr>
+<tr data-field="BlendDistance"><td><b>BlendDistance</b></td><td><code>float</code></td><td><code>2.0</code></td><td>0.0 〜 100.0</td><td><span class="src">外側へ混ぜる幅 (m。0 = 境目で切り替わる)</span></td></tr>
+<tr data-field="Preset"><td><b>Preset</b></td><td><code>ReverbPreset</code></td><td><code>ReverbPreset.Generic</code></td><td></td><td></td></tr>
+<tr data-field="Strength"><td><b>Strength</b></td><td><code>float</code></td><td><code>1.0</code></td><td>0.0 〜 1.0</td><td><span class="src">強さ (0〜1。リバーブのバスの音量に掛ける)</span></td></tr>
+</tbody></table>
+<details><summary>ソースのコメント</summary><pre class="srcdoc">v4.4 (SD4) : リバーブのゾーン (Unity の Audio Reverb Zone)。Transform の位置 (と向き) に置く
+聞く位置 (AudioListener。無ければカメラ) が入っている一番強いゾーンのプリセットを、ミキサーの ReverbZoneBus (既定 &quot;Reverb&quot;) の
+最初の Reverb に入れ、そのバスの音量を強さにする。境目は BlendDistance (外側へ) で 0 になるまで混ぜる
+シーンにゾーンがある間、3D (Spatial) の AudioSource は ReverbSend の大きさでリバーブのバスへも送る (2D の音は送らない)
+ゾーンの外ではリバーブを止める (XAudio2 の処理が軽くなる)</pre></details>
+</section>
 <section class="comp" id="comp-AudioSource" data-search="audiosource audio source audio">
 <h3>Audio Source <span class="tname">AudioSource</span></h3>
 <p class="meta">分類 : Audio ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/AudioSource.cs</code> 18 行目</p>
@@ -1033,7 +1053,8 @@ v4.2 (SD2) : Transform の向き (前 +Z / 上 +Y) で左右 / 前後を決め�
 <p><b>v4.1</b> : <b>Pitch</b> (速さと高さ。2 で 1 オクターブ上の 2 倍速)、<b>Stereo Pan</b> (-1 左 〜 1 右)、<b>Low Pass</b> / <b>High Pass</b> (Hz。0 で切。こもった音 / 細い音)、<b>Mute</b> (位置は進む)、<b>Start Time</b> (Play で鳴らし始める秒) も再生中に変えると反映されます。コードからは <code>Pause()</code> / <code>UnPause()</code> (位置を残して止める / 続き)、<code>Time</code> (再生位置の秒。書くとそこへ飛ぶ)、<code>IsPaused</code>、<code>PlayOneShot(sound, volumeScale)</code> (同じ AudioSource で何個でも重ねて 1 回鳴らす。<code>Stop()</code> / <code>Pause()</code> はこれにも掛かる) が使えます。エディターの <b>Pause</b> では鳴っている音 (カットシーンの音も) が一時停止し、戻すと続きから鳴ります。</p>
 <p><b>v4.3 (音のファイル)</b> : WAV (PCM / float / MS-ADPCM / xWMA) と Ogg Vorbis が使えます (OGG はエンジンの中で解凍します)。Project で音を選ぶと Inspector に <b>波形</b> (チャンネルごと。ループ点の区間に色) / 形式 / チャンネル数 / 周波数 / 長さ / メモリの大きさと <b>取り込みの設定</b> が出ます。<b>Load Type</b> : <b>Auto</b> (既定。10 秒より長い音は Stream、それ以外は Decompress) / <b>Decompress</b> (読み込み時に全部 PCM。短い効果音) / <b>Compressed</b> (圧縮のままメモリに持つ) / <b>Stream</b> (鳴らしながらファイルから少しずつ読む。BGM / 環境音。1 本 200 KB 以下)。<b>Loop Start</b> / <b>Loop End</b> (秒) はループの区間で、0 ならファイルのループ点 (WAV の smpl / OGG の LOOPSTART・LOOPLENGTH) か全体をループします。<b>Build Format</b> は書き出したゲームでの形 (Auto = Stream の WAV だけ MS-ADPCM (約 1/4)、Original = そのまま、ADPCM = 全部の WAV) で、<b>Force Mono (build)</b> は書き出す時にモノラルにします (エディターでは元のまま鳴ります)。設定は音の <code>.meta</code> の <code>"audio"</code> に入ります。Inspector の <b>Play</b> / 波形のクリック (その位置から) と Project の音のタイルの ▶ で、編集中でも試聴できます。音のファイルを外で書き換えると読み直されます (同じ Sound のまま。鳴っていた物は止まります)。コードからは <code>sound.Channels</code> / <code>SampleRate</code> / <code>LoadType</code> / <code>LoopStart</code> / <code>LoopEnd</code> / <code>Info</code>、<code>engine.Assets.ReloadSound(path)</code> / <code>SetSoundImportSettings(path, settings)</code> が使えます。MS-ADPCM の位置 (Seek) とループ点は 512 サンプルのブロックの頭に揃います。</p>
 <p><b>v4.2</b> : <b>Spatial Blend</b> (0 = 2D (左右は Stereo Pan だけ、距離で小さくならない) 〜 1 = 3D)、<b>Doppler Level</b> (0 でドップラー無し)、<b>Cone Inner Angle</b> / <b>Cone Outer Angle</b> / <b>Cone Outer Volume</b> (音の前 (+Z) から見た角度。Inner の内側は 1、Outer の外側は Cone Outer Volume。360 でコーン無し)、<b>Priority</b> (0 が一番高い 〜 256)。同時に音を出せるのは <b>Project Settings &gt; Audio &gt; Max Real Voices</b> (既定 64。<code>engine.Audio.MaxRealVoices</code>) 個までで、超えた分は Priority の低い物 → 聞こえにくい物から <b>仮想ボイス</b> になります (音を出さずに位置だけ進み、戻るとその位置から続きを鳴らします。<code>IsPlaying</code> は true のまま、<code>IsVirtual</code> で分かります)。Linear で Max Distance より遠い 3D の音も仮想ボイスです。</p>
-<p>音の数と XAudio2 の様子 (ボイス / 処理のスレッドの使用率 / 途切れた回数 / 遅延) は <code>engine.Audio.Stats</code> で分かります。</p></div>
+<p><b>v4.4 (ミキサー)</b> : 音は <b>Output</b> のバスを通って出ます (空なら SFX)。バスは木 (既定 : Master &gt; Music / SFX / Voice / UI / Reverb) で、それぞれ音量 (dB) / Mute / Solo / エフェクト (Reverb (I3DL2 のプリセット 30 種) / EQ (4 バンド) / Low Pass / High Pass / Echo / Limiter / Compressor) を持ちます。ミキサーは <code>.mixer.json</code> のアセットで、<b>Project Settings &gt; Audio &gt; Mixer</b> で選び、<b>Audio Mixer</b> の窓で編集します。<b>ダッキング</b> (Trigger のバスが鳴っている間 Target のバスを Amount dB 下げる。Threshold / Attack / Release) と <b>スナップショット</b> (バスの音量とエフェクトの値の組。<code>Audio.TransitionTo("Name", 秒)</code> で移る) もミキサーに入ります。<b>Reverb Send</b> (0〜1) は、シーンに <a href="#comp-AudioReverbZone">Audio Reverb Zone</a> がある時に 3D の音をリバーブのバスへ送る量です。コードからは <code>Audio.SetBusVolume("Music", 0.5f)</code> (倍率。設定画面の音量に) / <code>SetBusMute</code> / <code>TransitionTo</code> / <code>PauseAll("UI")</code> (UI のバス以外を一時停止。ポーズのメニュー) / <code>ResumeAll()</code> / <code>GetBusMeter("Master")</code> (ピーク / RMS) が使えます (<code>engine.Audio</code> にも同じ物があります)。カットシーンの音はミキサーの既定のバス (SFX) を通ります。</p>
+<p>音の数と XAudio2 の様子 (ボイス / 処理のスレッドの使用率 / 途切れた回数 / 遅延 / バスとエフェクトの数) は <code>engine.Audio.Stats</code> で分かります。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
 <tr data-field="Clip"><td><b>Clip</b></td><td><code>Sound</code></td><td><code></code></td><td></td><td></td></tr>
 <tr data-field="Volume"><td><b>Volume</b></td><td><code>float</code></td><td><code></code></td><td></td><td><span class="src">1 = そのまま、0 = 無音</span></td></tr>
@@ -1056,6 +1077,8 @@ v4.2 (SD2) : Transform の向き (前 +Z / 上 +Y) で左右 / 前後を決め�
 <tr data-field="HighPass"><td><b>HighPass</b></td><td><code>float</code></td><td><code></code></td><td>0.0 〜 22000.0</td><td></td></tr>
 <tr data-field="Mute"><td><b>Mute</b></td><td><code>bool</code></td><td><code></code></td><td></td><td><span class="src">音を出さない (鳴らしている扱いのまま、位置も進む)</span></td></tr>
 <tr data-field="StartTime"><td><b>StartTime</b></td><td><code>float</code></td><td><code></code></td><td></td><td><span class="src">Play() で鳴らし始める位置 (秒)</span></td></tr>
+<tr data-field="Output"><td><b>Output</b></td><td><code>string</code></td><td><code></code></td><td></td><td><span class="src">出すバスの名前 (空 = ミキサーの SFX。無ければ根)。PlayOneShot の音も同じバスへ</span></td></tr>
+<tr data-field="ReverbSend"><td><b>ReverbSend</b></td><td><code>float</code></td><td><code></code></td><td>0.0 〜 1.0</td><td><span class="src">リバーブのゾーンへの送りの大きさ (0 = 送らない、1 = そのまま)。3D (Spatial) の音だけ、シーンに AudioReverbZone がある時</span></td></tr>
 </tbody></table>
 <details><summary>ソースのコメント</summary><pre class="srcdoc">音を鳴らす (Transform は要らない。Spatial にすると、聞く位置 (AudioListener) からの距離で小さくなる)
 v4.2 (SD2) : Spatial の音は 3D (X3DAudio)。聞く人から見た方向で左右 / 前後に定位し、近づく / 遠ざかるとドップラーで高さが変わる。
@@ -1114,7 +1137,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v4.3.0.0 ・ Docs/Manual/make_manual.py が 2026-12-02 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v4.4.0.0 ・ Docs/Manual/make_manual.py が 2026-12-03 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

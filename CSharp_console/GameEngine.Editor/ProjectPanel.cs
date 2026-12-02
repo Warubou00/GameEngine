@@ -54,6 +54,7 @@ internal sealed class ProjectPanel : IDisposable
     public Action<string>? OpenImage;       // v2.3 : 画像エディター (.png / .jpg / .jpeg / .bmp / .tga)
     public Action<string>? OpenSpriteAnimation;   // v2.4 : スプライトのアニメーションの窓
     public Action<string>? OpenCutscene;          // v3.3 : カットシーンの窓
+    public Action<string>? OpenAudioMixer;        // v4.4 : Audio Mixer の窓
     public Action<string>? OpenPreview;   // AN5 : FBX をダブルクリック
     // Project の窓にフォーカスがあるか (前のフレーム。Delete キーをシーンの物ではなくアセットに使う。v1.1)
     public bool HasFocus { get; private set; }
@@ -153,6 +154,7 @@ internal sealed class ProjectPanel : IDisposable
                     AssetKind.UserData => _engine.Assets.ReloadUserData(path) ? 1 : 0,   // v2.0 : 同じインスタンスの中身を差し替える
                     AssetKind.SpriteAnimation => _engine.Assets.ReloadSpriteAnimation(path) ? 1 : 0,   // v2.4
                     AssetKind.PostProcessProfile => _engine.Assets.ReloadPostProcessProfile(path) ? 1 : 0,   // v2.5
+                    AssetKind.AudioMixer => _engine.Assets.ReloadAudioMixer(path) ? 1 : 0,   // v4.4 : 同じインスタンスの中身を差し替える
                     AssetKind.Cutscene => _engine.Assets.ReloadCutscene(path) ? 1 : 0,   // v3.1 : 同じインスタンスの中身を差し替える (再生中の物は結び直す)
                     AssetKind.PostEffectShader => _engine.Assets.ReloadPostEffectShader(path) ? 1 : 0,       // v2.5 : コンパイルし直す (失敗したら前の物のまま)
                     AssetKind.Sound    => reloadSound(path),   // v4.3 (SD3) : 同じ Sound のまま読み直す (鳴っていた物は止まる)
@@ -478,6 +480,7 @@ internal sealed class ProjectPanel : IDisposable
             else if (entry.Kind == AssetKind.Collision) OpenCollision?.Invoke(entry.Path);   // v1.9 : コリジョンの窓
             else if (entry.Kind == AssetKind.SpriteAnimation) OpenSpriteAnimation?.Invoke(entry.Path);   // v2.4
             else if (entry.Kind == AssetKind.Cutscene && entry.Path.EndsWith(Cutscene.Extension, StringComparison.OrdinalIgnoreCase)) OpenCutscene?.Invoke(entry.Path);   // v3.3
+            else if (entry.Kind == AssetKind.AudioMixer) OpenAudioMixer?.Invoke(entry.Path);   // v4.4
             else if (entry.Kind is AssetKind.FbxModel or AssetKind.FbxSkeleton or AssetKind.FbxAnimation) OpenPreview?.Invoke(entry.Path);   // AN5
             else if (entry.Kind == AssetKind.Script) OpenScript(entry.Path);   // v1.1 : Visual Studio で sln と .cs を開く
             else if (entry.Kind == AssetKind.Texture && ImageEditorManager.CanOpen(entry.Path)) OpenImage?.Invoke(entry.Path);   // v2.3 : 画像エディター (.dds は開かない)
@@ -559,6 +562,7 @@ internal sealed class ProjectPanel : IDisposable
         AssetKind.Collision => ("Collide", 0xFF30A060u),  // v1.9 : コリジョンアセット
         AssetKind.SpriteAnimation => ("Sprite", 0xFFC07030u),   // v2.4
         AssetKind.PostProcessProfile => ("PostFX", 0xFF3070D0u),   // v2.5
+        AssetKind.AudioMixer => ("Mixer", 0xFFC09030u),   // v4.4
         AssetKind.PostEffectShader => ("FX HLSL", 0xFF5050C0u),    // v2.5
         AssetKind.Cutscene => ("Cutscene", 0xFF2060D0u),   // v3.1
         AssetKind.UserData => ("Data", 0xFF9060C0u),   // v2.0 : UserData
@@ -977,6 +981,29 @@ internal sealed class ProjectPanel : IDisposable
         }
     }
 
+    /// <summary>v4.4 : ミキサーを作る (中身は既定のバス。source があればその写し)。戻り値 = パス</summary>
+    public string? CreateAudioMixer(string name = "New Audio Mixer", AudioMixer? source = null, string? folder = null)
+    {
+        try
+        {
+            folder ??= _folder;   // 渡した時は、そのフォルダーに作るだけ (Project の今のフォルダーは変えない)
+            var path = $"{folder}/{name}{AudioMixer.Extension}";
+            for (int i = 1; File.Exists(_database.FullPath(path)); i++) path = $"{folder}/{name} {i}{AudioMixer.Extension}";
+            var asset = source?.Clone() ?? AudioMixer.CreateDefault();
+            _engine.Assets.NoteOwnWrite(_database.FullPath(path));
+            File.WriteAllText(_database.FullPath(path), asset.ToJson(), new System.Text.UTF8Encoding(false));
+            _database.Refresh();
+            Select(_database.Find(path));
+            Console.WriteLine($"[Assets] Created {path}");
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[Assets] Failed to create an audio mixer : {ex.Message}");
+            return null;
+        }
+    }
+
     public string? CreateSpriteAnimation(string name = "New Sprite Animation", string? image = null)
     {
         try
@@ -1184,6 +1211,7 @@ internal sealed class ProjectPanel : IDisposable
         if (ImGui.MenuItem("Collision Asset")) { _folder = folder; if (CreateCollisionAsset() is { } collision) OpenCollision?.Invoke(collision); }   // v1.9
         if (ImGui.MenuItem("Sprite Animation")) { _folder = folder; if (CreateSpriteAnimation() is { } sprite) OpenSpriteAnimation?.Invoke(sprite); }   // v2.4
         if (ImGui.MenuItem("Cutscene")) { _folder = folder; if (CreateCutscene() is { } cutscene) OpenCutscene?.Invoke(cutscene); }   // v3.3
+        if (ImGui.MenuItem("Audio Mixer")) { _folder = folder; if (CreateAudioMixer() is { } mixer) OpenAudioMixer?.Invoke(mixer); }   // v4.4
         ImGui.Separator();
         if (ImGui.MenuItem("Post Process Profile")) { _folder = folder; CreatePostProcessProfile(); }   // v2.5
         if (ImGui.MenuItem("Post Effect Shader"))   { _folder = folder; CreatePostEffectShader(); }     // v2.5

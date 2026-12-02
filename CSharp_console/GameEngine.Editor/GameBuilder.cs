@@ -109,6 +109,8 @@ internal sealed class GameBuilder
         foreach (var scene in settings.Scenes) dependencies.AddScene(scene);
         dependencies.AddScripts(Path.Combine(_database.ProjectRoot, "Scripts"));
         dependencies.AddResourcesFolders();
+        var projectSettings = Path.Combine(_database.ProjectRoot, ProjectSettings.FileName);   // v4.4 : 設定が指すミキサー
+        if (File.Exists(projectSettings)) dependencies.AddProjectSettings(ProjectSettings.Load(projectSettings));
         return dependencies;
     }
 
