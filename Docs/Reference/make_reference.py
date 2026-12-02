@@ -28,7 +28,7 @@ MODULES = [
     ("rhi",      "RHI",               "C++", "DLL (RHI.dll)",        ["RHI/Source"],       "DirectX 12 のレンダリング ハードウェア インターフェイス。デバイス / コマンド / パイプライン / テクスチャ / GPU カリング / ExecuteIndirect / シェーダーのコンパイル (DXC)。公開するのは抽象クラス (Public/rhi.h) と作る関数だけ", ["core"]),
     ("renderer", "Renderer",          "C++", "DLL (Renderer.dll)",   ["Renderer/Source"],  "C# から呼ぶ描画の入口 (extern \"C\" の関数)。モデルの読み込み (OBJ / PMX)、描画オブジェクト、マテリアル、カメラを持ち、RHI に描かせる", ["rhi", "core"]),
     ("physics",  "Physics",           "C++", "DLL (Physics.dll)",    ["Physics/Source"],   "当たり判定と剛体 (球 / 箱 / カプセル、接触の解決、ジョイント、レイキャスト)", []),
-    ("audio",    "Audio",             "C++", "DLL (Audio.dll)",      ["Audio/Source"],     "XAudio2 の音 (WAV の読み込み、3D の音)", ["core"]),
+    ("audio",    "Audio",             "C++", "DLL (Audio.dll)",      ["Audio/Source"],     "XAudio2 の音 (WAV / OGG の読み込みとストリーム、3D の音、ミキサーのバスとエフェクト (v4.4))", ["core"]),
     ("core",     "Core",              "C++", "DLL (Core.dll)",       ["Core/Source"],      "共通 (ログ / ファイル / 数学 / ハッシュ) とゲームパッド (XInput / DirectInput)", []),
     ("runtime",  "GameEngine.Runtime", "C#", "DLL (GameEngine.dll)", ["CSharp_console/GameEngine.Runtime"], "エンジンの本体 (C#)。ECS (World / Entity / コンポーネント / システム)、描画パイプライン、アセット、シーンの保存、入力、時間。C++ の DLL を P/Invoke で呼ぶ。スプライトのアニメーション (v2.4)", ["renderer", "physics", "audio", "core", "imaging"]),
     ("editor",   "GameEngine.Editor", "C#", "exe",                  ["CSharp_console/GameEngine.Editor"],  "エディター (ImGui)。Hierarchy / Inspector / Project / シーンビュー / 元に戻す / プレハブ / ゲームの書き出し / スクリプトの読み直し / シェーダーグラフ / 画像エディター / 自動テスト", ["runtime", "imaging"]),

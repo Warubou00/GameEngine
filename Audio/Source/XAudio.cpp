@@ -151,6 +151,7 @@ namespace Audio
 			}
 		}
 		if (_leftChannel < 0 && _outputChannels >= 2) { _leftChannel = 0; _rightChannel = 1; }   // マスクが無い時は 0 / 1
+		_channelMask = mask;
 		_gamePaused = false;
 
 		// v4.2 (SD2) : X3DAudio (出力のスピーカーの並びで初期化。マスクが取れない時はステレオ)
@@ -174,6 +175,19 @@ namespace Audio
 		_voices.clear();
 		_freeVoices.clear();
 		_streamThread.Stop();   // v4.3 : ボイスを壊した後 (ボイスのコールバックがこのスレッドを起こすため)
+
+		// v4.4 : バスは子から (親より先に壊す。送り先が無くなったボイスを残さない)
+		for (uint32_t depth = 64; depth-- > 0;)
+		{
+			for (auto& bus : _buses)
+			{
+				if (!bus.alive || bus.depth != depth || !bus.voice) continue;
+				bus.voice->DestroyVoice();
+				bus.voice = nullptr;
+			}
+		}
+		_buses.clear();
+		_freeBuses.clear();
 
 		if (_pMasterVoice)
 		{
@@ -679,6 +693,12 @@ namespace Audio
 		stats.sampleRate     = _outputSampleRate;
 		stats.outputChannels = _outputChannels;
 		stats.gamePaused     = _gamePaused ? 1 : 0;
+		for (const auto& bus : _buses)
+		{
+			if (!bus.alive) continue;
+			stats.buses++;
+			stats.busEffects += static_cast<uint32_t>(bus.effects.size());
+		}
 		*out = stats;
 	}
 
@@ -735,8 +755,14 @@ namespace Audio
 		{
 			// フィルターは使う物だけ付ける (付けると XAudio2 の処理が増える。送りのフィルターは出力のチャンネル数 (7.1 なら 8) 分かかり、
 			// 2 つとも付けると 64 ボイスで処理のスレッドが 1.0 % → 2.7 % になった)
-			XAUDIO2_SEND_DESCRIPTOR send{ (slot.filters & FILTER_HIGH) ? XAUDIO2_SEND_USEFILTER : 0u, _pMasterVoice };
-			XAUDIO2_VOICE_SENDS sends{ 1, &send };
+			// v4.4 : 出力先はバス (無ければマスター)。リバーブへの送りがあれば 2 つ目
+			XAUDIO2_SEND_DESCRIPTOR send[2]{ { (slot.filters & FILTER_HIGH) ? XAUDIO2_SEND_USEFILTER : 0u, outputVoice(slot) } };
+			XAUDIO2_VOICE_SENDS sends{ 1, send };
+			if (BusSlot* reverb = findBus(slot.reverbBus); reverb && slot.reverbLevel > 0.0f && slot.reverbBus != slot.bus)
+			{
+				send[1] = { 0u, reverb->voice };
+				sends.SendCount = 2;
+			}
 			const UINT32 flags = (slot.filters & FILTER_LOW) ? XAUDIO2_VOICE_USEFILTER : 0u;
 			// v4.3 : ストリームはバッファが終わった時にストリームのスレッドを起こす (コールバックでは SetEvent だけ)
 			IXAudio2VoiceCallback* callback = sound.data->stream ? _streamThread.Callback() : nullptr;
@@ -753,14 +779,16 @@ namespace Audio
 		}
 
 		// 作った直後の設定 (slot.source == source)
-		if (_outputChannels > 0)
+		const BusSlot* bus = findBus(slot.bus);
+		slot.outChannels = bus ? bus->channels : _outputChannels;
+		if (slot.outChannels > 0)
 		{
-			slot.baseMatrix.assign(static_cast<size_t>(format->nChannels) * _outputChannels, 0.0f);
-			source->GetOutputMatrix(_pMasterVoice, format->nChannels, _outputChannels, slot.baseMatrix.data());
+			slot.baseMatrix.assign(static_cast<size_t>(format->nChannels) * slot.outChannels, 0.0f);
+			source->GetOutputMatrix(outputVoice(slot), format->nChannels, slot.outChannels, slot.baseMatrix.data());
 		}
 		if (slot.volume != 1.0f) source->SetVolume(slot.volume);
 		if (slot.pitch != 1.0f || slot.doppler != 1.0f) applyFrequency(slot);
-		if (slot.pan != 0.0f || slot.spatial)           applyPan(slot);
+		if (slot.pan != 0.0f || slot.spatial || slot.reverbLevel > 0.0f) applyPan(slot);
 		if (slot.filters != 0)   applyFilter(slot);
 		return source;
 	}
@@ -803,7 +831,7 @@ namespace Audio
 
 	void XAudio::applyRunning(VoiceSlot& slot)
 	{
-		const bool run = slot.started && !slot.userPaused && (!_gamePaused || slot.ignoreGamePause) && !slot.virtualized;
+		const bool run = slot.started && !slot.userPaused && (!_gamePaused || slot.ignoreGamePause) && !slot.virtualized && !busPaused(slot);
 		if (run == slot.running) return;
 		if (run) slot.source->Start(0);
 		else     slot.source->Stop(0);   // Flush しないので位置は残る
@@ -812,29 +840,58 @@ namespace Audio
 
 	// パン : 作った時の行列 (パン 0) の、前の左 / 右の出力を弱める (右へ振ると左が 1 - pan)。モノラルもステレオも同じ
 	// v4.2 (SD2) : 3D の時は「パンの行列 (2D)」と「X3DAudio の行列 (3D)」を SpatialBlend で混ぜる (Unity と同じく 2D の側は距離で減衰しない)
+	//   v4.4 (SD4) : 出力先 (バス) のチャンネル数で。X3DAudio の行列 (出力の並び) は少ないチャンネルのバスへは畳んで使う。
+	//                リバーブへの送りは、出した行列のチャンネルごとの大きさ × reverbLevel (距離の減衰 / パンに付いてくる)
 	void XAudio::applyPan(VoiceSlot& slot)
 	{
-		if (slot.baseMatrix.empty() || _outputChannels == 0) return;
-		const uint32_t sourceChannels = static_cast<uint32_t>(slot.baseMatrix.size() / _outputChannels);
+		const uint32_t outChannels = slot.outChannels;
+		if (slot.baseMatrix.empty() || outChannels == 0) return;
+		const uint32_t sourceChannels = static_cast<uint32_t>(slot.baseMatrix.size() / outChannels);
 		float matrix[XAUDIO2_MAX_AUDIO_CHANNELS * 8];
 		if (slot.baseMatrix.size() > std::size(matrix)) return;
 		std::copy(slot.baseMatrix.begin(), slot.baseMatrix.end(), matrix);
-		if (_leftChannel >= 0 && _rightChannel >= 0 && slot.pan != 0.0f)
+		int leftChannel, rightChannel;
+		leftRightOf(outChannels, leftChannel, rightChannel);
+		if (leftChannel >= 0 && rightChannel >= 0 && slot.pan != 0.0f)
 		{
 			const float left  = slot.pan > 0.0f ? 1.0f - slot.pan : 1.0f;
 			const float right = slot.pan < 0.0f ? 1.0f + slot.pan : 1.0f;
 			for (uint32_t s = 0; s < sourceChannels; s++)
 			{
-				matrix[_leftChannel  * sourceChannels + s] *= left;
-				matrix[_rightChannel * sourceChannels + s] *= right;
+				matrix[leftChannel  * sourceChannels + s] *= left;
+				matrix[rightChannel * sourceChannels + s] *= right;
 			}
 		}
-		if (slot.spatial && slot.matrix3D.size() == slot.baseMatrix.size())
+		if (slot.spatial && !slot.matrix3D.empty())
 		{
 			const float blend = slot.spatialBlend;
-			for (size_t i = 0; i < slot.baseMatrix.size(); i++) matrix[i] = matrix[i] * (1.0f - blend) + slot.matrix3D[i] * blend;
+			float folded[XAUDIO2_MAX_AUDIO_CHANNELS * 8];
+			const float* m3 = slot.matrix3D.data();
+			if (slot.matrix3D.size() != slot.baseMatrix.size())
+			{
+				foldMatrix(slot.matrix3D.data(), sourceChannels, folded, outChannels);
+				m3 = folded;
+			}
+			for (size_t i = 0; i < slot.baseMatrix.size(); i++) matrix[i] = matrix[i] * (1.0f - blend) + m3[i] * blend;
 		}
-		slot.source->SetOutputMatrix(_pMasterVoice, sourceChannels, _outputChannels, matrix);
+		slot.source->SetOutputMatrix(outputVoice(slot), sourceChannels, outChannels, matrix);
+
+		// リバーブへの送り
+		BusSlot* reverb = findBus(slot.reverbBus);
+		if (!reverb || slot.reverbLevel <= 0.0f || slot.reverbBus == slot.bus || reverb->channels == 0) return;
+		const uint32_t reverbChannels = reverb->channels;
+		float send[8 * 8]{};
+		if (static_cast<size_t>(sourceChannels) * reverbChannels > std::size(send)) return;
+		for (uint32_t s = 0; s < sourceChannels; s++)
+		{
+			float energy = 0.0f;
+			for (uint32_t d = 0; d < outChannels; d++) energy += matrix[d * sourceChannels + s] * matrix[d * sourceChannels + s];
+			const float gain = std::sqrt(energy) * slot.reverbLevel;
+			if (reverbChannels == 1) send[s] = gain / static_cast<float>(sourceChannels);
+			else if (sourceChannels == 1) { send[0] = gain * 0.7071f; send[1] = gain * 0.7071f; }
+			else send[(s & 1) * sourceChannels + s] = gain;   // 偶数 → 左、奇数 → 右
+		}
+		slot.source->SetOutputMatrix(reverb->voice, sourceChannels, reverbChannels, send);
 	}
 
 	// v4.2 (SD2) : 周波数の比 = ピッチ × ドップラー (XAUDIO2_MIN_FREQ_RATIO〜MAX_PITCH)
@@ -859,8 +916,8 @@ namespace Audio
 	//   - 距離のローパス / 残響は計算しない (フィルターを全部のボイスに付けることになり重い。SD1 の測定)
 	void XAudio::apply3D(VoiceSlot& slot, const Voice3D& s)
 	{
-		if (!_x3dReady || _outputChannels == 0 || slot.baseMatrix.empty()) return;
-		const uint32_t sourceChannels = static_cast<uint32_t>(slot.baseMatrix.size() / _outputChannels);
+		if (!_x3dReady || _outputChannels == 0 || slot.outChannels == 0 || slot.baseMatrix.empty()) return;
+		const uint32_t sourceChannels = static_cast<uint32_t>(slot.baseMatrix.size() / slot.outChannels);
 		if (sourceChannels == 0 || sourceChannels > 8) return;
 
 		const float maxDistance = (std::max)(s.maxDistance, 0.01f);
@@ -934,15 +991,17 @@ namespace Audio
 		out->volume      = slot->volume;
 		// 最後に決めた比 (GetFrequencyRatio は XAudio2 の次の処理まで前の値を返す)
 		out->frequencyRatio = (std::min)((std::max)(slot->pitch * slot->doppler, XAUDIO2_MIN_FREQ_RATIO), MAX_PITCH);
-		if (_outputChannels == 0 || slot->baseMatrix.empty()) return;
-		const uint32_t sourceChannels = static_cast<uint32_t>(slot->baseMatrix.size() / _outputChannels);
+		if (slot->outChannels == 0 || slot->baseMatrix.empty()) return;
+		const uint32_t sourceChannels = static_cast<uint32_t>(slot->baseMatrix.size() / slot->outChannels);
 		float matrix[XAUDIO2_MAX_AUDIO_CHANNELS * 8];
 		if (slot->baseMatrix.size() > std::size(matrix)) return;
-		slot->source->GetOutputMatrix(_pMasterVoice, sourceChannels, _outputChannels, matrix);   // 最後に SetOutputMatrix した物
+		slot->source->GetOutputMatrix(outputVoice(*slot), sourceChannels, slot->outChannels, matrix);   // 最後に SetOutputMatrix した物
+		int leftChannel, rightChannel;
+		leftRightOf(slot->outChannels, leftChannel, rightChannel);
 		for (uint32_t s = 0; s < sourceChannels; s++)
 		{
-			if (_leftChannel  >= 0) out->left  += matrix[_leftChannel  * sourceChannels + s];
-			if (_rightChannel >= 0) out->right += matrix[_rightChannel * sourceChannels + s];
+			if (leftChannel  >= 0) out->left  += matrix[leftChannel  * sourceChannels + s];
+			if (rightChannel >= 0) out->right += matrix[rightChannel * sourceChannels + s];
 		}
 		for (size_t i = 0; i < slot->baseMatrix.size(); i++) out->total += matrix[i];
 	}
@@ -962,7 +1021,7 @@ namespace Audio
 		{
 			XAUDIO2_FILTER_PARAMETERS highPass{ HighPassOnePoleFilter,
 				slot.highPassHz > 0.0f ? onePoleCoefficient(slot.highPassHz, rate) : 0.0f, 1.0f };
-			slot.source->SetOutputFilterParameters(_pMasterVoice, &highPass);
+			slot.source->SetOutputFilterParameters(outputVoice(slot), &highPass);
 		}
 	}
 

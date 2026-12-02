@@ -238,6 +238,7 @@ internal sealed partial class Inspector
         if (field?.IsLayer == true && value is int layer) return drawLayer(label, ref value, layer);
         if (field?.IsLayerMask == true && value is uint mask) return drawLayerMask(label, ref value, mask);
         if (field?.IsTag == true && type == typeof(string)) return drawTag(label, ref value, value as string);   // v1.18
+        if (field?.IsAudioBus == true && type == typeof(string)) return drawAudioBus(label, ref value, value as string);   // v4.4
         // v2.0 UD2 : UserData の中 (入れ子の struct / リストの中も) のシーンの物への参照は触れない (保存されないので)
         if (_drawingUserData && UserDataTypes.IsSceneReference(type))
         {
@@ -797,6 +798,26 @@ internal sealed partial class Inspector
             if (!string.IsNullOrEmpty(tag) && !settings.TagNames.Contains(tag)) ImGui.Selectable($"{tag} (not in Project Settings)", true);
             ImGui.Separator();
             ImGui.TextDisabled("Add tags in Edit > Project Settings");
+            ImGui.EndCombo();
+        }
+        return changed;
+    }
+
+    // v4.4 (SD4) : ミキサーのバス (今のミキサーのバスの名前から選ぶ。空 = 既定 (SFX))
+    private bool drawAudioBus(string label, ref object? value, string? bus)
+    {
+        var mixer = _engine.Audio.Mixer;
+        var changed = false;
+        if (ImGui.BeginCombo(label, string.IsNullOrEmpty(bus) ? $"(default: {AudioMixer.DefaultBus})" : bus))
+        {
+            if (ImGui.Selectable($"(default: {AudioMixer.DefaultBus})", string.IsNullOrEmpty(bus))) { value = ""; changed = true; }
+            foreach (var b in mixer.Buses.Where(b => !string.IsNullOrEmpty(b.Name)))
+            {
+                if (ImGui.Selectable(b.Name, string.Equals(b.Name, bus, StringComparison.OrdinalIgnoreCase))) { value = b.Name; changed = true; }
+            }
+            if (!string.IsNullOrEmpty(bus) && mixer.Find(bus) == null) ImGui.Selectable($"{bus} (not in the mixer)", true);
+            ImGui.Separator();
+            ImGui.TextDisabled("Edit buses in Window > Audio Mixer");
             ImGui.EndCombo();
         }
         return changed;

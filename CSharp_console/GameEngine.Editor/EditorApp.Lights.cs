@@ -230,5 +230,6 @@ internal sealed partial class EditorApp
                 }
             }
         }
+        drawReverbZoneRange(camera, draw, matrix);   // v4.4 (SD4)
     }
 }

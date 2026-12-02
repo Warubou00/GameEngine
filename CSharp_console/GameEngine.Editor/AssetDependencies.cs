@@ -34,6 +34,16 @@ internal sealed class AssetDependencies
 
     public void AddScene(string scenePath) => add(scenePath, "(scene list)");
 
+    /// <summary>v4.4 : ProjectSettings.json が指すアセット (Audio > Mixer)</summary>
+    public void AddProjectSettings(ProjectSettings settings)
+    {
+        if (settings.Mixer is { Length: > 0 } mixer)
+        {
+            if (_database.ToAssetPath(mixer) is { } assetPath) add(assetPath, "(Project Settings > Audio > Mixer)");
+            else Warnings.Add($"Project Settings > Audio > Mixer : \"{mixer}\" is not an asset (not included)");
+        }
+    }
+
     // ゲームのコードの中の "Assets/..." (Editor / bin / obj の中は見ない)
     public void AddScripts(string scriptsFolder)
     {

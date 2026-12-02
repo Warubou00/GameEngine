@@ -21,6 +21,7 @@ public sealed class ComponentField
     public bool      IsLayer     { get; }   // [Layer] (ED6)
     public bool      IsLayerMask { get; }   // [LayerMask] (ED6)
     public bool      IsTag       { get; }   // [Tag] (v1.18)
+    public bool      IsAudioBus  { get; }   // [AudioBus] (v4.4)
     public AssetKind? AssetPathKind { get; } // [AssetPath] (v1.4。アセットのパスの string)
 
     internal ComponentField(FieldInfo info)
@@ -35,6 +36,7 @@ public sealed class ComponentField
         IsLayer         = info.GetCustomAttribute<LayerAttribute>() != null;
         IsLayerMask     = info.GetCustomAttribute<LayerMaskAttribute>() != null;
         IsTag           = info.GetCustomAttribute<TagAttribute>() != null;
+        IsAudioBus      = info.GetCustomAttribute<AudioBusAttribute>() != null;
         AssetPathKind   = info.GetCustomAttribute<AssetPathAttribute>()?.Kind;
     }
 

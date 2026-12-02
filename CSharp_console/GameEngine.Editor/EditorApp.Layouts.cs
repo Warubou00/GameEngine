@@ -37,6 +37,7 @@ internal sealed partial class EditorApp
         ["Profiler"] = _profiler.ShowOverview, ["CPU Usage"] = _profiler.ShowCpu, ["GPU Usage"] = _profiler.ShowGpu,
         ["Rendering Stats"] = _profiler.ShowRendering, ["Memory"] = _profiler.ShowMemory,
         ["Render Graph Viewer"] = _renderGraph.Show, ["Frame Debugger"] = _frameDebugger.Show,
+        ["Audio Mixer"] = _audioMixer.Show,   // v4.4
     };
 
     internal void SetLayoutWindows(Dictionary<string, bool> windows)
@@ -53,6 +54,7 @@ internal sealed partial class EditorApp
         _profiler.ShowMemory    = get("Memory", _profiler.ShowMemory);
         _renderGraph.Show   = get("Render Graph Viewer", _renderGraph.Show);
         _frameDebugger.Show = get("Frame Debugger", _frameDebugger.Show);
+        _audioMixer.Show    = get("Audio Mixer", _audioMixer.Show);   // v4.4
     }
 
     /// <summary>既定の並び (Hierarchy / Inspector / Console / Project / Profiler / Scene) にする</summary>
@@ -62,7 +64,7 @@ internal sealed partial class EditorApp
         {
             ["Hierarchy"] = true, ["Inspector"] = true, ["Console"] = true, ["Project"] = true, ["Profiler"] = true,
             ["CPU Usage"] = false, ["GPU Usage"] = false, ["Rendering Stats"] = false, ["Memory"] = false,
-            ["Render Graph Viewer"] = false, ["Frame Debugger"] = false,
+            ["Render Graph Viewer"] = false, ["Frame Debugger"] = false, ["Audio Mixer"] = false,
         });
         _resetLayout = true;
         CurrentLayout = LayoutPresets.DefaultName;

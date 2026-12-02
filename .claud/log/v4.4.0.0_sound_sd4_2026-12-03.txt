@@ -1,0 +1,60 @@
+v4.4.0.0 サウンド SD4 (ミキサーとエフェクト) 2026-12-03
+ブランチ : feature/v44-sound-sd4 (develop 0010311 から)
+設計 : .claud/log/v5.0.0.0_sound_design_2026-12-02.txt の SD4
+
+■ やったこと
+C++ (Audio.dll v_1.5.0)
+  - audioMixer.cpp : バス = サブミックスボイスの木。ProcessingStage = 1000 - 深さ (子が先)。チャンネル数は出力と同じ (このPCは 7.1 = 8)。
+    Reverb を持つバスは 2 チャンネル (XAudio2 のリバーブはモノ / ステレオだけ)。エフェクトの種類でチャンネル数が変わる時は、同じハンドルで作り直して子とボイスをつなぎ直す。
+    SetBusEffects : 種類が同じなら値と Enable/Disable だけ、違えば SetEffectChain。メーター (VolumeMeter) はチェーンの最後、使う時だけ有効。
+    ボイスは出力のバス 1 つ + リバーブの送り (任意)。送りの量 = 最後の行列のチャンネルごとのエネルギー × reverbLevel。
+    X3DAudio の行列は出力の並びで作り、小さいバス (2 / 1 チャンネル) には畳む (foldMatrix)。
+  - audioEffects.cpp : Reverb (XAudio2CreateReverb + ReverbConvertI3DL2ToNative、プリセット 30 種) / EQ・Echo・Limiter (XAPOFX の CreateFX) /
+    自前の XAPO (CXAPOParametersBase) : 双 2 次の LowPass / HighPass、Compressor。
+  - audioDll.cpp : Audio_CreateBus / DestroyBus / SetBusVolume / SetBusEffects / SetBusPaused / SetBusMeter / GetBusMeters / GetBusChannels / SetVoiceOutput。
+C#
+  - AudioMixer (.mixer.json) / AudioBus / AudioEffect / AudioDucking / AudioSnapshot、AssetManager の Load / Save / Revert、AssetKind.AudioMixer。
+  - AudioMixerRuntime (AudioSystem が持つ) : 形 (名前 / 親 / エフェクトの種類) が変われば作り直し (RouteVersion++)、値だけなら送り直し。
+    最後の音量 = (Mute / コードの Mute / Solo の外 ? 0 : dB) × 倍率 × ダッキング × ゾーン。変わったバスだけ C++ へ。
+    ダッキングはトリガーのメーターを 1 回で読む。スナップショットは dB と値を直線で (Reverb のプリセットは半分で)。
+  - AudioReverbZone、AudioSource.Output / ReverbSend、Audio (静的)、engine.Audio のミキサーの API、ProjectSettings.Mixer。
+  - カットシーンの音を既定のバスへ (CutsceneSystem)。
+エディター
+  - AudioMixerWindow (View > Audio Mixer / .mixer.json のダブルクリック / GameObject > Audio > Audio Mixer...)、止めた時の Keep / Revert。
+  - GameObject > Audio (Audio Source / Audio Reverb Zone)、ゾーンの範囲 (シーンビュー)、Inspector の Output のバスの欄、Create > Audio Mixer、
+    Project Settings の Mixer、Build Game で設定のミキサーを入れる。
+  - テスト : audio-mixer (26 項目)、audio-bench にミキサーの重さ。
+
+■ 途中で分かったこと / 直したこと
+  - XAudio2 のサブミックスボイスのメーター (エフェクト) は音量の後を測る。最初のテストは Master を -80 dB にして Master のメーターで測ろうとして 0 になった。
+    → テストは MasterVolume = 0 (マスタリングボイス) で外に音を出さず、「Master のメーター ÷ SFX のメーター = Master の音量」で確かめる (1.000 / 0.500)。
+  - GetBusMeter でつけたメーターが、ミキサーの値が変わる (refreshValues → updateMeterSwitches) と消えていた (Solo のテストで発覚)。
+    → コードから読んだバスを覚えてつけたままにする (_codeMeters。作り直しても)。
+  - CreateAudioMixer(folder) が Project の今のフォルダーまで変えていた → 渡した時はそこに作るだけにした。
+  - 再生を止めた直後、窓の自動保存が Keep / Revert を聞く前に書いてしまう → 止めた時に保存待ちを消す。
+  - Engine.Audio.System は internal なので、エディター用に GetBusMeters / GetBusDuckDb / MixerRunning を公開した。
+
+■ 計測 (RTX 2070 の PC、出力 7.1ch、Release。XAudio2 の処理のスレッドの 1 コアに対する使用率)
+  64 本 (3D、Ring05.wav ステレオ、Stream) を半分 Music / 半分 SFX、聞く位置を毎フレーム動かす、2 秒
+  - 6 バス、エフェクト無し : 2.52 / 2.63 / 2.51 / 2.52 / 2.64 %
+  - 6 バス + EQ 2 : 3.54 / 3.65 / 3.70 %
+  - 6 バス + Reverb (ゾーンの中で 64 本全部を送る) + EQ 2 : 5.11 / 5.04 / 4.67 / 5.06 / 5.52 (他の処理と重なった時) / (0.26 秒の計測で 5.26) %
+    → 目標 5 % はぎりぎり (平均 約 5.1 %)。テストは 6 % を超えたら失敗、5 % は表示だけ
+  - メーターのエフェクト (止めた物) をチェーンから外して測っても変わらない (4.87 %) → 止めたエフェクトは重さ 0。外さない
+  - 既定のミキサー (無音のリバーブあり) で 1000 個中 64 個 : 2.98 / 3.23 % (リバーブ無しより約 +0.5 %)
+  - audio-mixer : 何も変わらないフレームのミキサーの呼び出し 1 回 (ダッキングのメーター)、つなぎ直し 0 回。エフェクトを足すと作り直し、2 本をつなぎ直して鳴り続ける
+  - ダッキング : -8.0 dB (Music の音量 0.398)、止めて 0.25 秒で -4.1 dB、0.85 秒で 0 dB (Release 0.5 秒)
+  - スナップショット (Music -20 dB、0.5 秒) : 0.25 秒で 0.312、終わりで 0.100
+
+■ テスト
+  - audio-mixer 26 / 0、audio 26 / 0、audio-3d 17 / 0、audio-voices 12 / 0、audio-formats 44 / 0、audio-stream 24 / 0、audio-bench 7 / 0
+  - 全体 (--editor-test) : pass 1140 / fail 1 (help : 版を上げる前にマニュアルを作っていた) → 作り直して help 18 / 0。合わせて 1141 / 0
+  - テストの副産物 (Samples/Cutscenes / NightVision / cutscene_demo / ProjectVersion.txt) は git checkout で戻した
+
+■ 既存のプロジェクト (アップグレードの確認)
+  - PazzleGame (3.0.0.0) / AssetCheckProject (2.1.0.0) : 足した型の名前 / namespace Audio / .mixer.json / 音のファイル / AudioSource はどれも無い → そのまま上げてよい
+
+■ 残り / 次へ
+  - 送る物が無い時に既定の Reverb のバスのリバーブを止める (約 0.5 % の節約)
+  - ステレオの出力での計測 (バスが 2 チャンネル)
+  - ミキサーの変更の元に戻す (Ctrl+Z)

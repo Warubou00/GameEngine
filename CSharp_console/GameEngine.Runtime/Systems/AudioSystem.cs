@@ -22,6 +22,9 @@ namespace GameEngine;
 //       実際の時間 × ピッチで進める (ループは戻り、ループしない音は最後で止まる)。実ボイスに戻る時はその位置へ Seek して続ける
 //     - 処理する物を絞った : 鳴っている物 / 頼みの来た物 / 付けた・置き換えた物 / PlayOneShot の持ち主 / 一覧の一部 (1 フレーム最大
 //       ScanPerFrame 個。Clip を ref で差し替えた物を見つける) だけ。以前は毎フレーム全部の AudioSource を調べていた
+//   v4.4 (SD4) : ミキサー (AudioMixerRuntime)。ボイスは AudioSource.Output のバスへ出す (変わった時だけ Audio_SetVoiceOutput)。
+//               シーンに AudioReverbZone があれば、聞く位置で一番強いゾーンをリバーブのバスに入れ、3D の音は ReverbSend で送る。
+//               スナップショット / ダッキングはフレームの最後 (Mixer.Update)
 // ==========================================================================
 internal sealed unsafe class AudioSystem : ISystem
 {
@@ -45,6 +48,12 @@ internal sealed unsafe class AudioSystem : ISystem
         public bool    HasLastPosition;
         public int     ActiveSlot;      // _active の番号 + 1 (0 = 入っていない)
         public int     WorkStamp;       // このフレームの処理に入れた (重ねて入れない)
+        // v4.4 : 出力先 (Want = 決めた物、Sent = C++ に送った物。C++ のボイスは作った時マスター)
+        public int     RouteVersion;
+        public string? Output;
+        public float   ReverbWanted;
+        public uint    WantBus, WantReverbBus, SentBus, SentReverbBus;
+        public float   WantReverbLevel, SentReverbLevel;
     }
 
     // v4.1 : PlayOneShot の音 (1 回鳴らして、鳴り終わったら消す)
@@ -58,6 +67,9 @@ internal sealed unsafe class AudioSystem : ISystem
         // v4.2
         public bool   Virtual, Spatial;
         public float  Time, Length;
+        // v4.4 : 送った出力先
+        public uint   SentBus, SentReverbBus;
+        public float  SentReverbLevel;
     }
 
     // v4.2 : このフレームに処理する物 (ボイスの管理で実 / 仮想を決めてから C++ へ送る)
@@ -109,6 +121,21 @@ internal sealed unsafe class AudioSystem : ISystem
 
     // v4.2 : カットシーンの 3D の音 (CutsceneSystem が毎フレーム頼む。同じ Audio_UpdateEx で送る)
     private readonly List<(uint Voice, Voice3D Spatial)> _external = new();
+
+    // v4.4 (SD4) : ミキサー (バス)。音が使えない時は null
+    private readonly AudioMixerRuntime? _mixer;
+    internal AudioMixerRuntime? Mixer => _mixer;
+    private bool _zonesPresent;          // シーンに有効な AudioReverbZone がある (3D の音をリバーブへ送る)
+    private long _lastMixerTimestamp;
+    /// <summary>v4.4 : 最後の更新でミキサーが C++ を呼んだ回数 (音量 / エフェクト / メーター)</summary>
+    public int MixerNativeCalls => _mixer?.NativeCalls ?? 0;
+    /// <summary>v4.4 : 最後の更新でボイスの出力先を変えた回数</summary>
+    public int RouteCalls { get; private set; }
+    /// <summary>v4.4 : 聞く位置のリバーブのゾーン (一番強い物のプリセットと重み。ゾーンが無ければ Present = false)</summary>
+    public (bool Present, ReverbPreset Preset, float Weight) Zone { get; private set; }
+
+    /// <summary>v4.4 : 使うミキサーを替える (null = 既定)。次の更新でバスを作り直し、ボイスは出力先を入れ直す</summary>
+    internal void SetMixer(AudioMixer? mixer) => _mixer?.SetMixer(mixer);
 
     // プロファイラー用 : 鳴っている AudioSource の数 (v4.1 : PlayOneShot の音も数える。一時停止中は数えない)
     public int PlayingCount { get; private set; }
@@ -218,6 +245,9 @@ internal sealed unsafe class AudioSystem : ISystem
         return new AudioVoiceDebug(native, state.Virtual && state.Playing);
     }
 
+    // v4.4 : Audio (静的) から
+    internal static AudioSystem? Current => s_current;
+
     internal static AudioVoiceDebug DebugHandle(uint voice)
     {
         if (voice == AudioNativeMethods.InvalidHandle) return default;
@@ -246,6 +276,7 @@ internal sealed unsafe class AudioSystem : ISystem
     public AudioSystem(World world, bool enabled)
     {
         _enabled = enabled;
+        if (enabled) _mixer = new AudioMixerRuntime(null);
         s_current = this;
         _compareRank = compareRank;
         // 付けた時に持ち主を書く (v1.6。Behaviour の Start で GetComponent したコピーにも入っているように)
@@ -322,9 +353,11 @@ internal sealed unsafe class AudioSystem : ISystem
         VoicesSent = 0;
         NativeCalls = 0;
         SourcesProcessed = 0;
+        RouteCalls = 0;
         if (!_enabled) return;
         SetGamePaused(false);
         flushDestroy();
+        _mixer?.Sync();   // v4.4 : バスを作る / アセットの変更を入れる (ボイスの出力先を決める前に)
         unchecked { _frame++; }
         if (_frame == 0) _frame = 1;   // WorkStamp の 0 は「入れていない」
 
@@ -366,6 +399,7 @@ internal sealed unsafe class AudioSystem : ISystem
         }
         _lastListenerPosition = listener.Position;
         _hasLastListener = true;
+        updateZones(world, transforms, listener.Position);
 
         var entities   = pool.Entities;
         var components = pool.Components;
@@ -409,13 +443,16 @@ internal sealed unsafe class AudioSystem : ISystem
                     Pitch  = 1.0f,
                     Length = source.Clip.IsValid ? source.Clip.Length : 0.0f,   // v4.3 : 読み直した Sound はその長さ
                     WorkStamp = stamp,
+                    // v4.4 : C++ のボイスは作った時マスターへ出している
+                    SentBus = AudioNativeMethods.InvalidHandle, SentReverbBus = AudioNativeMethods.InvalidHandle,
+                    WantBus = AudioNativeMethods.InvalidHandle, WantReverbBus = AudioNativeMethods.InvalidHandle,
                 };
                 if (source.PlayOnStart && source.Request == AudioRequest.None) source.Request = AudioRequest.Play;
             }
 
             var flags = VoiceUpdateFlags.None;
             // v4.2 : 仮想ボイスの位置を進める (ループは戻る。ループしない音は最後で止める)
-            if (state.Playing && state.Virtual && !state.Paused && dt > 0.0f)
+            if (state.Playing && state.Virtual && !state.Paused && dt > 0.0f && !(_mixer != null && _mixer.IsPaused && _mixer.IsPausedHandle(state.SentBus)))
             {
                 state.Time += dt * Math.Clamp(state.Pitch, 0.001f, 4.0f);
                 if (state.Length > 0.0f && state.Time >= state.Length)
@@ -478,8 +515,10 @@ internal sealed unsafe class AudioSystem : ISystem
             else state.HasLastPosition = false;
 
             var active = world.IsActive(entity);
+            // v4.4 : 出力先 (Output のバス / リバーブへの送り)。変わった時だけ C++ へ
+            if (_mixer != null) route(ref state, source, is3D);
             // PlayOneShot の音は持ち主の値に合わせる (持ち主が無効でも鳴り終わるまでは調べる)
-            if (_oneShots.Count > 0) prepareOneShots(entity, volume, ref source, active, is3D, spatial, audibility, forceVirtual, dt, ref count);
+            if (_oneShots.Count > 0) prepareOneShots(entity, volume, ref source, active, is3D, spatial, audibility, forceVirtual, dt, ref count, state.WantBus, state.WantReverbBus, state.WantReverbLevel);
 
             if (state.Voice == AudioNativeMethods.InvalidHandle)
             {
@@ -669,6 +708,66 @@ internal sealed unsafe class AudioSystem : ISystem
         PlayingCount = playingCount;
         RealVoices = real;
         VirtualVoices = virt;
+
+        // v4.4 : ミキサー (スナップショット / ダッキング / 変わった音量とエフェクトを送る)
+        updateMixer();
+    }
+
+    // v4.4 : ミキサーの時間は実際の時間 (エディターの一時停止の間も進む : 止めた画面でもミキサーの窓の値が効く)
+    private void updateMixer()
+    {
+        if (_mixer == null) return;
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var dt = _lastMixerTimestamp != 0 ? (float)Math.Min(System.Diagnostics.Stopwatch.GetElapsedTime(_lastMixerTimestamp, now).TotalSeconds, 0.25) : 0.0f;
+        _lastMixerTimestamp = now;
+        _mixer.Update(dt);
+    }
+
+    // v4.4 : 出力先を決めて、C++ に送った物と違えば送る
+    private void route(ref VoiceState state, in AudioSource source, bool is3D)
+    {
+        var mixer = _mixer!;
+        var wanted = is3D && _zonesPresent ? Math.Clamp(source.ReverbSend, 0.0f, 1.0f) : 0.0f;
+        if (state.RouteVersion != mixer.RouteVersion || !ReferenceEquals(state.Output, source.Output) || state.ReverbWanted != wanted)
+        {
+            state.RouteVersion = mixer.RouteVersion;
+            state.Output = source.Output;
+            state.ReverbWanted = wanted;
+            state.WantBus = mixer.Resolve(source.Output);
+            state.WantReverbBus = wanted > 0.0f ? mixer.ReverbHandle : AudioNativeMethods.InvalidHandle;
+            state.WantReverbLevel = state.WantReverbBus != AudioNativeMethods.InvalidHandle ? wanted : 0.0f;
+        }
+        if (state.Voice == AudioNativeMethods.InvalidHandle) return;
+        if (state.SentBus == state.WantBus && state.SentReverbBus == state.WantReverbBus && state.SentReverbLevel == state.WantReverbLevel) return;
+        AudioNativeMethods.Audio_SetVoiceOutput(state.Voice, state.WantBus, state.WantReverbBus, state.WantReverbLevel);
+        state.SentBus = state.WantBus;
+        state.SentReverbBus = state.WantReverbBus;
+        state.SentReverbLevel = state.WantReverbLevel;
+        RouteCalls++;
+    }
+
+    // v4.4 : リバーブのゾーン (聞く位置で一番強い物)。ゾーンが無いシーンは何もしない
+    private void updateZones(World world, ComponentPool<Transform> transforms, Vector3 listener)
+    {
+        if (_mixer == null) return;
+        var zones = world.GetPool<AudioReverbZone>();
+        if (zones.Count == 0 && !_zonesPresent) return;
+        var present = false;
+        var best = 0.0f;
+        var preset = ReverbPreset.Generic;
+        for (int i = 0; i < zones.Count; i++)
+        {
+            var entity = zones.Entities[i];
+            if (!world.IsActive(entity) || !transforms.Has(entity.Id)) continue;
+            present = true;
+            ref var zone = ref zones.Components[i];
+            ref var t = ref transforms.Get(entity.Id);
+            var weight = zone.WeightAt(listener, t.WorldPosition, zone.Shape == ReverbZoneShape.Box ? t.WorldRotation : Quaternion.Identity) * Math.Clamp(zone.Strength, 0.0f, 1.0f);
+            if (weight > best) { best = weight; preset = zone.Preset; }
+        }
+        _zonesPresent = present && _mixer.HasZoneBus;
+        _mixer.SetZone(present, preset, best);
+        Zone = (present, preset, best);
     }
 
     // 鳴っていない物から、ボイスを作る / Clip を差し替えた / 頼みが入った / 持ち主が違う物を探す (1 フレームに ScanPerFrame 個まで)
@@ -786,7 +885,7 @@ internal sealed unsafe class AudioSystem : ISystem
     //   持ち主が無効になったら止める (AudioSource の音と同じ)。結果で Started が false (鳴り終わった / 鳴らせなかった) になった物は消す
     //   v4.2 : 持ち主の Priority / 聞こえる大きさで、AudioSource と一緒に実 / 仮想を決める
     private void prepareOneShots(Entity owner, float volume, ref AudioSource source, bool active, bool is3D, in Voice3D spatial,
-        float audibility, bool forceVirtual, float dt, ref int count)
+        float audibility, bool forceVirtual, float dt, ref int count, uint bus, uint reverbBus, float reverbLevel)
     {
         for (int n = 0; n < _oneShots.Count; n++)
         {
@@ -795,6 +894,15 @@ internal sealed unsafe class AudioSystem : ISystem
             var flags = VoiceUpdateFlags.None;
             var playing = shot.Started;
             var paused = shot.Paused;
+            // v4.4 : 持ち主と同じバスへ
+            if (_mixer != null && (shot.SentBus != bus || shot.SentReverbBus != reverbBus || shot.SentReverbLevel != reverbLevel))
+            {
+                AudioNativeMethods.Audio_SetVoiceOutput(shot.Voice, bus, reverbBus, reverbLevel);
+                shot.SentBus = bus;
+                shot.SentReverbBus = reverbBus;
+                shot.SentReverbLevel = reverbLevel;
+                RouteCalls++;
+            }
             // 仮想ボイスの位置を進める (最後まで来たら止める)
             if (shot.Started && shot.Virtual && !shot.Paused && dt > 0.0f)
             {
@@ -876,7 +984,8 @@ internal sealed unsafe class AudioSystem : ISystem
         var elapsed = _lastStatsTimestamp != 0 ? now - _lastStatsTimestamp : 0;
         _lastStatsTimestamp = now;
         var streamUsage = elapsed > 0 ? (double)native.StreamBusyTicks / elapsed : 0.0;
-        return new AudioStats(native, PlayingCount, _oneShots.Count, VoicesSent, NativeCalls, LastMilliseconds, RealVoices, VirtualVoices, SourcesProcessed, streamUsage);
+        return new AudioStats(native, PlayingCount, _oneShots.Count, VoicesSent, NativeCalls, LastMilliseconds, RealVoices, VirtualVoices, SourcesProcessed, streamUsage,
+                              MixerNativeCalls, RouteCalls);
     }
     private long _lastStatsTimestamp;
 
@@ -890,6 +999,9 @@ internal sealed unsafe class AudioSystem : ISystem
         if (!_enabled) return;
         SetGamePaused(true);
         flushDestroy();
+        // v4.4 : 編集中もミキサーの窓の値 / メーターを動かす (何も変わっていなければ C++ は呼ばない)
+        _mixer?.Sync();
+        updateMixer();
         _posted.Clear();
         _external.Clear();
         _lastTimestamp = 0;
@@ -943,7 +1055,8 @@ internal sealed unsafe class AudioSystem : ISystem
                     AudioNativeMethods.Audio_DestroyVoice(_oneShots[0].Voice);   // 一番古い物を止める
                     _oneShots.RemoveAt(0);
                 }
-                _oneShots.Add(new OneShot { Owner = entity, Voice = voice, Scale = Math.Max(0.0f, scale), Volume = 1.0f, Pitch = 1.0f, Length = clip.Length });
+                _oneShots.Add(new OneShot { Owner = entity, Voice = voice, Scale = Math.Max(0.0f, scale), Volume = 1.0f, Pitch = 1.0f, Length = clip.Length,
+                                            SentBus = AudioNativeMethods.InvalidHandle, SentReverbBus = AudioNativeMethods.InvalidHandle });
                 continue;
             }
             if (request == AudioRequest.Seek)
@@ -971,8 +1084,12 @@ internal sealed unsafe class AudioSystem : ISystem
 public readonly struct AudioStats
 {
     internal AudioStats(in NativeAudioStats n, int playing, int oneShots, int voicesSent, int nativeCalls, double milliseconds,
-        int realVoices, int virtualVoices, int sourcesProcessed, double streamThreadUsage = 0.0)
+        int realVoices, int virtualVoices, int sourcesProcessed, double streamThreadUsage = 0.0, int mixerCalls = 0, int routeCalls = 0)
     {
+        Buses = (int)n.Buses;
+        BusEffects = (int)n.BusEffects;
+        MixerCallsLastFrame = mixerCalls;
+        RouteCallsLastFrame = routeCalls;
         UpdateMilliseconds = milliseconds;
         Sounds = (int)n.Sounds;
         Voices = (int)n.Voices;
@@ -1033,6 +1150,13 @@ public readonly struct AudioStats
     public long StreamMemoryBytes { get; }
     /// <summary>v4.3 : ストリームのスレッドの使用率 (1 コアに対する割合。前に Stats を読んでからの平均)</summary>
     public double StreamThreadUsage { get; }
+
+    /// <summary>v4.4 : C++ のバス / バスのエフェクトの数</summary>
+    public int Buses { get; }
+    public int BusEffects { get; }
+    /// <summary>v4.4 : 最後の更新でミキサーが C++ を呼んだ回数 (音量 / エフェクト / メーター) と、ボイスの出力先を変えた回数</summary>
+    public int MixerCallsLastFrame { get; }
+    public int RouteCallsLastFrame { get; }
 }
 
 /// <summary>

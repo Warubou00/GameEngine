@@ -10,7 +10,7 @@
 *
 * @author  Keigo Onari
 * @date    2026/12/02
-* @version v_1.4.0 (v4.3 SD3 : MS-ADPCM / xWMA / OGG Vorbis (自前) / 読み方 3 つ / ストリーム / ループ点 / 波形)
+* @version v_1.5.0 (v4.4 SD4 : バス (サブミックスボイスの木) / エフェクト / メーター / ボイスの出力先とリバーブへの送り)
 *
 * @copyright
 * Copyright (c) 2024 Keigo Onari. All rights reserved.
@@ -36,6 +36,7 @@
 #include "common.h"
 #include "soundLoaderBase.h"
 #include "soundStream.h"
+#include "audioEffects.h"
 // 以前は winmm.lib もリンクしていたが、使っていないので外した
 #pragma comment(lib, "xaudio2.lib")
 
@@ -158,6 +159,16 @@ namespace Audio
         uint32_t streamStarves;     // ストリームのバッファが間に合わなかった回数 (エンジンを作ってから)
         uint64_t streamMemoryBytes; // ストリームのバッファ / 解凍の作業領域
         uint64_t streamBusyTicks;   // 前に調べてからストリームのスレッドが働いた時間 (totalCycles と同じ単位)
+        // v4.4 (SD4)
+        uint32_t buses;             // 作ったバス
+        uint32_t busEffects;        // バスに付けたエフェクト (メーターは数えない)
+    };
+
+    // v4.4 (SD4) : バスのメーター (前の XAudio2 の処理 (約 10 ms) の値。全チャンネルの最大)
+    struct BusMeter
+    {
+        float peak;   // 0〜 (1 = 0 dBFS)
+        float rms;
     };
 
     // v4.3 (SD3) : 読み込みの設定 (C# の AudioNativeMethods.SoundLoadDesc と同じ並び)。24 バイト
@@ -284,6 +295,23 @@ namespace Audio
         void SetListener(const ListenerParams& listener);
         void GetVoiceDebug(uint32_t voice, VoiceDebug* out);
 
+        // ---------- v4.4 (SD4) : バス (サブミックスボイス) ----------
+        // parent = INVALID_HANDLE ならマスター (出力) へ。channels 0 = 出力と同じ (Reverb を持つバスは 2 になる)
+        uint32_t CreateBus(uint32_t parent, uint32_t channels);
+        // 中のボイスはマスターへ、子のバスは親へつなぎ直す
+        void DestroyBus(uint32_t bus);
+        void SetBusVolume(uint32_t bus, float volume);
+        // エフェクトを並べ直す (種類と数が同じなら値だけ。Reverb の有無が変わるとバスを作り直す (ハンドルは同じ))
+        bool SetBusEffects(uint32_t bus, const EffectDesc* effects, uint32_t count);
+        // そのバスへ直接出しているボイスを一時停止する (Audio.PauseAll(except) 用。子のバスには効かない)
+        void SetBusPaused(uint32_t bus, bool paused);
+        // メーターを動かす / 止める (止めている間は XAudio2 の処理が少し軽い)
+        void SetBusMeter(uint32_t bus, bool enabled);
+        void GetBusMeters(const uint32_t* buses, uint32_t count, BusMeter* out);
+        uint32_t GetBusChannels(uint32_t bus);
+        // ボイスの出力先 (INVALID_HANDLE = マスター) とリバーブへの送り (reverbBus = INVALID か level 0 で送らない)
+        void SetVoiceOutput(uint32_t voice, uint32_t bus, uint32_t reverbBus, float reverbLevel);
+
     private:         /*---内部処理---*/
         struct SoundSlot
         {
@@ -321,6 +349,27 @@ namespace Audio
             std::vector<float> matrix3D;    // X3DAudio が出した行列 (距離の減衰 / コーンを含む)
             // v4.3 (SD3)
             std::shared_ptr<Stream> stream; // ストリームで鳴らす物 (Stream / Compressed の OGG)
+            // v4.4 (SD4)
+            uint32_t bus         = INVALID_HANDLE;   // 出力先 (INVALID = マスター)
+            uint32_t reverbBus   = INVALID_HANDLE;   // リバーブへの送り先
+            float    reverbLevel = 0.0f;
+            uint32_t outChannels = 0;                // 出力先のチャンネル数 (baseMatrix の行の数)
+        };
+
+        // v4.4 (SD4) : バス
+        struct BusSlot
+        {
+            IXAudio2SubmixVoice* voice = nullptr;
+            uint32_t parent     = INVALID_HANDLE;
+            uint32_t requested  = 0;      // 作る時に頼まれたチャンネル数 (0 = 出力と同じ)
+            uint32_t channels   = 0;      // 今のチャンネル数
+            uint32_t depth      = 0;      // 親の数 (ProcessingStage を決める。子は親より小さい段)
+            uint16_t generation = 1;
+            bool     alive      = false;
+            bool     paused     = false;
+            bool     meter      = false;
+            float    volume     = 1.0f;
+            std::vector<EffectDesc> effects;
         };
 
         static uint32_t makeHandle(uint32_t index, uint16_t generation) { return (static_cast<uint32_t>(generation) << 16) | index; }
@@ -350,6 +399,20 @@ namespace Audio
         void apply3D(VoiceSlot& slot, const Voice3D& spatial);
         void applyFilter(VoiceSlot& slot);
         uint32_t frameOf(const VoiceSlot& slot, float seconds) const;
+        // v4.4 (SD4)
+        BusSlot* findBus(uint32_t handle);
+        IXAudio2Voice* outputVoice(const VoiceSlot& slot);       // 出力先 (バスかマスター)
+        IXAudio2Voice* busVoiceOrMaster(uint32_t bus);
+        uint32_t busChannelsFor(const std::vector<EffectDesc>& effects, uint32_t requested) const;
+        IXAudio2SubmixVoice* createSubmix(BusSlot& bus, uint32_t channels);   // 作ってエフェクト / 音量 / メーターを入れる
+        bool makeChain(const BusSlot& bus, const std::vector<EffectDesc>& effects, uint32_t channels,
+                       std::vector<IUnknown*>& objects, std::vector<XAUDIO2_EFFECT_DESCRIPTOR>& descriptors);
+        void applyBusEffects(BusSlot& bus);
+        bool rebuildBus(uint32_t index, uint32_t channels);    // チャンネル数を変えて作り直す (つないでいる物をつなぎ直す)
+        void refreshVoiceOutput(uint32_t index);               // 送り先を入れ直して行列 / フィルターを書き直す
+        bool busPaused(const VoiceSlot& slot);
+        void leftRightOf(uint32_t channels, int& left, int& right) const;
+        void foldMatrix(const float* in, uint32_t sourceChannels, float* out, uint32_t outChannels) const;   // 出力の並び → 少ないチャンネル
         float timeOf(VoiceSlot& slot) const;
 
         bool _gamePaused = false;
@@ -375,6 +438,9 @@ namespace Audio
         std::vector<VoiceSlot> _voices;
         std::vector<uint32_t>  _freeSounds;
         std::vector<uint32_t>  _freeVoices;
+        std::vector<BusSlot>   _buses;    // v4.4
+        std::vector<uint32_t>  _freeBuses;
+        uint32_t _channelMask = 0;        // 出力のスピーカーの並び (fold 用)
     };
 }
 
