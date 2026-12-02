@@ -75,7 +75,7 @@ public sealed class AssetDatabase
         {
             ".obj" or ".pmx" or ".pmd"                    => AssetKind.Model,
             ".png" or ".jpg" or ".jpeg" or ".bmp" or ".tga" or ".dds" => AssetKind.Texture,
-            ".wav"                                        => AssetKind.Sound,
+            ".wav" or ".ogg"                              => AssetKind.Sound,    // v4.3 (SD3) : OGG Vorbis
             ".hlsl"                                       => AssetKind.Shader,   // 自分のシェーダー (SH2)
             ".cs"                                         => AssetKind.Script,   // ゲームのコード (Assets の .cs も Game.csproj がビルドする。v1.1)
             ".txt" or ".mtl" or ".json" or ".md"          => AssetKind.Text,
@@ -181,8 +181,29 @@ public sealed class AssetDatabase
     {
         var json = $"{{\r\n  \"guid\": \"{guid}\",\r\n  \"kind\": \"{kind}\"";
         if (displayName != null) json += $",\r\n  \"displayName\": {JsonSerializer.Serialize(displayName, MetaJson)}";
+        json += extraMeta(meta);
         json += "\r\n}\r\n";
         File.WriteAllText(meta, json, new UTF8Encoding(false));
+    }
+
+    // v4.3 (SD3) : 今の .meta にある guid / kind / displayName 以外の項目 (音の取り込みの設定 "audio" など) を書き直しても残す
+    private static string extraMeta(string meta)
+    {
+        try
+        {
+            if (!File.Exists(meta)) return "";
+            using var document = JsonDocument.Parse(File.ReadAllText(meta, Encoding.UTF8));
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return "";
+            var extra = new StringBuilder();
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (property.NameEquals("guid") || property.NameEquals("kind") || property.NameEquals("displayName")) continue;
+                var value = property.Value.ValueKind == JsonValueKind.String ? JsonSerializer.Serialize(property.Value.GetString(), MetaJson) : property.Value.GetRawText();
+                extra.Append($",\r\n  {JsonSerializer.Serialize(property.Name, MetaJson)}: {value}");
+            }
+            return extra.ToString();
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return ""; }
     }
 
     /// <summary>表示名を整える (前後の空白を取り、改行は空白に。空なら null = 表示名なし)</summary>

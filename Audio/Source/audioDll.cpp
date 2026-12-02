@@ -22,6 +22,8 @@
 ******************************************************************/
 #include "common.h"
 #include "XAudio.h"
+#include <algorithm>
+#include <cstring>
 
 namespace
 {
@@ -130,6 +132,12 @@ extern "C"
 		if (g_audio) g_audio->SetLoop(voice, loop);
 	}
 
+	// v4.3 (SD3) : ゲームの一時停止 (エディターの編集中) でも鳴らす (エディターの試聴)
+	AUDIO_API void Audio_SetVoiceIgnoreGamePause(uint32_t voice, bool ignore)
+	{
+		if (g_audio) g_audio->SetIgnoreGamePause(voice, ignore);
+	}
+
 	// 再生中か (outPlaying[i] = 0 / 1)。まとめて調べる
 	AUDIO_API void Audio_GetPlaying(const uint32_t* voices, uint32_t count, uint8_t* outPlaying)
 	{
@@ -222,6 +230,57 @@ extern "C"
 		if (!out) return;
 		if (g_audio) g_audio->GetVoiceDebug(voice, out);
 		else *out = Audio::VoiceDebug{};
+	}
+
+	// ==============================================================
+	// v4.3 (SD3) : 形式 (WAV PCM / float / MS-ADPCM / xWMA、OGG Vorbis) / 読み方 / 波形
+	// ==============================================================
+
+	// 読み方 (Auto / Decompress / Compressed / Stream) とループ点を付けて読む。desc / info は null 可。失敗時 INVALID_HANDLE (理由は Audio_GetLastError)
+	AUDIO_API uint32_t Audio_LoadSoundEx(const wchar_t* filePath, const Audio::SoundLoadDesc* desc, Audio::SoundInfo* info)
+	{
+		if (!g_audio) { if (info) *info = Audio::SoundInfo{}; return Audio::INVALID_HANDLE; }
+		return g_audio->LoadSoundEx(filePath, desc, info);
+	}
+
+	// 同じハンドルのまま読み直す (このサウンドのボイスは破棄される)。失敗時は前のまま
+	AUDIO_API bool Audio_ReloadSound(uint32_t sound, const wchar_t* filePath, const Audio::SoundLoadDesc* desc, Audio::SoundInfo* info)
+	{
+		return g_audio ? g_audio->ReloadSound(sound, filePath, desc, info) : false;
+	}
+
+	AUDIO_API bool Audio_GetSoundInfo(uint32_t sound, Audio::SoundInfo* info)
+	{
+		if (!info) return false;
+		if (g_audio) return g_audio->GetSoundInfo(sound, info);
+		*info = Audio::SoundInfo{};
+		return false;
+	}
+
+	// 波形 : チャンネルごとに columns 個の (最小, 最大)。out は channels × columns × 2 個 (capacity は out の float の数)。返り値 = チャンネル数 (0 = 作れない : xWMA など)
+	AUDIO_API uint32_t Audio_GetSoundWaveform(uint32_t sound, uint32_t columns, float* outMinMax, uint64_t capacity)
+	{
+		return g_audio ? g_audio->GetWaveform(sound, columns, outMinMax, capacity) : 0;
+	}
+
+	// 全部を float (チャンネルを交互に) に解凍する。out が null なら長さ (フレーム) を返す
+	AUDIO_API uint64_t Audio_DecodeSound(uint32_t sound, float* out, uint64_t maxFrames)
+	{
+		return g_audio ? g_audio->DecodeSound(sound, out, maxFrames) : 0;
+	}
+
+	// 最後に読めなかった理由 (UTF-8。読めた時は空)。返り値 = 文字数 (終わりの 0 を含まない)
+	AUDIO_API int32_t Audio_GetLastError(char* buffer, int32_t capacity)
+	{
+		const std::string empty;
+		const std::string& text = g_audio ? g_audio->LastError() : empty;
+		if (buffer && capacity > 0)
+		{
+			const int32_t n = static_cast<int32_t>((std::min)(text.size(), static_cast<size_t>(capacity - 1)));
+			std::memcpy(buffer, text.data(), static_cast<size_t>(n));
+			buffer[n] = 0;
+		}
+		return static_cast<int32_t>(text.size());
 	}
 }
 

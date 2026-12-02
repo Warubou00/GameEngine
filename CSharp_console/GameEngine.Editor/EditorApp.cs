@@ -1129,7 +1129,7 @@ internal sealed partial class EditorApp
             _seenAssetSelection = _project.SelectionVersion;
             _inspectAsset = _project.Selected?.Kind is AssetKind.Material or AssetKind.Shader or AssetKind.ShaderGraph
                             or AssetKind.FbxModel or AssetKind.FbxSkeleton or AssetKind.FbxAnimation or AssetKind.UserData
-                            or AssetKind.PostProcessProfile;   // SH2 : シェーダーも / SH4 : グラフも / AN1 : FBX も / v2.0 : UserData も / v2.5 : ポストプロセスも
+                            or AssetKind.PostProcessProfile or AssetKind.Sound;   // v4.3 : 音も / SH2 : シェーダーも / SH4 : グラフも / AN1 : FBX も / v2.0 : UserData も / v2.5 : ポストプロセスも
         }
         // v2.0 UD2 : UserData を出していない時は、変えたまま残っている値を書く (別の物を選んだフレームに書き損ねないように)
         if (!(_inspectAsset && _project.Selected is { Kind: AssetKind.UserData }) && !_playing) _inspector.FlushUserData();
@@ -1153,6 +1153,10 @@ internal sealed partial class EditorApp
             {
                 try { _inspector.DrawShader(_engine.Assets.LoadShader(shaderEntry.Path)); }
                 catch (Exception ex) { ImGui.TextColored(new Vector4(1, 0.4f, 0.4f, 1), ex.Message); }
+            }
+            else if (_inspectAsset && _project.Selected is { Kind: AssetKind.Sound } soundEntry)
+            {
+                _inspector.DrawSound(soundEntry.Path);   // v4.3 (SD3) : 波形 / 情報 / 取り込みの設定 / 試聴 (読めない時の理由も中で出す)
             }
             else if (_inspectAsset && _project.Selected is { Kind: AssetKind.Material } entry)
             {

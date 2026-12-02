@@ -155,6 +155,7 @@ internal sealed class ProjectPanel : IDisposable
                     AssetKind.PostProcessProfile => _engine.Assets.ReloadPostProcessProfile(path) ? 1 : 0,   // v2.5
                     AssetKind.Cutscene => _engine.Assets.ReloadCutscene(path) ? 1 : 0,   // v3.1 : 同じインスタンスの中身を差し替える (再生中の物は結び直す)
                     AssetKind.PostEffectShader => _engine.Assets.ReloadPostEffectShader(path) ? 1 : 0,       // v2.5 : コンパイルし直す (失敗したら前の物のまま)
+                    AssetKind.Sound    => reloadSound(path),   // v4.3 (SD3) : 同じ Sound のまま読み直す (鳴っていた物は止まる)
                     _ => 0,
                 };
                 if (entry.Kind == AssetKind.Texture) { _thumbnails.Remove(entry.Guid); _requested.Remove(entry.Guid); UI.Manager?.Resources.Textures.Forget(path); }   // サムネイルも作り直す (v1.7 : UI の画像も)
@@ -434,6 +435,7 @@ internal sealed class ProjectPanel : IDisposable
                 draw.AddText(start + new Vector2(14, 12), 0xFF4040FFu, "!");
             }
         }
+        if (entry.Kind == AssetKind.Sound) soundPlayButton(entry, start, clicked, hovered);   // v4.3 (SD3)
         if (clicked) Select(entry);
         // 右クリック (ED10)
         if (ImGui.BeginPopupContextItem("tile"))
@@ -500,6 +502,44 @@ internal sealed class ProjectPanel : IDisposable
         ImGui.PopID();
     }
 
+    // v4.3 (SD3) : 音のファイルが変わった。試聴中なら止めて読み直す (読めなければ前のまま。理由は Console)
+    private int reloadSound(string path)
+    {
+        if (SoundPreview.Current.IsValid && SoundPreview.Current.Path == path) SoundPreview.Stop();
+        if (_engine.Assets.ReloadSound(path, out var error)) return 1;
+        if (error != null) Console.WriteLine($"[Assets] Failed to reload {path} : {error}");
+        return 0;
+    }
+
+    // v4.3 (SD3) : 音のタイルの ▶ / ■ (左下)。押すと試聴 / 止める
+    private void soundPlayButton(AssetEntry entry, Vector2 start, bool clicked, bool hovered)
+    {
+        Sound sound = default;
+        var loaded = _engine.Assets.IsSoundLoaded(entry.Path);
+        if (loaded) { try { sound = _engine.Assets.LoadSound(entry.Path); } catch (Exception) { } }
+        var playing = loaded && SoundPreview.IsPlayingSound(sound);
+        if (!hovered && !playing) return;
+        var size = MathF.Min(22.0f, _tileSize * 0.3f);
+        var min = start + new Vector2(12, _tileSize - 12 - size);
+        var max = min + new Vector2(size);
+        var mouse = ImGui.GetMousePos();
+        var over = hovered && mouse.X >= min.X && mouse.X < max.X && mouse.Y >= min.Y && mouse.Y < max.Y;
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(min, max, over ? 0xFF505050u : 0xC0202020u, 4.0f);
+        var pad = size * 0.28f;
+        if (playing) draw.AddRectFilled(min + new Vector2(pad), max - new Vector2(pad), 0xFFFFFFFFu);
+        else draw.AddTriangleFilled(min + new Vector2(pad, pad * 0.8f), new Vector2(max.X - pad * 0.8f, (min.Y + max.Y) * 0.5f), new Vector2(min.X + pad, max.Y - pad * 0.8f), 0xFFFFFFFFu);
+        if (over) ImGui.SetTooltip(playing ? "Stop" : "Play");
+        if (!clicked || !over) return;
+        if (playing) { SoundPreview.Stop(); return; }
+        try
+        {
+            sound = _engine.Assets.LoadSound(entry.Path);
+            if (!SoundPreview.Play(sound)) Console.WriteLine($"[Assets] Cannot play {entry.Path} (no audio device?)");
+        }
+        catch (Exception ex) { Console.WriteLine($"[Assets] {ex.Message}"); }
+    }
+
     private static (string Label, uint Color) iconOf(AssetEntry entry) =>
         entry.Kind != AssetKind.Folder && EditorExtensions.ImporterFor(entry.Path) is { } importer ? (importer.Label, importer.Color) : builtInIcon(entry);
 
@@ -508,7 +548,7 @@ internal sealed class ProjectPanel : IDisposable
         AssetKind.Folder   => ("Folder", 0xFF3C8CC8u),
         AssetKind.Model    => (Path.GetExtension(entry.Path).TrimStart('.').ToUpperInvariant(), 0xFF8C5A3Cu),
         AssetKind.Texture  => ("IMG", 0xFF5A5A5Au),
-        AssetKind.Sound    => ("WAV", 0xFF3CA05Au),
+        AssetKind.Sound    => (Path.GetExtension(entry.Path).TrimStart('.').ToUpperInvariant(), 0xFF3CA05Au),   // v4.3 : WAV / OGG
         AssetKind.Scene    => ("Scene", 0xFF8C3C8Cu),
         AssetKind.Material => ("Mat", 0xFF3CA0A0u),
         AssetKind.Prefab   => ("Prefab", 0xFFE0A050u),
@@ -639,7 +679,7 @@ internal sealed class ProjectPanel : IDisposable
         using var dialog = new OpenFileDialog
         {
             Title = "Import assets", Multiselect = true,
-            Filter = "Assets (*.obj;*.pmx;*.png;*.jpg;*.jpeg;*.wav)|*.obj;*.pmx;*.png;*.jpg;*.jpeg;*.wav|All files|*.*",
+            Filter = "Assets (*.obj;*.pmx;*.png;*.jpg;*.jpeg;*.wav;*.ogg)|*.obj;*.pmx;*.png;*.jpg;*.jpeg;*.wav;*.ogg|All files|*.*",
         };
         if (dialog.ShowDialog(_engine.Window) != DialogResult.OK) return;
         foreach (var file in dialog.FileNames)

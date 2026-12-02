@@ -1,0 +1,75 @@
+v4.3.0.0 サウンド SD3 : 形式とストリーミング (2026-12-02)
+==========================================================================
+ブランチ : feature/v43-sound-sd3 (develop 5c83849 から)
+設計 : .claud/log/v5.0.0.0_sound_design_2026-12-02.txt の SD3
+決めたこと (ユーザー) : OGG Vorbis は自前で読む (「今後の拡張性も考え自前で読みます」) / テスト用の OGG は入れてよい (自作か CC0)。他は設計の推奨のまま
+
+■ やったこと
+  C++ (Audio.dll。Audio/Source)
+  - byteSource.h (新) : ByteSource (MemorySource / FileSource。FileSource は 8 KB の先読み、大きい読み込みは直接。共有 READ|WRITE|DELETE で開く)
+  - msAdpcm.h/.cpp (新) : MS-ADPCM の 1 ブロックの解凍 (標準の係数 7 組と適応の表。モノラル / ステレオ)
+  - oggVorbis.h/.cpp (新) : Vorbis I を仕様から自前で書いた
+    - ページの一覧 (読み込みの時に CRC を確かめ、壊れたページから先は読まない) / granule のページ (Seek の二分探索) / 頭の切り (startTrim) / 終わり = 最後の granule
+    - 本 (Huffman : 10 bit の早見表 + 長い符号の一覧、lookup 1 / 2)、floor 1 (floor 0 は読まない)、残り 0 / 1 / 2、square polar の結合
+    - IMDCT は N/4 点の複素 FFT (前後のひねり + DCT-IV の展開)、窓の切り替え (前 / 次の印)
+    - Seek はサンプル単位 (パケットのブロックの大きさから中心を求める)。3〜8 チャンネルは WAV の並び (WAVEFORMATEXTENSIBLE) に直す
+    - コメントの LOOPSTART / LOOPLENGTH / LOOPEND
+  - soundLoaderBase.h / wavSoundLoader (書き直し) : WavLoader::Parse (RIFF/WAVE と RIFF/XWMA。fmt / data / fact / smpl (最初のループ) / dpds)。
+    ADPCM は標準の係数とブロックのサンプル数が合う物だけ。PCM は 8 の倍数 bit で 32 bit まで
+  - soundStream.h/.cpp (新) : LoadSoundFile (読み方 3 つ : Auto = 10 秒より長いと Stream)、SoundReader (Block / Vorbis)、Stream (ボイスごと)、
+    StreamThread (全部のストリームを 1 本のスレッド。優先度は少し高い。イベントか 20 ms で起きる。OnBufferEnd は SetEvent だけ)、
+    BuildWaveform (チャンネルごとの最小 / 最大)、DecodeSound
+    - xWMA は常に Compressed (メモリ。XAUDIO2_BUFFER_WMA に dpds)。PCM の Compressed は Decompress と同じ。ADPCM の Decompress は PCM16
+    - OGG : Decompress = PCM16 / Compressed = メモリの写しから鳴らしながら解凍 / Stream = ファイルから
+    - メモリの物のループ点は LoopBegin / LoopLength。ADPCM の位置とループ点はブロックの頭に揃える
+  - XAudio.h/.cpp / audioDll.cpp : Audio_LoadSoundEx(path, SoundLoadDesc*, SoundInfo*) / Audio_ReloadSound (同じハンドル。そのサウンドのボイスは壊す) /
+    Audio_GetSoundInfo / Audio_GetSoundWaveform / Audio_DecodeSound / Audio_GetLastError / Audio_SetVoiceIgnoreGamePause (エディターの試聴)。
+    Audio_LoadSound は LoadSoundEx を Auto で呼ぶ。AudioStats の後ろに streams / streamStarves / streamMemoryBytes / streamBusyTicks
+    - ストリームのボイス : 鳴らす / Seek / 作り直す前に stopStream。終わり = ended (最後のバッファを入れた) で BuffersQueued 0。位置は入れたバッファの区間から求める
+  C# (GameEngine.Runtime)
+  - Sound : Info (SoundInfo) / Channels / SampleRate / LoadType / LoopStart / LoopEnd。Length はプロパティ (ハンドル → 情報の表。読み直した長さ)
+  - SoundLoadType / SoundCodec / SoundBuildFormat / SoundInfo / SoundImportSettings (.meta の "audio"。既定なら書かない。他の項目は残す)
+  - AssetManager.Sounds.cs : LoadSound (取り込みの設定で Audio_LoadSoundEx。古い Audio.dll は前の関数) / ReloadSound (ファイルの時刻と大きさが同じなら何もしない) /
+    Get/SetSoundImportSettings (書いたら読み直す) / GetSoundWaveform / DecodeSound / SoundReloadCount。名前を変えた Stream の音は新しいパスで読み直す
+  - AudioSystem : 読み直した音を使う AudioSource は次の更新でボイスを作り直す。AudioStats.Streams / StreamStarves / StreamMemoryBytes / StreamThreadUsage
+    (働いた QPC の刻み ÷ 前に読んでからの時間)
+  - SoundPreview (試聴。ゲームの一時停止の間も鳴る) / AdpcmEncoder (WAV の読み書き、MS-ADPCM : 512 サンプルのブロック、係数 7 つ × 最初の delta 3 つを試す)
+  - AssetDatabase : .ogg = Sound、.meta を書き直しても他の項目を残す
+  エディター
+  - Inspector.Sound.cs : 波形 (1024 列を幅に合わせて。ループ点の区間 / 試聴の位置 / クリックでその位置から)、情報、取り込みの設定、Play / Loop
+  - ProjectPanel : OGG のアイコン / 取り込みのダイアログに *.ogg / 音のタイルの ▶ / ファイルが変わったら ReloadSound
+  - GameBuilder / BuildWindow : 音を ConvertForBuild (Auto = Stream の WAV だけ MS-ADPCM、ForceMono、OGG はそのまま)、前後の大きさ
+  - VorbisTestEncoder.cs : テスト用の Vorbis のエンコーダー (ブロック 256 / 2048、floor 1、残り 0 / 1 / 2、2 段のカスケード、結合、ページをまたぐパケット、
+    LOOPSTART / LOOPLENGTH)。Windows に OGG を作る物が無いので、テストの素材は中で作る (リポジトリに OGG は入れていない)
+  - テスト : audio-formats (44) / audio-stream (24) / vorbis-bench (5)。全体のテストに audio-formats / audio-stream
+
+■ 確かめたこと
+  - デコーダー : Windows の FFmpeg の Vorbis のデコーダー (WebMediaExtensions の MFT。.ogg は MF で開けないのでパケットを直接入れた) と比べた
+    - libvorbis の 4 ファイル (ステレオ 44.1 kHz、256 / 2048、残り 2) : 最大の差 9e-8〜3.6e-7、ずれ 0。Seek 20 か所が頭からの解凍と差 0。609〜900 倍速
+    - テスト用のエンコーダーの 6 種 (ステレオ 残り 2 + 結合 / 残り 1 + 結合 / 残り 0 結合無し、モノラル 残り 0 / 1 / 2) : 全部 最大の差 3e-7、ずれ 0、Seek 差 0
+      (MFT の出力は終わりの granule で切らないので長い)
+  - MS-ADPCM の 512 サンプルのブロックを XAudio2 が受け付ける (試聴で鳴った。モノラル Decompress / ステレオ Compressed / ストリーム)
+  - 全体のテスト (--editor-test) : pass 1116 / fail 0。package (make_package.py) も作り直した
+  - 既存のテスト : audio (26) / audio-3d (17) / audio-voices (12) / audio-bench は 12.8 秒の Ring05.wav が Stream になっても通る
+
+■ 計測 (RTX 2070 の PC、Release)
+  - ストリーム 16 本 (OGG 8 / PCM 4 / ADPCM 4、3 秒) : 欠け 0 / グリッチ 0 / ストリームのスレッド 1.8〜2.1 % / 1 本の平均 142 KB
+    (1 本 : OGG 193.5 KB / PCM 137.5 KB / ADPCM 43.6 KB。最初は先読み 64 KB で OGG が 249.5 KB だったので 8 KB にした)
+  - ストリーム 16 本 (全部 OGG) : 欠け 0 / 2.74〜2.75 %
+  - Vorbis の解凍 (20 秒のステレオ、テスト用のエンコーダー) : 597〜748 倍速 / 波形 1024 列 31 ms
+  - Seek : メモリ 平均 0.015〜0.031 ms (最大 0.365 ms)、ストリーム 平均 0.08〜0.82 ms (最大 1.56 ms)
+  - 解凍の差 (PCM と比べた相対の差) : MS-ADPCM 0.033 (モノラル 22.05 kHz 0.051) / OGG 0.031 (モノラル 0.039)。テスト用のエンコーダーの SNR は約 30 dB
+
+■ つまずいた所
+  - PacketReader の関数 Page() が型 Page とぶつかった (C2923) → CurrentPage()
+  - テストで、書いたばかりのファイルを Project の見張りが 0.3 秒後に読み直し、試聴 / AudioSource の音が止まった
+    → ReloadSound は中身 (時刻と大きさ) が同じなら何もしない (作ったばかりの知らせで読み直さない)。テストは書いた後 0.7 秒待つ
+  - エディターの編集中は SD1 からゲームの一時停止 (Audio_SetGamePaused) なので、試聴のボイスが鳴らなかった → Audio_SetVoiceIgnoreGamePause
+  - テスト用のエンコーダーの MDCT の倍率 : デコーダーの IMDCT は係数を掛けないので、前の変換は 4/N (2/N だと 0.5 倍になった)
+  - MSBuild の /restore は Git Bash がパスにする → -restore
+
+■ できていない所 / 次へ
+  - xWMA は作る物が無く鳴らして確かめていない。3〜8 チャンネルの OGG も確かめていない
+  - Force Mono は Build Game の時だけ。floor 0 は読まない
+  - MS-ADPCM の Seek / ループ点はブロックの頭 (XAudio2 の決まり)
+  - SD4 : ミキサーとエフェクト

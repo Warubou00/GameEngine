@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v4.2.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v4.3.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    4.2.0.0 / 2026-12-02 / 25 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    4.3.0.0 / 2026-12-02 / 25 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v4.2.0.0</div>
+  <div class="ver">エディター マニュアル v4.3.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -162,7 +162,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v4.2.0.0 ・ 2026-12-02 に作成 ・ 組み込みのコンポーネント 25 個</p>
+<p class="lead">Tsumugi Engine v4.3.0.0 ・ 2026-12-02 に作成 ・ 組み込みのコンポーネント 25 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -240,7 +240,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <table>
 <tr><th>窓</th><th>開き方</th><th>できること</th></tr>
 <tr><td>Project Settings</td><td>Edit &gt; Project Settings...</td><td>Time (物理の固定の刻み / 1 フレームの刻みの上限)、Rendering (光の計算 / 環境光 / 空 / 影 / ローカルライト / パーティクル)、物理、Layers (名前と当たる組の表)、Tags、Input (InputActions のキー / ボタン / 軸)、Audio (同時に音を出すボイスの上限。v4.2)、Player (書き出す exe のアイコン)。元に戻せない (シーンの変更ではない)</td></tr>
-<tr><td>Build</td><td>File &gt; Build Game... (<kbd>Ctrl</kbd>+<kbd>B</kbd>)</td><td>ゲームを exe として書き出す (シーンの一覧 / 最初のシーン / .NET を同梱するか / カットシーンの品質 (Cutscene Quality。v3.2))</td></tr>
+<tr><td>Build</td><td>File &gt; Build Game... (<kbd>Ctrl</kbd>+<kbd>B</kbd>)</td><td>ゲームを exe として書き出す (シーンの一覧 / 最初のシーン / .NET を同梱するか / カットシーンの品質 (Cutscene Quality。v3.2))。v4.3 : 長い WAV は MS-ADPCM にして小さくする (音の取り込みの設定の Build Format。結果に音ごとの前後の大きさ)</td></tr>
 <tr><td>Shader Graph</td><td>View &gt; Shader Graph ・ <code>.shadergraph.json</code> をダブルクリック</td><td>ノードをつないでマテリアルのシェーダーを作る</td></tr>
 <tr><td>Widget Designer</td><td>View &gt; Widget Designer ・ <code>.widget.json</code></td><td>UI (Widget) を並べる。シーンでは <a href="#comp-UIWidget">UI Widget</a> で出す</td></tr>
 <tr><td>Collision Editor</td><td><code>.collision.json</code> をダブルクリック</td><td>モデルに箱 / 球 / カプセルの当たりを付ける。<a href="#comp-CompoundCollider">Compound Collider</a> で使う</td></tr>
@@ -299,7 +299,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><td><code>.collision.json</code></td><td>コリジョンアセット</td><td><code>.spriteanim.json</code></td><td>スプライトのアニメーション</td></tr>
 <tr><td><code>.userdata.json</code></td><td>UserData (設定のファイル)</td><td><code>.mod.fbx</code> / <code>.skl.fbx</code> / <code>.anm.fbx</code></td><td>FBX のモデル / 骨 / アニメーション</td></tr>
 <tr><td><code>.cutscene.json</code></td><td>カットシーン (v3.1)</td><td></td><td></td></tr>
-<tr><td><code>.obj</code> <code>.pmx</code> <code>.pmd</code></td><td>モデル</td><td><code>.png</code> <code>.jpg</code> <code>.bmp</code> <code>.tga</code> <code>.dds</code> / <code>.wav</code></td><td>画像 / 音</td></tr>
+<tr><td><code>.obj</code> <code>.pmx</code> <code>.pmd</code></td><td>モデル</td><td><code>.png</code> <code>.jpg</code> <code>.bmp</code> <code>.tga</code> <code>.dds</code> / <code>.wav</code> <code>.ogg</code></td><td>画像 / 音 (OGG は v4.3)</td></tr>
 </table>
 
 <h2 id="editor-script">スクリプトを書く</h2>
@@ -1028,9 +1028,10 @@ v4.2 (SD2) : Transform の向き (前 +Z / 上 +Y) で左右 / 前後を決め�
 <section class="comp" id="comp-AudioSource" data-search="audiosource audio source audio">
 <h3>Audio Source <span class="tname">AudioSource</span></h3>
 <p class="meta">分類 : Audio ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/AudioSource.cs</code> 18 行目</p>
-<div class="note"><p>音 (<code>.wav</code>) を鳴らします。<b>Play On Start</b> なら再生を始めた時に鳴り、コードからは <code>GetComponent&lt;AudioSource&gt;().Play()</code> / <code>Stop()</code> で鳴らす / 止めます (反映は ⑫)。編集中は鳴りません。</p>
+<div class="note"><p>音 (<code>.wav</code> / <code>.ogg</code>) を鳴らします。<b>Play On Start</b> なら再生を始めた時に鳴り、コードからは <code>GetComponent&lt;AudioSource&gt;().Play()</code> / <code>Stop()</code> で鳴らす / 止めます (反映は ⑫)。編集中は鳴りません。</p>
 <p><b>Spatial</b> を付けると <a href="#comp-AudioListener">Audio Listener</a> (無ければカメラ) から見た 3D の音になります (Transform が要ります。v4.2 から聞く人の向きで左右 / 前後に定位し、近づく / 遠ざかると高さが変わります (ドップラー))。距離の減衰は <b>Rolloff</b> : <b>Linear</b> (既定。<b>Min Distance</b> までは Volume のまま、<b>Max Distance</b> で 0。v4.1 までと同じ) / <b>Inverse</b> (Min Distance ÷ 距離。実際の音に近い) / <b>Inverse Square</b> (その 2 乗)。Inspector に減衰のグラフ (再生中は聞く位置までの距離の線) が出て、シーンビューでは選んだ物の Min / Max の球とコーンが見えます。Volume / Loop は再生中に変えても反映されます。</p>
 <p><b>v4.1</b> : <b>Pitch</b> (速さと高さ。2 で 1 オクターブ上の 2 倍速)、<b>Stereo Pan</b> (-1 左 〜 1 右)、<b>Low Pass</b> / <b>High Pass</b> (Hz。0 で切。こもった音 / 細い音)、<b>Mute</b> (位置は進む)、<b>Start Time</b> (Play で鳴らし始める秒) も再生中に変えると反映されます。コードからは <code>Pause()</code> / <code>UnPause()</code> (位置を残して止める / 続き)、<code>Time</code> (再生位置の秒。書くとそこへ飛ぶ)、<code>IsPaused</code>、<code>PlayOneShot(sound, volumeScale)</code> (同じ AudioSource で何個でも重ねて 1 回鳴らす。<code>Stop()</code> / <code>Pause()</code> はこれにも掛かる) が使えます。エディターの <b>Pause</b> では鳴っている音 (カットシーンの音も) が一時停止し、戻すと続きから鳴ります。</p>
+<p><b>v4.3 (音のファイル)</b> : WAV (PCM / float / MS-ADPCM / xWMA) と Ogg Vorbis が使えます (OGG はエンジンの中で解凍します)。Project で音を選ぶと Inspector に <b>波形</b> (チャンネルごと。ループ点の区間に色) / 形式 / チャンネル数 / 周波数 / 長さ / メモリの大きさと <b>取り込みの設定</b> が出ます。<b>Load Type</b> : <b>Auto</b> (既定。10 秒より長い音は Stream、それ以外は Decompress) / <b>Decompress</b> (読み込み時に全部 PCM。短い効果音) / <b>Compressed</b> (圧縮のままメモリに持つ) / <b>Stream</b> (鳴らしながらファイルから少しずつ読む。BGM / 環境音。1 本 200 KB 以下)。<b>Loop Start</b> / <b>Loop End</b> (秒) はループの区間で、0 ならファイルのループ点 (WAV の smpl / OGG の LOOPSTART・LOOPLENGTH) か全体をループします。<b>Build Format</b> は書き出したゲームでの形 (Auto = Stream の WAV だけ MS-ADPCM (約 1/4)、Original = そのまま、ADPCM = 全部の WAV) で、<b>Force Mono (build)</b> は書き出す時にモノラルにします (エディターでは元のまま鳴ります)。設定は音の <code>.meta</code> の <code>"audio"</code> に入ります。Inspector の <b>Play</b> / 波形のクリック (その位置から) と Project の音のタイルの ▶ で、編集中でも試聴できます。音のファイルを外で書き換えると読み直されます (同じ Sound のまま。鳴っていた物は止まります)。コードからは <code>sound.Channels</code> / <code>SampleRate</code> / <code>LoadType</code> / <code>LoopStart</code> / <code>LoopEnd</code> / <code>Info</code>、<code>engine.Assets.ReloadSound(path)</code> / <code>SetSoundImportSettings(path, settings)</code> が使えます。MS-ADPCM の位置 (Seek) とループ点は 512 サンプルのブロックの頭に揃います。</p>
 <p><b>v4.2</b> : <b>Spatial Blend</b> (0 = 2D (左右は Stereo Pan だけ、距離で小さくならない) 〜 1 = 3D)、<b>Doppler Level</b> (0 でドップラー無し)、<b>Cone Inner Angle</b> / <b>Cone Outer Angle</b> / <b>Cone Outer Volume</b> (音の前 (+Z) から見た角度。Inner の内側は 1、Outer の外側は Cone Outer Volume。360 でコーン無し)、<b>Priority</b> (0 が一番高い 〜 256)。同時に音を出せるのは <b>Project Settings &gt; Audio &gt; Max Real Voices</b> (既定 64。<code>engine.Audio.MaxRealVoices</code>) 個までで、超えた分は Priority の低い物 → 聞こえにくい物から <b>仮想ボイス</b> になります (音を出さずに位置だけ進み、戻るとその位置から続きを鳴らします。<code>IsPlaying</code> は true のまま、<code>IsVirtual</code> で分かります)。Linear で Max Distance より遠い 3D の音も仮想ボイスです。</p>
 <p>音の数と XAudio2 の様子 (ボイス / 処理のスレッドの使用率 / 途切れた回数 / 遅延) は <code>engine.Audio.Stats</code> で分かります。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
@@ -1113,7 +1114,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v4.2.0.0 ・ Docs/Manual/make_manual.py が 2026-12-02 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v4.3.0.0 ・ Docs/Manual/make_manual.py が 2026-12-02 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 
