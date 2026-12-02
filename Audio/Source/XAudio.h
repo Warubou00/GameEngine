@@ -10,7 +10,7 @@
 *
 * @author  Keigo Onari
 * @date    2026/12/02
-* @version v_1.2.0 (v4.1 SD1 : 位置 / 一時停止 / ピッチ / パン / フィルター / まとめて更新)
+* @version v_1.3.0 (v4.2 SD2 : 3D (X3DAudio) / 減衰の曲線 / ドップラー / コーン / 仮想ボイス)
 *
 * @copyright
 * Copyright (c) 2024 Keigo Onari. All rights reserved.
@@ -29,6 +29,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <xaudio2.h>
+#include <x3daudio.h>
 #include <vector>
 #include "common.h"
 #include "soundLoaderBase.h"
@@ -55,6 +56,62 @@ namespace Audio
         VOICE_SEEK       = 1u << 8,   // time (秒) へ飛ぶ (鳴っていない時は何もしない)
         VOICE_PAUSE      = 1u << 9,
         VOICE_RESUME     = 1u << 10,
+        // v4.2 (SD2)
+        VOICE_SET_3D     = 1u << 11,  // Voice3D (同じ番号の要素) とリスナーから定位 / 距離の減衰 / コーン / ドップラーを計算する (3D の音は毎フレーム)
+        VOICE_SET_2D     = 1u << 12,  // 3D を切る (パンだけの行列 / ドップラー 1 に戻す)
+        VOICE_VIRTUALIZE = 1u << 13,  // 仮想ボイスにする (XAudio2 のボイスを止める。位置は C# が進める)
+        VOICE_REALIZE    = 1u << 14,  // 実ボイスに戻す (SEEK と一緒に送って、C# の位置から続ける)
+    };
+
+    // v4.2 (SD2) : 3D の音 (VoiceUpdate と同じ並びの配列。VOICE_SET_3D の要素だけ読む)。64 バイト
+    struct Voice3D
+    {
+        float    position[3];
+        float    minDistance;      // ここまでは減衰しない (m)
+        float    velocity[3];      // m/s (ドップラー)
+        float    maxDistance;      // Linear はここで 0。Inverse / InverseSquare はここから先は同じ大きさ
+        float    front[3];         // 向き (コーン / ステレオの音)
+        float    spatialBlend;     // 0 = 2D (パンだけ) 〜 1 = 3D
+        float    top[3];
+        float    dopplerLevel;     // 0 = ドップラー無し
+        float    coneInnerAngle;   // 度 (360 = コーン無し)
+        float    coneOuterAngle;   // 度
+        float    coneOuterVolume;  // 外側の音量 (0〜1)
+        uint32_t rolloff;          // ROLLOFF_*
+    };
+
+    enum Rolloff : uint32_t
+    {
+        ROLLOFF_LINEAR        = 0,   // min まで 1、max で 0 (まっすぐ)
+        ROLLOFF_INVERSE       = 1,   // min / 距離 (Unity の Logarithmic)
+        ROLLOFF_INVERSE_SQUARE= 2,   // (min / 距離)^2
+    };
+
+    // リスナー (1 つ)。64 バイト
+    struct ListenerParams
+    {
+        float position[3];
+        float dopplerFactor;   // 全体のドップラーの強さ (1 = そのまま)
+        float velocity[3];
+        float reserved0;
+        float front[3];
+        float reserved1;
+        float top[3];
+        float reserved2;
+    };
+
+    // 確認用 (テスト / デバッグ表示)。今の出力の左右の大きさ・周波数の比
+    struct VoiceDebug
+    {
+        float   left;            // 前の左への出力の大きさ (行列の和。音量は掛けない)
+        float   right;
+        float   total;           // 全部の出力の和 (距離の減衰 / コーンを含む)
+        float   frequencyRatio;  // 今の周波数の比 (ピッチ × ドップラー)
+        float   volume;
+        uint8_t valid;
+        uint8_t running;         // XAudio2 のボイスが鳴っている
+        uint8_t virtualized;
+        uint8_t spatial;
     };
 
     struct VoiceUpdate
@@ -175,6 +232,12 @@ namespace Audio
         void SetGamePaused(bool paused);
         void GetStats(AudioStats* out);
 
+        // ---------- v4.2 (SD2) ----------
+        // Update + 3D (spatial は updates と同じ数の配列。null なら 3D は無し)。listener が null なら前のリスナーのまま
+        void UpdateEx(const VoiceUpdate* updates, const Voice3D* spatial, uint32_t count, const ListenerParams* listener, VoiceStatus* results);
+        void SetListener(const ListenerParams& listener);
+        void GetVoiceDebug(uint32_t voice, VoiceDebug* out);
+
     private:         /*---内部処理---*/
         struct SoundSlot
         {
@@ -203,6 +266,12 @@ namespace Audio
             uint64_t playedBase = 0;       // 入れた時の SamplesPlayed (再生位置 = startFrame + (SamplesPlayed - playedBase))
             uint8_t  filters    = 0;       // 付けたフィルター (FILTER_LOW / FILTER_HIGH。初めて使う時に作り直して付ける)
             std::vector<float> baseMatrix; // 作った時の出力の行列 (パン 0 = これ)
+            // v4.2 (SD2)
+            bool     spatial      = false;  // 3D (matrix3D と blend を使う)
+            bool     virtualized  = false;  // 仮想ボイス (XAudio2 のボイスは止める)
+            float    spatialBlend = 1.0f;
+            float    doppler      = 1.0f;   // ドップラーの比 (周波数の比 = pitch × doppler)
+            std::vector<float> matrix3D;    // X3DAudio が出した行列 (距離の減衰 / コーンを含む)
         };
 
         static uint32_t makeHandle(uint32_t index, uint16_t generation) { return (static_cast<uint32_t>(generation) << 16) | index; }
@@ -223,7 +292,9 @@ namespace Audio
         bool rebuild(uint32_t index, uint8_t filters);       // フィルターを付けて作り直す (鳴らしていれば同じ位置から続ける)
         static constexpr uint8_t FILTER_LOW = 1, FILTER_HIGH = 2;
         void applyRunning(VoiceSlot& slot);                  // started / 一時停止から Start / Stop を決める
-        void applyPan(VoiceSlot& slot);
+        void applyPan(VoiceSlot& slot);   // 出力の行列 (パン。3D なら X3DAudio の行列と混ぜる)
+        void applyFrequency(VoiceSlot& slot);
+        void apply3D(VoiceSlot& slot, const Voice3D& spatial);
         void applyFilter(VoiceSlot& slot);
         uint32_t frameOf(const VoiceSlot& slot, float seconds) const;
         float timeOf(VoiceSlot& slot) const;
@@ -232,6 +303,11 @@ namespace Audio
         uint32_t _outputChannels = 0;
         uint32_t _outputSampleRate = 0;
         int _leftChannel = -1, _rightChannel = -1;   // マスターの出力で前の左 / 右のチャンネルの番号
+        // v4.2 (SD2)
+        X3DAUDIO_HANDLE   _x3d{};
+        bool              _x3dReady = false;
+        X3DAUDIO_LISTENER _listener{};
+        float             _dopplerFactor = 1.0f;
 
     private:         /*---メンバ変数---*/
         IXAudio2* _pXAudio2 = nullptr;

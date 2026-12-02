@@ -64,12 +64,15 @@
          4.1.0.0 : サウンド SD1 (AudioSource の Pause / UnPause / Time (Seek) / Pitch / StereoPan / LowPass・HighPass / Mute / StartTime / PlayOneShot、
                    C++ の呼び出しを 1 フレーム 1 回にまとめた (Audio_Update) / エディターの Pause で音も一時停止 / engine.Audio.Stats、
                    カットシーンの音を区間の途中から鳴らす・Pause で一時停止・Speed で音の速さ)
+         4.2.0.0 : サウンド SD2 (3D : X3DAudio で定位 / ドップラー / コーン、減衰の曲線 (Linear / Inverse / InverseSquare) / SpatialBlend、
+                   AudioListener の向きと速さ、実ボイスの上限 (MaxRealVoices) と仮想ボイス / Priority、鳴っている物だけを処理する、
+                   Inspector の減衰のグラフ / シーンのギズモ、カットシーンの 3D の音 (bin の形 3))
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>4.1.0.0</EngineVersion>
+    <EngineVersion>4.2.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

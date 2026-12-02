@@ -596,7 +596,16 @@ public sealed class AudioSettings
 
     // 鳴っている AudioSource の数 (v1.6。最後の更新の時。確認 / プロファイラー用)
     public int PlayingCount => System?.PlayingCount ?? 0;
-    internal AudioSystem? System;
+    internal AudioSystem? System
+    {
+        get => _system;
+        set
+        {
+            _system = value;
+            if (value != null) value.MaxRealVoices = _maxRealVoices;   // v4.2 : 先に決めた上限も渡す
+        }
+    }
+    private AudioSystem? _system;
 
     /// <summary>
     /// v4.1 : 音の数と C++ (XAudio2) の様子 (読み込んだ音 / ボイス / 処理のスレッドの使用率 / 途切れた回数 / 遅延 / 最後の更新で送った数)。
@@ -606,6 +615,31 @@ public sealed class AudioSettings
 
     /// <summary>v4.1 : 最後の AudioSystem の更新 (C#) にかかった時間 (ms。C++ の呼び出しを含む。C++ は呼ばない)</summary>
     public double UpdateMilliseconds => System?.LastMilliseconds ?? 0;
+
+    /// <summary>v4.2 : 同時に音を出すボイスの上限の既定</summary>
+    public const int DefaultMaxRealVoices = 64;
+    private int _maxRealVoices = DefaultMaxRealVoices;
+
+    /// <summary>
+    /// v4.2 : 同時に音を出すボイスの上限 (AudioSource + PlayOneShot。1〜512)。超えた分は Priority の低い物 → 聞こえにくい物から
+    /// 仮想ボイス (音を出さずに位置だけ進める) にする。ProjectSettings の Audio > Max Real Voices でも決める
+    /// </summary>
+    public int MaxRealVoices
+    {
+        get => _maxRealVoices;
+        set
+        {
+            _maxRealVoices = Math.Clamp(value, 1, 512);
+            if (System != null) System.MaxRealVoices = _maxRealVoices;
+        }
+    }
+
+    /// <summary>v4.2 : 最後の更新で音を出している (実) / 位置だけ進めている (仮想) ボイスの数 (C++ は呼ばない)</summary>
+    public int RealVoices => System?.RealVoices ?? 0;
+    public int VirtualVoices => System?.VirtualVoices ?? 0;
+
+    /// <summary>v4.2 : その AudioSource の C++ のボイスの今の様子 (左右の大きさ / 周波数の比 / 仮想か。確認 / テスト用。C++ を 1 回呼ぶ)</summary>
+    public AudioVoiceDebug DebugVoice(Entity entity) => System?.DebugVoice(entity) ?? default;
 
     // 全体の音量 (1 = そのまま)
     public float MasterVolume
@@ -708,6 +742,8 @@ public sealed class Engine : IDisposable
          _cutsceneSystem.VoicesPlaying, _cutsceneSystem.ActiveCamera, _cutsceneSystem.LastMilliseconds);
     /// <summary>v4.1 : カットシーンの音のトラックで鳴らしている最初の音の再生位置 (秒。無ければ -1。確認用)</summary>
     public float CutsceneAudioTime => _cutsceneSystem.FirstVoiceTime(World);
+    /// <summary>v4.2 : 確認用 (最初のカットシーンの音の出力の左右 / 3D か)</summary>
+    public AudioVoiceDebug CutsceneAudioDebug => _cutsceneSystem.FirstVoiceDebug(World);
     private readonly CutsceneSystem   _cutsceneSystem;   // v3.1
     private readonly CutsceneOverlay  _cutsceneOverlay = new();   // v3.4 : フェード / 字幕
     /// <summary>v3.4 : カットシーンのフェード / 字幕 (確認用) : 出しているか / 字幕 / 色 / Spawn の役で出している物の数</summary>
@@ -1166,7 +1202,7 @@ public sealed class Engine : IDisposable
             Profiler.BeginSample("Lights + particles + audio");
             _lightSystem.Update(World, Graphics, _cameraSystem.Position);   // v2.2 : 影はカメラに近いライトから
             _particleSystem.Update(World);   // GPU パーティクルのエミッター (出す数) を C++ へ
-            if (IsPlaying) _audioSystem.Update(World, _cameraSystem.Position);   // 編集中は鳴らさない (ED3)。聞く位置が無ければカメラ (ED6)
+            if (IsPlaying) _audioSystem.Update(World, _cameraSystem.Position, _cameraSystem.Forward, _cameraSystem.Up);   // 編集中は鳴らさない (ED3)。聞く位置が無ければカメラ (ED6。v4.2 : 向きも)
             else           _audioSystem.UpdateStopped();   // v1.6 : 外された AudioSource のボイスは編集中も消す (以前は Stop 後も鳴り続けた)
                                                            // v4.1 : 一時停止中は鳴っている音 (カットシーンの音も) を一時停止する (以前は鳴り続けた)
 

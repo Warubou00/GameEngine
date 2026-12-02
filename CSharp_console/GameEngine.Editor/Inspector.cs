@@ -163,6 +163,7 @@ internal sealed partial class Inspector
                 if (changed) write(entity, pool.ComponentType, boxed, null);
                 if (pool.ComponentType == typeof(SubScene)) DrawSubSceneInfo?.Invoke(entity);   // v1.14 S3 : 読み込みの状態とボタン
                 if (pool.ComponentType == typeof(CutscenePlayer)) DrawCutscenePlayerInfo?.Invoke(entity);   // v3.3
+                if (pool.ComponentType == typeof(AudioSource)) drawAudioSourceInfo(entity);   // v4.2 : 減衰のグラフ / 仮想ボイスか
                 if (pool.ComponentType == typeof(Animator)) drawAnimatorInfo(entity);   // AN3   // 以前は pool.SetBoxed (元に戻せず、Static な物の行列も作り直されなかった)
             }
             ImGui.PopID();

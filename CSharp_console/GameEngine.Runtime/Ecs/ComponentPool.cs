@@ -42,6 +42,9 @@ public sealed class ComponentPool<T> : IComponentPool where T : struct
 
     public bool Has(int entityId) => (uint)entityId < (uint)_sparse.Length && _sparse[entityId] != 0;
 
+    // v4.2 : 詰めた配列 (Entities / Components) の中の番号 (持っていない時は -1)
+    internal int IndexOf(int entityId) => Has(entityId) ? _sparse[entityId] - 1 : -1;
+
     // 持っていない時は例外 (TryGet を使うか、先に Has で確かめる)
     public ref T Get(int entityId)
     {

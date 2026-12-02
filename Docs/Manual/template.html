@@ -206,7 +206,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <h2 id="editor-tools">道具の窓</h2>
 <table>
 <tr><th>窓</th><th>開き方</th><th>できること</th></tr>
-<tr><td>Project Settings</td><td>Edit &gt; Project Settings...</td><td>Time (物理の固定の刻み / 1 フレームの刻みの上限)、Rendering (光の計算 / 環境光 / 空 / 影 / ローカルライト / パーティクル)、物理、Layers (名前と当たる組の表)、Tags、Input (InputActions のキー / ボタン / 軸)、Player (書き出す exe のアイコン)。元に戻せない (シーンの変更ではない)</td></tr>
+<tr><td>Project Settings</td><td>Edit &gt; Project Settings...</td><td>Time (物理の固定の刻み / 1 フレームの刻みの上限)、Rendering (光の計算 / 環境光 / 空 / 影 / ローカルライト / パーティクル)、物理、Layers (名前と当たる組の表)、Tags、Input (InputActions のキー / ボタン / 軸)、Audio (同時に音を出すボイスの上限。v4.2)、Player (書き出す exe のアイコン)。元に戻せない (シーンの変更ではない)</td></tr>
 <tr><td>Build</td><td>File &gt; Build Game... (<kbd>Ctrl</kbd>+<kbd>B</kbd>)</td><td>ゲームを exe として書き出す (シーンの一覧 / 最初のシーン / .NET を同梱するか / カットシーンの品質 (Cutscene Quality。v3.2))</td></tr>
 <tr><td>Shader Graph</td><td>View &gt; Shader Graph ・ <code>.shadergraph.json</code> をダブルクリック</td><td>ノードをつないでマテリアルのシェーダーを作る</td></tr>
 <tr><td>Widget Designer</td><td>View &gt; Widget Designer ・ <code>.widget.json</code></td><td>UI (Widget) を並べる。シーンでは <a href="#comp-UIWidget">UI Widget</a> で出す</td></tr>
@@ -531,7 +531,7 @@ player.Play(Assets.LoadCutscene("Assets/Cutscenes/Opening.cutscene.json"));
 // Behaviour&lt;T&gt; : Event トラックのキーと、最後まで行った時
 protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if (e.Name == "Explosion") ... }
 protected override void OnCutsceneFinished(ref Director d, Cutscene cutscene) { ... }</code></pre>
-<p>時間は再生中だけ進みます (一時停止中は止まります)。Audio のトラックの音は、区間の途中から再生した時 / Seek の後も区間の中の位置から鳴り、Pause で一時停止して Resume で続きから鳴ります。<b>Speed</b> は音の速さ (高さ) にも掛かります (v4.1。今は 2D だけ)。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンは Project の Create &gt; Cutscene で作り、ダブルクリック (またはこのコンポーネントの <b>Open Cutscene Editor</b>) で Cutscene Editor の窓で編集します。<code>.cutscene.json</code> を Hierarchy / シーンビューへドラッグすると、このコンポーネントを持つ物ができます。Hierarchy の物を窓の木へドラッグすると「役」になります。</p>
+<p>時間は再生中だけ進みます (一時停止中は止まります)。Audio のトラックの音は、区間の途中から再生した時 / Seek の後も区間の中の位置から鳴り、Pause で一時停止して Resume で続きから鳴ります。<b>Speed</b> は音の速さ (高さ) にも掛かります (v4.1)。役の下の Audio トラックの区間で <b>Spatial</b> を付けると、その役の位置で 3D に鳴ります (v4.2。<b>Min Distance</b> / <b>Max Distance</b>。ドップラーは無し。全体のトラックでは 2D)。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンは Project の Create &gt; Cutscene で作り、ダブルクリック (またはこのコンポーネントの <b>Open Cutscene Editor</b>) で Cutscene Editor の窓で編集します。<code>.cutscene.json</code> を Hierarchy / シーンビューへドラッグすると、このコンポーネントを持つ物ができます。Hierarchy の物を窓の木へドラッグすると「役」になります。</p>
 <p>v3.4 から : 大きいカットシーンはショット (別のカットシーン) に分けて <b>Shots</b> トラックで並べられます (ショットのカメラの区間は親より強い)。プレハブから再生の間だけ物を出す <b>Spawn</b> の役、<b>Animation</b> の区間を重ねたクロスフェード、<b>Sprite Animation</b> / <b>Fade</b> (画面の色) / <b>Subtitles</b> (字幕) のトラックがあります。フェード / 字幕は UI の一番手前に出ます (編集中の確認ではシーンビューに出ます)。ポストエフェクトは Volume の <b>Weight</b> を Property トラックで動かします。</p>
 <p><b>見本 (v4.0)</b> : Assets &gt; Create Cutscene Samples で <code>Assets/Samples/Cutscenes</code> (Opening / Shot_Closeup / Spark のプレハブ / 音) と <code>Assets/Scenes/cutscene_demo.scene.json</code>、<code>Scripts/CutsceneDemo.cs</code> ができます。シーンを開いて再生すると、黒から出てロボットが扉へ歩き、アップのショット (歩きから走りへのクロスフェード)、扉が開いて光が上がり、黒で終わります。再生中は Space で飛ばす / R で最初から / P で一時停止。Director を選んで Open Cutscene Editor で中身を見られます。</p>
 <p>書き出したゲームでは、カットシーンは <code>.cutscene.bin</code> (小さく詰め、書き換えを検出する形) になります。Build Game の <b>Cutscene Quality</b> で、キーをそのまま入れる (Lossless) / ほとんど変わらないキーを間引く (Default) / さらに値を 16 bit にする (Compact) を選べます。スクリプトやシーンからは今まで通り <code>.cutscene.json</code> のパスで読めます (v3.2)。</p>
@@ -589,12 +589,13 @@ body.AddForce(new Vector3(0, 10, 0));</code></pre>
 </section>
 <section data-comp="AudioSource">
 <p>音 (<code>.wav</code>) を鳴らします。<b>Play On Start</b> なら再生を始めた時に鳴り、コードからは <code>GetComponent&lt;AudioSource&gt;().Play()</code> / <code>Stop()</code> で鳴らす / 止めます (反映は ⑫)。編集中は鳴りません。</p>
-<p><b>Spatial</b> を付けると <a href="#comp-AudioListener">Audio Listener</a> (無ければカメラ) からの距離で小さくなります : <b>Min Distance</b> までは Volume のまま、<b>Max Distance</b> で 0 (Transform が要ります。左右の変化はありません)。Volume / Loop は再生中に変えても反映されます。</p>
+<p><b>Spatial</b> を付けると <a href="#comp-AudioListener">Audio Listener</a> (無ければカメラ) から見た 3D の音になります (Transform が要ります。v4.2 から聞く人の向きで左右 / 前後に定位し、近づく / 遠ざかると高さが変わります (ドップラー))。距離の減衰は <b>Rolloff</b> : <b>Linear</b> (既定。<b>Min Distance</b> までは Volume のまま、<b>Max Distance</b> で 0。v4.1 までと同じ) / <b>Inverse</b> (Min Distance ÷ 距離。実際の音に近い) / <b>Inverse Square</b> (その 2 乗)。Inspector に減衰のグラフ (再生中は聞く位置までの距離の線) が出て、シーンビューでは選んだ物の Min / Max の球とコーンが見えます。Volume / Loop は再生中に変えても反映されます。</p>
 <p><b>v4.1</b> : <b>Pitch</b> (速さと高さ。2 で 1 オクターブ上の 2 倍速)、<b>Stereo Pan</b> (-1 左 〜 1 右)、<b>Low Pass</b> / <b>High Pass</b> (Hz。0 で切。こもった音 / 細い音)、<b>Mute</b> (位置は進む)、<b>Start Time</b> (Play で鳴らし始める秒) も再生中に変えると反映されます。コードからは <code>Pause()</code> / <code>UnPause()</code> (位置を残して止める / 続き)、<code>Time</code> (再生位置の秒。書くとそこへ飛ぶ)、<code>IsPaused</code>、<code>PlayOneShot(sound, volumeScale)</code> (同じ AudioSource で何個でも重ねて 1 回鳴らす。<code>Stop()</code> / <code>Pause()</code> はこれにも掛かる) が使えます。エディターの <b>Pause</b> では鳴っている音 (カットシーンの音も) が一時停止し、戻すと続きから鳴ります。</p>
+<p><b>v4.2</b> : <b>Spatial Blend</b> (0 = 2D (左右は Stereo Pan だけ、距離で小さくならない) 〜 1 = 3D)、<b>Doppler Level</b> (0 でドップラー無し)、<b>Cone Inner Angle</b> / <b>Cone Outer Angle</b> / <b>Cone Outer Volume</b> (音の前 (+Z) から見た角度。Inner の内側は 1、Outer の外側は Cone Outer Volume。360 でコーン無し)、<b>Priority</b> (0 が一番高い 〜 256)。同時に音を出せるのは <b>Project Settings &gt; Audio &gt; Max Real Voices</b> (既定 64。<code>engine.Audio.MaxRealVoices</code>) 個までで、超えた分は Priority の低い物 → 聞こえにくい物から <b>仮想ボイス</b> になります (音を出さずに位置だけ進み、戻るとその位置から続きを鳴らします。<code>IsPlaying</code> は true のまま、<code>IsVirtual</code> で分かります)。Linear で Max Distance より遠い 3D の音も仮想ボイスです。</p>
 <p>音の数と XAudio2 の様子 (ボイス / 処理のスレッドの使用率 / 途切れた回数 / 遅延) は <code>engine.Audio.Stats</code> で分かります。</p>
 </section>
 <section data-comp="AudioListener">
-<p>音を聞く位置と、全部の音の音量 (<b>Volume</b>)。シーンに 1 つ、普通はカメラと同じ物に付けます。無ければメインのカメラの位置で聞きます。</p>
+<p>音を聞く位置と、全部の音の音量 (<b>Volume</b>)。シーンに 1 つ、普通はカメラと同じ物に付けます。無ければメインのカメラの位置で聞きます。v4.2 : 付けた物の向き (前 +Z / 上 +Y) で左右 / 前後を決め (無ければカメラの向き)、動く速さはドップラーに使います。<b>Doppler Factor</b> は全部の音のドップラーの強さ (0 で無し) です。</p>
 </section>
 <section data-comp="UIWidget">
 <p>シーンに UI を置きます (UE の CreateWidget + AddToViewport に当たる)。再生中、<b>Widget</b> (<code>.widget.json</code>。Widget Designer で作る) から画面の UI を作って出し、外す / 物を消すと消えます。</p>

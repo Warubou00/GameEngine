@@ -116,6 +116,12 @@ public sealed partial class Cutscene
                     w.WriteNumber("start", s.Start); w.WriteNumber("end", s.End);
                     w.WriteString("sound", s.Sound);
                     if (s.Volume != 1) w.WriteNumber("volume", s.Volume);
+                    if (s.Spatial)   // v4.2 : 3D の時だけ書く (今までのファイルと同じ形のまま)
+                    {
+                        w.WriteBoolean("spatial", true);
+                        w.WriteNumber("minDistance", s.MinDistance);
+                        w.WriteNumber("maxDistance", s.MaxDistance);
+                    }
                     w.WriteEndObject();
                 }
                 w.WriteEndArray();
@@ -328,7 +334,12 @@ public sealed partial class Cutscene
     private static CutsceneTrack readAudio(JsonElement e)
     {
         var t = new CutsceneAudioTrack();
-        foreach (var s in sections(e)) t.AddSection(integer(s, "start"), integer(s, "end"), str(s, "sound"), number(s, "volume", 1));
+        foreach (var s in sections(e))
+        {
+            if (boolean(s, "spatial", false))
+                t.AddSpatialSection(integer(s, "start"), integer(s, "end"), str(s, "sound"), number(s, "volume", 1), number(s, "minDistance", 2), number(s, "maxDistance", 30));
+            else t.AddSection(integer(s, "start"), integer(s, "end"), str(s, "sound"), number(s, "volume", 1));
+        }
         return t;
     }
 

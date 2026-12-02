@@ -68,7 +68,8 @@ public static class CutsceneBinary
 {
     public const string Extension = ".cutscene.bin";
     private static readonly byte[] Magic = "TSMGCUT\0"u8.ToArray();
-    private const ushort FormatVersion = 2;   // v3.4 : 2 = 役にプレハブのパス (Spawn) / トラックの種類が増えた。1 (v3.2 / v3.3) も読む
+    private const ushort FormatVersion = 3;   // v3.4 : 2 = 役にプレハブのパス (Spawn) / トラックの種類が増えた。1 (v3.2 / v3.3) も読む
+                                              // v4.2 : 3 = Audio の区間に 3D (Spatial / MinDistance / MaxDistance)。1 / 2 も読む
     private const ushort FlagBrotli = 1;
     private const int HeaderSize = 68;
     private const int MacOffset = 36;
@@ -288,6 +289,8 @@ public static class CutsceneBinary
                     writeZigZag(s, sec.Start); writeZigZag(s, sec.End - sec.Start);
                     writeString(s, sec.Sound, strings, indices);
                     writeF32(s, sec.Volume);
+                    s.WriteByte(sec.Spatial ? (byte)1 : (byte)0);   // v4.2 (形 3)
+                    if (sec.Spatial) { writeF32(s, sec.MinDistance); writeF32(s, sec.MaxDistance); }
                 }
                 break;
             case CutsceneCameraCutTrack ct:
@@ -466,9 +469,9 @@ public static class CutsceneBinary
             b.SceneObject = new Guid(s.Bytes(16));
             b.ObjectName = stringAt(strings, s.Varint());
             if (version >= 2) b.Prefab = stringAt(strings, s.Varint());
-            readTracks(ref s, b.Tracks, strings, curves);
+            readTracks(ref s, b.Tracks, strings, curves, version);
         }
-        readTracks(ref s, target.Tracks, strings, curves);
+        readTracks(ref s, target.Tracks, strings, curves, version);
         if (s.Position != structure.Length) throw new InvalidDataException("The cutscene binary file is broken (structure).");
 
         // キー
@@ -513,7 +516,7 @@ public static class CutsceneBinary
         return raw;
     }
 
-    private static void readTracks(ref Reader s, List<CutsceneTrack> tracks, string[] strings, List<(CutsceneCurve, byte, float, float, byte, int)> curves)
+    private static void readTracks(ref Reader s, List<CutsceneTrack> tracks, string[] strings, List<(CutsceneCurve, byte, float, float, byte, int)> curves, ushort version)
     {
         var count = checked((int)s.Varint());
         for (int i = 0; i < count; i++)
@@ -584,7 +587,10 @@ public static class CutsceneBinary
                 {
                     var start = s.ZigZag();
                     var end = start + s.ZigZag();
-                    t.AddSection(start, end, stringAt(strings, s.Varint()), s.F32());
+                    var sound = stringAt(strings, s.Varint());
+                    var volume = s.F32();
+                    if (version >= 3 && s.Byte() != 0) t.AddSpatialSection(start, end, sound, volume, s.F32(), s.F32());   // v4.2
+                    else t.AddSection(start, end, sound, volume);
                 }
                 track = t;
                 break;

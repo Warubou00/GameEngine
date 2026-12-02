@@ -1,0 +1,86 @@
+v4.2.0.0 サウンド SD2 : 3D の音と仮想ボイス (2026-12-02)
+==========================================================================
+ブランチ : feature/v42-sound-sd2 (develop 96db15a から)
+設計 : .claud/log/v5.0.0.0_sound_design_2026-12-02.txt の SD2
+
+■ やったこと
+  C++ (Audio.dll。Audio/Source/XAudio.h / XAudio.cpp / audioDll.cpp)
+  - X3DAudio をマスターの出力のスピーカーの並び (チャンネルマスク) で初期化
+  - Audio_UpdateEx(VoiceUpdate[], Voice3D[] (同じ並び。null 可), count, ListenerParams*, VoiceStatus[]) : Audio_Update は 3D 無しでこれを呼ぶ
+    新しい印 : SetSpatial (1<<11) / Set2D (1<<12) / Virtualize (1<<13) / Realize (1<<14)
+  - Voice3D (64 バイト) : 位置 / 速さ / 前 / 上 / Min / Max / SpatialBlend / DopplerLevel / コーン (Inner / Outer / OuterVolume) / Rolloff
+    ListenerParams (64 バイト) : 位置 / 速さ / 前 / 上 / DopplerFactor。front / top は C++ で正規直交にする
+  - 距離の減衰の曲線をボイスごとに作る (CurveDistanceScaler = MaxDistance) : Linear (0,1)(min/max,1)(1,0)、Inverse / InverseSquare は min〜max を等比に 16 点。
+    LFE (サブウーファー) へは送らない (曲線 0)
+  - 出力の行列 = パンの行列 (2D) と X3DAudio の行列 (3D) を SpatialBlend で混ぜる。周波数の比 = Pitch × ドップラー (〜4)
+  - コーンは C++ で自分で計算して行列に掛ける (X3DAudio の pCone は 1 チャンネルの音にしか効かず、ステレオのテスト音で効かなかった)
+  - 仮想ボイス : virtualized の印のある間は XAudio2 のボイスを止める (applyRunning)。Realize + Seek で C# の位置から続ける
+  - Audio_GetVoiceDebug : 前の左 / 右 / 全部の出力の和 (音量は掛けない)、決めた周波数の比 (GetFrequencyRatio は XAudio2 の次の処理まで前の値)、仮想か / 3D か
+  C# (GameEngine.Runtime)
+  - AudioSource : SpatialBlend / Rolloff (AudioRolloff : Linear / Inverse / InverseSquare) / DopplerLevel / ConeInnerAngle / ConeOuterAngle / ConeOuterVolume /
+    Priority (0〜256、既定 128) (保存される)、IsVirtual、Attenuation(distance)。AudioListener.DopplerFactor、向きは Transform (無ければカメラ)
+  - AudioSystem を書き直した :
+    1. 処理する物 = 鳴っている物の一覧 + 頼みの来た物 + 付けた / 置き換えた物 (Added / Replaced) + PlayOneShot の持ち主 + 一覧の一部 (1 フレーム最大 1024 個。
+       Clip を ref で差し替えた物を見つける。1024 個以下なら毎フレーム全部 = 今まで通り)
+    2. 変わった物と頼みを Pending に集める (3D は位置 / 速さ = 位置の差 ÷ 実際の時間。340 m/s 以上は瞬間移動として 0)
+    3. ボイスの管理 : 鳴っている物 (一時停止でない) を Priority → 聞こえる大きさ (音量 × 距離の減衰。今実ボイスの物は 1.1 倍) の順に MaxRealVoices 個が実。
+       Linear で MaxDistance より遠い 3D の音はいつも仮想。仮想の位置は C# が実際の時間 × ピッチで進める (ループは戻る、しない物は最後で止める)
+    4. Audio_UpdateEx を 1 回 (実ボイスの 3D は毎フレーム。仮想ボイスは変わった時だけ送る)
+  - engine.Audio.MaxRealVoices (既定 64、1〜512) / RealVoices / VirtualVoices / DebugVoice(entity)、AudioStats.RealVoices / VirtualVoices / SourcesProcessedLastFrame、
+    ProjectSettings.MaxRealVoices (Project Settings > Audio)
+  - カットシーン : CutsceneAudioSection.Spatial / MinDistance / MaxDistance。役の Transform の位置で 3D (AudioSystem.PostSpatial で同じ Audio_UpdateEx に入れる。
+    鳴らし始めは PlayAt の前に 1 回 Audio_UpdateEx で 3D を入れる : 最初のフレームが 2D にならない)。ドップラー無し。JSON は Spatial の時だけ書く。bin は形 3 (1 / 2 も読む)
+  エディター
+  - Inspector : AudioSource の下に減衰のグラフ (Min / Max の線、再生中は聞く位置までの距離の線) と、再生中の状態 (playing / virtual / paused と位置)
+  - シーンビュー : 選んだ Spatial の AudioSource の Min (薄い) / Max の球、コーン (Outer / Inner。長さ MaxDistance の半分)
+  - Cutscene Editor : Audio の区間に Spatial / Min distance / Max distance
+  - テスト : EditorTest.Audio3D.cs (区画 audio-3d / audio-voices。全体のテストにも入れた)。audio-bench に実 / 仮想 / 調べた数を出す
+  文書 : Docs/Manual (AudioSource / AudioListener / Cutscene Player / Project Settings)、Reference は生成
+  版 : Engine.props 4.2.0.0
+
+■ 設計からの変更
+  - 距離のローパス (X3DAudio の LPF) は入れていない : 全部の 3D のボイスにフィルターを付けることになり、SD1 の測定で 2.7 倍重かったため
+  - Rolloff の Custom (自分で描く曲線) は入れていない : エンジンに AnimationCurve の型が無い (曲線の型と一緒に後で)
+  - Audio_SetCurve は作らず、曲線は Voice3D の Rolloff / Min / Max から毎回 C++ で作る (点は 19 個まで。計算はわずか)
+
+■ 測って分かったこと / 直した物
+  - X3DAudio の pCone は 1 チャンネルの音にしか効かない (テストの Ring05.wav はステレオで、コーンの外でも 1.0) → C++ で角度から計算して行列に掛ける
+  - GetFrequencyRatio は XAudio2 の次の処理 (約 10 ms) まで前の値を返す (DopplerLevel 0 にしても 0.927 と出た) → 確認用には決めた値を返す
+  - 7.1 の出力では、真横 (90 度) の音は横のスピーカー (SL / SR) だけに行き、前の左右は 0。聞く人の後ろの音は後ろのスピーカーだけ → テストは 45 度で見る
+  - GameEngine_console.csproj は dotnet build では作れない (COM の参照。MSB4803)。VS の MSBuild で作った (今回の変更とは関係なし)
+
+■ テスト (Release x64。RTX 2070 の PC、音の出る機器あり (48 kHz / 8 チャンネル)、C:\Windows\Media\Ring05.wav = 12.8 秒 22 kHz ステレオ。全体の音量 0)
+  ビルド : Audio (Release / Debug)、Runtime / Editor / Player / GameEngine_console (Release) 成功 (新しい警告なし)
+  --editor-test-section audio-3d : 17 / 0
+    右前の音は右 (L 0.000 / R 1.638) / 左前は左 / 聞く人が後ろを向くと -X が右 / Linear 16 m は 1 m の 0.500 / Inverse 8 m は 0.251 / InverseSquare 8 m は 0.0633 /
+    Max より遠いと仮想ボイス (XAudio2 は止まる) / 戻ると実で続きから (0.150 → 0.575 s、0.419 s 後) / SpatialBlend 0 は左右同じ・40 m でも仮想にしない /
+    コーンの外は 0.250 / ドップラー : 30 m/s で近づくと 1.093、遠ざかると 0.920 (理論 1.096 / 0.920) / DopplerLevel 0 で 1.0000 / Spatial を切ると 2D /
+    カットシーン : 3D の区間が JSON / bin を往復 (spatial は付けた時だけ書く) / 役の位置で鳴る (R 1.638) / 役を動かすと付いていく
+  --editor-test-section audio-voices : 12 / 0
+    上限 4 に 6 個 → Priority 200 の 2 個が仮想 (実 4 / 仮想 2) / 送るのは実の 4 個だけ、PlayingCount は 6 / 仮想の位置は実際の時間で進む (0.504 s / 0.502 s) /
+    Priority を上げると実になり続きから (0.513 → 0.527 s)、代わりに 10 の 1 個が仮想 / 一時停止した仮想は進まない / ループしない仮想は最後で止まる /
+    上限 64 で全部実 / 優先度が同じなら Volume 0.2 の物が仮想 / 止まった 3000 個 : 1 フレームに処理 0 個・C++ 0 回 / その 1 個の Play() は次の更新で鳴る
+  --editor-test-section audio : 26 / 0 (SD1 のまま全部通る)
+  --editor-test-section audio-bench : 4 / 0 (下)
+  --editor-test-section cutscene : 47 / 0
+  全体の --editor-test : 1050 / 0 (Docs を作り直してからエディターを作った)
+    その後に Engine.cs の小さな直し (MaxRealVoices を AudioSystem を渡した時にも入れる) をして、audio-voices / audio-3d / audio / audio-bench をもう一度 : 全部通った
+  テストが書き換えた見本 (Samples/Cutscenes / NightVision.posteffect.hlsl / cutscene_demo.scene.json) と ProjectVersion.txt は git checkout で戻した
+  パッケージ : python Tools/make_package.py → Package/Editor/TsumugiEngine_v4.2.0.0 (Editor / Player の Audio.dll は今回の物と同じ)。v4.1.0.0 以前の版は残した
+
+■ 性能 (Release。エディターの中。120 フレームの中央値 / 最大。2 回測った)
+  AudioSystem.Update (C#。C++ の呼び出しと X3DAudio を含む)
+    1000 個 (200 個鳴らす、3D、聞く人が動く) : 0.128〜0.132 ms / 0.36〜0.45 ms。実 64 + 仮想 136、1 回の呼び出しで 64 ボイス   (目標 0.2 ms : 達成。SD1 は 2D で 0.060 ms)
+    1000 個 (64 個鳴らす、3D)                 : 0.076〜0.125 ms / 0.22〜0.28 ms                                              (SD1 は 0.021 ms)
+    5000 個 (止まっている)                    : 0.014〜0.017 ms / 0.09〜0.13 ms、呼び出し 0 回                               (目標 0.02 ms : 達成。SD1 は 0.052 ms)
+    3D の分 : 1 ボイスあたり約 1 µs (X3DAudioCalculate + 行列を送る + 速さ)
+  XAudio2 の処理のスレッド (1 コアに対して) : 3D の 64 ボイスで 2.2〜2.4 % (SD1 の 2D 64 ボイスは 1.24 %。3D は 8 チャンネルの行列を毎フレーム変える)   (目標 5 % 以下 : 達成)
+  途切れ 0、遅延 約 39 ms
+
+■ 残した物 / 次
+  - 距離のローパス / 残響への送り (X3DAudio の LPF / Reverb) → SD4 (ミキサー / エフェクト) で一緒に考える
+  - Rolloff の Custom (曲線) → 曲線の型ができたら
+  - カットシーンの 3D の音のドップラー / コーン / Rolloff の選択 → SD6 (カットシーンの仕上げ)
+  - PlayOneShot の音のコーンの向きは持ち主の物 (同じ位置)
+  - 1025 個以上の AudioSource がある時、ref で Clip だけ差し替えた PlayOnStart の物は数フレーム遅れて鳴ることがある (リリースノートの 2-2)
+  - 次は SD3 (v4.3.0.0) : 形式 (自前の OGG Vorbis) とストリーミング

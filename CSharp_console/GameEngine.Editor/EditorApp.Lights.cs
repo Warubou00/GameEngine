@@ -129,7 +129,7 @@ internal sealed partial class EditorApp
         return best;
     }
 
-    // 選んだライトの範囲
+    // 選んだライトの範囲 (v4.2 : AudioSource の範囲 / コーンも)
     private void drawLightRange(SceneCamera camera, ImDrawListPtr draw)
     {
         if (!World.IsAlive(_selected) || !World.Has<Transform>(_selected)) return;
@@ -193,6 +193,42 @@ internal sealed partial class EditorApp
             line(position, tip, color);
             line(tip, tip - forward * 0.4f + right * 0.2f, color);
             line(tip, tip - forward * 0.4f - right * 0.2f, color);
+        }
+        // v4.2 (SD2) : AudioSource (Spatial) の Min / Max の球と、コーン (Inner / Outer。長さは MaxDistance の半分)
+        if (World.Has<AudioSource>(_selected))
+        {
+            var audio = World.Get<AudioSource>(_selected);
+            if (audio.Spatial)
+            {
+                const uint audioColor = 0xFFFFC040, audioDim = 0x90FFC040;   // 水色 / 薄い水色
+                void sphere(float radius, uint c)
+                {
+                    circle(position, Vector3.UnitY, Vector3.UnitZ, radius, c);
+                    circle(position, Vector3.UnitX, Vector3.UnitZ, radius, c);
+                    circle(position, Vector3.UnitX, Vector3.UnitY, radius, c);
+                }
+                if (audio.MinDistance > 0.0f) sphere(audio.MinDistance, audioDim);
+                sphere(MathF.Max(audio.MaxDistance, 0.01f), audioColor);
+                void audioCone(float angleDegrees, uint c)
+                {
+                    var half = Math.Clamp(angleDegrees, 0.0f, 359.0f) * 0.5f * MathEx.Deg2Rad;
+                    var length = MathF.Max(audio.MaxDistance, 0.01f) * 0.5f;
+                    var center = position + forward * (length * MathF.Cos(half));
+                    var radius = length * MathF.Sin(half);
+                    circle(center, right, up, radius, c);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        var a = i * MathF.Tau / 4;
+                        line(position, center + (right * MathF.Cos(a) + up * MathF.Sin(a)) * radius, c);
+                    }
+                }
+                if (audio.ConeOuterAngle < 360.0f || audio.ConeInnerAngle < 360.0f)
+                {
+                    audioCone(audio.ConeOuterAngle, audioColor);
+                    audioCone(audio.ConeInnerAngle, audioDim);
+                    line(position, position + forward * MathF.Max(audio.MaxDistance, 0.01f) * 0.5f, audioDim);
+                }
+            }
         }
     }
 }
