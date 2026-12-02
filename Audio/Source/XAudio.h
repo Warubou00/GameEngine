@@ -10,7 +10,7 @@
 *
 * @author  Keigo Onari
 * @date    2026/12/02
-* @version v_1.3.0 (v4.2 SD2 : 3D (X3DAudio) / 減衰の曲線 / ドップラー / コーン / 仮想ボイス)
+* @version v_1.4.0 (v4.3 SD3 : MS-ADPCM / xWMA / OGG Vorbis (自前) / 読み方 3 つ / ストリーム / ループ点 / 波形)
 *
 * @copyright
 * Copyright (c) 2024 Keigo Onari. All rights reserved.
@@ -31,8 +31,11 @@
 #include <xaudio2.h>
 #include <x3daudio.h>
 #include <vector>
+#include <memory>
+#include <string>
 #include "common.h"
 #include "soundLoaderBase.h"
+#include "soundStream.h"
 // 以前は winmm.lib もリンクしていたが、使っていないので外した
 #pragma comment(lib, "xaudio2.lib")
 
@@ -150,6 +153,36 @@ namespace Audio
         uint32_t outputChannels;    // マスターボイスのチャンネル数
         uint8_t  gamePaused;
         uint8_t  reserved[7];
+        // v4.3 (SD3)
+        uint32_t streams;           // 鳴らしているストリーム
+        uint32_t streamStarves;     // ストリームのバッファが間に合わなかった回数 (エンジンを作ってから)
+        uint64_t streamMemoryBytes; // ストリームのバッファ / 解凍の作業領域
+        uint64_t streamBusyTicks;   // 前に調べてからストリームのスレッドが働いた時間 (totalCycles と同じ単位)
+    };
+
+    // v4.3 (SD3) : 読み込みの設定 (C# の AudioNativeMethods.SoundLoadDesc と同じ並び)。24 バイト
+    struct SoundLoadDesc
+    {
+        uint32_t loadType;     // Library::Sound::Loader::LoadType (0 = Auto)
+        uint32_t flags;        // 今は使わない (0)
+        double   loopStart;    // 秒。loopEnd > 0 の時だけ使う (ファイルのループ点の代わり)
+        double   loopEnd;
+    };
+
+    // v4.3 (SD3) : 読み込んだサウンドの情報。64 バイト
+    struct SoundInfo
+    {
+        float    length;        // 秒
+        uint32_t channels;
+        uint32_t sampleRate;
+        uint32_t loadType;      // 実際の読み方 (Decompress / Compressed / Stream)
+        uint32_t codec;         // ファイルの形 (Codec)
+        uint32_t bitsPerSample; // ファイルの (OGG は 0)
+        uint64_t lengthFrames;
+        uint64_t loopStart;     // フレーム (loopEnd 0 = ループ点無し)
+        uint64_t loopEnd;
+        uint64_t memoryBytes;   // メモリに持っている大きさ (ストリームのバッファは含まない)
+        uint64_t fileBytes;
     };
 
     class XAudio
@@ -190,6 +223,17 @@ namespace Audio
          ************************************************************************************/
         uint32_t LoadSound(const wchar_t* filePath);
 
+        // v4.3 (SD3) : 読み方 / ループ点を付けて読む (desc が null なら Auto)。info は null 可
+        uint32_t LoadSoundEx(const wchar_t* filePath, const SoundLoadDesc* desc, SoundInfo* info);
+        // 同じハンドルのまま読み直す (ファイルが変わった時。このサウンドのボイスは破棄する)。失敗時は前のまま
+        bool ReloadSound(uint32_t sound, const wchar_t* filePath, const SoundLoadDesc* desc, SoundInfo* info);
+        bool GetSoundInfo(uint32_t sound, SoundInfo* info) const;
+        // 波形 (チャンネルごとに columns 個の最小 / 最大)。返り値 = チャンネル数
+        uint32_t GetWaveform(uint32_t sound, uint32_t columns, float* outMinMax, uint64_t capacity) const;
+        // 全部を float に解凍する (out が null なら長さ)
+        uint64_t DecodeSound(uint32_t sound, float* out, uint64_t maxFrames) const;
+        const std::string& LastError() const { return _lastError; }
+
         /***********************************************************************************
          * @brief サウンドの破棄 (このサウンドを使っているボイスも破棄する)
          ************************************************************************************/
@@ -211,6 +255,8 @@ namespace Audio
         void SetVolume(uint32_t voice, float volume);
         // 再生中にループを切ると、今の周の終わりで止まる。再生中にループを付けた時は次の Play から
         void SetLoop(uint32_t voice, bool loop);
+        // v4.3 (SD3) : ゲームの一時停止 (SetGamePaused) の間も鳴らすか (エディターの試聴用。既定 false)
+        void SetIgnoreGamePause(uint32_t voice, bool ignore);
         // 再生中か (最後まで鳴り終わったら false)。まとめて調べる (outPlaying は 0 / 1)
         void GetPlaying(const uint32_t* voices, uint32_t count, uint8_t* outPlaying);
 
@@ -241,7 +287,7 @@ namespace Audio
     private:         /*---内部処理---*/
         struct SoundSlot
         {
-            Library::Sound::Loader::SoundData data;
+            std::shared_ptr<Library::Sound::Loader::SoundData> data;   // v4.3 : 共有 (ストリームのスレッドも読む)
             uint16_t generation = 1;
             bool     alive      = false;
         };
@@ -257,6 +303,7 @@ namespace Audio
             // v4.1 (SD1)
             bool     userPaused = false;   // Pause された
             bool     running    = false;   // XAudio2 のボイスを Start している (started で、どちらの一時停止でもない)
+            bool     ignoreGamePause = false;   // v4.3 (SD3) : ゲームの一時停止 (エディターの編集中) でも鳴らす (エディターの試聴)
             float    volume     = 1.0f;
             float    pitch      = 1.0f;
             float    pan        = 0.0f;
@@ -272,6 +319,8 @@ namespace Audio
             float    spatialBlend = 1.0f;
             float    doppler      = 1.0f;   // ドップラーの比 (周波数の比 = pitch × doppler)
             std::vector<float> matrix3D;    // X3DAudio が出した行列 (距離の減衰 / コーンを含む)
+            // v4.3 (SD3)
+            std::shared_ptr<Stream> stream; // ストリームで鳴らす物 (Stream / Compressed の OGG)
         };
 
         static uint32_t makeHandle(uint32_t index, uint16_t generation) { return (static_cast<uint32_t>(generation) << 16) | index; }
@@ -283,6 +332,10 @@ namespace Audio
         void destroyVoiceSlot(uint32_t index);
         bool submit(VoiceSlot& voice, uint32_t startFrame = 0);
         bool isQueued(const VoiceSlot& voice) const;
+        // v4.3 (SD3) : 鳴り終わったか (ストリームは最後のバッファを入れていて、キューが空)
+        bool isFinished(const VoiceSlot& voice) const;
+        void stopStream(VoiceSlot& voice);   // ストリームのスレッドに入れるのをやめさせる (Stop / Flush / 作り直しの前)
+        void fillInfo(const Library::Sound::Loader::SoundData& data, SoundInfo* info) const;
         // v4.1 (SD1)
         // existing = null : 作るだけ / existing あり : slot.source に入れた後の設定 (行列を覚える・音量・ピッチ・パン・フィルター)
         IXAudio2SourceVoice* createSource(const SoundSlot& sound, VoiceSlot& slot, IXAudio2SourceVoice* existing = nullptr);
@@ -308,6 +361,9 @@ namespace Audio
         bool              _x3dReady = false;
         X3DAUDIO_LISTENER _listener{};
         float             _dopplerFactor = 1.0f;
+        // v4.3 (SD3)
+        StreamThread      _streamThread;
+        std::string       _lastError;
 
     private:         /*---メンバ変数---*/
         IXAudio2* _pXAudio2 = nullptr;

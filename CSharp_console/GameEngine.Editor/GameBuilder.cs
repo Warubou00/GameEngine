@@ -64,6 +64,9 @@ internal sealed class BuildResult
     public long    UserDataJsonBytes, UserDataBinaryBytes;   // v2.0 UD3 : 元の .userdata.json の合計 / .userdata.bin の合計
     public int     CutsceneCount;                            // v3.2 CS2 : bin にしたカットシーンの数
     public long    CutsceneJsonBytes, CutsceneBinaryBytes;   //           元の .cutscene.json の合計 / .cutscene.bin の合計
+    public int     SoundCount, SoundConverted;               // v4.3 SD3 : 入れた音の数 / 形を変えた (MS-ADPCM / モノラル) 数
+    public long    SoundOriginalBytes, SoundBuiltBytes;      //            音の元の大きさの合計 / 書き出した大きさの合計
+    public List<string> SoundLines = new();                  //            音ごとの結果 (パス : 形 元 -> 後)
     public string? IconFile;                     // exe に付けたアイコン (Project Settings の Icon。無ければ null)
     public double  CompileMs, CopyMs, TotalMs;
     public List<string> Assets = new();
@@ -236,6 +239,30 @@ internal sealed class GameBuilder
                 result.CutsceneJsonBytes += new FileInfo(source).Length;
                 result.CutsceneBinaryBytes += binary.Length;
             }
+            // v4.3 SD3 : 音は取り込みの設定 (buildFormat / forceMono) で WAV を MS-ADPCM / モノラルにする (拡張子 / パスは同じ)
+            else if (AssetDatabase.KindOf(asset) == AssetKind.Sound)
+            {
+                var original = File.ReadAllBytes(source);
+                byte[]? converted;
+                string description;
+                string? warning;
+                try { converted = AdpcmEncoder.ConvertForBuild(asset, original, SoundImportSettings.ForFile(source), out description, out warning); }
+                catch (Exception ex) when (ex is NotSupportedException or ArgumentException or IndexOutOfRangeException)
+                {
+                    converted = null;
+                    description = "as is";
+                    warning = $"{asset} : cannot convert ({ex.Message}). Copied as is";
+                }
+                if (warning != null) result.Warnings.Add(warning);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.WriteAllBytes(target, converted ?? original);
+                var built = converted?.Length ?? original.Length;
+                result.SoundCount++;
+                if (converted != null) result.SoundConverted++;
+                result.SoundOriginalBytes += original.Length;
+                result.SoundBuiltBytes += built;
+                result.SoundLines.Add($"{asset} : {description} ({original.Length / 1024.0:F1} KB -> {built / 1024.0:F1} KB)");
+            }
             else copyFile(source, target);
             result.AssetBytes += new FileInfo(source).Length;
             if (File.Exists(source + ".meta")) copyFile(source + ".meta", target + ".meta");   // Id (シーンは guid でアセットを探す)
@@ -315,6 +342,12 @@ internal sealed class GameBuilder
         if (result.CutsceneCount > 0)   // v3.2 CS2
             Console.WriteLine($"[Build] Cutscenes : {result.CutsceneCount} files to binary ({settings.CutsceneQuality}), {result.CutsceneJsonBytes} -> {result.CutsceneBinaryBytes} bytes " +
                               $"({100.0 * result.CutsceneBinaryBytes / Math.Max(1, result.CutsceneJsonBytes):F0} %)");
+        if (result.SoundCount > 0)   // v4.3 SD3
+        {
+            Console.WriteLine($"[Build] Sounds : {result.SoundCount} files, {result.SoundConverted} converted, {result.SoundOriginalBytes} -> {result.SoundBuiltBytes} bytes " +
+                              $"({100.0 * result.SoundBuiltBytes / Math.Max(1, result.SoundOriginalBytes):F0} %)");
+            foreach (var line in result.SoundLines) Console.WriteLine($"[Build]   {line}");
+        }
         foreach (var warning in result.Warnings) Console.WriteLine($"[Build] warning : {warning}");
         return result;
     }

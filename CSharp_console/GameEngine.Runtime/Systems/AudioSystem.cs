@@ -135,6 +135,27 @@ internal sealed unsafe class AudioSystem : ISystem
     // v1.6 : AudioSource のコピーからの Play() / Stop() (持ち主のエンティティ宛て)。次の Update の始めに本物へ入れる
     //   エンジンは 1 つなので、最後に作った AudioSystem が受け取る
     private static AudioSystem? s_current;
+
+    // v4.3 (SD3) : Sound を読み直した (C++ はそのサウンドのボイスを破棄した)。使っていた AudioSource は次の更新でボイスを作り直す
+    //   (鳴っていた物は止まる。PlayOnStart の物はまた鳴る)
+    internal static void NotifySoundReloaded(uint clip)
+    {
+        if (s_current is not { _enabled: true } system) return;
+        system.soundReloaded(clip);
+    }
+
+    private void soundReloaded(uint clip)
+    {
+        for (int id = 0; id < _states.Length; id++)
+        {
+            ref var state = ref _states[id];
+            if (!state.Active || state.Clip != clip) continue;
+            setActive(id, false);
+            state = default;   // ボイスは C++ が破棄した (消さない)
+            _dirty.Add(id);
+        }
+        // PlayOneShot の音は、次の Audio_Update で「ボイスが無い」と返って消える
+    }
     private readonly List<(Entity Entity, AudioRequest Request, float Time, Sound Clip, float Scale)> _posted = new();
 
     internal static void Post(Entity owner, AudioRequest request, float time = 0.0f)
@@ -386,7 +407,7 @@ internal sealed unsafe class AudioSystem : ISystem
                     Volume = 1.0f,    // C++ のボイスの初期値と同じ (同じなら送らない)
                     Loop   = false,
                     Pitch  = 1.0f,
-                    Length = source.Clip.IsValid ? source.Clip.Length : 0.0f,
+                    Length = source.Clip.IsValid ? source.Clip.Length : 0.0f,   // v4.3 : 読み直した Sound はその長さ
                     WorkStamp = stamp,
                 };
                 if (source.PlayOnStart && source.Request == AudioRequest.None) source.Request = AudioRequest.Play;
@@ -850,8 +871,14 @@ internal sealed unsafe class AudioSystem : ISystem
     {
         if (!_enabled) return default;
         AudioNativeMethods.Audio_GetStats(out var native);
-        return new AudioStats(native, PlayingCount, _oneShots.Count, VoicesSent, NativeCalls, LastMilliseconds, RealVoices, VirtualVoices, SourcesProcessed);
+        // v4.3 : ストリームのスレッドの働いた時間 (QueryPerformanceCounter の刻み = Stopwatch の刻み) ÷ 前に読んでからの時間
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var elapsed = _lastStatsTimestamp != 0 ? now - _lastStatsTimestamp : 0;
+        _lastStatsTimestamp = now;
+        var streamUsage = elapsed > 0 ? (double)native.StreamBusyTicks / elapsed : 0.0;
+        return new AudioStats(native, PlayingCount, _oneShots.Count, VoicesSent, NativeCalls, LastMilliseconds, RealVoices, VirtualVoices, SourcesProcessed, streamUsage);
     }
+    private long _lastStatsTimestamp;
 
     // 再生していない間 (エディターの編集中 / 一時停止) に毎フレーム呼ぶ (v1.6)
     //   外された AudioSource のボイスの削除だけ行う。以前は Update が再生中しか呼ばれず、Stop でシーンを消しても
@@ -944,7 +971,7 @@ internal sealed unsafe class AudioSystem : ISystem
 public readonly struct AudioStats
 {
     internal AudioStats(in NativeAudioStats n, int playing, int oneShots, int voicesSent, int nativeCalls, double milliseconds,
-        int realVoices, int virtualVoices, int sourcesProcessed)
+        int realVoices, int virtualVoices, int sourcesProcessed, double streamThreadUsage = 0.0)
     {
         UpdateMilliseconds = milliseconds;
         Sounds = (int)n.Sounds;
@@ -965,6 +992,10 @@ public readonly struct AudioStats
         RealVoices = realVoices;
         VirtualVoices = virtualVoices;
         SourcesProcessedLastFrame = sourcesProcessed;
+        Streams = (int)n.Streams;
+        StreamStarves = (int)n.StreamStarves;
+        StreamMemoryBytes = (long)n.StreamMemoryBytes;
+        StreamThreadUsage = streamThreadUsage;
     }
 
     /// <summary>読み込んだサウンドの数 / メモリ (バイト)</summary>
@@ -996,6 +1027,12 @@ public readonly struct AudioStats
     public int VirtualVoices { get; }
     /// <summary>v4.2 : 最後の更新で調べた AudioSource の数 (鳴っている物 / 頼みの来た物 / 一覧の一部)</summary>
     public int SourcesProcessedLastFrame { get; }
+    /// <summary>v4.3 : 鳴らしているストリーム / バッファが間に合わなかった回数 (起動してから) / ストリームのバッファと解凍の作業領域 (バイト)</summary>
+    public int Streams { get; }
+    public int StreamStarves { get; }
+    public long StreamMemoryBytes { get; }
+    /// <summary>v4.3 : ストリームのスレッドの使用率 (1 コアに対する割合。前に Stats を読んでからの平均)</summary>
+    public double StreamThreadUsage { get; }
 }
 
 /// <summary>

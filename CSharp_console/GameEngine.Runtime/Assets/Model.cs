@@ -88,7 +88,14 @@ public sealed partial class AssetManager
             }
         }
         rekey(_models);
-        rekey(_sounds);
+        var movedSounds = new List<string>();
+        rekey(_sounds, (sound, path) => movedSounds.Add(path));
+        rekey(_soundStamps);
+        // v4.3 : Stream の音は鳴らす時にファイルを開くので、新しいパスで読み直す (鳴っていた物は止まる)
+        foreach (var path in movedSounds)
+        {
+            if (_sounds[path].Info.LoadType == SoundLoadType.Stream) reloadSound(path, true, out _);
+        }
         rekey(_materials, (material, path) => material.Path = path);
         rekey(_prefabs, (prefab, path) => prefab.Path = path);
         rekey(_shaders, (shader, path) => shader.Path = path);   // SH2 (#line のファイル名は次のコンパイルから)
@@ -258,27 +265,6 @@ public sealed partial class AssetManager
         var entry = _database.Entries.FirstOrDefault(e => e.Kind == AssetKind.Texture && e.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
                  ?? _database.Entries.FirstOrDefault(e => e.Kind == AssetKind.Texture && Path.GetFileNameWithoutExtension(e.Name).Equals(Path.GetFileNameWithoutExtension(name), StringComparison.OrdinalIgnoreCase));
         return entry != null ? _database.FullPath(entry.Path) : null;
-    }
-
-    /// <summary>
-    /// サウンド (wav) を読み込む。パスは実行ファイルのフォルダからの相対パスか絶対パス
-    /// 音の出る機器が無い環境でも読み込みはできる (鳴らないだけ)
-    /// </summary>
-    public Sound LoadSound(string path)
-    {
-        (path, var file) = resolve(path);
-        if (_sounds.TryGetValue(path, out var cached)) return cached;
-        if (!AudioLoaded) throw new InvalidOperationException("Audio.dll is not loaded. Build the Audio project (x64) first.");
-
-        var handle = AudioNativeMethods.Audio_LoadSound(file, out var length);
-        if (handle == AudioNativeMethods.InvalidHandle)
-        {
-            throw new FileNotFoundException($"Failed to load sound: {path}", path);
-        }
-
-        var sound = new Sound(handle, length, path);
-        _sounds.Add(path, sound);
-        return sound;
     }
 
     /// <summary>

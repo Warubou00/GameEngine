@@ -47,6 +47,46 @@ internal static unsafe class AudioNativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Audio_DestroySound(uint sound);
 
+    // v4.3 (SD3) : ゲームの一時停止 (エディターの編集中) でも鳴らす (エディターの試聴)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Audio_SetVoiceIgnoreGamePause(uint voice, [MarshalAs(UnmanagedType.I1)] bool ignore);
+
+    // v4.3 (SD3) : 読み方 (Auto / Decompress / Compressed / Stream) とループ点を付けて読む。失敗時 InvalidHandle (理由は Audio_GetLastError)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Audio_LoadSoundEx([MarshalAs(UnmanagedType.LPWStr)] string filePath, in NativeSoundLoadDesc desc, out NativeSoundInfo info);
+
+    // v4.3 (SD3) : 同じハンドルのまま読み直す (このサウンドのボイスは破棄される)。読めなければ前のまま false
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool Audio_ReloadSound(uint sound, [MarshalAs(UnmanagedType.LPWStr)] string filePath, in NativeSoundLoadDesc desc, out NativeSoundInfo info);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool Audio_GetSoundInfo(uint sound, out NativeSoundInfo info);
+
+    // 波形 : チャンネルごとに columns 個の (最小, 最大)。[ch][col][2] の並び。返り値 = チャンネル数 (0 = 作れない)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Audio_GetSoundWaveform(uint sound, uint columns, float* outMinMax, ulong capacity);
+
+    // 全部を float (チャンネルを交互に) に解凍する。out が null なら長さ (フレーム) だけ返す
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern ulong Audio_DecodeSound(uint sound, float* output, ulong maxFrames);
+
+    // 最後に失敗した理由 (UTF-8)。返り値 = 書いたバイト
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int Audio_GetLastError(byte* buffer, int capacity);
+
+    public static string LastError()
+    {
+        try
+        {
+            var buffer = stackalloc byte[512];
+            var length = Audio_GetLastError(buffer, 512);
+            return length > 0 ? System.Text.Encoding.UTF8.GetString(buffer, Math.Min(length, 511)) : "";
+        }
+        catch (EntryPointNotFoundException) { return ""; }
+    }
+
     // ---------- ボイス ----------
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -235,4 +275,36 @@ internal struct NativeAudioStats
     public uint  OutputChannels;
     public byte  GamePaused;
     private byte _r0, _r1, _r2, _r3, _r4, _r5, _r6;
+    // v4.3 (SD3) : 後ろに足した (88 バイト)
+    public uint  Streams;
+    public uint  StreamStarves;
+    public ulong StreamMemoryBytes;
+    public ulong StreamBusyTicks;
+}
+
+// v4.3 (SD3) : C++ の Audio::SoundLoadDesc と同じ並び (24 バイト)
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeSoundLoadDesc
+{
+    public uint   LoadType;    // SoundLoadType
+    public uint   Flags;
+    public double LoopStart;   // 秒。LoopEnd > 0 の時だけ使う
+    public double LoopEnd;
+}
+
+// v4.3 (SD3) : C++ の Audio::SoundInfo と同じ並び (64 バイト)
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeSoundInfo
+{
+    public float Length;
+    public uint  Channels;
+    public uint  SampleRate;
+    public uint  LoadType;
+    public uint  Codec;
+    public uint  BitsPerSample;
+    public ulong LengthFrames;
+    public ulong LoopStart;
+    public ulong LoopEnd;
+    public ulong MemoryBytes;
+    public ulong FileBytes;
 }

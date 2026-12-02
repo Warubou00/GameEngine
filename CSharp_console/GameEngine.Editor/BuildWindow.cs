@@ -239,6 +239,14 @@ internal sealed class BuildWindow
         ImGui.Text($"{result.AssetCount} assets ({result.AssetBytes / 1024.0 / 1024.0:F1} MB) / {result.FileCount} files ({result.Bytes / 1024.0 / 1024.0:F1} MB)");
         if (result.PakBytes > 0) ImGui.Text($"Data.pak : {result.PakOriginalBytes / 1024.0 / 1024.0:F1} MB -> {result.PakBytes / 1024.0 / 1024.0:F1} MB ({result.PakFiles} files)");
         if (result.UserDataCount > 0) ImGui.Text($"UserData : {result.UserDataCount} files to binary ({result.UserDataJsonBytes / 1024.0:F1} KB -> {result.UserDataBinaryBytes / 1024.0:F1} KB)");   // v2.0 UD3
+        if (result.SoundCount > 0)   // v4.3 SD3 : 音の書き出し前後の大きさ (音ごとは開いて見る)
+        {
+            if (ImGui.TreeNode($"Sounds : {result.SoundCount} files, {result.SoundConverted} converted ({result.SoundOriginalBytes / 1024.0 / 1024.0:F2} MB -> {result.SoundBuiltBytes / 1024.0 / 1024.0:F2} MB)##sounds"))
+            {
+                foreach (var line in result.SoundLines) ImGui.TextWrapped(line);
+                ImGui.TreePop();
+            }
+        }
         if (result.IconFile != null) ImGui.Text($"Icon : {result.IconFile}");
         ImGui.Text($"compile {result.CompileMs / 1000:F1} s, copy {result.CopyMs:F0} ms, total {result.TotalMs / 1000:F1} s");
         if (result.Warnings.Count > 0 && ImGui.TreeNode($"Warnings ({result.Warnings.Count})##warnings"))

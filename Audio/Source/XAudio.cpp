@@ -173,6 +173,7 @@ namespace Audio
 		}
 		_voices.clear();
 		_freeVoices.clear();
+		_streamThread.Stop();   // v4.3 : ボイスを壊した後 (ボイスのコールバックがこのスレッドを起こすため)
 
 		if (_pMasterVoice)
 		{
@@ -218,11 +219,25 @@ namespace Audio
 
 	uint32_t XAudio::LoadSound(const wchar_t* filePath)
 	{
+		return LoadSoundEx(filePath, nullptr, nullptr);
+	}
+
+	// v4.3 (SD3) : WAV (PCM / float / ADPCM / xWMA) / OGG Vorbis を読み方に合わせて読む
+	uint32_t XAudio::LoadSoundEx(const wchar_t* filePath, const SoundLoadDesc* desc, SoundInfo* info)
+	{
+		if (info) *info = SoundInfo{};
 		if (!filePath) return INVALID_HANDLE;
 
-		Library::Sound::Loader::WavLoader loader;
-		Library::Sound::Loader::SoundData data;
-		if (!loader.Load(filePath, &data)) return INVALID_HANDLE;
+		std::shared_ptr<Library::Sound::Loader::SoundData> data;
+		std::string error;
+		if (!LoadSoundFile(filePath, desc ? desc->loadType : 0u, desc ? desc->loopStart : 0.0, desc ? desc->loopEnd : 0.0, &data, &error))
+		{
+			_lastError = error;
+			std::wstring text = L"[Audio] Cannot load sound (" + std::wstring(error.begin(), error.end()) + L") : " + filePath;
+			Core::Logger::Log(text.c_str());
+			return INVALID_HANDLE;
+		}
+		_lastError.clear();
 
 		uint32_t index;
 		if (!_freeSounds.empty())
@@ -244,7 +259,72 @@ namespace Audio
 		SoundSlot& slot = _sounds[index];
 		slot.data  = std::move(data);
 		slot.alive = true;
+		if (info) fillInfo(*slot.data, info);
 		return makeHandle(index, slot.generation);
+	}
+
+	bool XAudio::ReloadSound(uint32_t sound, const wchar_t* filePath, const SoundLoadDesc* desc, SoundInfo* info)
+	{
+		if (info) *info = SoundInfo{};
+		SoundSlot* slot = findSound(sound);
+		if (!slot || !filePath) return false;
+		std::shared_ptr<Library::Sound::Loader::SoundData> data;
+		std::string error;
+		if (!LoadSoundFile(filePath, desc ? desc->loadType : 0u, desc ? desc->loopStart : 0.0, desc ? desc->loopEnd : 0.0, &data, &error))
+		{
+			_lastError = error;
+			std::wstring text = L"[Audio] Cannot reload sound (" + std::wstring(error.begin(), error.end()) + L") : " + filePath;
+			Core::Logger::Log(text.c_str());
+			if (info) fillInfo(*slot->data, info);
+			return false;
+		}
+		_lastError.clear();
+		// 前の PCM を指しているボイスを先に壊す (ハンドルはそのまま)
+		for (uint32_t i = 0; i < _voices.size(); i++)
+		{
+			if (_voices[i].alive && _voices[i].sound == sound) destroyVoiceSlot(i);
+		}
+		slot = findSound(sound);
+		slot->data = std::move(data);
+		if (info) fillInfo(*slot->data, info);
+		return true;
+	}
+
+	void XAudio::fillInfo(const Library::Sound::Loader::SoundData& data, SoundInfo* info) const
+	{
+		*info = SoundInfo{};
+		info->length        = data.sampleRate ? static_cast<float>(static_cast<double>(data.lengthFrames) / data.sampleRate) : 0.0f;
+		info->channels      = data.channels;
+		info->sampleRate    = data.sampleRate;
+		info->loadType      = data.loadType;
+		info->codec         = static_cast<uint32_t>(data.codec);
+		info->bitsPerSample = data.bitsPerSample;
+		info->lengthFrames  = data.lengthFrames;
+		info->loopStart     = data.loopStart;
+		info->loopEnd       = data.loopEnd;
+		info->memoryBytes   = data.MemoryBytes();
+		info->fileBytes     = data.fileBytes;
+	}
+
+	bool XAudio::GetSoundInfo(uint32_t sound, SoundInfo* info) const
+	{
+		if (!info) return false;
+		const SoundSlot* slot = findSound(sound);
+		if (!slot) { *info = SoundInfo{}; return false; }
+		fillInfo(*slot->data, info);
+		return true;
+	}
+
+	uint32_t XAudio::GetWaveform(uint32_t sound, uint32_t columns, float* outMinMax, uint64_t capacity) const
+	{
+		const SoundSlot* slot = findSound(sound);
+		return slot ? BuildWaveform(slot->data, columns, outMinMax, capacity) : 0;
+	}
+
+	uint64_t XAudio::DecodeSound(uint32_t sound, float* out, uint64_t maxFrames) const
+	{
+		const SoundSlot* slot = findSound(sound);
+		return slot ? Audio::DecodeSound(slot->data, out, maxFrames) : 0;
 	}
 
 	void XAudio::DestroySound(uint32_t sound)
@@ -268,11 +348,8 @@ namespace Audio
 	float XAudio::GetSoundLength(uint32_t sound) const
 	{
 		const SoundSlot* slot = findSound(sound);
-		if (!slot) return 0.0f;
-		const auto* format = reinterpret_cast<const WAVEFORMATEX*>(slot->data.format.data());
-		return format->nAvgBytesPerSec > 0
-			? static_cast<float>(slot->data.dataSize) / static_cast<float>(format->nAvgBytesPerSec)
-			: 0.0f;
+		if (!slot || slot->data->sampleRate == 0) return 0.0f;
+		return static_cast<float>(static_cast<double>(slot->data->lengthFrames) / slot->data->sampleRate);
 	}
 
 	// ==========================================================================
@@ -317,6 +394,11 @@ namespace Audio
 		slot.source  = source;
 		slot.sound   = sound;
 		slot.alive   = true;
+		if (soundSlot->data->stream)
+		{
+			slot.stream = std::make_shared<Stream>();
+			slot.stream->sound = soundSlot->data;
+		}
 		createSource(*soundSlot, slot, source);   // 出力の行列 (パン 0) を覚えて、フィルターを素通しにする
 		return makeHandle(index, slot.generation);
 	}
@@ -353,6 +435,7 @@ namespace Audio
 	{
 		VoiceSlot* slot = findVoice(voice);
 		if (!slot) return;
+		stopStream(*slot);
 		slot->source->Stop(0);
 		slot->source->FlushSourceBuffers();
 		slot->started    = false;
@@ -438,8 +521,18 @@ namespace Audio
 		VoiceSlot* slot = findVoice(voice);
 		if (!slot || slot->loop == loop) return;
 		slot->loop = loop;
+		// v4.3 : ストリームは次に読むバッファから (付けた時もすぐ効く)
+		if (slot->stream) { slot->stream->loop = loop; return; }
 		// ループ中に切った時は、今の周の終わりで止まるようにする (付けた時は次の Play から)
 		if (!loop && slot->started) slot->source->ExitLoop(0);
+	}
+
+	void XAudio::SetIgnoreGamePause(uint32_t voice, bool ignore)
+	{
+		VoiceSlot* slot = findVoice(voice);
+		if (!slot || slot->ignoreGamePause == ignore) return;
+		slot->ignoreGamePause = ignore;
+		applyRunning(*slot);
 	}
 
 	void XAudio::GetPlaying(const uint32_t* voices, uint32_t count, uint8_t* outPlaying)
@@ -451,7 +544,7 @@ namespace Audio
 			bool playing = false;
 			if (slot && slot->started)
 			{
-				playing = isQueued(*slot);
+				playing = !isFinished(*slot);
 				if (!playing)
 				{
 					// 鳴り終わった。ボイスは Start のままなので止めておく (次の Play で入れ直す)
@@ -521,9 +614,11 @@ namespace Audio
 			status.valid = 1;
 			if (slot->started)
 			{
+				// ストリームは「最後のバッファを入れた」を先に読む (後に読むと、間に入れた最後のバッファを見落とす)
+				const bool streamEnded = !slot->stream || slot->stream->ended.load();
 				XAUDIO2_VOICE_STATE state{};
 				slot->source->GetState(&state, 0);   // 位置も要るので 1 回で両方
-				if (state.BuffersQueued == 0)
+				if (state.BuffersQueued == 0 && streamEnded)
 				{
 					slot->source->Stop(0);
 					slot->started = false;
@@ -559,8 +654,12 @@ namespace Audio
 		{
 			if (!sound.alive) continue;
 			stats.sounds++;
-			stats.soundBytes += sound.data.bytes.size();
+			stats.soundBytes += sound.data->MemoryBytes();
 		}
+		stats.streams           = _streamThread.ActiveStreams();
+		stats.streamStarves     = _streamThread.Starves();
+		stats.streamMemoryBytes = _streamThread.StreamMemoryBytes();
+		stats.streamBusyTicks   = _streamThread.TakeBusyTicks();
 		for (const auto& voice : _voices)
 		{
 			if (!voice.alive) continue;
@@ -611,6 +710,11 @@ namespace Audio
 	void XAudio::destroyVoiceSlot(uint32_t index)
 	{
 		VoiceSlot& slot = _voices[index];
+		if (slot.stream)
+		{
+			stopStream(slot);
+			_streamThread.Remove(slot.stream);
+		}
 		// DestroyVoice は XAudio2 のスレッドが使い終わるまで待つ (この後に PCM を解放しても安全)
 		if (slot.source) slot.source->DestroyVoice();
 		const uint16_t generation = nextGeneration(slot.generation);
@@ -625,7 +729,7 @@ namespace Audio
 	//   - フィルター 2 つ (使う物だけ。slot.filters) : ボイスのフィルター = ローパス、マスターへの送りのフィルター = ハイパス。どちらも 1 次 (one-pole)
 	IXAudio2SourceVoice* XAudio::createSource(const SoundSlot& sound, VoiceSlot& slot, IXAudio2SourceVoice* existing)
 	{
-		const auto* format = reinterpret_cast<const WAVEFORMATEX*>(sound.data.format.data());
+		const auto* format = reinterpret_cast<const WAVEFORMATEX*>(sound.data->format.data());
 		IXAudio2SourceVoice* source = existing;
 		if (!source)
 		{
@@ -634,7 +738,9 @@ namespace Audio
 			XAUDIO2_SEND_DESCRIPTOR send{ (slot.filters & FILTER_HIGH) ? XAUDIO2_SEND_USEFILTER : 0u, _pMasterVoice };
 			XAUDIO2_VOICE_SENDS sends{ 1, &send };
 			const UINT32 flags = (slot.filters & FILTER_LOW) ? XAUDIO2_VOICE_USEFILTER : 0u;
-			const HRESULT hr = _pXAudio2->CreateSourceVoice(&source, format, flags, MAX_PITCH, nullptr, &sends, nullptr);
+			// v4.3 : ストリームはバッファが終わった時にストリームのスレッドを起こす (コールバックでは SetEvent だけ)
+			IXAudio2VoiceCallback* callback = sound.data->stream ? _streamThread.Callback() : nullptr;
+			const HRESULT hr = _pXAudio2->CreateSourceVoice(&source, format, flags, MAX_PITCH, callback, &sends, nullptr);
 			if (FAILED(hr))
 			{
 				// 以前はここで CoUninitialize していた (XAudio2 を使っている途中で COM を終了してしまう)
@@ -665,11 +771,17 @@ namespace Audio
 		VoiceSlot& slot = _voices[index];
 		const SoundSlot* sound = findSound(slot.sound);
 		if (!sound) return false;
-		const auto* format = reinterpret_cast<const WAVEFORMATEX*>(sound->data.format.data());
-		const uint32_t totalFrames = format->nBlockAlign > 0 ? sound->data.dataSize / format->nBlockAlign : 0;
+		const auto& data = *sound->data;
+		const uint64_t totalFrames = data.playFrames;
 		if (startFrame >= totalFrames && !(slot.loop && totalFrames > 0)) return false;
-		if (startFrame >= totalFrames) startFrame %= totalFrames;
+		// v4.3 : ループ点があれば、終わりより後はループの範囲の中へ
+		if (slot.loop && data.loopEnd > 0 && startFrame >= data.loopEnd)
+			startFrame = static_cast<uint32_t>(data.loopStart + (startFrame - data.loopStart) % (data.loopEnd - data.loopStart));
+		else if (startFrame >= totalFrames) startFrame = static_cast<uint32_t>(startFrame % totalFrames);
+		// ADPCM はブロックの頭から (XAudio2 の決まり)
+		startFrame = startFrame / data.blockFrames * data.blockFrames;
 
+		stopStream(slot);
 		if (slot.started || slot.running || isQueued(slot))
 		{
 			slot.source->Stop(0);
@@ -691,7 +803,7 @@ namespace Audio
 
 	void XAudio::applyRunning(VoiceSlot& slot)
 	{
-		const bool run = slot.started && !slot.userPaused && !_gamePaused && !slot.virtualized;
+		const bool run = slot.started && !slot.userPaused && (!_gamePaused || slot.ignoreGamePause) && !slot.virtualized;
 		if (run == slot.running) return;
 		if (run) slot.source->Start(0);
 		else     slot.source->Stop(0);   // Flush しないので位置は残る
@@ -870,6 +982,7 @@ namespace Audio
 			slot.filters = oldFilters;
 			return false;
 		}
+		stopStream(slot);
 		slot.source->DestroyVoice();
 		slot.source  = source;
 		slot.running = false;
@@ -890,8 +1003,7 @@ namespace Audio
 	{
 		const SoundSlot* sound = findSound(slot.sound);
 		if (!sound || !(seconds > 0.0f)) return 0;
-		const auto* format = reinterpret_cast<const WAVEFORMATEX*>(sound->data.format.data());
-		const double frame = static_cast<double>(seconds) * format->nSamplesPerSec;
+		const double frame = static_cast<double>(seconds) * sound->data->sampleRate;
 		return frame >= 4294967295.0 ? 0xFFFFFFFFu : static_cast<uint32_t>(frame);
 	}
 
@@ -908,42 +1020,89 @@ namespace Audio
 	{
 		const SoundSlot* sound = findSound(slot.sound);
 		if (!sound) return 0.0f;
-		const auto* format = reinterpret_cast<const WAVEFORMATEX*>(sound->data.format.data());
-		const uint64_t totalFrames = format->nBlockAlign > 0 ? sound->data.dataSize / format->nBlockAlign : 0;
-		if (totalFrames == 0 || format->nSamplesPerSec == 0) return 0.0f;
+		const auto& data = *sound->data;
+		const uint64_t totalFrames = data.playFrames;
+		if (totalFrames == 0 || data.sampleRate == 0) return 0.0f;
 		const uint64_t played = samplesPlayed >= slot.playedBase ? samplesPlayed - slot.playedBase : samplesPlayed;
-		uint64_t frame = slot.startFrame + played;
-		if (slot.loop) frame %= totalFrames;
-		else if (frame > totalFrames) frame = totalFrames;
-		return static_cast<float>(static_cast<double>(frame) / format->nSamplesPerSec);
+		uint64_t frame;
+		if (slot.stream) frame = StreamThread::FrameAt(*slot.stream, played);   // v4.3 : 入れたバッファの区間から (ループ点で戻る)
+		else
+		{
+			frame = slot.startFrame + played;
+			if (slot.loop && data.loopEnd > 0 && frame >= data.loopEnd) frame = data.loopStart + (frame - data.loopStart) % (data.loopEnd - data.loopStart);
+			else if (slot.loop) frame %= totalFrames;
+			else if (frame > totalFrames) frame = totalFrames;
+		}
+		if (frame > data.lengthFrames) frame = data.lengthFrames;
+		return static_cast<float>(static_cast<double>(frame) / data.sampleRate);
 	}
 
 	bool XAudio::submit(VoiceSlot& voice, uint32_t startFrame)
 	{
 		const SoundSlot* sound = findSound(voice.sound);
 		if (!sound) return false;
+		const auto& data = *sound->data;
+
+		// v4.3 : ストリーム (Stream / Compressed の OGG) は 1 つ目のバッファを入れ、残りはストリームのスレッドが入れる
+		if (voice.stream)
+		{
+			XAUDIO2_VOICE_STATE state{};
+			voice.source->GetState(&state, 0);
+			voice.playedBase = state.SamplesPlayed;
+			voice.startFrame = startFrame;
+			voice.stream->loop = voice.loop;
+			if (!_streamThread.Start(*voice.stream, voice.source, startFrame, state.SamplesPlayed)) return false;
+			_streamThread.Add(voice.stream);
+			return true;
+		}
 
 		// PCM 全体を 1 つのバッファで渡す (以前は 1024 フレームごとに分けて 1 つずつ渡していた)
-		// v4.1 : PlayBegin で途中から。ループは全体 (LoopBegin / LoopLength が 0) なので、2 周目からは最初から
+		// v4.1 : PlayBegin で途中から。v4.3 : ループ点があれば LoopBegin / LoopLength (無ければ全体)
 		XAUDIO2_BUFFER buffer{};
 		buffer.Flags      = XAUDIO2_END_OF_STREAM;
-		buffer.AudioBytes = sound->data.dataSize;
-		buffer.pAudioData = sound->data.Pcm();
+		buffer.AudioBytes = static_cast<UINT32>(data.dataSize);
+		buffer.pAudioData = data.Pcm();
 		buffer.PlayBegin  = startFrame;
 		buffer.LoopCount  = voice.loop ? XAUDIO2_LOOP_INFINITE : 0;
+		const bool loopPoints = voice.loop && data.loopEnd > 0;
+		if (loopPoints)
+		{
+			buffer.LoopBegin  = static_cast<UINT32>(data.loopStart);
+			// 最後までなら 0 (= 再生の範囲の終わりまで)
+			buffer.LoopLength = data.loopEnd >= data.playFrames ? 0 : static_cast<UINT32>(data.loopEnd - data.loopStart);
+		}
+		// xWMA はパケットの表を一緒に渡す。ループの範囲は付けられない
+		XAUDIO2_BUFFER_WMA wma{ data.dpds.data(), static_cast<UINT32>(data.dpds.size()) };
+		const bool xwma = data.playCodec == Library::Sound::Loader::Codec::Xwma;
+		auto submitBuffer = [&](const XAUDIO2_BUFFER& b) { return voice.source->SubmitSourceBuffer(&b, xwma ? &wma : nullptr); };
 
-		HRESULT hr = voice.source->SubmitSourceBuffer(&buffer);
+		HRESULT hr = submitBuffer(buffer);
+		if (FAILED(hr) && xwma && startFrame > 0)
+		{
+			buffer.PlayBegin = 0;   // xWMA の途中からを受け付けない時は最初から
+			startFrame = 0;
+			hr = submitBuffer(buffer);
+		}
 		if (FAILED(hr) && voice.loop && startFrame > 0)
 		{
-			// 途中から + ループを 1 つのバッファで受け付けない時 : 「途中から最後まで」+「全体のループ」の 2 つにする
+			// 途中から + ループを 1 つのバッファで受け付けない時 : 「途中からループの終わりまで」+「ループ」の 2 つにする
 			XAUDIO2_BUFFER first = buffer;
-			first.Flags     = 0;
-			first.LoopCount = 0;
-			hr = voice.source->SubmitSourceBuffer(&first);
+			first.Flags      = 0;
+			first.LoopCount  = 0;
+			first.LoopBegin  = 0;
+			first.LoopLength = 0;
+			if (loopPoints && data.loopEnd < data.playFrames) first.PlayLength = static_cast<UINT32>(data.loopEnd - startFrame);
+			hr = submitBuffer(first);
 			if (SUCCEEDED(hr))
 			{
-				buffer.PlayBegin = 0;
-				hr = voice.source->SubmitSourceBuffer(&buffer);
+				buffer.PlayBegin = loopPoints ? static_cast<UINT32>(data.loopStart) : 0;
+				if (loopPoints)
+				{
+					buffer.PlayLength = data.loopEnd >= data.playFrames ? 0 : static_cast<UINT32>(data.loopEnd - data.loopStart);
+					buffer.LoopBegin  = buffer.PlayBegin;
+					buffer.LoopLength = 0;
+				}
+				hr = submitBuffer(buffer);
 			}
 		}
 		if (FAILED(hr))
@@ -961,6 +1120,21 @@ namespace Audio
 		voice.playedBase = state.SamplesPlayed;
 		voice.startFrame = startFrame;
 		return true;
+	}
+
+	bool XAudio::isFinished(const VoiceSlot& voice) const
+	{
+		if (!voice.stream) return !isQueued(voice);
+		const bool ended = voice.stream->ended.load();   // 先に読む (Update と同じ)
+		return ended && !isQueued(voice);
+	}
+
+	void XAudio::stopStream(VoiceSlot& voice)
+	{
+		if (!voice.stream) return;
+		std::lock_guard<std::mutex> lock(voice.stream->mutex);
+		voice.stream->active = false;
+		voice.stream->source = nullptr;
 	}
 
 	bool XAudio::isQueued(const VoiceSlot& voice) const
