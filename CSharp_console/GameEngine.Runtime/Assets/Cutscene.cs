@@ -267,6 +267,11 @@ public sealed class CutsceneAudioSection : CutsceneSection
     /// <summary>音のパス (Assets/...wav)</summary>
     public string Sound = "";
     public float Volume = 1;
+    /// <summary>v4.2 : 役 (トラックの結び付いた物) の位置で 3D に鳴らす (全体のトラック / Transform の無い役では 2D)。ドップラーは無し</summary>
+    public bool Spatial;
+    /// <summary>v4.2 : 3D の時、ここまでは減衰しない / ここで 0 (Linear)</summary>
+    public float MinDistance = 2;
+    public float MaxDistance = 30;
 }
 
 /// <summary>CameraCut トラックの区間 : この間はその役のカメラで写す</summary>
@@ -468,6 +473,13 @@ public sealed class CutsceneAudioTrack : CutsceneTrack
     public CutsceneAudioTrack AddSection(int start, int end, string sound, float volume = 1)
     {
         Sections.Add(new CutsceneAudioSection { Start = start, End = end, Sound = sound, Volume = volume });
+        return this;
+    }
+
+    /// <summary>v4.2 : 役の位置で 3D に鳴らす区間</summary>
+    public CutsceneAudioTrack AddSpatialSection(int start, int end, string sound, float volume, float minDistance, float maxDistance)
+    {
+        Sections.Add(new CutsceneAudioSection { Start = start, End = end, Sound = sound, Volume = volume, Spatial = true, MinDistance = minDistance, MaxDistance = maxDistance });
         return this;
     }
 }

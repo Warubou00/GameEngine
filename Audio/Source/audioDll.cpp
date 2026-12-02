@@ -204,6 +204,25 @@ extern "C"
 		if (g_audio) g_audio->GetStats(out);
 		else *out = Audio::AudioStats{};
 	}
+
+	// ==============================================================
+	// v4.2 (SD2) : 3D / 仮想ボイス
+	// ==============================================================
+
+	// Audio_Update + 3D。spatial は updates と同じ数 (VOICE_SET_3D の要素だけ読む。null 可)、listener は null なら前のまま
+	AUDIO_API void Audio_UpdateEx(const Audio::VoiceUpdate* updates, const Audio::Voice3D* spatial, uint32_t count,
+		const Audio::ListenerParams* listener, Audio::VoiceStatus* results)
+	{
+		if (g_audio) g_audio->UpdateEx(updates, spatial, count, listener, results);
+	}
+
+	// 確認用 : 今の出力の左右の大きさ / 周波数の比 / 仮想か
+	AUDIO_API void Audio_GetVoiceDebug(uint32_t voice, Audio::VoiceDebug* out)
+	{
+		if (!out) return;
+		if (g_audio) g_audio->GetVoiceDebug(voice, out);
+		else *out = Audio::VoiceDebug{};
+	}
 }
 
 /************************************

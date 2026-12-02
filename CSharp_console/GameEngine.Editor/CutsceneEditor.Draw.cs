@@ -747,6 +747,14 @@ public sealed partial class CutsceneEditor
         case CutsceneAudioSection a:
             assetPathField("Sound", ref a.Sound, AssetKind.Sound);
             if (ImGui.SliderFloat("Volume", ref a.Volume, 0, 2)) Changed();
+            // v4.2 : 役の位置で 3D
+            if (ImGui.Checkbox("Spatial (3D at the binding)", ref a.Spatial)) Changed();
+            if (a.Spatial)
+            {
+                if (ImGui.DragFloat("Min distance", ref a.MinDistance, 0.1f, 0, 10000)) { a.MaxDistance = MathF.Max(a.MaxDistance, a.MinDistance); Changed(); }
+                if (ImGui.DragFloat("Max distance", ref a.MaxDistance, 0.1f, 0, 10000)) { a.MinDistance = MathF.Min(a.MinDistance, a.MaxDistance); Changed(); }
+                ImGui.TextDisabled("Plays at the binding's position (2D on a global track). No doppler.");
+            }
             ImGui.TextDisabled("Sounds play when playing (not while scrubbing).");
             break;
         // v3.4

@@ -1,7 +1,10 @@
 namespace GameEngine;
 
 // ==========================================================================
-// 音を鳴らす (Transform は要らない。Spatial にすると、聞く位置 (AudioListener) からの距離で小さくなる。左右の変化は無い)
+// 音を鳴らす (Transform は要らない。Spatial にすると、聞く位置 (AudioListener) からの距離で小さくなる)
+//   v4.2 (SD2) : Spatial の音は 3D (X3DAudio)。聞く人から見た方向で左右 / 前後に定位し、近づく / 遠ざかるとドップラーで高さが変わる。
+//               減衰の曲線 (Rolloff) / SpatialBlend (2D と 3D を混ぜる) / コーン (向きで大きさが変わる) / Priority (実ボイスの上限を超えた時、
+//               優先度の低い / 聞こえにくい物から仮想ボイスにする。仮想ボイスは位置だけ進み、戻ると続きから鳴る)
 //   付けると、AudioSystem が C++ 側にボイスを作る (AudioSource 1 つに 1 個)。外す / エンティティを削除すると C++ 側も削除される
 //   鳴らす / 止める : world.Get<AudioSource>(entity).Play() / .Stop() (次の AudioSystem の更新で反映される)
 //     v1.6 : Behaviour のフィールドに取っておいたコピー (AudioSource a = GetComponent<AudioSource>()) の Play() / Stop() でも鳴る
@@ -23,6 +26,21 @@ public struct AudioSource : IComponent
     public bool  Spatial;
     public float MinDistance;
     public float MaxDistance;
+
+    // ---------- v4.2 (SD2) : 3D (Spatial の時) ----------
+    // 0 = 2D (距離 / 方向を使わない。StereoPan だけ) 〜 1 = 3D
+    [Range(0.0f, 1.0f)] public float SpatialBlend;
+    // 距離の減衰の曲線 (Linear = 今まで通り : MinDistance まで 1、MaxDistance で 0)
+    public AudioRolloff Rolloff;
+    // ドップラーの強さ (0 = 無し、1 = 実際の音の速さで計算)
+    [Range(0.0f, 5.0f)] public float DopplerLevel;
+    // コーン (度。360 = 全方向で同じ大きさ)。Inner の内側は 1、Outer の外側は ConeOuterVolume。向きは Transform の前 (+Z)
+    [Range(0.0f, 360.0f)] public float ConeInnerAngle;
+    [Range(0.0f, 360.0f)] public float ConeOuterAngle;
+    [Range(0.0f, 1.0f)]   public float ConeOuterVolume;
+    // 優先度 (0 = 一番高い 〜 256 = 一番低い。Unity と同じ)。鳴っている音が実ボイスの上限 (engine.Audio.MaxRealVoices) を超えたら、
+    // 優先度の低い物 → 聞こえにくい物から仮想ボイス (音を出さずに位置だけ進める) にする
+    [Range(0, 256)] public int Priority;
 
     // ---------- v4.1 (SD1) ----------
     // 速さと高さ (1 = そのまま、2 = 1 オクターブ上で 2 倍速。0.001〜4)。PlayOneShot の音にも掛かる
@@ -61,7 +79,21 @@ public struct AudioSource : IComponent
         MinDistance = 2.0f;
         MaxDistance = 30.0f;
         Pitch       = 1.0f;
+        // v4.2
+        SpatialBlend    = 1.0f;
+        Rolloff         = AudioRolloff.Linear;
+        DopplerLevel    = 1.0f;
+        ConeInnerAngle  = 360.0f;
+        ConeOuterAngle  = 360.0f;
+        ConeOuterVolume = 0.0f;
+        Priority        = 128;
     }
+
+    // v4.2 : 仮想ボイスか (鳴っているが、実ボイスの上限 / 距離で音を出していない。IsPlaying は true のまま)
+    public readonly bool IsVirtual => AudioSystem.IsVirtualOf(Owner);
+
+    // v4.2 : 距離 (m) での減衰 (0〜1。Rolloff / MinDistance / MaxDistance。Inspector のグラフ / 仮想ボイスの判定と同じ式)
+    public readonly float Attenuation(float distance) => AudioSystem.RolloffGain(Rolloff, MinDistance, MaxDistance, distance);
 
     // 再生中か (最後まで鳴り終わる / Stop すると false。AudioSystem の更新の時に決まる)
     //   v1.6 : コピーからでも本物の状態を返す
@@ -97,6 +129,14 @@ public struct AudioSource : IComponent
     //   Volume × volumeScale / Pitch / StereoPan / フィルター / Spatial はこの AudioSource の物を使う。ループはしない
     //   付ける前の AudioSource (持ち主が無い) では鳴らない
     public readonly void PlayOneShot(Sound clip, float volumeScale = 1.0f) => AudioSystem.PostOneShot(Owner, clip, volumeScale);
+}
+
+// v4.2 : 距離の減衰の曲線
+public enum AudioRolloff : uint
+{
+    Linear,          // MinDistance まで 1、MaxDistance で 0 (まっすぐ。v4.1 までと同じ)
+    Inverse,         // MinDistance / 距離 (実際の音に近い。Unity の Logarithmic)。MaxDistance から先は同じ大きさ
+    InverseSquare,   // (MinDistance / 距離)^2 (早く小さくなる)。MaxDistance から先は同じ大きさ
 }
 
 internal enum AudioRequest : byte

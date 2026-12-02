@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace GameEngine.Native;
@@ -112,6 +113,14 @@ internal static unsafe class AudioNativeMethods
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Audio_GetStats(out NativeAudioStats stats);
+
+    // v4.2 (SD2) : Audio_Update + 3D (spatial は updates と同じ数。SetSpatial の要素だけ読む。null 可)。listener が null なら前のまま
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Audio_UpdateEx(VoiceUpdate* updates, Voice3D* spatial, uint count, ListenerParams* listener, VoiceStatus* results);
+
+    // v4.2 (SD2) : 確認用 (今の出力の左右の大きさ / 周波数の比 / 仮想か)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Audio_GetVoiceDebug(uint voice, out NativeVoiceDebug debug);
 }
 
 // C++ の Audio::VoiceUpdateFlags と同じ
@@ -130,6 +139,58 @@ internal enum VoiceUpdateFlags : uint
     Seek      = 1u << 8,
     Pause     = 1u << 9,
     Resume    = 1u << 10,
+    // v4.2 (SD2)
+    SetSpatial = 1u << 11,   // Voice3D から 3D を計算する
+    Set2D      = 1u << 12,   // 3D を切る
+    Virtualize = 1u << 13,   // 仮想ボイスにする (XAudio2 のボイスを止める)
+    Realize    = 1u << 14,   // 実ボイスに戻す (Seek と一緒に)
+}
+
+// C++ の Audio::Voice3D と同じ並び (64 バイト)
+[StructLayout(LayoutKind.Sequential)]
+internal struct Voice3D
+{
+    public Vector3 Position;
+    public float   MinDistance;
+    public Vector3 Velocity;
+    public float   MaxDistance;
+    public Vector3 Front;
+    public float   SpatialBlend;
+    public Vector3 Top;
+    public float   DopplerLevel;
+    public float   ConeInnerAngle;
+    public float   ConeOuterAngle;
+    public float   ConeOuterVolume;
+    public uint    Rolloff;
+}
+
+// C++ の Audio::ListenerParams と同じ並び (64 バイト)
+[StructLayout(LayoutKind.Sequential)]
+internal struct ListenerParams
+{
+    public Vector3 Position;
+    public float   DopplerFactor;
+    public Vector3 Velocity;
+    private float  _r0;
+    public Vector3 Front;
+    private float  _r1;
+    public Vector3 Top;
+    private float  _r2;
+}
+
+// C++ の Audio::VoiceDebug と同じ並び (24 バイト)
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeVoiceDebug
+{
+    public float Left;
+    public float Right;
+    public float Total;
+    public float FrequencyRatio;
+    public float Volume;
+    public byte  Valid;
+    public byte  Running;
+    public byte  Virtualized;
+    public byte  Spatial;
 }
 
 // C++ の Audio::VoiceUpdate と同じ並び (32 バイト)

@@ -25,6 +25,7 @@
 #include "../../Core/Source/Log/logger.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace
@@ -36,6 +37,67 @@ namespace
 		const float x = 1.0f - 2.0f * cutoffHz / static_cast<float>(sampleRate);
 		return 1.0f - x * x;
 	}
+
+	// v4.2 (SD2) : 向きを正規直交にする (X3DAudio は front / top が直交した単位ベクトルでないと結果がおかしくなる。Debug 版は検査で止まる)
+	void orthonormalize(const float inFront[3], const float inTop[3], X3DAUDIO_VECTOR& front, X3DAUDIO_VECTOR& top)
+	{
+		auto length = [](const X3DAUDIO_VECTOR& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); };
+		front = { inFront[0], inFront[1], inFront[2] };
+		float l = length(front);
+		if (!(l > 1e-6f)) { front = { 0.0f, 0.0f, 1.0f }; l = 1.0f; }
+		front = { front.x / l, front.y / l, front.z / l };
+		top = { inTop[0], inTop[1], inTop[2] };
+		for (int attempt = 0; attempt < 3; attempt++)
+		{
+			const float d = top.x * front.x + top.y * front.y + top.z * front.z;
+			top = { top.x - front.x * d, top.y - front.y * d, top.z - front.z * d };
+			l = length(top);
+			if (l > 1e-4f) break;
+			top = attempt == 0 ? X3DAUDIO_VECTOR{ 0.0f, 1.0f, 0.0f } : X3DAUDIO_VECTOR{ 1.0f, 0.0f, 0.0f };   // 前と同じ向き / 0 の時
+		}
+		top = { top.x / l, top.y / l, top.z / l };
+	}
+
+	// 距離の減衰の曲線 (距離は max で割った 0〜1。X3DAudio は点の間をまっすぐつなぎ、1 より先は最後の値)
+	uint32_t buildCurve(uint32_t rolloff, float minDistance, float maxDistance, X3DAUDIO_DISTANCE_CURVE_POINT* points)
+	{
+		const float r = (std::min)((std::max)(minDistance / maxDistance, 0.0f), 1.0f);
+		uint32_t n = 0;
+		if (r >= 0.999f)
+		{
+			// min と max がほぼ同じ : max まで 1 (Linear は max で 0)
+			points[n++] = { 0.0f, 1.0f };
+			if (rolloff == Audio::ROLLOFF_LINEAR)
+			{
+				points[n++] = { 0.999f, 1.0f };
+				points[n++] = { 1.0f, 0.0f };
+			}
+			else points[n++] = { 1.0f, 1.0f };
+			return n;
+		}
+		points[n++] = { 0.0f, 1.0f };
+		if (rolloff == Audio::ROLLOFF_LINEAR)
+		{
+			if (r > 0.0f) points[n++] = { r, 1.0f };
+			points[n++] = { 1.0f, 0.0f };
+			return n;
+		}
+		// Inverse / InverseSquare : min から max まで等比に 16 点
+		const float start = (std::max)(r, 0.001f);
+		points[n++] = { start, 1.0f };
+		constexpr int STEPS = 16;
+		for (int i = 1; i <= STEPS; i++)
+		{
+			const float d = i == STEPS ? 1.0f : start * std::pow(1.0f / start, static_cast<float>(i) / STEPS);
+			float gain = start / d;
+			if (rolloff == Audio::ROLLOFF_INVERSE_SQUARE) gain *= gain;
+			points[n++] = { d, gain };
+		}
+		return n;
+	}
+
+	X3DAUDIO_DISTANCE_CURVE_POINT g_noLfePoints[2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f } };
+	X3DAUDIO_DISTANCE_CURVE       g_noLfe{ g_noLfePoints, 2 };   // LFE (サブウーファー) へは送らない
 }
 
 namespace Audio
@@ -90,6 +152,14 @@ namespace Audio
 		}
 		if (_leftChannel < 0 && _outputChannels >= 2) { _leftChannel = 0; _rightChannel = 1; }   // マスクが無い時は 0 / 1
 		_gamePaused = false;
+
+		// v4.2 (SD2) : X3DAudio (出力のスピーカーの並びで初期化。マスクが取れない時はステレオ)
+		_x3dReady = SUCCEEDED(X3DAudioInitialize(mask != 0 ? mask : SPEAKER_STEREO, X3DAUDIO_SPEED_OF_SOUND, _x3d));
+		if (!_x3dReady) Core::Logger::Log("[Audio] X3DAudioInitialize failed. 3D sound is disabled.");
+		_listener = X3DAUDIO_LISTENER{};
+		_listener.OrientFront = { 0.0f, 0.0f, 1.0f };
+		_listener.OrientTop   = { 0.0f, 1.0f, 0.0f };
+		_dopplerFactor = 1.0f;
 		return true;
 	}
 
@@ -340,7 +410,7 @@ namespace Audio
 		VoiceSlot* slot = findVoice(voice);
 		if (!slot) return;
 		slot->pitch = (std::min)((std::max)(ratio, XAUDIO2_MIN_FREQ_RATIO), MAX_PITCH);
-		slot->source->SetFrequencyRatio(slot->pitch);
+		applyFrequency(*slot);
 	}
 
 	void XAudio::SetPan(uint32_t voice, float pan)
@@ -398,6 +468,14 @@ namespace Audio
 	// v4.1 (SD1) : 1 フレームの変更と頼みをまとめて反映し、状態を返す (C# の AudioSystem が 1 フレームに 1 回呼ぶ)
 	void XAudio::Update(const VoiceUpdate* updates, uint32_t count, VoiceStatus* results)
 	{
+		UpdateEx(updates, nullptr, count, nullptr, results);
+	}
+
+	// v4.2 (SD2) : Update + 3D。リスナーを先に入れてから、各ボイスの 3D を計算する
+	//   仮想ボイス : VIRTUALIZE / REALIZE で印を先に変えてから頼みを処理する (印のある間は Play / Seek / Resume しても XAudio2 のボイスは鳴らさない)
+	void XAudio::UpdateEx(const VoiceUpdate* updates, const Voice3D* spatial, uint32_t count, const ListenerParams* listener, VoiceStatus* results)
+	{
+		if (listener) SetListener(*listener);
 		if (!updates) return;
 		for (uint32_t i = 0; i < count; i++)
 		{
@@ -409,20 +487,36 @@ namespace Audio
 				continue;
 			}
 			const uint32_t flags = u.flags;
+			if (flags & VOICE_VIRTUALIZE) slot->virtualized = true;
+			if (flags & VOICE_REALIZE)    slot->virtualized = false;
 			if (flags & VOICE_SET_VOLUME) SetVolume(u.voice, u.volume);
 			if (flags & VOICE_SET_PITCH)  SetPitch(u.voice, u.pitch);
 			if (flags & VOICE_SET_PAN)    SetPan(u.voice, u.pan);
 			if (flags & VOICE_SET_FILTER) SetFilter(u.voice, u.lowPassHz, u.highPassHz);
 			if (flags & VOICE_LOOP_ON)    SetLoop(u.voice, true);
 			if (flags & VOICE_LOOP_OFF)   SetLoop(u.voice, false);
+			if ((flags & VOICE_SET_3D) && spatial) apply3D(_voices[u.voice & 0xFFFF], spatial[i]);
+			if (flags & VOICE_SET_2D)
+			{
+				VoiceSlot& s = _voices[u.voice & 0xFFFF];
+				if (s.spatial)
+				{
+					s.spatial = false;
+					s.doppler = 1.0f;
+					s.matrix3D.clear();
+					applyPan(s);
+					applyFrequency(s);
+				}
+			}
 			if (flags & VOICE_STOP)       Stop(u.voice);
 			if (flags & VOICE_PLAY)       PlayAt(u.voice, u.time);
 			if (flags & VOICE_SEEK)       Seek(u.voice, u.time);
 			if (flags & VOICE_PAUSE)      Pause(u.voice);
 			if (flags & VOICE_RESUME)     Resume(u.voice);
+			slot = &_voices[u.voice & 0xFFFF];   // restart で作り直していても番号は同じ
+			if (flags & (VOICE_VIRTUALIZE | VOICE_REALIZE)) applyRunning(*slot);
 			if (!results) continue;
 
-			slot = &_voices[u.voice & 0xFFFF];   // restart で作り直していても番号は同じ
 			VoiceStatus status{};
 			status.valid = 1;
 			if (slot->started)
@@ -559,8 +653,8 @@ namespace Audio
 			source->GetOutputMatrix(_pMasterVoice, format->nChannels, _outputChannels, slot.baseMatrix.data());
 		}
 		if (slot.volume != 1.0f) source->SetVolume(slot.volume);
-		if (slot.pitch != 1.0f)  source->SetFrequencyRatio(slot.pitch);
-		if (slot.pan != 0.0f)    applyPan(slot);
+		if (slot.pitch != 1.0f || slot.doppler != 1.0f) applyFrequency(slot);
+		if (slot.pan != 0.0f || slot.spatial)           applyPan(slot);
 		if (slot.filters != 0)   applyFilter(slot);
 		return source;
 	}
@@ -597,7 +691,7 @@ namespace Audio
 
 	void XAudio::applyRunning(VoiceSlot& slot)
 	{
-		const bool run = slot.started && !slot.userPaused && !_gamePaused;
+		const bool run = slot.started && !slot.userPaused && !_gamePaused && !slot.virtualized;
 		if (run == slot.running) return;
 		if (run) slot.source->Start(0);
 		else     slot.source->Stop(0);   // Flush しないので位置は残る
@@ -605,21 +699,140 @@ namespace Audio
 	}
 
 	// パン : 作った時の行列 (パン 0) の、前の左 / 右の出力を弱める (右へ振ると左が 1 - pan)。モノラルもステレオも同じ
+	// v4.2 (SD2) : 3D の時は「パンの行列 (2D)」と「X3DAudio の行列 (3D)」を SpatialBlend で混ぜる (Unity と同じく 2D の側は距離で減衰しない)
 	void XAudio::applyPan(VoiceSlot& slot)
 	{
-		if (_leftChannel < 0 || _rightChannel < 0 || slot.baseMatrix.empty() || _outputChannels == 0) return;
+		if (slot.baseMatrix.empty() || _outputChannels == 0) return;
 		const uint32_t sourceChannels = static_cast<uint32_t>(slot.baseMatrix.size() / _outputChannels);
 		float matrix[XAUDIO2_MAX_AUDIO_CHANNELS * 8];
 		if (slot.baseMatrix.size() > std::size(matrix)) return;
 		std::copy(slot.baseMatrix.begin(), slot.baseMatrix.end(), matrix);
-		const float left  = slot.pan > 0.0f ? 1.0f - slot.pan : 1.0f;
-		const float right = slot.pan < 0.0f ? 1.0f + slot.pan : 1.0f;
-		for (uint32_t s = 0; s < sourceChannels; s++)
+		if (_leftChannel >= 0 && _rightChannel >= 0 && slot.pan != 0.0f)
 		{
-			matrix[_leftChannel  * sourceChannels + s] *= left;
-			matrix[_rightChannel * sourceChannels + s] *= right;
+			const float left  = slot.pan > 0.0f ? 1.0f - slot.pan : 1.0f;
+			const float right = slot.pan < 0.0f ? 1.0f + slot.pan : 1.0f;
+			for (uint32_t s = 0; s < sourceChannels; s++)
+			{
+				matrix[_leftChannel  * sourceChannels + s] *= left;
+				matrix[_rightChannel * sourceChannels + s] *= right;
+			}
+		}
+		if (slot.spatial && slot.matrix3D.size() == slot.baseMatrix.size())
+		{
+			const float blend = slot.spatialBlend;
+			for (size_t i = 0; i < slot.baseMatrix.size(); i++) matrix[i] = matrix[i] * (1.0f - blend) + slot.matrix3D[i] * blend;
 		}
 		slot.source->SetOutputMatrix(_pMasterVoice, sourceChannels, _outputChannels, matrix);
+	}
+
+	// v4.2 (SD2) : 周波数の比 = ピッチ × ドップラー (XAUDIO2_MIN_FREQ_RATIO〜MAX_PITCH)
+	void XAudio::applyFrequency(VoiceSlot& slot)
+	{
+		const float ratio = (std::min)((std::max)(slot.pitch * slot.doppler, XAUDIO2_MIN_FREQ_RATIO), MAX_PITCH);
+		slot.source->SetFrequencyRatio(ratio);
+	}
+
+	void XAudio::SetListener(const ListenerParams& listener)
+	{
+		orthonormalize(listener.front, listener.top, _listener.OrientFront, _listener.OrientTop);
+		_listener.Position = { listener.position[0], listener.position[1], listener.position[2] };
+		_listener.Velocity = { listener.velocity[0], listener.velocity[1], listener.velocity[2] };
+		_listener.pCone    = nullptr;
+		_dopplerFactor     = (std::max)(listener.dopplerFactor, 0.0f);
+	}
+
+	// v4.2 (SD2) : X3DAudio で行列 (方向 + 距離の減衰 + コーン) とドップラーを計算する
+	//   - 距離の減衰はボイスごとの曲線 (Linear / Inverse / InverseSquare)。CurveDistanceScaler = MaxDistance
+	//   - ステレオの音は 2 つのチャンネルを同じ位置に置く (ChannelRadius 0)
+	//   - 距離のローパス / 残響は計算しない (フィルターを全部のボイスに付けることになり重い。SD1 の測定)
+	void XAudio::apply3D(VoiceSlot& slot, const Voice3D& s)
+	{
+		if (!_x3dReady || _outputChannels == 0 || slot.baseMatrix.empty()) return;
+		const uint32_t sourceChannels = static_cast<uint32_t>(slot.baseMatrix.size() / _outputChannels);
+		if (sourceChannels == 0 || sourceChannels > 8) return;
+
+		const float maxDistance = (std::max)(s.maxDistance, 0.01f);
+		const float minDistance = (std::min)((std::max)(s.minDistance, 0.0f), maxDistance);
+		X3DAUDIO_DISTANCE_CURVE_POINT points[24];
+		X3DAUDIO_DISTANCE_CURVE curve{ points, buildCurve(s.rolloff, minDistance, maxDistance, points) };
+
+		float azimuths[8]{};
+		X3DAUDIO_EMITTER emitter{};
+		// コーンは自分で計算して行列に掛ける (X3DAudio の pCone は 1 チャンネルの音にしか効かない。ステレオの音で効かなかった)
+		emitter.pCone = nullptr;
+		orthonormalize(s.front, s.top, emitter.OrientFront, emitter.OrientTop);
+		float coneGain = 1.0f;
+		if (s.coneOuterAngle < 359.9f || s.coneInnerAngle < 359.9f)
+		{
+			// 音の前と「音 → 聞く人」の間の角度 (X3DAudio の X3DAUDIO_CONE と同じ : Inner / Outer は全体の角度、間はまっすぐ)
+			const float dx = _listener.Position.x - s.position[0], dy = _listener.Position.y - s.position[1], dz = _listener.Position.z - s.position[2];
+			const float length = std::sqrt(dx * dx + dy * dy + dz * dz);
+			if (length > 1e-5f)
+			{
+				const float c = (std::min)((std::max)((dx * emitter.OrientFront.x + dy * emitter.OrientFront.y + dz * emitter.OrientFront.z) / length, -1.0f), 1.0f);
+				const float angle = std::acos(c) * 2.0f * (360.0f / X3DAUDIO_2PI);   // 全体の角度 (度) に直す
+				const float outer = (std::min)((std::max)(s.coneOuterAngle, 0.0f), 360.0f);
+				const float inner = (std::min)((std::max)(s.coneInnerAngle, 0.0f), outer);
+				const float outerVolume = (std::min)((std::max)(s.coneOuterVolume, 0.0f), 1.0f);
+				if (angle <= inner) coneGain = 1.0f;
+				else if (angle >= outer) coneGain = outerVolume;
+				else coneGain = 1.0f + (outerVolume - 1.0f) * (angle - inner) / (outer - inner);
+			}
+		}
+		emitter.Position = { s.position[0], s.position[1], s.position[2] };
+		emitter.Velocity = { s.velocity[0], s.velocity[1], s.velocity[2] };
+		emitter.ChannelCount        = sourceChannels;
+		emitter.ChannelRadius       = 0.0f;
+		emitter.pChannelAzimuths    = azimuths;
+		emitter.pVolumeCurve        = &curve;
+		emitter.pLFECurve           = &g_noLfe;
+		emitter.CurveDistanceScaler = maxDistance;
+		emitter.DopplerScaler       = (std::max)(s.dopplerLevel, 0.0f) * _dopplerFactor;
+
+		float matrix[8 * XAUDIO2_MAX_AUDIO_CHANNELS];
+		if (static_cast<size_t>(sourceChannels) * _outputChannels > std::size(matrix)) return;
+		X3DAUDIO_DSP_SETTINGS dsp{};
+		dsp.SrcChannelCount     = sourceChannels;
+		dsp.DstChannelCount     = _outputChannels;
+		dsp.pMatrixCoefficients = matrix;
+		UINT32 flags = X3DAUDIO_CALCULATE_MATRIX;
+		if (emitter.DopplerScaler > 0.0f) flags |= X3DAUDIO_CALCULATE_DOPPLER;
+		X3DAudioCalculate(_x3d, &_listener, &emitter, flags, &dsp);
+
+		slot.matrix3D.assign(matrix, matrix + static_cast<size_t>(sourceChannels) * _outputChannels);
+		if (coneGain != 1.0f) for (auto& m : slot.matrix3D) m *= coneGain;
+		slot.spatial      = true;
+		slot.spatialBlend = (std::min)((std::max)(s.spatialBlend, 0.0f), 1.0f);
+		slot.doppler      = (flags & X3DAUDIO_CALCULATE_DOPPLER) ? dsp.DopplerFactor : 1.0f;
+		if (!(slot.doppler > 0.0f)) slot.doppler = 1.0f;
+		applyPan(slot);
+		applyFrequency(slot);
+	}
+
+	void XAudio::GetVoiceDebug(uint32_t voice, VoiceDebug* out)
+	{
+		if (!out) return;
+		*out = VoiceDebug{};
+		VoiceSlot* slot = findVoice(voice);
+		if (!slot) return;
+		out->valid       = 1;
+		out->running     = slot->running ? 1 : 0;
+		out->virtualized = slot->virtualized ? 1 : 0;
+		out->spatial     = slot->spatial ? 1 : 0;
+		out->volume      = slot->volume;
+		// 最後に決めた比 (GetFrequencyRatio は XAudio2 の次の処理まで前の値を返す)
+		out->frequencyRatio = (std::min)((std::max)(slot->pitch * slot->doppler, XAUDIO2_MIN_FREQ_RATIO), MAX_PITCH);
+		if (_outputChannels == 0 || slot->baseMatrix.empty()) return;
+		const uint32_t sourceChannels = static_cast<uint32_t>(slot->baseMatrix.size() / _outputChannels);
+		float matrix[XAUDIO2_MAX_AUDIO_CHANNELS * 8];
+		if (slot->baseMatrix.size() > std::size(matrix)) return;
+		slot->source->GetOutputMatrix(_pMasterVoice, sourceChannels, _outputChannels, matrix);   // 最後に SetOutputMatrix した物
+		for (uint32_t s = 0; s < sourceChannels; s++)
+		{
+			if (_leftChannel  >= 0) out->left  += matrix[_leftChannel  * sourceChannels + s];
+			if (_rightChannel >= 0) out->right += matrix[_rightChannel * sourceChannels + s];
+		}
+		for (size_t i = 0; i < slot->baseMatrix.size(); i++) out->total += matrix[i];
 	}
 
 	// 切 (0 Hz) の時は係数を素通し (ローパス 1 / ハイパス 0) にする。XAudio2 の既定のフィルター (状態変数の LowPassFilter, Frequency 1) は

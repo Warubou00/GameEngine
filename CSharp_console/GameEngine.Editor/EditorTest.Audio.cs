@@ -10,6 +10,7 @@ namespace GameEngine.Editor;
 //           何も鳴っていなければ C++ を呼ばない / エディターの Pause で音も止まり、戻すと続きから /
 //           カットシーンの音 : 途中から (Seek) 区間の中の位置で鳴る / Pause で一時停止して Resume で続き / Speed 2 で音も 2 倍速
 //   audio-bench : AudioSource 1000 個 (200 個鳴らす) / 止まった 5000 個 の AudioSystem の更新の時間、XAudio2 の処理のスレッドの使用率
+//                 v4.2 : 3D (X3DAudio) で、実ボイスは上限 64 (残りは仮想ボイス)。1000 個 (200 個) は 64 実 + 136 仮想
 // ==========================================================================
 internal sealed partial class EditorTest
 {
@@ -294,7 +295,8 @@ internal sealed partial class EditorTest
             var seconds = window.Elapsed.TotalSeconds;
             samples.Sort();
             Console.WriteLine($"[Test] audio-bench {count} sources ({playing} playing) : median {samples[samples.Count / 2]:F3} ms, max {samples[^1]:F3} ms, " +
-                              $"sent {stats.VoicesSentLastFrame} voices in {stats.NativeCallsLastFrame} call, XAudio2 thread {stats.AudioThreadUsage * 100:F2} % of a core over {seconds:F2} s, glitches {stats.Glitches}, latency {stats.LatencyMilliseconds:F1} ms");
+                              $"sent {stats.VoicesSentLastFrame} voices in {stats.NativeCallsLastFrame} call, real {stats.RealVoices} / virtual {stats.VirtualVoices}, checked {stats.SourcesProcessedLastFrame} sources, " +
+                              $"XAudio2 thread {stats.AudioThreadUsage * 100:F2} % of a core over {seconds:F2} s, glitches {stats.Glitches}, latency {stats.LatencyMilliseconds:F1} ms");
             check(_app.Engine.Audio.PlayingCount == playing && stats.NativeCallsLastFrame == (playing > 0 ? 1 : 0),
                   $"[audio-bench] {count} sources, {playing} playing ({_app.Engine.Audio.PlayingCount}), {stats.NativeCallsLastFrame} C++ call per frame");
             foreach (var e in list) World.DestroyEntity(e);

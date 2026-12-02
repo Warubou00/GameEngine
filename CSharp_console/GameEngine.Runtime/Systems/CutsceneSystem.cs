@@ -477,15 +477,24 @@ internal sealed class CutsceneSystem
     // v4.1 : 最初に見つかった、鳴らしている (一時停止中を含む) 音の再生位置 (秒。無ければ -1)。確認用
     public float FirstVoiceTime(World world)
     {
-        if (!_audio) return -1;
+        var voice = firstVoice(world);
+        return voice != AudioNativeMethods.InvalidHandle ? AudioNativeMethods.Audio_GetTime(voice) : -1;
+    }
+
+    // v4.2 : 確認用 (最初の音の出力の左右 / 3D か)
+    public AudioVoiceDebug FirstVoiceDebug(World world) => AudioSystem.DebugHandle(firstVoice(world));
+
+    private uint firstVoice(World world)
+    {
+        if (!_audio) return AudioNativeMethods.InvalidHandle;
         foreach (ref var p in world.GetPool<CutscenePlayer>().Components)
         {
             if (p.Playback == null) continue;
             uint found = AudioNativeMethods.InvalidHandle;
             forEachRuntime(p.Playback, t => { foreach (var v in t.Voices) if (found == AudioNativeMethods.InvalidHandle && v != AudioNativeMethods.InvalidHandle) found = v; });
-            if (found != AudioNativeMethods.InvalidHandle) return AudioNativeMethods.Audio_GetTime(found);
+            if (found != AudioNativeMethods.InvalidHandle) return found;
         }
-        return -1;
+        return AudioNativeMethods.InvalidHandle;
     }
 
     // 鳴らしている音の数 (v4.1 : 一時停止している物は数えない)
@@ -661,7 +670,7 @@ internal sealed class CutsceneSystem
                 if (rt.Target != Entity.Null) evaluateAnimation(world, pb, rt, an, cs, frame);
                 break;
             case CutsceneAudioTrack au:
-                if (!preview) evaluateAudio(pb, rt, au, cs, frame, wrapped);   // 編集中の確認では鳴らさない
+                if (!preview) evaluateAudio(world, transforms, pb, rt, au, cs, frame, wrapped);   // 編集中の確認では鳴らさない
                 break;
             case CutsceneCameraCutTrack ct:
                 foreach (var s in ct.Sections)
@@ -977,7 +986,8 @@ internal sealed class CutsceneSystem
     //               (以前は区間の始まりを越えたフレームでしか鳴らさず、途中からは次に区間に入るまで無音だった)
     //               一時停止 (Pause / Speed 0) では音も一時停止し、Resume で続きから。Speed は音の速さ (ピッチ) に掛かる
     //               鳴り終わった短い音は、区間を出るまで鳴らし直さない (ボイスは区間を出る時に消す)
-    private void evaluateAudio(CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneAudioTrack au, Cutscene cs, float frame, bool wrapped)
+    //   v4.2 (SD2) : Spatial の区間は役の位置で 3D (毎フレーム AudioSystem の Audio_UpdateEx で一緒に計算する。鳴らし始めは先に 1 回)
+    private void evaluateAudio(World world, ComponentPool<Transform> transforms, CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneAudioTrack au, Cutscene cs, float frame, bool wrapped)
     {
         if (rt.Voices.Length != au.Sections.Count) return;   // 区間の数が変わった (次のフレームで結び直す)
         var rate = Math.Min(pb.AudioRate, 4.0f);   // XAudio2 のボイスの最大の周波数の比 (C++ の MAX_PITCH)
@@ -989,6 +999,7 @@ internal sealed class CutsceneSystem
             if (!inside) continue;
             if (rt.Voices[i] != AudioNativeMethods.InvalidHandle)
             {
+                if (spatialOf(world, transforms, rt, s, out var spatial)) AudioSystem.PostSpatial(rt.Voices[i], spatial);
                 // 鳴らしている : 速さが変わった時だけ送る (0 ⇔ 0 より大きい は一時停止 / 続き)
                 var last = rt.VoiceRates[i];
                 if (rate == last) continue;
@@ -1018,9 +1029,34 @@ internal sealed class CutsceneSystem
             AudioNativeMethods.Audio_SetVolume(voice, Math.Max(0, s.Volume));
             AudioNativeMethods.Audio_SetLoop(voice, false);
             if (rate != 1) AudioNativeMethods.Audio_SetPitch(voice, rate);
+            if (spatialOf(world, transforms, rt, s, out var first)) setSpatialNow(voice, first);   // 最初のフレームから 3D (2D で一瞬鳴らない)
             if (AudioNativeMethods.Audio_PlayAt(voice, offset)) { rt.Voices[i] = voice; rt.VoiceRates[i] = rate; }
             else AudioNativeMethods.Audio_DestroyVoice(voice);
         }
+    }
+
+    // v4.2 : 3D の区間の値 (役に Transform がある時だけ。全体のトラックは 2D)
+    private static bool spatialOf(World world, ComponentPool<Transform> transforms, CutsceneTrackRuntime rt, CutsceneAudioSection s, out Voice3D spatial)
+    {
+        spatial = default;
+        if (!s.Spatial || rt.Target == Entity.Null || !world.IsAlive(rt.Target) || !transforms.Has(rt.Target.Id)) return false;
+        spatial = new Voice3D
+        {
+            Position = transforms.Get(rt.Target.Id).WorldPosition,
+            Front = Vector3.UnitZ, Top = Vector3.UnitY,
+            MinDistance = s.MinDistance, MaxDistance = s.MaxDistance,
+            SpatialBlend = 1.0f, DopplerLevel = 0.0f,
+            ConeInnerAngle = 360.0f, ConeOuterAngle = 360.0f, ConeOuterVolume = 0.0f,
+            Rolloff = (uint)AudioRolloff.Linear,
+        };
+        return true;
+    }
+
+    private static unsafe void setSpatialNow(uint voice, in Voice3D spatial)
+    {
+        var update = new VoiceUpdate { Voice = voice, Flags = VoiceUpdateFlags.SetSpatial };
+        var s = spatial;
+        AudioNativeMethods.Audio_UpdateEx(&update, &s, 1, null, null);   // リスナーは前の AudioSystem の更新の物
     }
 
     private void collectEvents(CutsceneEventTrack et, float from, float to, Cutscene cs, Entity player, Entity target)
