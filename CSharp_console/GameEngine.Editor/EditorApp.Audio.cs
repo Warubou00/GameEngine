@@ -7,6 +7,7 @@ namespace GameEngine.Editor;
 // v4.4 (SD4) : 音 (GameObject > Audio / 選んだ AudioReverbZone の範囲)
 //   作る : Audio Source (3D) / Audio Reverb Zone (エディターのカメラの前 5 m)
 //   範囲 : 球 = 半径の球 (3 つの輪) + BlendDistance の外側 (薄い線) / 箱 = 箱の 12 本の辺 (+ 外側の箱)
+//   v4.5 (SD5) : .soundevent.json を Hierarchy / シーンビューへ落とすと、その音のイベントを鳴らす AudioSource の物を作る
 // ==========================================================================
 internal sealed partial class EditorApp
 {
@@ -32,6 +33,21 @@ internal sealed partial class EditorApp
             World.Add(entity, new Transform(position));
             World.Add(entity, new AudioSource { Spatial = true });
         }
+        Selected = entity;
+        _undo.Record(new EntitiesEdit($"Create {World.Get<EntityInfo>(entity).Name}", SceneSerializer.Save(World, new[] { entity }), new List<Guid> { EditorWorld.IdOf(World, entity) }, create: true));
+        return entity;
+    }
+
+    /// <summary>v4.5 : 音のイベントを鳴らす AudioSource の物を作る (.soundevent.json を落とした時)。元に戻せる</summary>
+    public Entity CreateSoundEventSource(AssetEntry asset, Vector3 position, Entity parent)
+    {
+        var ev = Engine.Assets.TryLoadSoundEvent(asset.Path);
+        if (ev == null) return Entity.Null;
+        var name = System.IO.Path.GetFileName(asset.Path);
+        if (name.EndsWith(SoundEvent.Extension, StringComparison.OrdinalIgnoreCase)) name = name[..^SoundEvent.Extension.Length];
+        var entity = World.CreateEntity(string.IsNullOrEmpty(name) ? "Audio Source" : name);
+        World.Add(entity, new Transform(position) { Parent = parent.IsNull || !World.IsAlive(parent) ? Entity.Null : parent });
+        World.Add(entity, new AudioSource { Spatial = true, Event = ev, Loop = ev.Loop, MinDistance = ev.MinDistance, MaxDistance = ev.MaxDistance, Rolloff = ev.Rolloff });
         Selected = entity;
         _undo.Record(new EntitiesEdit($"Create {World.Get<EntityInfo>(entity).Name}", SceneSerializer.Save(World, new[] { entity }), new List<Guid> { EditorWorld.IdOf(World, entity) }, create: true));
         return entity;

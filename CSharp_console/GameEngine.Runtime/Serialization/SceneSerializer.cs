@@ -133,6 +133,10 @@ public static partial class SceneSerializer
         RegisterConverter<Cutscene?>(
             (w, v, _) => writeAsset(w, string.IsNullOrEmpty(v?.Path) ? null : v.Path),
             (e, c) => readAsset<Cutscene?>(e, c, path => c.Assets!.LoadCutscene(path), null));
+        // v4.5 : 音のイベント (.soundevent.json)
+        RegisterConverter<SoundEvent?>(
+            (w, v, _) => writeAsset(w, string.IsNullOrEmpty(v?.Path) ? null : v.Path),
+            (e, c) => readAsset<SoundEvent?>(e, c, path => c.Assets!.LoadSoundEvent(path), null));
     }
 
     // ---------------------------------------------------------------------

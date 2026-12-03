@@ -25,6 +25,10 @@ namespace GameEngine;
 //   v4.4 (SD4) : ミキサー (AudioMixerRuntime)。ボイスは AudioSource.Output のバスへ出す (変わった時だけ Audio_SetVoiceOutput)。
 //               シーンに AudioReverbZone があれば、聞く位置で一番強いゾーンをリバーブのバスに入れ、3D の音は ReverbSend で送る。
 //               スナップショット / ダッキングはフレームの最後 (Mixer.Update)
+//   v4.5 (SD5) : 音のイベント (SoundEvent) と BGM。イベントの音は PlayOneShot と同じ「持ち主に付いた別のボイス」(インスタンス番号で束ねる。
+//               Layer は 1 回で何本も) で、揺らぎ / 遅らせる / フェード / ループ / 自分のバスを持つ。持ち主の無い物 (Audio.PlayOneShot /
+//               PlayMusic) は位置 (3D) とバスを自分で持つ。AudioSource.Event の音は Play() / Stop() / IsPlaying がその音のインスタンスに掛かる。
+//               止める / 奪う時は印 (Kill) を付けて次の送りで止める (このフレームに並べた番号をずらさない)
 // ==========================================================================
 internal sealed unsafe class AudioSystem : ISystem
 {
@@ -70,6 +74,19 @@ internal sealed unsafe class AudioSystem : ISystem
         // v4.4 : 送った出力先
         public uint   SentBus, SentReverbBus;
         public float  SentReverbLevel;
+        // v4.5 : 音のイベント / BGM / 持ち主の無い音
+        public SoundEvent? Event;
+        public int    Instance;            // 1 回鳴らした物の番号 (Layer の音は同じ番号)
+        public float  Gain, PitchScale;    // Entry の音量 × 揺らぎ / Entry のピッチ × 揺らぎ
+        public float  Delay;               // 鳴らし始めるまでの秒 (待っている間はボイスを鳴らさない)
+        public float  Fade, FadeTarget, FadeSpeed;   // フェード (0〜1。FadeSpeed は 1 秒に動く量)
+        public bool   StopWhenFaded;       // フェードで 0 になったら止める (Stop / 奪う / クロスフェード)
+        public bool   Loop, Main, Music, Kill;   // Main = AudioSource.Event の Play の音、Kill = 次の送りで止めて消す
+        public string? Output;             // 自分のバス (null = 持ち主の Output。持ち主が無ければ既定)
+        public bool   HasPosition;         // 持ち主の無い 3D の音
+        public Vector3 Position;
+        public int    PriorityOverride;    // -1 = 持ち主の Priority (持ち主が無ければ 128)
+        public float  Audibility;          // 最後に決めた聞こえる大きさ (Quietest で奪う物)
     }
 
     // v4.2 : このフレームに処理する物 (ボイスの管理で実 / 仮想を決めてから C++ へ送る)
@@ -183,19 +200,26 @@ internal sealed unsafe class AudioSystem : ISystem
         }
         // PlayOneShot の音は、次の Audio_Update で「ボイスが無い」と返って消える
     }
-    private readonly List<(Entity Entity, AudioRequest Request, float Time, Sound Clip, float Scale)> _posted = new();
+    private readonly List<(Entity Entity, AudioRequest Request, float Time, Sound Clip, float Scale, SoundEvent? Event)> _posted = new();
 
     internal static void Post(Entity owner, AudioRequest request, float time = 0.0f)
     {
         if (owner.IsNull || s_current is not { _enabled: true } system) return;
-        system._posted.Add((owner, request, time, default, 0.0f));
+        system._posted.Add((owner, request, time, default, 0.0f, null));
     }
 
     // v4.1 : PlayOneShot (Request の欄を使わずに、いつもこちらを通る)
     internal static void PostOneShot(Entity owner, Sound clip, float scale)
     {
         if (owner.IsNull || !clip.IsValid || s_current is not { _enabled: true } system) return;
-        system._posted.Add((owner, AudioRequest.None, 0.0f, clip, scale));
+        system._posted.Add((owner, AudioRequest.None, 0.0f, clip, scale, null));
+    }
+
+    // v4.5 : AudioSource.PlayOneShot(SoundEvent)
+    internal static void PostEvent(Entity owner, SoundEvent ev, float scale)
+    {
+        if (owner.IsNull || s_current is not { _enabled: true } system) return;
+        system._posted.Add((owner, AudioRequest.None, 0.0f, default, scale, ev));
     }
 
     // v4.2 : カットシーンの 3D の音 (このフレームの Audio_UpdateEx で 3D を計算する。毎フレーム頼む)
@@ -208,16 +232,229 @@ internal sealed unsafe class AudioSystem : ISystem
     // AudioSource.IsPlaying : 持ち主のボイスの状態 (知らなければ fallback = その AudioSource が覚えている値)
     internal static bool IsPlayingOf(Entity owner, bool fallback)
     {
-        if (owner.IsNull || s_current is not { } system || (uint)owner.Id >= (uint)system._states.Length) return fallback;
+        if (owner.IsNull || s_current is not { } system) return fallback;
+        if (system.mainState(owner) == 1) return true;   // v4.5 : AudioSource.Event の音が鳴っている
+        if ((uint)owner.Id >= (uint)system._states.Length) return fallback;
         ref var state = ref system._states[owner.Id];
         return state.Active ? state.Playing && !state.Paused : fallback;
     }
 
     internal static bool IsPausedOf(Entity owner, bool fallback)
     {
-        if (owner.IsNull || s_current is not { } system || (uint)owner.Id >= (uint)system._states.Length) return fallback;
+        if (owner.IsNull || s_current is not { } system) return fallback;
+        if (system.mainState(owner) == 2) return true;
+        if ((uint)owner.Id >= (uint)system._states.Length) return fallback;
         ref var state = ref system._states[owner.Id];
         return state.Active ? state.Playing && state.Paused : fallback;
+    }
+
+    // v4.5 : AudioSource.Event の Play の音 : 0 = 無い、1 = 鳴っている (待っている物も)、2 = 全部一時停止
+    private int mainState(Entity owner)
+    {
+        var result = 0;
+        foreach (var shot in _oneShots)
+        {
+            if (!shot.Main || shot.Owner != owner || shot.Kill) continue;
+            if (!shot.Paused) return 1;
+            result = 2;
+        }
+        return result;
+    }
+
+    // ---------------------------------------------------------------------
+    // v4.5 (SD5) : 音のイベント / 持ち主の無い音 / BGM / パラメーター
+    // ---------------------------------------------------------------------
+    private int _nextInstance = 1;
+    private double _clock;   // 鳴らしている時間 (秒。Cooldown に使う。一時停止の間は進まない)
+    private readonly Dictionary<SoundEvent, double> _lastPlayed = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string, float> _parameters = new(StringComparer.OrdinalIgnoreCase);
+    private int _music;
+    private object? _musicAsset;
+
+    internal void SetParameter(string name, float value) { if (!string.IsNullOrEmpty(name)) _parameters[name] = value; }
+    internal float GetParameter(string name) => _parameters.TryGetValue(name ?? "", out var v) ? v : 0.0f;
+    internal int MusicInstance => _music;
+
+    /// <summary>持ち主の無い音 (位置があれば 3D)。戻り値 = インスタンス番号 (0 = 鳴らさなかった)</summary>
+    internal int PlayGlobal(SoundEvent? ev, Sound clip, Vector3? position, float scale)
+    {
+        if (!_enabled) return 0;
+        return ev != null ? spawnEvent(Entity.Null, ev, scale, main: false, music: false, position, -1.0f)
+                          : spawnClip(Entity.Null, clip, scale, music: false, position, 0.0f);
+    }
+
+    /// <summary>BGM : 今の BGM を crossFade 秒で小さくして止め、新しい物を crossFade 秒で大きくする (同じ物が鳴っていれば何もしない)</summary>
+    internal int PlayMusic(SoundEvent? ev, Sound clip, float crossFade)
+    {
+        if (!_enabled) return 0;
+        object? asset = ev != null ? ev : clip.IsValid ? clip.Path : null;
+        if (asset == null) return 0;
+        crossFade = MathF.Max(0.0f, float.IsFinite(crossFade) ? crossFade : 0.0f);
+        if (_music != 0 && Equals(asset, _musicAsset) && isInstanceAlive(_music, includeStopping: false)) return _music;
+        if (_music != 0) StopInstance(_music, crossFade);
+        var id = ev != null ? spawnEvent(Entity.Null, ev, 1.0f, main: false, music: true, null, crossFade > 0.0f ? crossFade : ev.FadeIn)
+                            : spawnClip(Entity.Null, clip, 1.0f, music: true, null, crossFade);
+        _music = id;
+        _musicAsset = id != 0 ? asset : null;
+        return id;
+    }
+
+    internal void StopMusic(float fade)
+    {
+        if (_music != 0) StopInstance(_music, fade);
+        _music = 0;
+        _musicAsset = null;
+    }
+
+    /// <summary>インスタンスを止める (fade 秒で小さくしてから。0 ならすぐ)</summary>
+    internal void StopInstance(int instance, float fade)
+    {
+        if (instance == 0) return;
+        for (int i = 0; i < _oneShots.Count; i++)
+        {
+            var shot = _oneShots[i];
+            if (shot.Instance != instance || shot.Kill) continue;
+            beginStop(ref shot, fade);
+            _oneShots[i] = shot;
+        }
+    }
+
+    private static void beginStop(ref OneShot shot, float fade)
+    {
+        if (fade > 0.0f && float.IsFinite(fade) && shot.Started && shot.Fade > 0.0f)
+        {
+            shot.FadeTarget = 0.0f;
+            shot.FadeSpeed = MathF.Max(shot.Fade, 1e-3f) / fade;
+            shot.StopWhenFaded = true;
+        }
+        else shot.Kill = true;
+    }
+
+    internal bool IsInstancePlaying(int instance) => isInstanceAlive(instance, includeStopping: true);
+
+    private bool isInstanceAlive(int instance, bool includeStopping)
+    {
+        if (instance == 0) return false;
+        foreach (var shot in _oneShots)
+            if (shot.Instance == instance && !shot.Kill && (includeStopping || !shot.StopWhenFaded)) return true;
+        return false;
+    }
+
+    /// <summary>インスタンスの今の音量の倍率 (揺らぎ × フェード × 倍率。持ち主 / 全体の音量は掛けない)。無ければ -1</summary>
+    internal float InstanceVolume(int instance)
+    {
+        var result = -1.0f;
+        foreach (var shot in _oneShots)
+            if (shot.Instance == instance && !shot.Kill) result = MathF.Max(result, shot.Scale * shot.Gain * shot.Fade);
+        return result;
+    }
+
+    /// <summary>そのイベントの鳴っている (止めている途中でない) インスタンスの数</summary>
+    internal int InstanceCount(SoundEvent ev)
+    {
+        var seen = new HashSet<int>();
+        foreach (var shot in _oneShots)
+            if (ReferenceEquals(shot.Event, ev) && !shot.Kill && !shot.StopWhenFaded) seen.Add(shot.Instance);
+        return seen.Count;
+    }
+
+    /// <summary>そのイベントのインスタンスの番号 (古い順)</summary>
+    internal int[] InstancesOf(SoundEvent ev)
+    {
+        var list = new SortedSet<int>();
+        foreach (var shot in _oneShots)
+            if (ReferenceEquals(shot.Event, ev) && !shot.Kill && !shot.StopWhenFaded) list.Add(shot.Instance);
+        return list.ToArray();
+    }
+
+    // イベントを 1 回鳴らす : Cooldown / 数の上限 (奪う) / 選ぶ / 揺らぎ。fadeIn < 0 ならイベントの FadeIn
+    private int spawnEvent(Entity owner, SoundEvent ev, float scale, bool main, bool music, Vector3? position, float fadeIn)
+    {
+        if (ev.Cooldown > 0.0f && _lastPlayed.TryGetValue(ev, out var last) && _clock - last < ev.Cooldown) return 0;
+        if (ev.MaxInstances > 0)
+        {
+            var instances = InstancesOf(ev);
+            if (instances.Length >= ev.MaxInstances)
+            {
+                if (ev.Steal == SoundEventSteal.None) return 0;
+                var victim = instances[0];   // 一番古い物
+                if (ev.Steal == SoundEventSteal.Quietest)
+                {
+                    var quietest = float.MaxValue;
+                    foreach (var id in instances)
+                    {
+                        var loudness = 0.0f;
+                        foreach (var shot in _oneShots)
+                            if (shot.Instance == id && !shot.Kill) loudness = MathF.Max(loudness, shot.Started ? shot.Audibility : shot.Scale * shot.Gain);
+                        if (loudness < quietest) { quietest = loudness; victim = id; }
+                    }
+                }
+                StopInstance(victim, 0.0f);
+            }
+        }
+        var chosen = ev.Choose(GetParameter(ev.Parameter));
+        if (chosen.Length == 0) return 0;
+        var (volume, pitch) = ev.RollVariation();
+        var instance = nextInstance();
+        var added = 0;
+        if (fadeIn < 0.0f) fadeIn = ev.FadeIn;
+        foreach (var index in chosen)
+        {
+            var clip = ev.ClipOf(index);
+            if (!clip.IsValid) continue;
+            var entry = ev.Entries[index];
+            if (addShot(owner, clip, scale, instance, ev, Math.Max(0.0f, entry.Volume) * volume, Math.Clamp(entry.Pitch, 0.001f, 4.0f) * pitch,
+                        MathF.Max(0.0f, entry.Delay), fadeIn, ev.Loop || music, main, music, string.IsNullOrEmpty(ev.Output) ? (music ? "Music" : null) : ev.Output,
+                        position, music ? 0 : ev.Priority)) added++;
+        }
+        if (added == 0) return 0;
+        _lastPlayed[ev] = _clock;
+        return instance;
+    }
+
+    private int spawnClip(Entity owner, Sound clip, float scale, bool music, Vector3? position, float fadeIn)
+    {
+        if (!clip.IsValid) return 0;
+        var instance = nextInstance();
+        return addShot(owner, clip, scale, instance, null, 1.0f, 1.0f, 0.0f, fadeIn, music, false, music, music ? "Music" : null, position, music ? 0 : -1) ? instance : 0;
+    }
+
+    private int nextInstance()
+    {
+        var id = _nextInstance++;
+        if (_nextInstance <= 0) _nextInstance = 1;
+        return id;
+    }
+
+    // ボイスを作って一覧に足す (鳴らすのは次の送り)。上限を超えたら一番古い物に Kill を付ける (番号をずらさない)
+    private bool addShot(Entity owner, Sound clip, float scale, int instance, SoundEvent? ev, float gain, float pitch, float delay, float fadeIn,
+                         bool loop, bool main, bool music, string? output, Vector3? position, int priority)
+    {
+        var voice = AudioNativeMethods.Audio_CreateVoice(clip.Handle);
+        if (voice == AudioNativeMethods.InvalidHandle) return false;
+        var alive = 0;
+        foreach (var s in _oneShots) if (!s.Kill) alive++;
+        if (alive >= MaxOneShots)
+        {
+            for (int i = 0; i < _oneShots.Count; i++)
+            {
+                if (_oneShots[i].Kill || _oneShots[i].Music) continue;
+                var oldest = _oneShots[i];
+                oldest.Kill = true;
+                _oneShots[i] = oldest;
+                break;
+            }
+        }
+        _oneShots.Add(new OneShot
+        {
+            Owner = owner, Voice = voice, Scale = Math.Max(0.0f, scale), Volume = 1.0f, Pitch = 1.0f, Length = clip.Length,
+            SentBus = AudioNativeMethods.InvalidHandle, SentReverbBus = AudioNativeMethods.InvalidHandle,
+            Event = ev, Instance = instance, Gain = gain, PitchScale = pitch, Delay = delay,
+            Fade = fadeIn > 0.0f ? 0.0f : 1.0f, FadeTarget = 1.0f, FadeSpeed = fadeIn > 0.0f ? 1.0f / fadeIn : 0.0f,
+            Loop = loop, Main = main, Music = music, Output = output,
+            HasPosition = position.HasValue, Position = position ?? default, PriorityOverride = priority,
+        });
+        return true;
     }
 
     internal static float TimeOf(Entity owner, float fallback)
@@ -365,6 +602,7 @@ internal sealed unsafe class AudioSystem : ISystem
         var now = System.Diagnostics.Stopwatch.GetTimestamp();
         var dt = _lastTimestamp != 0 ? (float)Math.Min(System.Diagnostics.Stopwatch.GetElapsedTime(_lastTimestamp, now).TotalSeconds, 0.25) : 0.0f;
         _lastTimestamp = now;
+        _clock += dt;   // v4.5 : Cooldown の時間
 
         var pool = world.GetPool<AudioSource>();
         _work.Clear();
@@ -409,7 +647,7 @@ internal sealed unsafe class AudioSystem : ISystem
         (_dirty, _nextDirty) = (_nextDirty, _dirty);
         foreach (var id in _nextDirty) addWork(id);
         _nextDirty.Clear();
-        foreach (var shot in _oneShots) addWork(shot.Owner.Id);
+        foreach (var shot in _oneShots) if (!shot.Owner.IsNull) addWork(shot.Owner.Id);   // v4.5 : 持ち主の無い物は下で
         scan(entities, components);
 
         // 2. 変わった物と頼みを集める (まだ送らない)
@@ -517,6 +755,20 @@ internal sealed unsafe class AudioSystem : ISystem
             var active = world.IsActive(entity);
             // v4.4 : 出力先 (Output のバス / リバーブへの送り)。変わった時だけ C++ へ
             if (_mixer != null) route(ref state, source, is3D);
+            // v4.5 : AudioSource.Event : Play は Event の音 (Clip の音は鳴らさない)。前の Play の音は FadeOut で止める
+            if (source.Event != null && active && source.Request == AudioRequest.Play)
+            {
+                for (int k = 0; k < _oneShots.Count; k++)
+                {
+                    var old = _oneShots[k];
+                    if (!old.Main || old.Owner != entity || old.Kill) continue;
+                    beginStop(ref old, source.Event.FadeOut);
+                    _oneShots[k] = old;
+                }
+                spawnEvent(entity, source.Event, 1.0f, main: true, music: false, null, -1.0f);
+                source.Request = AudioRequest.None;
+                source.SeekPending = false;
+            }
             // PlayOneShot の音は持ち主の値に合わせる (持ち主が無効でも鳴り終わるまでは調べる)
             if (_oneShots.Count > 0) prepareOneShots(entity, volume, ref source, active, is3D, spatial, audibility, forceVirtual, dt, ref count, state.WantBus, state.WantReverbBus, state.WantReverbLevel);
 
@@ -599,6 +851,9 @@ internal sealed unsafe class AudioSystem : ISystem
                 ForceVirtual = forceVirtual, Priority = Math.Clamp(source.Priority, 0, 256), Audibility = audibility,
             };
         }
+
+        // v4.5 : 持ち主の無い音 (Audio.PlayOneShot / PlayMusic)
+        if (_oneShots.Count > 0) prepareGlobalShots(listener, listenerVolume, dt, ref count);
 
         // 3. ボイスの管理 : 実ボイス / 仮想ボイスを決める
         decideVoices(count);
@@ -696,6 +951,7 @@ internal sealed unsafe class AudioSystem : ISystem
             var shot = _oneShots[n];
             if (!shot.Started)
             {
+                if (!shot.Kill && shot.Delay > 0.0f) continue;   // v4.5 : 鳴らし始めるのを待っている
                 AudioNativeMethods.Audio_DestroyVoice(shot.Voice);
                 _oneShots.RemoveAt(n);
                 continue;
@@ -884,6 +1140,7 @@ internal sealed unsafe class AudioSystem : ISystem
     // PlayOneShot : 持ち主の今の値 (音量 / ピッチ / パン / フィルター / 3D) を、変わった時だけ送る。鳴っている物は鳴り終わりを調べる
     //   持ち主が無効になったら止める (AudioSource の音と同じ)。結果で Started が false (鳴り終わった / 鳴らせなかった) になった物は消す
     //   v4.2 : 持ち主の Priority / 聞こえる大きさで、AudioSource と一緒に実 / 仮想を決める
+    //   v4.5 : イベントの音 (揺らぎ / 遅らせる / フェード / ループ / 自分のバス)。持ち主への Stop はイベントの FadeOut で小さくしてから止める
     private void prepareOneShots(Entity owner, float volume, ref AudioSource source, bool active, bool is3D, in Voice3D spatial,
         float audibility, bool forceVirtual, float dt, ref int count, uint bus, uint reverbBus, float reverbLevel)
     {
@@ -891,65 +1148,133 @@ internal sealed unsafe class AudioSystem : ISystem
         {
             var shot = _oneShots[n];
             if (shot.Owner != owner) continue;
-            var flags = VoiceUpdateFlags.None;
-            var playing = shot.Started;
-            var paused = shot.Paused;
-            // v4.4 : 持ち主と同じバスへ
-            if (_mixer != null && (shot.SentBus != bus || shot.SentReverbBus != reverbBus || shot.SentReverbLevel != reverbLevel))
-            {
-                AudioNativeMethods.Audio_SetVoiceOutput(shot.Voice, bus, reverbBus, reverbLevel);
-                shot.SentBus = bus;
-                shot.SentReverbBus = reverbBus;
-                shot.SentReverbLevel = reverbLevel;
-                RouteCalls++;
-            }
-            // 仮想ボイスの位置を進める (最後まで来たら止める)
-            if (shot.Started && shot.Virtual && !shot.Paused && dt > 0.0f)
-            {
-                shot.Time += dt * Math.Clamp(shot.Pitch, 0.001f, 4.0f);
-                if (shot.Length > 0.0f && shot.Time >= shot.Length) { flags |= VoiceUpdateFlags.Stop; playing = false; }
-            }
-            if (!active)
-            {
-                flags |= VoiceUpdateFlags.Stop;
-                playing = false;
-            }
-            else
-            {
-                var v = volume * shot.Scale;
-                if (v != shot.Volume) { flags |= VoiceUpdateFlags.SetVolume; shot.Volume = v; }
-                if (source.Pitch != shot.Pitch) { flags |= VoiceUpdateFlags.SetPitch; shot.Pitch = source.Pitch; }
-                if (source.StereoPan != shot.Pan) { flags |= VoiceUpdateFlags.SetPan; shot.Pan = source.StereoPan; }
-                if (source.LowPass != shot.LowPass || source.HighPass != shot.HighPass)
-                {
-                    flags |= VoiceUpdateFlags.SetFilter;
-                    shot.LowPass = source.LowPass;
-                    shot.HighPass = source.HighPass;
-                }
-                // 持ち主への Stop / Pause / UnPause は PlayOneShot の音にも (Play は掛けない : Unity と同じ)
-                if (source.Request == AudioRequest.Stop) { flags |= VoiceUpdateFlags.Stop; playing = false; }
-                else if (source.Request == AudioRequest.Pause) { flags |= VoiceUpdateFlags.Pause; paused = playing; }
-                else if (source.Request == AudioRequest.UnPause) { flags |= VoiceUpdateFlags.Resume; paused = false; }
-                if (!shot.Started && (flags & VoiceUpdateFlags.Stop) == 0)
-                {
-                    flags |= VoiceUpdateFlags.Play;   // 頼まれたばかり (次の更新で鳴らす)
-                    playing = true;
-                    paused = false;
-                }
-            }
-            if (!playing) paused = false;
+            prepareShot(ref shot, n, volume, source.Pitch, source.StereoPan, source.LowPass, source.HighPass, active, active ? source.Request : AudioRequest.None,
+                        is3D, spatial, audibility, forceVirtual, dt, ref count, bus, reverbBus, reverbLevel, source.Priority);
             _oneShots[n] = shot;
-            ref var p = ref addPending(ref count);
-            p = new Pending
-            {
-                Target = ~n, Id = owner.Id, Voice = shot.Voice, Flags = flags,
-                Volume = shot.Volume, Pitch = shot.Pitch, Pan = shot.Pan, LowPass = shot.LowPass, HighPass = shot.HighPass,
-                Time = 0.0f, CurrentTime = shot.Time,
-                Spatial = spatial, Is3D = is3D && active, Was3D = shot.Spatial,
-                Playing = playing, Candidate = playing && !paused, Virtual = shot.Virtual && shot.Started,
-                ForceVirtual = forceVirtual, Priority = Math.Clamp(source.Priority, 0, 256), Audibility = audibility * shot.Scale,
-            };
         }
+    }
+
+    // v4.5 : 持ち主の無い音 (Audio.PlayOneShot / PlayMusic)。位置があれば 3D (イベントの MinDistance / MaxDistance / Rolloff)
+    private void prepareGlobalShots(in ListenerParams listener, float listenerVolume, float dt, ref int count)
+    {
+        for (int n = 0; n < _oneShots.Count; n++)
+        {
+            var shot = _oneShots[n];
+            if (!shot.Owner.IsNull) continue;
+            var spatial = default(Voice3D);
+            var audibility = listenerVolume;
+            var forceVirtual = false;
+            if (shot.HasPosition)
+            {
+                var ev = shot.Event;
+                var min = ev?.MinDistance ?? 1.0f;
+                var max = ev?.MaxDistance ?? 50.0f;
+                var rolloff = ev?.Rolloff ?? AudioRolloff.Inverse;
+                spatial = new Voice3D
+                {
+                    Position = shot.Position, Front = Vector3.UnitZ, Top = Vector3.UnitY,
+                    MinDistance = min, MaxDistance = max, SpatialBlend = 1.0f, DopplerLevel = 1.0f,
+                    ConeInnerAngle = 360.0f, ConeOuterAngle = 360.0f, ConeOuterVolume = 0.0f, Rolloff = (uint)rolloff,
+                };
+                var gain = RolloffGain(rolloff, min, max, Vector3.Distance(shot.Position, listener.Position));
+                audibility *= gain;
+                forceVirtual = gain <= 0.0f;
+            }
+            uint bus = AudioNativeMethods.InvalidHandle, reverbBus = AudioNativeMethods.InvalidHandle;
+            var reverbLevel = 0.0f;
+            if (_mixer != null)
+            {
+                bus = _mixer.Resolve(shot.Output);
+                if (shot.HasPosition && _zonesPresent && _mixer.ReverbHandle != AudioNativeMethods.InvalidHandle) { reverbBus = _mixer.ReverbHandle; reverbLevel = 1.0f; }
+            }
+            prepareShot(ref shot, n, listenerVolume, 1.0f, 0.0f, 0.0f, 0.0f, true, AudioRequest.None, shot.HasPosition, spatial, audibility, forceVirtual,
+                        dt, ref count, bus, reverbBus, reverbLevel, 128);
+            _oneShots[n] = shot;
+        }
+    }
+
+    private void prepareShot(ref OneShot shot, int n, float volume, float pitch, float pan, float lowPass, float highPass, bool active, AudioRequest request,
+        bool is3D, in Voice3D spatial, float audibility, bool forceVirtual, float dt, ref int count, uint bus, uint reverbBus, float reverbLevel, int priority)
+    {
+        // 持ち主への Stop : イベントの音は FadeOut で小さくしてから止める (それ以外はすぐ)
+        if (request == AudioRequest.Stop && !shot.Kill) beginStop(ref shot, shot.Event?.FadeOut ?? 0.0f);
+        // 待っている (Delay) : 秒を減らすだけ (ボイスは鳴らさない)
+        if (!shot.Started && !shot.Kill && shot.Delay > 0.0f)
+        {
+            if (active && dt > 0.0f && request != AudioRequest.Pause) shot.Delay -= dt;
+            if (shot.Delay > 0.0f) return;
+        }
+        var flags = VoiceUpdateFlags.None;
+        var playing = shot.Started;
+        var paused = shot.Paused;
+        // v4.4 : 持ち主と同じバスへ (v4.5 : 自分のバスがあればそこへ)
+        if (shot.Output != null && _mixer != null && !shot.Owner.IsNull) bus = _mixer.Resolve(shot.Output);
+        if (_mixer != null && (shot.SentBus != bus || shot.SentReverbBus != reverbBus || shot.SentReverbLevel != reverbLevel))
+        {
+            AudioNativeMethods.Audio_SetVoiceOutput(shot.Voice, bus, reverbBus, reverbLevel);
+            shot.SentBus = bus;
+            shot.SentReverbBus = reverbBus;
+            shot.SentReverbLevel = reverbLevel;
+            RouteCalls++;
+        }
+        // 仮想ボイスの位置を進める (最後まで来たら止める。ループは戻る)
+        if (shot.Started && shot.Virtual && !shot.Paused && dt > 0.0f)
+        {
+            shot.Time += dt * Math.Clamp(shot.Pitch, 0.001f, 4.0f);
+            if (shot.Length > 0.0f && shot.Time >= shot.Length)
+            {
+                if (shot.Loop) shot.Time %= shot.Length;
+                else { flags |= VoiceUpdateFlags.Stop; playing = false; }
+            }
+        }
+        // v4.5 : フェード
+        if (shot.Fade != shot.FadeTarget && !shot.Paused && dt > 0.0f && (shot.Started || shot.FadeTarget < shot.Fade))
+        {
+            var step = shot.FadeSpeed > 0.0f ? shot.FadeSpeed * dt : 1.0f;
+            shot.Fade = shot.FadeTarget > shot.Fade ? MathF.Min(shot.FadeTarget, shot.Fade + step) : MathF.Max(shot.FadeTarget, shot.Fade - step);
+        }
+        if (shot.StopWhenFaded && shot.Fade <= 0.0f) shot.Kill = true;
+        if (shot.Kill || !active)
+        {
+            flags |= VoiceUpdateFlags.Stop;
+            playing = false;
+        }
+        else
+        {
+            var v = volume * shot.Scale * shot.Gain * shot.Fade;
+            if (v != shot.Volume) { flags |= VoiceUpdateFlags.SetVolume; shot.Volume = v; }
+            var pt = pitch * shot.PitchScale;
+            if (pt != shot.Pitch) { flags |= VoiceUpdateFlags.SetPitch; shot.Pitch = pt; }
+            if (pan != shot.Pan) { flags |= VoiceUpdateFlags.SetPan; shot.Pan = pan; }
+            if (lowPass != shot.LowPass || highPass != shot.HighPass)
+            {
+                flags |= VoiceUpdateFlags.SetFilter;
+                shot.LowPass = lowPass;
+                shot.HighPass = highPass;
+            }
+            // 持ち主への Pause / UnPause は PlayOneShot の音にも (Play は掛けない : Unity と同じ)
+            if (request == AudioRequest.Pause) { flags |= VoiceUpdateFlags.Pause; paused = playing; }
+            else if (request == AudioRequest.UnPause) { flags |= VoiceUpdateFlags.Resume; paused = false; }
+            if (!shot.Started)
+            {
+                flags |= VoiceUpdateFlags.Play;   // 頼まれたばかり (次の更新で鳴らす)
+                if (shot.Loop) flags |= VoiceUpdateFlags.LoopOn;
+                playing = true;
+                paused = false;
+            }
+        }
+        if (!playing) paused = false;
+        shot.Audibility = audibility * shot.Scale * shot.Gain * shot.Fade;
+        ref var p = ref addPending(ref count);
+        p = new Pending
+        {
+            Target = ~n, Id = shot.Owner.IsNull ? 0 : shot.Owner.Id, Voice = shot.Voice, Flags = flags,
+            Volume = shot.Volume, Pitch = shot.Pitch, Pan = shot.Pan, LowPass = shot.LowPass, HighPass = shot.HighPass,
+            Time = 0.0f, CurrentTime = shot.Time,
+            Spatial = spatial, Is3D = is3D && active, Was3D = shot.Spatial,
+            Playing = playing, Candidate = playing && !paused, Virtual = shot.Virtual && shot.Started,
+            ForceVirtual = forceVirtual, Priority = Math.Clamp(shot.PriorityOverride >= 0 ? shot.PriorityOverride : priority, 0, 256), Audibility = shot.Audibility,
+        };
     }
 
     // 持ち主の AudioSource が無い (Removed より前に作った頼みなど) PlayOneShot の音 : 止めて消す
@@ -958,7 +1283,7 @@ internal sealed unsafe class AudioSystem : ISystem
         for (int n = _oneShots.Count - 1; n >= 0; n--)
         {
             var owner = _oneShots[n].Owner;
-            if (world.IsAlive(owner) && pool.Has(owner.Id)) continue;
+            if (owner.IsNull || (world.IsAlive(owner) && pool.Has(owner.Id))) continue;   // v4.5 : 持ち主の無い音は残す
             _pendingDestroy.Add(_oneShots[n].Voice);
             _oneShots.RemoveAt(n);
         }
@@ -1027,6 +1352,12 @@ internal sealed unsafe class AudioSystem : ISystem
         _nextDirty.Clear();
         foreach (var shot in _oneShots) AudioNativeMethods.Audio_DestroyVoice(shot.Voice);
         _oneShots.Clear();
+        // v4.5 : BGM / Cooldown / パラメーターも最初から
+        _music = 0;
+        _musicAsset = null;
+        _lastPlayed.Clear();
+        _parameters.Clear();
+        _clock = 0.0;
         PlayingCount = 0;
         RealVoices = 0;
         VirtualVoices = 0;
@@ -1040,11 +1371,17 @@ internal sealed unsafe class AudioSystem : ISystem
     private void applyPosted(World world, ComponentPool<AudioSource> pool)
     {
         if (_posted.Count == 0) return;
-        foreach (var (entity, request, time, clip, scale) in _posted)
+        foreach (var (entity, request, time, clip, scale, ev) in _posted)
         {
             if (!world.IsAlive(entity) || !pool.Has(entity.Id)) continue;   // もう無い物 (削除された) は捨てる
             ref var source = ref pool.Get(entity.Id);
             addWork(entity.Id);
+            if (ev != null)
+            {
+                // v4.5 : AudioSource.PlayOneShot(SoundEvent)
+                if (world.IsActive(entity)) spawnEvent(entity, ev, scale, main: false, music: false, null, -1.0f);
+                continue;
+            }
             if (clip.IsValid)
             {
                 if (!world.IsActive(entity)) continue;   // 無効な物では鳴らさない
@@ -1052,11 +1389,17 @@ internal sealed unsafe class AudioSystem : ISystem
                 if (voice == AudioNativeMethods.InvalidHandle) continue;
                 if (_oneShots.Count >= MaxOneShots)
                 {
-                    AudioNativeMethods.Audio_DestroyVoice(_oneShots[0].Voice);   // 一番古い物を止める
-                    _oneShots.RemoveAt(0);
+                    // 一番古い物を止める (v4.5 : BGM は止めない。ここは update の始めなので一覧から消してよい)
+                    var oldest = _oneShots.FindIndex(s => !s.Music);
+                    if (oldest >= 0)
+                    {
+                        AudioNativeMethods.Audio_DestroyVoice(_oneShots[oldest].Voice);
+                        _oneShots.RemoveAt(oldest);
+                    }
                 }
                 _oneShots.Add(new OneShot { Owner = entity, Voice = voice, Scale = Math.Max(0.0f, scale), Volume = 1.0f, Pitch = 1.0f, Length = clip.Length,
-                                            SentBus = AudioNativeMethods.InvalidHandle, SentReverbBus = AudioNativeMethods.InvalidHandle });
+                                            SentBus = AudioNativeMethods.InvalidHandle, SentReverbBus = AudioNativeMethods.InvalidHandle,
+                                            Instance = nextInstance(), Gain = 1.0f, PitchScale = 1.0f, Fade = 1.0f, FadeTarget = 1.0f, PriorityOverride = -1 });
                 continue;
             }
             if (request == AudioRequest.Seek)

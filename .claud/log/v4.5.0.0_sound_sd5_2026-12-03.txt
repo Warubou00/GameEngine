@@ -1,0 +1,52 @@
+v4.5.0.0 サウンド SD5 (音のイベントと BGM) 2026-12-03
+ブランチ : feature/v45-sound-sd5 (develop a6408f3 から)
+設計 : .claud/log/v5.0.0.0_sound_design_2026-12-02.txt の SD5
+
+■ やったこと
+C# (ランタイム。C++ は変えていない)
+  - SoundEvent (.soundevent.json) : Mode (Single / Random / Sequence / Layer / Switch)、Entries (Sound / Weight / Volume / Pitch / Delay / SwitchValue)、AvoidRepeat、
+    揺らぎ (VolumeMin/Max・PitchMin/Max)、Output、Loop、Priority、MaxInstances + Steal (Oldest / Quietest / None)、Cooldown、FadeIn / FadeOut、Parameter、3D (Min / Max / Rolloff)。
+    Choose() / RollVariation() / ClipOf() (中の音は鳴らす時に LoadSound で読む)。AssetManager の Load / TryLoad / Bind / Reload / Save、AssetKind.SoundEvent (最後に足した)。
+  - AudioSystem : 鳴らす物を OneShot の一般化で持つ (インスタンスの番号 / 揺らぎの音量・ピッチ / 遅らせる / フェード / ループ / 出力のバス / 持ち主の無い音 / 位置)。
+    仮想ボイス・バス・1 フレーム 1 回の Audio_UpdateEx はそのまま使える。update の途中では一覧から消さず Kill の印を付ける。
+    - 持ち主の無い音 (Audio.PlayOneShot) : 2D は SFX、位置を付けると 3D (イベントの Min / Max / Rolloff、無ければ 1 / 50 / Inverse)。Priority 128
+    - BGM (PlayMusic) : 前の物は crossFade 秒で 0 にして消し、新しい物は crossFade 秒で 1 に。ループ、Music のバス、Priority 0。同じ物なら何もしない
+    - AudioSource.Event : Play / PlayOnStart で鳴らし、Stop はイベントの FadeOut で小さくしてから止める。IsPlaying / IsPaused はイベントの音にも
+    - Cooldown の時計は AudioSystem の dt の合計 (一時停止の間は進まない)。上限はイベントのアセットごと (どの持ち主の音も数える)
+  - Audio (静的) と engine.Audio : PlayOneShot (Sound / SoundEvent、位置あり / なし) / Stop(id, fade) / IsPlaying(id) / GetInstanceVolume(id) / InstanceCount /
+    PlayMusic / StopMusic / MusicInstance / SetParameter / GetParameter (engine.Audio には InstancesOf も)
+  - AudioSource.Event / PlayOneShot(SoundEvent)、シーンには Event をパスで書く (SceneSerializer)
+エディター
+  - Inspector.SoundEvent.cs : Project で選ぶと出る。表 (音はドラッグ) / 揺らぎ / Output (ミキサーのバス) / 上限 / Cooldown / フェード / 3D / 試聴 (1 つ選んで SoundPreview)。
+    触り終わったら書く (Ctrl+Z で戻る。SoundEventEdit)、再生中は書かない。
+  - Project : アイコン SndEvt / 外で変えたら読み直す / Create > Sound Event (選んでいた音を入れる。1 つなら Single)
+  - .soundevent.json を Hierarchy (何も無い所 / 物の上 = 子) / シーンビューへ落とすと、AudioSource (Event、Spatial、距離はイベントの値) の物を作る (元に戻せる)
+  - AudioSource の Inspector に Event の欄 (RegisterAssetField<SoundEvent>)
+  - テスト audio-event (27 項目)
+文書
+  - Docs/Manual/template.html : AudioSource の v4.5 の段落、Inspector の表に Sound Event。マニュアル / リファレンスを作り直した (版を上げた後)
+
+■ 途中で分かったこと / 直したこと
+  - 古いテストの後に版を上げたら、走っていた audio-stream 以降が「GameEngine.Runtime 4.5.0.0 が無い」で落ちた (Project のスクリプトが新しい版を参照)。
+    SD5 の不具合ではない。エディターを作り直して audio-stream 24 / 0、audio-mixer 26 / 0 を確かめた。版を上げたらテストの前に必ずビルドする
+  - audio-bench (64 本 + 6 バス + リバーブ + EQ 2) が今日は 5.2〜7.3 % と揺れた (SD4 の時は 4.7〜5.5 %)。
+    v4.4.0.0 の Package のエディターと今の物を同じプロジェクトで交互に 3 回ずつ測ると 5.22 / 5.15、7.13 / 7.26、5.99 / 5.96 % で同じ → SD5 で重くなってはいない。
+    PC の今の状態 (他の処理) で揺れている。テストのしきい値 (6 %) は変えていない。全体のテストでも落ちることがある
+
+■ 計測 / テスト (RTX 2070 の PC、Release)
+  - audio-event 27 / 0 : Random の重み 1 / 2 / 7 で 1044 / 2006 / 6950 (10000 回)、AvoidRepeat 1 で続けて同じ物 0 回 (3000 回)、AvoidRepeat 2 で 3 つを順に回る、
+    重み 100 / 1 でも AvoidRepeat 1 なら交互、Layer = 1 インスタンスで 2 ボイス、MaxInstances 2 + None / Oldest / Quietest、Cooldown 0.3 秒、
+    Delay 0.4 秒 (待つ間 UI のバスは 0、後で 2.3E-2)、FadeIn 0.5 秒で 0.25 秒に 0.50、クロスフェード 0.6 秒で 0.3 秒に 0.50 / 0.50 → 前の物は消えて 1.00、
+    AudioSource.Event の Stop で FadeOut 0.4 秒の 0.2 秒に 0.50、位置を付けた PlayOneShot は 1 m で 2.4E-3 / 500 m で 4.9E-5
+  - audio 26 / 0、audio-3d 17 / 0、audio-voices 12 / 0、audio-formats 44 / 0、audio-stream 24 / 0、audio-mixer 26 / 0、audio-bench 7 / 0 (5.61 % の回)、help 18 / 0
+  - 全体 (--editor-test) : pass 1167 / fail 0 (audio-event も入る)。その後 BGM を止めない直し (AudioSource.PlayOneShot(Sound) の上限) を入れて audio 26 / 0、audio-voices 12 / 0、audio-event 27 / 0
+
+■ 既存のプロジェクト (アップグレードの確認)
+  - PazzleGame (3.0.0.0) / AssetCheckProject (2.1.0.0) : SoundEvent などの型の名前 / Audio.PlayOneShot などの呼び出し / .soundevent.json / AudioSource はどれも無い → そのまま上げてよい
+
+■ 残り / 次へ
+  - 試聴は 1 つだけ (Layer は最初の物、ピッチと Delay は使わない)。AudioSystem を編集中も動かして本当の鳴り方で試聴する
+  - クロスフェードは音量の直線 (等パワーではない。真ん中で約 -3 dB 下がって聞こえる)
+  - 位置を付けた PlayOneShot の音はその場に留まる (物について行かない。ついて行くのは AudioSource.PlayOneShot)
+  - AudioSource.Event の音には Time (Seek) が効かない
+  - SD6 : カットシーンの区間で SoundEvent を使う

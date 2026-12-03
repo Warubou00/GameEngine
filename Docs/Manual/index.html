@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v4.4.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v4.5.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    4.4.0.0 / 2026-12-03 / 26 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    4.5.0.0 / 2026-12-03 / 26 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v4.4.0.0</div>
+  <div class="ver">エディター マニュアル v4.5.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -163,7 +163,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v4.4.0.0 ・ 2026-12-03 に作成 ・ 組み込みのコンポーネント 26 個</p>
+<p class="lead">Tsumugi Engine v4.5.0.0 ・ 2026-12-03 に作成 ・ 組み込みのコンポーネント 26 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -248,6 +248,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><td>FBX Preview</td><td>FBX をダブルクリック</td><td>モデル / 骨 / アニメーションを別の窓で見る</td></tr>
 <tr><td>画像エディター</td><td>画像をダブルクリック</td><td>色のフィルター / 画像処理 / 周波数フィルター / トーンカーブ / 法線マップ。保存・元に戻す</td></tr>
 <tr><td>Cutscene Editor (v3.3)</td><td><code>.cutscene.json</code> をダブルクリック / Cutscene Player の Open Cutscene Editor</td><td>役とトラックの木 / タイムライン (目盛りをドラッグで時間、キー・区間・イベントをドラッグ、右クリックで足す、Ctrl+ホイールで拡大) / 右の欄で値を変える / Preview in scene (シーンにその時間の値を出す。閉じる・保存・再生で元に戻す) / Camera (カットのカメラで見る) / Auto Key (シーンで動かすとキー) / Key (S)。Space で再生、← → で 1 フレーム、Delete で消す。Curves (v3.4) で選んだトラックの曲線をタイムラインの下に出し、キーと接線をドラッグで直せる。Project のプレハブを木へドラッグすると Spawn の役。<a href="#comp-CutscenePlayer">Cutscene Player</a> で再生</td></tr>
+<tr><td>Sound Event (v4.5)</td><td>Project で <code>.soundevent.json</code> を選ぶ (Inspector に出る) / Project の Create &gt; Sound Event (選んでいた音を中に入れる)</td><td><b>Mode</b> (Single / Random / Sequence / Layer / Switch)、中の音の表 (音 (Project からドラッグ) / Weight / Volume / Pitch / Delay / Switch の値)、<b>Avoid Repeat</b>、揺らぎ (Volume / Pitch の min / max)、<b>Output</b> (バス)、Loop、Priority、<b>Max Instances</b> と <b>Steal</b> (Oldest / Quietest / None)、<b>Cooldown</b>、<b>Fade In / Fade Out</b>、Switch の <b>Parameter</b>、3D (Min / Max Distance / Rolloff)。<b>Play</b> で 1 つ選んで試聴します。触り終わるとファイルに書き、Ctrl+Z で戻せます。Hierarchy / シーンビューへドラッグすると、それを鳴らす AudioSource の物ができます</td></tr>
 <tr><td>Audio Mixer (v4.4)</td><td>View &gt; Audio Mixer / GameObject &gt; Audio &gt; Audio Mixer... / <code>.mixer.json</code> をダブルクリック</td><td>バスの帯 (名前 / 親 / フェーダー (dB。ダブルクリックで 0) / メーター (音量の後のピークと RMS) / <b>M</b> (Mute) / <b>S</b> (Solo) / エフェクト (チェックで有効、右クリックで消す・並べ替え) / <b>+ Effect</b> / Delete Bus) と <b>+ Bus</b>、上の <b>Edit</b> で編集する値 (ミキサーの値 / スナップショット。選んだ物で鳴る)、<b>+ Snapshot</b> (今の値から) / Delete Snapshot / 再生中は <b>Transition</b> (秒を指定して移る)、<b>Reverb Zone Bus</b>、下にダッキングの表。値はすぐ鳴っている音に効き、編集中は触り終わるとファイルに書きます。再生中に変えた値は、止めた時に <b>Keep</b> (残す) か <b>Revert</b> (ファイルに戻す) を聞きます。既定のミキサーを開いた時は <b>Create Mixer Asset</b> で Assets に書いてプロジェクトで使い、プロジェクトのミキサーでない物には <b>Use In Project</b> が出ます。Project の Create &gt; Audio Mixer でも作れます</td></tr>
 <tr><td>Sprite Animation Editor</td><td><code>.spriteanim.json</code> をダブルクリック</td><td>コマを並べる / シートを切る / 速さ / イベント。<a href="#comp-SpriteAnimator">Sprite Animator</a> で再生</td></tr>
 <tr><td>Script Reference</td><td>Help &gt; Script Reference (<kbd>Ctrl</kbd>+<kbd>H</kbd>)</td><td>型のメンバー / 説明 / 使い方の例 / 今のシーンで持っている物</td></tr>
@@ -1047,16 +1048,18 @@ v4.2 (SD2) : Transform の向き (前 +Z / 上 +Y) で左右 / 前後を決め�
 </section>
 <section class="comp" id="comp-AudioSource" data-search="audiosource audio source audio">
 <h3>Audio Source <span class="tname">AudioSource</span></h3>
-<p class="meta">分類 : Audio ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/AudioSource.cs</code> 18 行目</p>
+<p class="meta">分類 : Audio ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/AudioSource.cs</code> 20 行目</p>
 <div class="note"><p>音 (<code>.wav</code> / <code>.ogg</code>) を鳴らします。<b>Play On Start</b> なら再生を始めた時に鳴り、コードからは <code>GetComponent&lt;AudioSource&gt;().Play()</code> / <code>Stop()</code> で鳴らす / 止めます (反映は ⑫)。編集中は鳴りません。</p>
 <p><b>Spatial</b> を付けると <a href="#comp-AudioListener">Audio Listener</a> (無ければカメラ) から見た 3D の音になります (Transform が要ります。v4.2 から聞く人の向きで左右 / 前後に定位し、近づく / 遠ざかると高さが変わります (ドップラー))。距離の減衰は <b>Rolloff</b> : <b>Linear</b> (既定。<b>Min Distance</b> までは Volume のまま、<b>Max Distance</b> で 0。v4.1 までと同じ) / <b>Inverse</b> (Min Distance ÷ 距離。実際の音に近い) / <b>Inverse Square</b> (その 2 乗)。Inspector に減衰のグラフ (再生中は聞く位置までの距離の線) が出て、シーンビューでは選んだ物の Min / Max の球とコーンが見えます。Volume / Loop は再生中に変えても反映されます。</p>
 <p><b>v4.1</b> : <b>Pitch</b> (速さと高さ。2 で 1 オクターブ上の 2 倍速)、<b>Stereo Pan</b> (-1 左 〜 1 右)、<b>Low Pass</b> / <b>High Pass</b> (Hz。0 で切。こもった音 / 細い音)、<b>Mute</b> (位置は進む)、<b>Start Time</b> (Play で鳴らし始める秒) も再生中に変えると反映されます。コードからは <code>Pause()</code> / <code>UnPause()</code> (位置を残して止める / 続き)、<code>Time</code> (再生位置の秒。書くとそこへ飛ぶ)、<code>IsPaused</code>、<code>PlayOneShot(sound, volumeScale)</code> (同じ AudioSource で何個でも重ねて 1 回鳴らす。<code>Stop()</code> / <code>Pause()</code> はこれにも掛かる) が使えます。エディターの <b>Pause</b> では鳴っている音 (カットシーンの音も) が一時停止し、戻すと続きから鳴ります。</p>
 <p><b>v4.3 (音のファイル)</b> : WAV (PCM / float / MS-ADPCM / xWMA) と Ogg Vorbis が使えます (OGG はエンジンの中で解凍します)。Project で音を選ぶと Inspector に <b>波形</b> (チャンネルごと。ループ点の区間に色) / 形式 / チャンネル数 / 周波数 / 長さ / メモリの大きさと <b>取り込みの設定</b> が出ます。<b>Load Type</b> : <b>Auto</b> (既定。10 秒より長い音は Stream、それ以外は Decompress) / <b>Decompress</b> (読み込み時に全部 PCM。短い効果音) / <b>Compressed</b> (圧縮のままメモリに持つ) / <b>Stream</b> (鳴らしながらファイルから少しずつ読む。BGM / 環境音。1 本 200 KB 以下)。<b>Loop Start</b> / <b>Loop End</b> (秒) はループの区間で、0 ならファイルのループ点 (WAV の smpl / OGG の LOOPSTART・LOOPLENGTH) か全体をループします。<b>Build Format</b> は書き出したゲームでの形 (Auto = Stream の WAV だけ MS-ADPCM (約 1/4)、Original = そのまま、ADPCM = 全部の WAV) で、<b>Force Mono (build)</b> は書き出す時にモノラルにします (エディターでは元のまま鳴ります)。設定は音の <code>.meta</code> の <code>"audio"</code> に入ります。Inspector の <b>Play</b> / 波形のクリック (その位置から) と Project の音のタイルの ▶ で、編集中でも試聴できます。音のファイルを外で書き換えると読み直されます (同じ Sound のまま。鳴っていた物は止まります)。コードからは <code>sound.Channels</code> / <code>SampleRate</code> / <code>LoadType</code> / <code>LoopStart</code> / <code>LoopEnd</code> / <code>Info</code>、<code>engine.Assets.ReloadSound(path)</code> / <code>SetSoundImportSettings(path, settings)</code> が使えます。MS-ADPCM の位置 (Seek) とループ点は 512 サンプルのブロックの頭に揃います。</p>
 <p><b>v4.2</b> : <b>Spatial Blend</b> (0 = 2D (左右は Stereo Pan だけ、距離で小さくならない) 〜 1 = 3D)、<b>Doppler Level</b> (0 でドップラー無し)、<b>Cone Inner Angle</b> / <b>Cone Outer Angle</b> / <b>Cone Outer Volume</b> (音の前 (+Z) から見た角度。Inner の内側は 1、Outer の外側は Cone Outer Volume。360 でコーン無し)、<b>Priority</b> (0 が一番高い 〜 256)。同時に音を出せるのは <b>Project Settings &gt; Audio &gt; Max Real Voices</b> (既定 64。<code>engine.Audio.MaxRealVoices</code>) 個までで、超えた分は Priority の低い物 → 聞こえにくい物から <b>仮想ボイス</b> になります (音を出さずに位置だけ進み、戻るとその位置から続きを鳴らします。<code>IsPlaying</code> は true のまま、<code>IsVirtual</code> で分かります)。Linear で Max Distance より遠い 3D の音も仮想ボイスです。</p>
 <p><b>v4.4 (ミキサー)</b> : 音は <b>Output</b> のバスを通って出ます (空なら SFX)。バスは木 (既定 : Master &gt; Music / SFX / Voice / UI / Reverb) で、それぞれ音量 (dB) / Mute / Solo / エフェクト (Reverb (I3DL2 のプリセット 30 種) / EQ (4 バンド) / Low Pass / High Pass / Echo / Limiter / Compressor) を持ちます。ミキサーは <code>.mixer.json</code> のアセットで、<b>Project Settings &gt; Audio &gt; Mixer</b> で選び、<b>Audio Mixer</b> の窓で編集します。<b>ダッキング</b> (Trigger のバスが鳴っている間 Target のバスを Amount dB 下げる。Threshold / Attack / Release) と <b>スナップショット</b> (バスの音量とエフェクトの値の組。<code>Audio.TransitionTo("Name", 秒)</code> で移る) もミキサーに入ります。<b>Reverb Send</b> (0〜1) は、シーンに <a href="#comp-AudioReverbZone">Audio Reverb Zone</a> がある時に 3D の音をリバーブのバスへ送る量です。コードからは <code>Audio.SetBusVolume("Music", 0.5f)</code> (倍率。設定画面の音量に) / <code>SetBusMute</code> / <code>TransitionTo</code> / <code>PauseAll("UI")</code> (UI のバス以外を一時停止。ポーズのメニュー) / <code>ResumeAll()</code> / <code>GetBusMeter("Master")</code> (ピーク / RMS) が使えます (<code>engine.Audio</code> にも同じ物があります)。カットシーンの音はミキサーの既定のバス (SFX) を通ります。</p>
+<p><b>v4.5 (音のイベントと BGM)</b> : <b>Event</b> に音のイベント (<code>.soundevent.json</code>) を入れると、Play / Play On Start は Clip の代わりにそれを鳴らします。音のイベントは複数の音から選んで鳴らす決まりのアセットで、<b>Random</b> (重み。<b>Avoid Repeat</b> で直前の N 個を選ばない) / <b>Sequence</b> (順に) / <b>Layer</b> (全部いっしょ) / <b>Switch</b> (<code>Audio.SetParameter("Surface", 2)</code> の値に一番近い物) / <b>Single</b> から選び、鳴らすごとに音量とピッチを揺らします (min〜max)。<b>Max Instances</b> (同時に鳴る数の上限。超えたら <b>Steal</b> : 一番古い物 / 一番小さい物を止める / 鳴らさない)、<b>Cooldown</b> (前に鳴らしてからその秒の間は鳴らさない)、音ごとの <b>Delay</b>、<b>Fade In</b> / <b>Fade Out</b> (Stop の時) も決められます。コードからは <code>GetComponent&lt;AudioSource&gt;().PlayOneShot(soundEvent)</code>、AudioSource 無しで <code>Audio.PlayOneShot(soundEvent)</code> / <code>Audio.PlayOneShot(sound, position)</code> (位置を付けると 3D。戻り値はインスタンスの番号で <code>Audio.Stop(id, fade)</code> / <code>Audio.IsPlaying(id)</code>)、BGM は <code>Audio.PlayMusic(soundEvent か sound, 1.0f)</code> (前の BGM と 1 秒でクロスフェード。ループし、Music のバスへ) / <code>Audio.StopMusic(fade)</code> が使えます。</p>
 <p>音の数と XAudio2 の様子 (ボイス / 処理のスレッドの使用率 / 途切れた回数 / 遅延 / バスとエフェクトの数) は <code>engine.Audio.Stats</code> で分かります。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
 <tr data-field="Clip"><td><b>Clip</b></td><td><code>Sound</code></td><td><code></code></td><td></td><td></td></tr>
+<tr data-field="Event"><td><b>Event</b></td><td><code>SoundEvent?</code></td><td><code></code></td><td></td><td><span class="src">v4.5 : 音のイベント (.soundevent.json)。入れると Play() / PlayOnStart は Clip でなくこちらを鳴らす</span></td></tr>
 <tr data-field="Volume"><td><b>Volume</b></td><td><code>float</code></td><td><code></code></td><td></td><td><span class="src">1 = そのまま、0 = 無音</span></td></tr>
 <tr data-field="Loop"><td><b>Loop</b></td><td><code>bool</code></td><td><code></code></td><td></td><td></td></tr>
 <tr data-field="PlayOnStart"><td><b>PlayOnStart</b></td><td><code>bool</code></td><td><code></code></td><td></td><td><span class="src">付けて最初の更新で鳴らす (Clip を差し替えた時も)</span></td></tr>
@@ -1091,7 +1094,9 @@ Volume / Loop は書き換えると、変わった時だけ C++ へ送られる
 Loop を再生中に false にすると今の周の終わりで止まる。再生中に true にした時は次の Play から
 v4.1 (SD1) : 一時停止 (Pause / UnPause) / 再生位置 (Time。読む / 書くと Seek) / ピッチ / パン / ローパス・ハイパス / Mute /
 StartTime (Play の位置) / PlayOneShot (同じ AudioSource で何個でも重ねて鳴らす)。
-Pitch / StereoPan / LowPass / HighPass / Mute も、変わった時だけ C++ へ送られる</pre></details>
+Pitch / StereoPan / LowPass / HighPass / Mute も、変わった時だけ C++ へ送られる
+v4.5 (SD5) : Event (SoundEvent) を入れると、Play() は Clip の代わりにイベントの音を鳴らす (Random / Layer / 揺らぎ / フェードなど)。
+Stop() はイベントの FadeOut で小さくしてから止める。IsPlaying / IsPaused はイベントの音にも。Time (Seek) はイベントの音には効かない</pre></details>
 </section>
 <h2 class="cat" id="cat-UI">UI</h2>
 <section class="comp" id="comp-UIWidget" data-search="uiwidget ui widget ui">
@@ -1137,7 +1142,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v4.4.0.0 ・ Docs/Manual/make_manual.py が 2026-12-03 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v4.5.0.0 ・ Docs/Manual/make_manual.py が 2026-12-03 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 
