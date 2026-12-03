@@ -68,8 +68,11 @@ public static class CutsceneBinary
 {
     public const string Extension = ".cutscene.bin";
     private static readonly byte[] Magic = "TSMGCUT\0"u8.ToArray();
-    private const ushort FormatVersion = 3;   // v3.4 : 2 = 役にプレハブのパス (Spawn) / トラックの種類が増えた。1 (v3.2 / v3.3) も読む
+    private const ushort FormatVersion = 4;   // v3.4 : 2 = 役にプレハブのパス (Spawn) / トラックの種類が増えた。1 (v3.2 / v3.3) も読む
                                               // v4.2 : 3 = Audio の区間に 3D (Spatial / MinDistance / MaxDistance)。1 / 2 も読む
+                                              // v4.6 : 4 = Audio の区間に Offset / Fade / 音量の曲線 / Output / Event (フラグの bit 1)。1〜3 も読む
+    // v4.6 : 書く形の番号 (テストが 3 にして、前の形のファイルを作って読めるか確かめる。区間に SD6 の値がある時は 4 のまま)
+    private static ushort s_writeVersion = FormatVersion;
     private const ushort FlagBrotli = 1;
     private const int HeaderSize = 68;
     private const int MacOffset = 36;
@@ -101,6 +104,10 @@ public static class CutsceneBinary
     // ---------------------------------------------------------------------
 
     public static byte[] Encode(Cutscene cutscene, CutsceneEncodeOptions? options = null) => Encode(cutscene, options, out _);
+
+    // v4.6 : SD6 の値 (Offset / Fade / 曲線 / Output / Event) を持つ Audio の区間があるか (あれば形 4 でしか書けない)
+    private static bool hasSd6Audio(Cutscene cutscene) =>
+        cutscene.Tracks.Concat(cutscene.Bindings.SelectMany(b => b.Tracks)).OfType<CutsceneAudioTrack>().Any(t => t.Sections.Any(s => !s.IsBasic));
 
     public static byte[] Encode(Cutscene cutscene, CutsceneEncodeOptions? options, out CutsceneEncodeStats stats)
     {
@@ -199,7 +206,7 @@ public static class CutsceneBinary
         var salt = RandomNumberGenerator.GetBytes(16);
         var result = new byte[HeaderSize + payloadBytes.Length];
         Magic.CopyTo(result, 0);
-        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(8), FormatVersion);
+        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(8), s_writeVersion < FormatVersion && !hasSd6Audio(cutscene) ? s_writeVersion : FormatVersion);
         BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(10), flags);
         salt.CopyTo(result, 12);
         BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(28), rawTotal);
@@ -289,8 +296,16 @@ public static class CutsceneBinary
                     writeZigZag(s, sec.Start); writeZigZag(s, sec.End - sec.Start);
                     writeString(s, sec.Sound, strings, indices);
                     writeF32(s, sec.Volume);
-                    s.WriteByte(sec.Spatial ? (byte)1 : (byte)0);   // v4.2 (形 3)
+                    // v4.2 (形 3) : bit 0 = Spatial / v4.6 (形 4) : bit 1 = SD6 の値がある
+                    s.WriteByte((byte)((sec.Spatial ? 1 : 0) | (sec.IsBasic ? 0 : 2)));
                     if (sec.Spatial) { writeF32(s, sec.MinDistance); writeF32(s, sec.MaxDistance); }
+                    if (!sec.IsBasic)
+                    {
+                        writeF32(s, sec.Offset); writeF32(s, sec.FadeIn); writeF32(s, sec.FadeOut);
+                        writeString(s, sec.Output, strings, indices);
+                        writeString(s, sec.Event, strings, indices);
+                        writeCurve(s, sec.VolumeCurve, 0.002f, options, curves, stats);   // 音量の差 0.002 より小さいキーは間引く
+                    }
                 }
                 break;
             case CutsceneCameraCutTrack ct:
@@ -589,8 +604,17 @@ public static class CutsceneBinary
                     var end = start + s.ZigZag();
                     var sound = stringAt(strings, s.Varint());
                     var volume = s.F32();
-                    if (version >= 3 && s.Byte() != 0) t.AddSpatialSection(start, end, sound, volume, s.F32(), s.F32());   // v4.2
+                    var flags = version >= 3 ? s.Byte() : (byte)0;
+                    if ((flags & 1) != 0) t.AddSpatialSection(start, end, sound, volume, s.F32(), s.F32());   // v4.2
                     else t.AddSection(start, end, sound, volume);
+                    if (version >= 4 && (flags & 2) != 0)   // v4.6
+                    {
+                        var sec = t.Sections[^1];
+                        sec.Offset = s.F32(); sec.FadeIn = s.F32(); sec.FadeOut = s.F32();
+                        sec.Output = stringAt(strings, s.Varint());
+                        sec.Event = stringAt(strings, s.Varint());
+                        readCurve(ref s, sec.VolumeCurve, curves);
+                    }
                 }
                 track = t;
                 break;

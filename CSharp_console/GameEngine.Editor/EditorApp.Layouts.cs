@@ -38,6 +38,7 @@ internal sealed partial class EditorApp
         ["Rendering Stats"] = _profiler.ShowRendering, ["Memory"] = _profiler.ShowMemory,
         ["Render Graph Viewer"] = _renderGraph.Show, ["Frame Debugger"] = _frameDebugger.Show,
         ["Audio Mixer"] = _audioMixer.Show,   // v4.4
+        ["Audio Profiler"] = _audioProfiler.Show,   // v4.6
     };
 
     internal void SetLayoutWindows(Dictionary<string, bool> windows)
@@ -55,6 +56,7 @@ internal sealed partial class EditorApp
         _renderGraph.Show   = get("Render Graph Viewer", _renderGraph.Show);
         _frameDebugger.Show = get("Frame Debugger", _frameDebugger.Show);
         _audioMixer.Show    = get("Audio Mixer", _audioMixer.Show);   // v4.4
+        _audioProfiler.Show = get("Audio Profiler", _audioProfiler.Show);   // v4.6
     }
 
     /// <summary>既定の並び (Hierarchy / Inspector / Console / Project / Profiler / Scene) にする</summary>

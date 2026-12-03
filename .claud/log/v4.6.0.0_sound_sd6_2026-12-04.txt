@@ -1,0 +1,47 @@
+v4.6.0.0 サウンド SD6 (カットシーンとエディターの仕上げ) 2026-12-04
+ブランチ : feature/v46-sound-sd6 (develop 1b74ed9 から)
+設計 : .claud/log/v5.0.0.0_sound_design_2026-12-02.txt の SD6 (bin の「形 3」は SD2 で使ったので 4)
+
+■ やったこと
+C# ランタイム (C++ は変えていない)
+  - CutsceneAudioSection : Offset (音の中の始まり) / FadeIn / FadeOut (秒) / VolumeCurve (区間の始まりからのフレーム。空なら 1) / Output (バス) / Event (.soundevent.json)。
+    GainAt(frame, fps) = Volume × フェードイン × フェードアウト × 曲線。IsBasic (全部既定か)。
+  - JSON : 既定でない時だけ offset / fadeIn / fadeOut / output / event / volumeCurve を書く (前の版の JSON はそのまま)。
+  - bin : 形 4。音の区間のフラグの bit 1 = SD6 の値あり (Offset / FadeIn / FadeOut / Output / Event / 曲線)。1〜3 も読む。
+    テスト用に s_writeVersion (3 にすると SD6 の値の無いカットシーンは形 3 で書く)。
+  - CutsceneSystem の音 :
+    - 区間に入った時 : Event ならイベントで選び (最初の 1 つ。音量 × 揺らぎ、ピッチ)、Offset + 区間の中の秒 × ピッチから鳴らす。Output のバスへ (空ならミキサーの既定)。
+    - 鳴っている時 : 音量 (フェード × 曲線 × イベントの音量) は変わった時だけ送る。
+    - ずれ直し : 6 回に 1 回 / 時間が 4 フレームより飛んだ時に、音の位置と「Offset + 区間の秒 × ピッチ」を比べ、0.06 秒より離れたら Seek
+      (Seek できなければ止めて作り直す)。DriftCorrections に数える。
+    - 編集中の確認 (Preview(.., CutscenePreviewAudio)) : Enabled なら鳴らす (ゲームの一時停止を無視するボイス、3D の区間も 2D)。
+      Playing なら窓の Speed、止まっていてフレームが変わったら ScrubSeconds (0.12 秒) だけ速さ 1、それ以外は 0 (一時停止)。EndPreview で止める。
+  - engine.CutscenePreview : Show(.., audio) / VoicesPlaying / VoiceTime / VoicesStarted / DriftCorrections。
+  - AudioSystem : 有効な AudioListener の数 (ListenerCount) と位置、0 / 2 以上で 3D の音 (または持ち主の無い音) がある時に Console に 1 回警告 (再生ごと。ListenerWarnings)。
+    CollectVoices → engine.Audio.GetVoices(list) (AudioVoiceInfo : 持ち主 / 種類 / インスタンス / 音 / イベント / 音量 / ピッチ / 位置 / 長さ / 仮想・一時停止・3D・待ち・フェード / バス)。
+エディター
+  - CutsceneEditor.Audio.cs : ツールバーの Audio / Scrub、区間の波形 (2048 列、一番大きい所 = 1、音を読み直したら作り直す) と音量の線、
+    右の欄 (Offset / Fade / Output / Sound Event / Volume curve のキー)。
+  - AudioProfiler.cs : View > Analysis > Audio Profiler (グラフ / 聞く人 / バスのメーター / 音の表、行をクリックで持ち主を選ぶ)。
+  - AudioImportWindow.cs : フォルダーの右クリック > Audio Import Settings... (チェックした項目だけ、チェックした音に。ループ点は残す)。
+  - レイアウトに "Audio Profiler"。
+  - テスト cutscene-audio (21 項目)、cutscene-view に波形を写す区間。
+文書
+  - Docs/Manual/template.html : Cutscene Editor の行、Audio Profiler / Audio Import Settings の行、View のメニュー、Project の右クリック、
+    Cutscene Player の音の段落、AudioListener の警告。版を上げてからマニュアル / リファレンスを作り直した。
+
+■ 途中で分かったこと / 直したこと
+  - 一時停止中に Seek すると区間のボイスは作らない (速さ 0 では作らない) ので、そこで音量を読むと 0。テストは鳴らしながら読むように直した (動きは前と同じ)。
+  - 波形を音の大きさのまま描くと Ring05 (一番大きい所 0.2) はほとんど見えなかった → 一番大きい所を 1 にした。
+  - ed.py の置き換えに "\r\n" を書いたら \r\r\n になり、git が EditorTest.cs を -text (全部変わった) と見た → 直した。置き換えには "\n" だけを書く。
+
+■ 結果
+  - cutscene-audio 21 / 0
+  - 全体のテスト : 1 回目は cutscene-cs4 の FbxSamples.WriteAll で Box.mod.fbx が「ユーザー マップ セクションで開かれている」IOException で止まった (939 / 0 まで)。
+    自前のコードに memory map は無い → ほかのプロセス (ウイルス対策 / 索引) と思われる。2 回目 pass 1187 / fail 0 (cutscene-audio 20 / 0)。
+  - audio-bench (v4.5 Package と交互に 2 回) : v4.6 5.21 / 4.48 %、v4.5 4.76 / 4.38 % (揺れの範囲)。
+  - cutscene-bench : bin/Release と v4.5 Package を比べると JSON の読みが 250 / 225 ms 対 159 / 139 ms に見えたが、
+    v4.6 Package どうしで交互に 3 回測ると読み 139 / 169 / 142 ms 対 139 / 187 / 148 ms、評価 5000 トラックも同じ → ビルドの違い (Package は事前にコンパイル) だった。
+    以後、重さを前の版と比べる時は Package どうしで比べる。
+  - make_package : Package/Editor/TsumugiEngine_v4.6.0.0 を作った。
+  - 2 つのプロジェクト (PazzleGame 3.0.0.0 / AssetCheck 2.1.0.0) : 名前の重複 / カットシーン / AudioSource / AudioListener 無し → そのまま上げてよい。

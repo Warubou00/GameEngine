@@ -619,7 +619,7 @@ public sealed partial class CutsceneEditor
         Frame = Math.Clamp(Frame, 0, Math.Max(0, Asset.Length));
         if (_engine.IsPlaying || !PreviewInScene) { EndPreview(); return; }
         if (AutoKey && !Playing && Frame == _shownFrame) autoKey();
-        _engine.CutscenePreview.Show(Asset, Frame / Asset.FrameRate, PreviewPlayer);
+        _engine.CutscenePreview.Show(Asset, Frame / Asset.FrameRate, PreviewPlayer, PreviewAudioSettings());   // v4.6 : 音も
         _shownFrame = Frame;
         rememberWritten();
     }

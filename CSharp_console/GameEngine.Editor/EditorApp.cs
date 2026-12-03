@@ -46,6 +46,8 @@ internal sealed partial class EditorApp
     // v1.10 : プロファイラーの窓 (Profiler / CPU Usage / GPU Usage / Rendering Stats / Memory)
     //   以前は Stats の窓 (_showStats) と C++ の F1 の窓だった。Stats の中身は Profiler の窓の「Editor」の欄へ移した
     private readonly ProfilerWindows _profiler;
+    private readonly AudioProfiler _audioProfiler;   // v4.6 (SD6)
+    private readonly AudioImportWindow _audioImport;   // v4.6 (SD6)
     private readonly RenderGraphViewer _renderGraph = new();   // v1.12 P3 : Render Graph Viewer
     private readonly FrameDebuggerWindow _frameDebugger;       // v1.13 P4 : Frame Debugger
     private bool    _showProjectSettings;
@@ -118,6 +120,7 @@ internal sealed partial class EditorApp
         _spriteEditor = new SpriteAnimationEditor(engine, database);   // v2.4
         _cutsceneEditor = new CutsceneEditor(engine, database) { SelectedEntity = () => _selected, DraggedEntity = draggedFromHierarchy };   // v3.3
         _profiler = new ProfilerWindows(engine) { ShowOverview = true, DrawEditorStats = drawEditorStats };   // v1.10
+        _audioProfiler = new AudioProfiler(engine) { SelectEntity = e => Selected = e };   // v4.6
         _profiler.RenderGraphSource = () => _renderGraph.Snapshot;   // v1.12 P3 : Memory の窓のレンダーターゲットの一覧
         _frameDebugger = new FrameDebuggerWindow(this);              // v1.13 P4
         _project.OpenCollision = path => OpenCollision(path);
@@ -126,6 +129,8 @@ internal sealed partial class EditorApp
         _project.OpenCutscene = path => OpenCutscene(path);   // v3.3
         _audioMixer = new AudioMixerWindow(this, engine);   // v4.4
         _project.OpenAudioMixer = path => _audioMixer.Open(path);   // v4.4
+        _audioImport = new AudioImportWindow(engine, _database);      // v4.6
+        _project.OpenAudioImport = folder => _audioImport.Open(folder);
         _project.OpenPreview = path => OpenPreview(path);
         _scripts.BuildSucceeded += _ => ReloadScripts();
         engine.Assets.AssetReloaded += _ => _picker.Clear();   // 形が変わったかもしれないので、クリックの当たりの形を捨てる
@@ -306,6 +311,9 @@ internal sealed partial class EditorApp
         if (_showConsole)   _log.Draw(ref _showConsole);
         _profiler.Update();   // v1.10 (開いている窓が無ければ何もしない)
         _profiler.Draw();
+        _audioProfiler.Update();   // v4.6 : 音のプロファイラー (閉じていれば何もしない)
+        _audioProfiler.Draw();
+        _audioImport.Draw();       // v4.6 : 音の取り込みの設定をまとめて
         _renderGraph.Update(_profiler.ShowMemory);   // v1.12 P3 (Render Graph Viewer / Memory の窓が閉じていれば記録しない)
         _renderGraph.Draw();
         _frameDebugger.Update();   // v1.13 P4 (Enable していなければ C++ に「動かさない」を送るだけ)
@@ -486,6 +494,7 @@ internal sealed partial class EditorApp
                 ImGui.MenuItem("GPU Usage", null, ref _profiler.ShowGpu);
                 ImGui.MenuItem("Rendering Stats", null, ref _profiler.ShowRendering);
                 ImGui.MenuItem("Memory", null, ref _profiler.ShowMemory);
+                ImGui.MenuItem("Audio Profiler", null, ref _audioProfiler.Show);   // v4.6
                 ImGui.Separator();
                 ImGui.MenuItem("Render Graph Viewer", null, ref _renderGraph.Show);   // v1.12 P3
                 ImGui.MenuItem("Frame Debugger", null, ref _frameDebugger.Show);      // v1.13 P4

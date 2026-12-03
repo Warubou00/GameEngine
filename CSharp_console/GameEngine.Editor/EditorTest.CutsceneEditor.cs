@@ -221,7 +221,14 @@ internal sealed partial class EditorTest
         cs.AddBinding("Shot Camera", new GameObject(World, cam));
         cs.AddCameraCutTrack().AddSection(40, 160, "Shot Camera");
         cs.AddEventTrack().AddKey(0, "Start").AddKey(230, "End");
-        cs.AddAudioTrack().AddSection(10, 90, "Assets/Sounds/bgm.wav");
+        // v4.6 : テストの音があれば波形 / フェード / 音量の曲線も写す
+        var viewSound = prepareAudioTestSound();
+        cs.AddAudioTrack().AddSection(10, viewSound != null ? 200 : 90, viewSound ?? "Assets/Sounds/bgm.wav");
+        if (viewSound != null && ((CutsceneAudioTrack)cs.Tracks[^1]).Sections[0] is CutsceneAudioSection viewSection)
+        {
+            viewSection.Offset = 0.5f; viewSection.FadeIn = 0.8f; viewSection.FadeOut = 1.2f;
+            viewSection.VolumeCurve.AddKey(0, 1, CutsceneInterpolation.Linear).AddKey(100, 0.6f, CutsceneInterpolation.Cubic).AddKey(190, 1);
+        }
         cs.AddFadeTrack().AddKey(0, 0f).AddKey(120, 0.35f);         // v3.4
         cs.AddSubtitleTrack().AddSection(60, 120, "The cube flies past the camera.");
         _app.Engine.Assets.SaveCutscene(cs);
@@ -244,5 +251,6 @@ internal sealed partial class EditorTest
         Directory.Delete(database.FullPath(CutsceneTestFolder), true);
         if (File.Exists(database.FullPath(CutsceneTestFolder) + ".meta")) File.Delete(database.FullPath(CutsceneTestFolder) + ".meta");
         database.Refresh();
+        if (viewSound != null) cleanupAudioTest();
     }
 }
