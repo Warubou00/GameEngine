@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using GameEngine.Native;
 
 namespace GameEngine;
@@ -87,6 +87,7 @@ internal sealed unsafe class AudioSystem : ISystem
         public Vector3 Position;
         public int    PriorityOverride;    // -1 = 持ち主の Priority (持ち主が無ければ 128)
         public float  Audibility;          // 最後に決めた聞こえる大きさ (Quietest で奪う物)
+        public string? SoundPath;          // v4.6 : 鳴らしている音のパス (音のプロファイラー)
     }
 
     // v4.2 : このフレームに処理する物 (ボイスの管理で実 / 仮想を決めてから C++ へ送る)
@@ -449,12 +450,72 @@ internal sealed unsafe class AudioSystem : ISystem
         {
             Owner = owner, Voice = voice, Scale = Math.Max(0.0f, scale), Volume = 1.0f, Pitch = 1.0f, Length = clip.Length,
             SentBus = AudioNativeMethods.InvalidHandle, SentReverbBus = AudioNativeMethods.InvalidHandle,
-            Event = ev, Instance = instance, Gain = gain, PitchScale = pitch, Delay = delay,
+            Event = ev, Instance = instance, Gain = gain, PitchScale = pitch, Delay = delay, SoundPath = clip.Path,
             Fade = fadeIn > 0.0f ? 0.0f : 1.0f, FadeTarget = 1.0f, FadeSpeed = fadeIn > 0.0f ? 1.0f / fadeIn : 0.0f,
             Loop = loop, Main = main, Music = music, Output = output,
             HasPosition = position.HasValue, Position = position ?? default, PriorityOverride = priority,
         });
         return true;
+    }
+
+    // ---------------------------------------------------------------------
+    // v4.6 (SD6) : 聞く人の警告 / 音のプロファイラー
+    // ---------------------------------------------------------------------
+    private bool _listenerWarned;
+
+    /// <summary>有効な AudioListener の数 (最後の更新)。0 ならカメラの位置で聞く</summary>
+    public int ListenerCount { get; private set; }
+    /// <summary>聞いている位置 (最後の更新)</summary>
+    public Vector3 ListenerPosition { get; private set; }
+    /// <summary>聞く人の警告を出した回数 (確認 / テスト用)</summary>
+    public int ListenerWarnings { get; private set; }
+
+    // 3D の音が鳴っているのに AudioListener が無い / 2 つ以上ある時、再生ごとに 1 回だけ Console に出す
+    private void warnListener(int count)
+    {
+        var spatial = false;
+        foreach (var id in _active) if (_states[id].Spatial && _states[id].Playing) { spatial = true; break; }
+        if (!spatial) foreach (var shot in _oneShots) if (shot.Spatial || shot.HasPosition) { spatial = true; break; }
+        if (!spatial) return;
+        _listenerWarned = true;
+        ListenerWarnings++;
+        Console.WriteLine(count == 0
+            ? "[Audio] Warning : no active AudioListener in the scene. 3D sounds are heard from the main camera (add an AudioListener to the camera or the player)."
+            : $"[Audio] Warning : {count} active AudioListeners. Only the first one is used (remove the others).");
+    }
+
+    /// <summary>鳴っている音の一覧 (音のプロファイラー)。into を空にして入れる</summary>
+    internal void CollectVoices(World world, List<AudioVoiceInfo> into)
+    {
+        into.Clear();
+        var pool = world.GetPool<AudioSource>();
+        foreach (var id in _active)
+        {
+            ref var state = ref _states[id];
+            if (!state.Playing || !pool.Has(id)) continue;
+            ref var source = ref pool.Get(id);
+            into.Add(new AudioVoiceInfo
+            {
+                Owner = source.Owner, Kind = AudioVoiceKind.Source, Sound = source.Clip.IsValid ? source.Clip.Path : "",
+                Volume = state.Volume, Pitch = state.Pitch, Time = state.Time, Length = state.Length,
+                Virtual = state.Virtual, Paused = state.Paused, Spatial = state.Spatial, Bus = string.IsNullOrEmpty(state.Output) ? AudioMixer.DefaultBus : state.Output,
+            });
+        }
+        foreach (var shot in _oneShots)
+        {
+            if (shot.Kill) continue;
+            var output = shot.Output;
+            if (output == null && !shot.Owner.IsNull && pool.Has(shot.Owner.Id)) output = pool.Get(shot.Owner.Id).Output;
+            into.Add(new AudioVoiceInfo
+            {
+                Owner = shot.Owner, Instance = shot.Instance, Event = shot.Event?.Path ?? (shot.Event != null ? "(code)" : null),
+                Kind = shot.Music ? AudioVoiceKind.Music : shot.Event != null ? AudioVoiceKind.Event : AudioVoiceKind.OneShot,
+                Sound = shot.SoundPath ?? "", Volume = shot.Volume * shot.Scale * shot.Gain * shot.Fade, Pitch = shot.Pitch * shot.PitchScale,
+                Time = shot.Time, Length = shot.Length, Virtual = shot.Virtual, Paused = shot.Paused, Spatial = shot.Spatial || shot.HasPosition,
+                Waiting = shot.Delay > 0.0f, Fading = shot.StopWhenFaded || shot.Fade < shot.FadeTarget,
+                Bus = string.IsNullOrEmpty(output) ? AudioMixer.DefaultBus : output,
+            });
+        }
     }
 
     internal static float TimeOf(Entity owner, float fallback)
@@ -615,6 +676,9 @@ internal sealed unsafe class AudioSystem : ISystem
         var listenerVolume = 1.0f;
         var listeners = world.GetPool<AudioListener>();
         var transforms = world.GetPool<Transform>();
+        var activeListeners = 0;   // v4.6 : 有効な AudioListener の数 (警告 / プロファイラー)
+        for (int i = 0; i < listeners.Count; i++) if (world.IsActive(listeners.Entities[i])) activeListeners++;
+        ListenerCount = activeListeners;
         for (int i = 0; i < listeners.Count; i++)
         {
             var entity = listeners.Entities[i];
@@ -637,6 +701,8 @@ internal sealed unsafe class AudioSystem : ISystem
         }
         _lastListenerPosition = listener.Position;
         _hasLastListener = true;
+        ListenerPosition = listener.Position;
+        if (!_listenerWarned && activeListeners != 1) warnListener(activeListeners);
         updateZones(world, transforms, listener.Position);
 
         var entities   = pool.Entities;
@@ -1358,6 +1424,7 @@ internal sealed unsafe class AudioSystem : ISystem
         _lastPlayed.Clear();
         _parameters.Clear();
         _clock = 0.0;
+        _listenerWarned = false;   // v4.6 : 次の再生でもう一度見る
         PlayingCount = 0;
         RealVoices = 0;
         VirtualVoices = 0;
@@ -1399,7 +1466,7 @@ internal sealed unsafe class AudioSystem : ISystem
                 }
                 _oneShots.Add(new OneShot { Owner = entity, Voice = voice, Scale = Math.Max(0.0f, scale), Volume = 1.0f, Pitch = 1.0f, Length = clip.Length,
                                             SentBus = AudioNativeMethods.InvalidHandle, SentReverbBus = AudioNativeMethods.InvalidHandle,
-                                            Instance = nextInstance(), Gain = 1.0f, PitchScale = 1.0f, Fade = 1.0f, FadeTarget = 1.0f, PriorityOverride = -1 });
+                                            Instance = nextInstance(), Gain = 1.0f, PitchScale = 1.0f, Fade = 1.0f, FadeTarget = 1.0f, PriorityOverride = -1, SoundPath = clip.Path });
                 continue;
             }
             if (request == AudioRequest.Seek)
@@ -1533,4 +1600,21 @@ public readonly struct AudioVoiceDebug
     public bool  Virtual { get; }
     /// <summary>3D (X3DAudio) で計算している</summary>
     public bool  Spatial { get; }
+}
+
+/// <summary>v4.6 : 音のプロファイラーの 1 行の種類</summary>
+public enum AudioVoiceKind : byte { Source, OneShot, Event, Music }
+
+/// <summary>v4.6 : 鳴っている音 1 つ (音のプロファイラー。engine.Audio.GetVoices)</summary>
+public struct AudioVoiceInfo
+{
+    public Entity Owner;          // 持ち主 (Audio.PlayOneShot / PlayMusic は Entity.Null)
+    public AudioVoiceKind Kind;
+    public int Instance;          // 1 回鳴らした物の番号 (AudioSource の Clip の音は 0)
+    public string Sound;          // 音のパス
+    public string? Event;         // 音のイベントのパス
+    public float Volume, Pitch;   // 音量の倍率 (揺らぎ / フェード込み。距離は入らない) / 周波数の比
+    public float Time, Length;    // 位置 / 長さ (秒)
+    public bool Virtual, Paused, Spatial, Waiting, Fading;
+    public string Bus;            // 出力のバス
 }

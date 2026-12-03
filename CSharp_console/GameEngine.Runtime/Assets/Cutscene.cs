@@ -272,6 +272,30 @@ public sealed class CutsceneAudioSection : CutsceneSection
     /// <summary>v4.2 : 3D の時、ここまでは減衰しない / ここで 0 (Linear)</summary>
     public float MinDistance = 2;
     public float MaxDistance = 30;
+    /// <summary>v4.6 : 区間の始まりで鳴らす、音の中の位置 (秒。音の頭を飛ばす)</summary>
+    public float Offset;
+    /// <summary>v4.6 : 区間の始まり / 終わりで大きく / 小さくする時間 (秒)</summary>
+    public float FadeIn, FadeOut;
+    /// <summary>v4.6 : 音量の曲線 (区間の始まりからのフレーム。空なら 1)。Volume / フェードに掛かる</summary>
+    public readonly CutsceneCurve VolumeCurve = new();
+    /// <summary>v4.6 : 出力のバス (空 = ミキサーの既定 (SFX))</summary>
+    public string Output = "";
+    /// <summary>v4.6 : 音のイベント (Assets/...soundevent.json)。入れると Sound の代わりに、区間に入るたびにイベントで選んだ音 (と揺らぎ) を鳴らす (Layer は最初の 1 つ)</summary>
+    public string Event = "";
+
+    /// <summary>v4.6 : SD5 までの値だけか (Offset / Fade / 曲線 / Output / Event が既定)</summary>
+    public bool IsBasic => Offset == 0 && FadeIn == 0 && FadeOut == 0 && VolumeCurve.IsEmpty && string.IsNullOrEmpty(Output) && string.IsNullOrEmpty(Event);
+
+    /// <summary>v4.6 : 区間の中のフレームでの音量の倍率 (Volume × フェード × 曲線)</summary>
+    public float GainAt(float frame, float frameRate)
+    {
+        var gain = Volume;
+        var rate = Math.Max(frameRate, 0.001f);
+        if (FadeIn > 0) gain *= Math.Clamp((frame - Start) / rate / FadeIn, 0, 1);
+        if (FadeOut > 0) gain *= Math.Clamp((End - frame) / rate / FadeOut, 0, 1);
+        if (!VolumeCurve.IsEmpty) gain *= Math.Max(0, VolumeCurve.Evaluate(frame - Start, 1));
+        return Math.Max(0, gain);
+    }
 }
 
 /// <summary>CameraCut トラックの区間 : この間はその役のカメラで写す</summary>

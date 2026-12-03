@@ -256,6 +256,8 @@ internal sealed partial class EditorApp
 
     public CollisionEditor CollisionEditor => _collisionEditor;   // v1.9
     internal ProfilerWindows ProfilerWindows => _profiler;          // v1.10
+    internal AudioProfiler AudioProfiler => _audioProfiler;         // v4.6
+    internal AudioImportWindow AudioImportWindow => _audioImport;   // v4.6
     internal RenderGraphViewer RenderGraphViewer => _renderGraph;   // v1.12 P3
     internal FrameDebuggerWindow FrameDebuggerWindow => _frameDebugger;   // v1.13 P4
     internal bool SceneHovered => _sceneHovered;                    // v1.10 (確認用 : シーンビューにマウスが乗っているか)

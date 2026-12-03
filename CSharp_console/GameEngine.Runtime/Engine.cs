@@ -607,6 +607,7 @@ public sealed class AudioSettings
         }
     }
     private AudioSystem? _system;
+    internal World? World;   // v4.6 : 音のプロファイラーの一覧 (AudioSource の持ち主を引く)
 
     /// <summary>
     /// v4.1 : 音の数と C++ (XAudio2) の様子 (読み込んだ音 / ボイス / 処理のスレッドの使用率 / 途切れた回数 / 遅延 / 最後の更新で送った数)。
@@ -713,6 +714,20 @@ public sealed class AudioSettings
     /// <summary>v4.5 : Switch の音のイベントが使う全体の値</summary>
     public void SetParameter(string name, float value) => System?.SetParameter(name, value);
     public float GetParameter(string name) => System?.GetParameter(name) ?? 0.0f;
+
+    // ---------- v4.6 (SD6) : 音のプロファイラー / 聞く人 ----------
+    /// <summary>v4.6 : 鳴っている音の一覧 (AudioSource / PlayOneShot / 音のイベント / BGM。カットシーンの音は入らない)。into を空にして入れる</summary>
+    public void GetVoices(List<AudioVoiceInfo> into)
+    {
+        if (System is { } system && World is { } world) system.CollectVoices(world, into);
+        else into.Clear();
+    }
+    /// <summary>v4.6 : 有効な AudioListener の数 (0 ならメインのカメラの位置で聞く。2 つ以上なら最初の物)</summary>
+    public int ListenerCount => System?.ListenerCount ?? 0;
+    /// <summary>v4.6 : 聞いている位置</summary>
+    public Vector3 ListenerPosition => System?.ListenerPosition ?? default;
+    /// <summary>v4.6 : 聞く人の警告を Console に出した回数</summary>
+    public int ListenerWarnings => System?.ListenerWarnings ?? 0;
 
     // 全体の音量 (1 = そのまま)
     public float MasterVolume
@@ -913,6 +928,7 @@ public sealed class Engine : IDisposable
         PostEffectRegistry.Assets = Assets;   // v2.5 : シェーダーだけのポストエフェクト (.posteffect.hlsl) を読む
         _audioSystem = new AudioSystem(World, _audioLoaded);
         Audio.System = _audioSystem;
+        Audio.World = World;   // v4.6
         _cutsceneSystem = new CutsceneSystem(World, Assets, audioAvailable);   // v3.1 : カットシーン
         CutscenePreview = new CutscenePreview(this, _cutsceneSystem);           // v3.3
 
@@ -1411,6 +1427,19 @@ public sealed class CutscenePreview
         if (_engine.IsPlaying) return;
         _system.Preview(_engine.World, cutscene, seconds, player);
     }
+
+    /// <summary>v4.6 : その時間の値を書き、音も鳴らす (確認再生 / スクラブ。audio.Enabled = false なら鳴らさない)</summary>
+    public void Show(Cutscene cutscene, float seconds, Entity player, CutscenePreviewAudio audio)
+    {
+        if (_engine.IsPlaying) return;
+        _system.Preview(_engine.World, cutscene, seconds, player, audio);
+    }
+
+    /// <summary>v4.6 : 確認で鳴っている区間の音の数 / 最初の音の位置 (秒。無ければ -1) / 鳴らした数 / ずれを直した回数 (確認 / テスト用)</summary>
+    public int VoicesPlaying => _system.PreviewVoicesPlaying;
+    public float VoiceTime => _system.PreviewVoiceTime;
+    public int VoicesStarted => _system.VoicesStarted;
+    public int DriftCorrections => _system.DriftCorrections;
 
     /// <summary>書いた値を元に戻して、確認を終える</summary>
     public void End() => _system.EndPreview(_engine.World);

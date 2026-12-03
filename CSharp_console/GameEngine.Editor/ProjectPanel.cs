@@ -55,6 +55,7 @@ internal sealed class ProjectPanel : IDisposable
     public Action<string>? OpenSpriteAnimation;   // v2.4 : スプライトのアニメーションの窓
     public Action<string>? OpenCutscene;          // v3.3 : カットシーンの窓
     public Action<string>? OpenAudioMixer;        // v4.4 : Audio Mixer の窓
+    public Action<string>? OpenAudioImport;       // v4.6 : 音の取り込みの設定をまとめて変える窓 (フォルダー)
     public Action<string>? OpenPreview;   // AN5 : FBX をダブルクリック
     // Project の窓にフォーカスがあるか (前のフレーム。Delete キーをシーンの物ではなくアセットに使う。v1.1)
     public bool HasFocus { get; private set; }
@@ -360,6 +361,7 @@ internal sealed class ProjectPanel : IDisposable
         if (path == AssetDatabase.AssetsFolder && ImGui.BeginPopupContextItem($"folder{path}"))   // Assets : 作るだけ (v1.1)
         {
             createMenu(path);
+            if (ImGui.MenuItem("Audio Import Settings...")) OpenAudioImport?.Invoke(path);   // v4.6
             ImGui.EndPopup();
         }
         if (path != AssetDatabase.AssetsFolder && ImGui.BeginPopupContextItem($"folder{path}"))
@@ -368,6 +370,7 @@ internal sealed class ProjectPanel : IDisposable
             ImGui.Separator();
             if (ImGui.MenuItem("Rename", "F2") && _database.Find(path) is { } folder) BeginRename(folder);
             displayNameMenu(entry);
+            if (ImGui.MenuItem("Audio Import Settings...")) OpenAudioImport?.Invoke(path);   // v4.6 : このフォルダーの音をまとめて
             if (ImGui.MenuItem("Show in Explorer")) Process.Start("explorer.exe", $"\"{_database.FullPath(path)}\"");
             ImGui.Separator();
             if (ImGui.MenuItem("Delete", "Del") && entry != null) RequestDelete(entry);

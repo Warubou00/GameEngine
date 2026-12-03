@@ -133,6 +133,8 @@ public sealed partial class CutsceneEditor
         ImGui.SameLine();
         ImGui.Checkbox("Loop", ref Loop);
         ImGui.SameLine();
+        drawAudioToolbar();   // v4.6 : 確認の音 / スクラブ
+        ImGui.SameLine();
         ImGui.SetNextItemWidth(70);
         var frame = (int)MathF.Round(Frame);
         if (ImGui.DragInt("##frame", ref frame, 0.2f, 0, Math.Max(0, asset.Length))) { Frame = frame; Playing = false; }
@@ -461,13 +463,14 @@ public sealed partial class CutsceneEditor
                 var text = s switch
                 {
                     CutsceneAnimationSection a => string.IsNullOrEmpty(a.Clip) ? "(no clip)" : System.IO.Path.GetFileName(a.Clip),
-                    CutsceneAudioSection a => string.IsNullOrEmpty(a.Sound) ? "(no sound)" : System.IO.Path.GetFileName(a.Sound),
+                    CutsceneAudioSection a => !string.IsNullOrEmpty(a.Event) ? System.IO.Path.GetFileName(a.Event) : string.IsNullOrEmpty(a.Sound) ? "(no sound)" : System.IO.Path.GetFileName(a.Sound),
                     CutsceneCameraSection c => string.IsNullOrEmpty(c.Camera) ? "(no camera)" : c.Camera,
                     CutsceneSubSection sub => string.IsNullOrEmpty(sub.Cutscene) ? "(no cutscene)" : System.IO.Path.GetFileName(sub.Cutscene).Replace(Cutscene.Extension, ""),   // v3.4
                     CutsceneSpriteSection sp => string.IsNullOrEmpty(sp.Animation) ? "(no sprite animation)" : System.IO.Path.GetFileName(sp.Animation),
                     CutsceneSubtitleSection su => string.IsNullOrEmpty(su.Text) ? "(empty)" : su.Text,
                     _ => "active",
                 };
+                if (s is CutsceneAudioSection audioSection) drawAudioSectionContents(draw, audioSection, x0, x1, y + 3, y + RowHeight - 4, left, max.X);   // v4.6 : 波形 / 音量の線
                 draw.AddText(new Vector2(Math.Max(x0, left) + 4, y + 3), 0xFFFFFFFFu, text);
             }
             if (ImGui.IsItemActivated() && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
@@ -753,9 +756,9 @@ public sealed partial class CutsceneEditor
             {
                 if (ImGui.DragFloat("Min distance", ref a.MinDistance, 0.1f, 0, 10000)) { a.MaxDistance = MathF.Max(a.MaxDistance, a.MinDistance); Changed(); }
                 if (ImGui.DragFloat("Max distance", ref a.MaxDistance, 0.1f, 0, 10000)) { a.MinDistance = MathF.Min(a.MinDistance, a.MaxDistance); Changed(); }
-                ImGui.TextDisabled("Plays at the binding's position (2D on a global track). No doppler.");
+                ImGui.TextDisabled("Plays at the binding's position (2D on a global track and in the editor preview). No doppler.");
             }
-            ImGui.TextDisabled("Sounds play when playing (not while scrubbing).");
+            drawAudioSectionDetails(a);   // v4.6
             break;
         // v3.4
         case CutsceneSubSection sub:

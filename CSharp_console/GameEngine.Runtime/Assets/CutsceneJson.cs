@@ -122,6 +122,13 @@ public sealed partial class Cutscene
                         w.WriteNumber("minDistance", s.MinDistance);
                         w.WriteNumber("maxDistance", s.MaxDistance);
                     }
+                    // v4.6 : 既定でない時だけ書く (今までのファイルと同じ形のまま)
+                    if (s.Offset != 0) w.WriteNumber("offset", s.Offset);
+                    if (s.FadeIn != 0) w.WriteNumber("fadeIn", s.FadeIn);
+                    if (s.FadeOut != 0) w.WriteNumber("fadeOut", s.FadeOut);
+                    if (!string.IsNullOrEmpty(s.Output)) w.WriteString("output", s.Output);
+                    if (!string.IsNullOrEmpty(s.Event)) w.WriteString("event", s.Event);
+                    writeCurves(w, "volumeCurve", new[] { s.VolumeCurve });
                     w.WriteEndObject();
                 }
                 w.WriteEndArray();
@@ -339,6 +346,14 @@ public sealed partial class Cutscene
             if (boolean(s, "spatial", false))
                 t.AddSpatialSection(integer(s, "start"), integer(s, "end"), str(s, "sound"), number(s, "volume", 1), number(s, "minDistance", 2), number(s, "maxDistance", 30));
             else t.AddSection(integer(s, "start"), integer(s, "end"), str(s, "sound"), number(s, "volume", 1));
+            // v4.6
+            var sec = t.Sections[^1];
+            sec.Offset = number(s, "offset", 0);
+            sec.FadeIn = number(s, "fadeIn", 0);
+            sec.FadeOut = number(s, "fadeOut", 0);
+            sec.Output = str(s, "output");
+            sec.Event = str(s, "event");
+            readCurves(s, "volumeCurve", new[] { sec.VolumeCurve });
         }
         return t;
     }
