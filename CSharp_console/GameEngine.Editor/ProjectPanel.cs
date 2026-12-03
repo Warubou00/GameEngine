@@ -155,6 +155,7 @@ internal sealed class ProjectPanel : IDisposable
                     AssetKind.SpriteAnimation => _engine.Assets.ReloadSpriteAnimation(path) ? 1 : 0,   // v2.4
                     AssetKind.PostProcessProfile => _engine.Assets.ReloadPostProcessProfile(path) ? 1 : 0,   // v2.5
                     AssetKind.AudioMixer => _engine.Assets.ReloadAudioMixer(path) ? 1 : 0,   // v4.4 : 同じインスタンスの中身を差し替える
+                    AssetKind.SoundEvent => _engine.Assets.ReloadSoundEvent(path) ? 1 : 0,   // v4.5 : 同じインスタンスの中身を差し替える
                     AssetKind.Cutscene => _engine.Assets.ReloadCutscene(path) ? 1 : 0,   // v3.1 : 同じインスタンスの中身を差し替える (再生中の物は結び直す)
                     AssetKind.PostEffectShader => _engine.Assets.ReloadPostEffectShader(path) ? 1 : 0,       // v2.5 : コンパイルし直す (失敗したら前の物のまま)
                     AssetKind.Sound    => reloadSound(path),   // v4.3 (SD3) : 同じ Sound のまま読み直す (鳴っていた物は止まる)
@@ -563,6 +564,7 @@ internal sealed class ProjectPanel : IDisposable
         AssetKind.SpriteAnimation => ("Sprite", 0xFFC07030u),   // v2.4
         AssetKind.PostProcessProfile => ("PostFX", 0xFF3070D0u),   // v2.5
         AssetKind.AudioMixer => ("Mixer", 0xFFC09030u),   // v4.4
+        AssetKind.SoundEvent => ("SndEvt", 0xFF50A040u),   // v4.5
         AssetKind.PostEffectShader => ("FX HLSL", 0xFF5050C0u),    // v2.5
         AssetKind.Cutscene => ("Cutscene", 0xFF2060D0u),   // v3.1
         AssetKind.UserData => ("Data", 0xFF9060C0u),   // v2.0 : UserData
@@ -1004,6 +1006,31 @@ internal sealed class ProjectPanel : IDisposable
         }
     }
 
+    /// <summary>v4.5 : 音のイベントを作る (sounds があればそれを中の音に。Random)。戻り値 = パス</summary>
+    public string? CreateSoundEvent(string name = "New Sound Event", IEnumerable<string>? sounds = null, string? folder = null)
+    {
+        try
+        {
+            folder ??= _folder;
+            var path = $"{folder}/{name}{SoundEvent.Extension}";
+            for (int i = 1; File.Exists(_database.FullPath(path)); i++) path = $"{folder}/{name} {i}{SoundEvent.Extension}";
+            var asset = new SoundEvent();
+            if (sounds != null) foreach (var sound in sounds) asset.Entries.Add(new SoundEventEntry { Sound = sound });
+            if (asset.Entries.Count == 1) asset.Mode = SoundEventMode.Single;
+            _engine.Assets.NoteOwnWrite(_database.FullPath(path));
+            File.WriteAllText(_database.FullPath(path), asset.ToJson(), new System.Text.UTF8Encoding(false));
+            _database.Refresh();
+            Select(_database.Find(path));
+            Console.WriteLine($"[Assets] Created {path}");
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[Assets] Failed to create a sound event : {ex.Message}");
+            return null;
+        }
+    }
+
     public string? CreateSpriteAnimation(string name = "New Sprite Animation", string? image = null)
     {
         try
@@ -1212,6 +1239,12 @@ internal sealed class ProjectPanel : IDisposable
         if (ImGui.MenuItem("Sprite Animation")) { _folder = folder; if (CreateSpriteAnimation() is { } sprite) OpenSpriteAnimation?.Invoke(sprite); }   // v2.4
         if (ImGui.MenuItem("Cutscene")) { _folder = folder; if (CreateCutscene() is { } cutscene) OpenCutscene?.Invoke(cutscene); }   // v3.3
         if (ImGui.MenuItem("Audio Mixer")) { _folder = folder; if (CreateAudioMixer() is { } mixer) OpenAudioMixer?.Invoke(mixer); }   // v4.4
+        if (ImGui.MenuItem("Sound Event"))   // v4.5 : 選んでいる音があれば、それを中の音に
+        {
+            _folder = folder;
+            var selectedSound = Selected is { Kind: AssetKind.Sound } s ? new[] { s.Path } : null;
+            CreateSoundEvent(selectedSound != null ? Path.GetFileNameWithoutExtension(selectedSound[0]) : "New Sound Event", selectedSound);
+        }
         ImGui.Separator();
         if (ImGui.MenuItem("Post Process Profile")) { _folder = folder; CreatePostProcessProfile(); }   // v2.5
         if (ImGui.MenuItem("Post Effect Shader"))   { _folder = folder; CreatePostEffectShader(); }     // v2.5

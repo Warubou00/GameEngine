@@ -691,6 +691,29 @@ public sealed class AudioSettings
     /// <summary>v4.4 : 聞く位置のリバーブのゾーン (シーンにゾーンがあるか / 一番強い物のプリセット / 重み 0〜1)</summary>
     public (bool Present, ReverbPreset Preset, float Weight) ReverbZone => System?.Zone ?? default;
 
+    // ---------- v4.5 (SD5) : 音のイベントと BGM (静的クラス Audio と同じ) ----------
+    /// <summary>v4.5 : AudioSource 無しで 1 回鳴らす。戻り値 = インスタンスの番号 (0 = 鳴らさなかった)</summary>
+    public int PlayOneShot(Sound sound, float volume = 1.0f) => System?.PlayGlobal(null, sound, null, volume) ?? 0;
+    public int PlayOneShot(Sound sound, Vector3 position, float volume = 1.0f) => System?.PlayGlobal(null, sound, position, volume) ?? 0;
+    public int PlayOneShot(SoundEvent soundEvent, float volume = 1.0f) => soundEvent == null ? 0 : System?.PlayGlobal(soundEvent, default, null, volume) ?? 0;
+    public int PlayOneShot(SoundEvent soundEvent, Vector3 position, float volume = 1.0f) => soundEvent == null ? 0 : System?.PlayGlobal(soundEvent, default, position, volume) ?? 0;
+    /// <summary>v4.5 : 鳴らした物を fade 秒で止める</summary>
+    public void Stop(int instance, float fade = 0.0f) => System?.StopInstance(instance, fade);
+    public bool IsPlaying(int instance) => System?.IsInstancePlaying(instance) ?? false;
+    /// <summary>v4.5 : その番号の音の今の音量の倍率 (揺らぎ × フェード × volume。無ければ -1)</summary>
+    public float GetInstanceVolume(int instance) => System?.InstanceVolume(instance) ?? -1.0f;
+    public int InstanceCount(SoundEvent soundEvent) => soundEvent == null ? 0 : System?.InstanceCount(soundEvent) ?? 0;
+    /// <summary>v4.5 : その音のイベントの鳴っているインスタンスの番号 (古い順)</summary>
+    public int[] InstancesOf(SoundEvent soundEvent) => soundEvent == null ? Array.Empty<int>() : System?.InstancesOf(soundEvent) ?? Array.Empty<int>();
+    /// <summary>v4.5 : BGM を替える (crossFade 秒で前の BGM と入れ替わる)</summary>
+    public int PlayMusic(Sound sound, float crossFade = 1.0f) => System?.PlayMusic(null, sound, crossFade) ?? 0;
+    public int PlayMusic(SoundEvent soundEvent, float crossFade = 1.0f) => soundEvent == null ? 0 : System?.PlayMusic(soundEvent, default, crossFade) ?? 0;
+    public void StopMusic(float fade = 1.0f) => System?.StopMusic(fade);
+    public int MusicInstance => System?.MusicInstance ?? 0;
+    /// <summary>v4.5 : Switch の音のイベントが使う全体の値</summary>
+    public void SetParameter(string name, float value) => System?.SetParameter(name, value);
+    public float GetParameter(string name) => System?.GetParameter(name) ?? 0.0f;
+
     // 全体の音量 (1 = そのまま)
     public float MasterVolume
     {

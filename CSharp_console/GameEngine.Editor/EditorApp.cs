@@ -589,11 +589,12 @@ internal sealed partial class EditorApp
             // Project からドラッグ : モデルはマウスの下 (当たった所 / 地面 / 10 m 先) に置く、シーンは開く
             if (ImGui.BeginDragDropTarget())
             {
-                if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Scene, AssetKind.Material, AssetKind.Prefab, AssetKind.FbxSkeleton, AssetKind.FbxAnimation, AssetKind.Cutscene) is { } asset)   // AN2 : FBX のモデルも / AN3 : スケルトン / アニメーション / v3.3 : カットシーン
+                if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Scene, AssetKind.Material, AssetKind.Prefab, AssetKind.FbxSkeleton, AssetKind.FbxAnimation, AssetKind.Cutscene, AssetKind.SoundEvent) is { } asset)   // AN2 : FBX のモデルも / AN3 : スケルトン / アニメーション / v3.3 : カットシーン / v4.5 : 音のイベント
                 {
                     var view = new SceneCamera(_cameraPosition, cameraRotation, FieldOfView, ImGui.GetItemRectMin(), new Vector2(width, height));
                     var ray = view.RayDirection(ImGui.GetIO().MousePos);
                     if (asset.Kind == AssetKind.Cutscene) CreateCutscenePlayer(asset, Entity.Null);   // v3.3 : CutscenePlayer の物
+                    else if (asset.Kind == AssetKind.SoundEvent) CreateSoundEventSource(asset, dropPoint(ray), Entity.Null);   // v4.5 : AudioSource (Event) の物
                     else if (asset.Kind == AssetKind.Scene) RequestOpenScene(_database.FullPath(asset.Path));
                     else if (asset.Kind == AssetKind.Material) AssignMaterial(_picker.Pick(_cameraPosition, ray, out _), asset);   // マウスの下の物に付ける
                     else if (asset.Kind == AssetKind.Prefab) InstantiatePrefab(asset, dropPoint(ray), Entity.Null);              // ED8
@@ -1007,10 +1008,11 @@ internal sealed partial class EditorApp
             if (ImGui.BeginDragDropTarget())
             {
                 if (acceptEntity()) SetParent(_dragged, Entity.Null);
-                if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Prefab, AssetKind.Scene, AssetKind.Cutscene) is { } asset)
+                if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Prefab, AssetKind.Scene, AssetKind.Cutscene, AssetKind.SoundEvent) is { } asset)
                 {
                     if (asset.Kind == AssetKind.Scene) CreateSubScene(asset, Entity.Null);   // v1.14 S3 : シーンをサブシーンとして置く
                     else if (asset.Kind == AssetKind.Cutscene) CreateCutscenePlayer(asset, Entity.Null);   // v3.3 : CutscenePlayer の物
+                    else if (asset.Kind == AssetKind.SoundEvent) CreateSoundEventSource(asset, Vector3.Zero, Entity.Null);   // v4.5 : AudioSource (Event) の物
                     else if (asset.Kind == AssetKind.Prefab) InstantiatePrefab(asset, Vector3.Zero, Entity.Null);
                     else PlaceModel(asset, Vector3.Zero, Entity.Null);
                 }
@@ -1065,10 +1067,11 @@ internal sealed partial class EditorApp
         if (ImGui.BeginDragDropTarget())
         {
             if (acceptEntity() && _dragged != entity) SetParent(_dragged, entity);
-            if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Material, AssetKind.Prefab, AssetKind.FbxSkeleton, AssetKind.FbxAnimation, AssetKind.Scene) is { } asset)
+            if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Material, AssetKind.Prefab, AssetKind.FbxSkeleton, AssetKind.FbxAnimation, AssetKind.Scene, AssetKind.SoundEvent) is { } asset)
             {
                 if (asset.Kind == AssetKind.Scene) CreateSubScene(asset, entity);   // v1.14 S3 : 子のサブシーンとして
                 else if (refuseReadOnly(entity, "add to")) { }                        // v1.14 S3 : サブシーンの中の物には足さない
+                else if (asset.Kind == AssetKind.SoundEvent) CreateSoundEventSource(asset, Vector3.Zero, entity);   // v4.5 : 子の AudioSource (Event)
                 else if (asset.Kind == AssetKind.Material) AssignMaterial(entity, asset);
                 else if (asset.Kind == AssetKind.FbxAnimation) AssignClip(entity, asset);   // AN3
                 else if (asset.Kind == AssetKind.FbxSkeleton) CreateAnimated(asset, Hierarchy.GetWorldMatrix(World, entity).Translation, entity);
@@ -1139,11 +1142,12 @@ internal sealed partial class EditorApp
             _seenAssetSelection = _project.SelectionVersion;
             _inspectAsset = _project.Selected?.Kind is AssetKind.Material or AssetKind.Shader or AssetKind.ShaderGraph
                             or AssetKind.FbxModel or AssetKind.FbxSkeleton or AssetKind.FbxAnimation or AssetKind.UserData
-                            or AssetKind.PostProcessProfile or AssetKind.Sound;   // v4.3 : 音も / SH2 : シェーダーも / SH4 : グラフも / AN1 : FBX も / v2.0 : UserData も / v2.5 : ポストプロセスも
+                            or AssetKind.PostProcessProfile or AssetKind.Sound or AssetKind.SoundEvent;   // v4.5 : 音のイベントも / v4.3 : 音も / SH2 : シェーダーも / SH4 : グラフも / AN1 : FBX も / v2.0 : UserData も / v2.5 : ポストプロセスも
         }
         // v2.0 UD2 : UserData を出していない時は、変えたまま残っている値を書く (別の物を選んだフレームに書き損ねないように)
         if (!(_inspectAsset && _project.Selected is { Kind: AssetKind.UserData }) && !_playing) _inspector.FlushUserData();
         if (!(_inspectAsset && _project.Selected is { Kind: AssetKind.PostProcessProfile }) && !_playing) _inspector.FlushPostProcessProfile();   // v2.5
+        if (!(_inspectAsset && _project.Selected is { Kind: AssetKind.SoundEvent }) && !_playing) _inspector.FlushSoundEvent();   // v4.5
         if (ImGui.Begin("Inspector", ref _showInspector))
         {
             if (_inspectAsset && _project.Selected is { Kind: AssetKind.UserData } userDataEntry)
@@ -1163,6 +1167,10 @@ internal sealed partial class EditorApp
             {
                 try { _inspector.DrawShader(_engine.Assets.LoadShader(shaderEntry.Path)); }
                 catch (Exception ex) { ImGui.TextColored(new Vector4(1, 0.4f, 0.4f, 1), ex.Message); }
+            }
+            else if (_inspectAsset && _project.Selected is { Kind: AssetKind.SoundEvent } soundEventEntry)
+            {
+                _inspector.DrawSoundEvent(soundEventEntry.Path, _playing);   // v4.5 (SD5) (読めない時の理由も中で出す)
             }
             else if (_inspectAsset && _project.Selected is { Kind: AssetKind.Sound } soundEntry)
             {

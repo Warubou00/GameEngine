@@ -13,11 +13,15 @@ namespace GameEngine;
 //   v4.1 (SD1) : 一時停止 (Pause / UnPause) / 再生位置 (Time。読む / 書くと Seek) / ピッチ / パン / ローパス・ハイパス / Mute /
 //               StartTime (Play の位置) / PlayOneShot (同じ AudioSource で何個でも重ねて鳴らす)。
 //               Pitch / StereoPan / LowPass / HighPass / Mute も、変わった時だけ C++ へ送られる
+//   v4.5 (SD5) : Event (SoundEvent) を入れると、Play() は Clip の代わりにイベントの音を鳴らす (Random / Layer / 揺らぎ / フェードなど)。
+//               Stop() はイベントの FadeOut で小さくしてから止める。IsPlaying / IsPaused はイベントの音にも。Time (Seek) はイベントの音には効かない
 // ==========================================================================
 [ComponentInfo(DisplayName = "Audio Source", Category = "Audio")]
 public struct AudioSource : IComponent
 {
     public Sound Clip;
+    // v4.5 : 音のイベント (.soundevent.json)。入れると Play() / PlayOnStart は Clip でなくこちらを鳴らす
+    public SoundEvent? Event;
     public float Volume;        // 1 = そのまま、0 = 無音
     public bool  Loop;
     public bool  PlayOnStart;   // 付けて最初の更新で鳴らす (Clip を差し替えた時も)
@@ -138,6 +142,12 @@ public struct AudioSource : IComponent
     //   Volume × volumeScale / Pitch / StereoPan / フィルター / Spatial はこの AudioSource の物を使う。ループはしない
     //   付ける前の AudioSource (持ち主が無い) では鳴らない
     public readonly void PlayOneShot(Sound clip, float volumeScale = 1.0f) => AudioSystem.PostOneShot(Owner, clip, volumeScale);
+
+    // v4.5 : 音のイベントを 1 回鳴らす (Event の Play の音とは別。何個でも重なるが、イベントの MaxInstances / Cooldown に従う)
+    public readonly void PlayOneShot(SoundEvent soundEvent, float volumeScale = 1.0f)
+    {
+        if (soundEvent != null) AudioSystem.PostEvent(Owner, soundEvent, volumeScale);
+    }
 }
 
 // v4.2 : 距離の減衰の曲線

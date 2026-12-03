@@ -553,6 +553,7 @@ internal sealed partial class EditorApp
         if (revertedUserData > 0) Console.WriteLine($"[Editor] Reverted {revertedUserData} UserData changed while playing");
         var revertedProfiles = _engine.Assets.RevertPostProcessProfiles();   // v2.5 : ポストプロセスのプロファイルも
         _inspector.ResetPostProcessEditing();
+        _inspector.ResetSoundEventEditing();   // v4.5
         if (revertedProfiles > 0) Console.WriteLine($"[Editor] Reverted {revertedProfiles} post process profiles changed while playing");
         _audioMixer.OnPlayStopped();   // v4.4 : 再生中にミキサーを変えていたら、残すか聞く (スナップショットは編集中の物に戻す)
         World.Clear();
