@@ -1,0 +1,30 @@
+{
+  "Mode": "Single",
+  "Entries": [
+    {
+      "Sound": "Assets/Samples/Audio/Drip.wav",
+      "Weight": 1,
+      "Volume": 1,
+      "Pitch": 1,
+      "Delay": 0,
+      "SwitchValue": 0
+    }
+  ],
+  "AvoidRepeat": 1,
+  "Parameter": "",
+  "VolumeMin": 0.4,
+  "VolumeMax": 0.9,
+  "PitchMin": 0.75,
+  "PitchMax": 1.35,
+  "Output": "",
+  "Loop": false,
+  "Priority": -1,
+  "MaxInstances": 6,
+  "Steal": "Oldest",
+  "Cooldown": 0,
+  "FadeIn": 0,
+  "FadeOut": 0,
+  "MinDistance": 1,
+  "MaxDistance": 18,
+  "Rolloff": "Inverse"
+}

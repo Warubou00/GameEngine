@@ -437,6 +437,7 @@ internal sealed partial class EditorApp
             if (ImGui.MenuItem("Create FBX Samples")) _project.CreateFbxSamples();   // AN1
             if (ImGui.MenuItem("Create Sprite Samples")) Console.WriteLine($"[Assets] Sprite samples : {SpriteSamples.Write(_database).Count} files ({SpriteSamples.Folder}, {SpriteSamples.ScenePath})");   // v2.4
             if (ImGui.MenuItem("Create Cutscene Samples")) Console.WriteLine($"[Assets] Cutscene samples : {CutsceneSamples.Write(_database, _engine.Assets).Count} files ({CutsceneSamples.Folder}, {CutsceneSamples.ScenePath})");   // v4.0
+            if (ImGui.MenuItem("Create Audio Samples")) Console.WriteLine($"[Assets] Audio samples : {AudioSamples.Write(_database, _engine.Assets).Count} files ({AudioSamples.Folder}, {AudioSamples.ScenePath})");   // v5.0
             if (ImGui.MenuItem("Create Post Effect Samples")) Console.WriteLine($"[Assets] Post effect samples : {PostEffectSamples.Write(_database, _engine.Assets).Count} files ({PostEffectSamples.Folder}, {PostEffectSamples.ScenePath})");   // v2.7
             ImGui.EndMenu();
         }

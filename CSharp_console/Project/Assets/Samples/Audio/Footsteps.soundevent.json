@@ -1,0 +1,54 @@
+{
+  "Mode": "Random",
+  "Entries": [
+    {
+      "Sound": "Assets/Samples/Audio/Step_1.wav",
+      "Weight": 1,
+      "Volume": 1,
+      "Pitch": 1,
+      "Delay": 0,
+      "SwitchValue": 0
+    },
+    {
+      "Sound": "Assets/Samples/Audio/Step_2.wav",
+      "Weight": 1,
+      "Volume": 1,
+      "Pitch": 1,
+      "Delay": 0,
+      "SwitchValue": 0
+    },
+    {
+      "Sound": "Assets/Samples/Audio/Step_3.wav",
+      "Weight": 1,
+      "Volume": 1,
+      "Pitch": 1,
+      "Delay": 0,
+      "SwitchValue": 0
+    },
+    {
+      "Sound": "Assets/Samples/Audio/Step_4.wav",
+      "Weight": 1,
+      "Volume": 1,
+      "Pitch": 1,
+      "Delay": 0,
+      "SwitchValue": 0
+    }
+  ],
+  "AvoidRepeat": 1,
+  "Parameter": "",
+  "VolumeMin": 0.7,
+  "VolumeMax": 1,
+  "PitchMin": 0.9,
+  "PitchMax": 1.1,
+  "Output": "",
+  "Loop": false,
+  "Priority": -1,
+  "MaxInstances": 4,
+  "Steal": "Oldest",
+  "Cooldown": 0,
+  "FadeIn": 0,
+  "FadeOut": 0,
+  "MinDistance": 1,
+  "MaxDistance": 20,
+  "Rolloff": "Inverse"
+}

@@ -27,6 +27,12 @@ internal sealed partial class EditorTest
         var opening = assets.LoadCutscene(CutsceneSamples.OpeningPath);
         check(opening.Length == 360 && opening.Bindings.Count == 6 && opening.Tracks.Count == 6 && opening.FindBinding("Spark")?.Kind == CutsceneBindingKind.Spawn,
               "[cutscene-samples] Opening : 12 s, 6 bindings (one spawn), 6 master tracks");
+        // v5.0 : 役の 3D の音 (Hero の足音 : 歩き → 走り / Spark のうなり : フェード)
+        var heroSteps = opening.FindBinding("Hero")!.Tracks.OfType<CutsceneAudioTrack>().FirstOrDefault();
+        var sparkHum = opening.FindBinding("Spark")!.Tracks.OfType<CutsceneAudioTrack>().FirstOrDefault();
+        check(heroSteps is { Sections.Count: 2 } && heroSteps.Sections.All(s => s.Spatial) && sparkHum?.Sections[0] is { Spatial: true, FadeIn: > 0, FadeOut: > 0 } &&
+              database.Find(CutsceneSamples.WalkPath)?.Kind == AssetKind.Sound && database.Find(CutsceneSamples.HumPath)?.Kind == AssetKind.Sound,
+              "[cutscene-samples] v5.0 : 3D sounds on the bindings (the robot's steps walk -> run, the light's hum with fades)");
 
         _app.OpenScene(database.FullPath(CutsceneSamples.ScenePath));
         yield return 0;
@@ -51,6 +57,9 @@ internal sealed partial class EditorTest
         for (int i = 0; i < 50; i++) yield return 0;   // フレーム 60
         o = _app.Engine.CutsceneOverlayStats;
         check(o.Subtitle.StartsWith("A small robot") && o.Fade.W < 0.01f, $"[cutscene-samples-play] subtitle \"{o.Subtitle}\"");
+        if (_app.Engine.Audio.Available)   // v5.0 : ロボットの足音が 3D で鳴っている
+            check(_app.Engine.CutsceneStats.Voices >= 1 && _app.Engine.CutsceneAudioDebug is { Valid: true, Spatial: true },
+                  $"[cutscene-samples-play] the robot's footsteps play in 3D ({_app.Engine.CutsceneStats.Voices} voices)");
         for (int i = 0; i < 105; i++) yield return 0;   // フレーム 165 : ショット + 歩き → 走り
         var hero = findByName("Hero");
         check(_app.Engine.CutsceneStats.Camera == camera("Cam Close") && World.Get<Animator>(hero).IsCrossFading && o is { } &&
@@ -79,6 +88,9 @@ internal sealed partial class EditorTest
               "[cutscene-samples-play] R replays and Space skips to the end (CutsceneDemo)");
         _app.TogglePlay();
         Time.CaptureDeltaTime = 0;
+        yield return 0;
+        // v5.0 : 見本の Opening に 3D の音が入ったので、次の区画 (audio。開いているシーンで再生する) のために showcase に戻す
+        _app.OpenScene(_app.Database.FullPath("Assets/Scenes/showcase.scene.json"));
         yield return 0;
     }
 

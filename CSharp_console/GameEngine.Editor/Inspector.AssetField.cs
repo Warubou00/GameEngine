@@ -34,6 +34,7 @@ internal sealed partial class Inspector
         RegisterAssetField<Model>(new[] { AssetKind.Model, AssetKind.FbxModel }, m => m.IsValid ? m.Path : "", assets.LoadModel);   // AN2 : FBX のモデルも
         RegisterAssetField<Sound>(new[] { AssetKind.Sound }, s => s.IsValid ? s.Path : "", assets.LoadSound);
         RegisterAssetField<SoundEvent>(new[] { AssetKind.SoundEvent }, e => e?.Path, assets.LoadSoundEvent);   // v4.5
+        RegisterAssetField<AudioMixer>(new[] { AssetKind.AudioMixer }, m => m?.Path, assets.LoadAudioMixer);   // v5.0 (Audio.UseMixer の欄)
         RegisterAssetField<Material>(new[] { AssetKind.Material }, m => m?.Path, assets.LoadMaterial);
         RegisterAssetField<Skeleton>(new[] { AssetKind.FbxSkeleton }, s => s?.Path, assets.LoadSkeleton);   // AN3
         RegisterAssetField<AnimationClip>(new[] { AssetKind.FbxAnimation }, c => c?.Path, assets.LoadAnimationClip);

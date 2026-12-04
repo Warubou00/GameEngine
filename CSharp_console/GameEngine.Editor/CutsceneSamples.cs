@@ -13,6 +13,7 @@ namespace GameEngine.Editor;
 //       全体 : Camera Cuts / Shots (Shot_Closeup) / Fade (黒から出て、黒へ) / Subtitles / Events / Audio (Chime.wav)
 //     Shot_Closeup.cutscene.json (4 秒) : Cam Close が近づく (Transform + Property : Camera.FieldOfView) / 字幕 / イベント
 //     Spark.prefab.json / Chime.wav (コードで作る音)
+//     v5.0 : RobotWalk.wav / RobotRun.wav (Hero の役の Audio トラック。3D で、ロボットの位置から足音) / SparkHum.wav (Spark の役。3D、フェード)
 //   Assets/Scenes/cutscene_demo.scene.json : 地面 / 太陽 / ロボット (Robot.skl.fbx の骨と部品) / 扉 / カメラ 4 台 (ゲームのカメラ + カット用 3 台は無効) /
 //     Director (CutscenePlayer : Opening、CutsceneDemo)
 //   Scripts/CutsceneDemo.cs : イベントをログに出す / Space で飛ばす / R で最初から (正本は Project/Scripts。エディターに埋め込んで写す)
@@ -25,6 +26,9 @@ internal static class CutsceneSamples
     public const string ShotPath = Folder + "/Shot_Closeup.cutscene.json";
     public const string PrefabPath = Folder + "/Spark.prefab.json";
     public const string ChimePath = Folder + "/Chime.wav";
+    public const string WalkPath = Folder + "/RobotWalk.wav";   // v5.0
+    public const string RunPath = Folder + "/RobotRun.wav";
+    public const string HumPath = Folder + "/SparkHum.wav";
     public const string Script = "Scripts/CutsceneDemo.cs";   // プロジェクトのフォルダから
     public const string DemoType = "GameEngine_console.CutsceneDemo";
     public const float FrameRate = 30;
@@ -50,6 +54,13 @@ internal static class CutsceneSamples
         // 音 : 鐘のような音 (880 Hz + 倍音、0.9 秒で消える。16 bit / 44.1 kHz / モノ)
         File.WriteAllBytes(database.FullPath(ChimePath), chime());
         written.Add(ChimePath);
+        // v5.0 : 3D の音 (ロボットの足音 : 歩き 0.5 秒ごと 5 秒 / 走り 0.3 秒ごと 4 秒、光のうなり 5 秒)
+        foreach (var (path, data) in new[] { (WalkPath, SampleSounds.RobotSteps(5, 0.5f)), (RunPath, SampleSounds.RobotSteps(4, 0.3f)), (HumPath, SampleSounds.Hum(5)) })
+        {
+            assets.NoteOwnWrite(database.FullPath(path));
+            File.WriteAllBytes(database.FullPath(path), SampleSounds.Wav(data, 1, SampleSounds.LowRate));
+            written.Add(path);
+        }
 
         // 物は作業用の World で作り、シーン / プレハブの JSON にする (エンジンの World は触らない)
         var world = new World();
@@ -121,6 +132,9 @@ internal static class CutsceneSamples
              .AddPositionKey(260, new Vector3(0, 0, 4.4f), CutsceneInterpolation.Auto).AddPositionKey(300, new Vector3(0, 0, 4.6f));
         heroB.AddAnimationTrack().AddSection(0, 180, $"{FbxSamples.Folder}/Robot_Walk.anm.fbx").AddSection(150, 270, $"{FbxSamples.Folder}/Robot_Walk.anm.fbx", 0.3f, 1.8f);
         heroB.AddEventTrack().AddKey(150, "run");
+        // v5.0 : ロボットの位置から 3D の足音 (歩き → 走り)
+        var steps = heroB.AddAudioTrack("Steps").AddSpatialSection(0, 150, WalkPath, 0.9f, 2, 25).AddSpatialSection(150, 270, RunPath, 1.0f, 2, 25);
+        ((CutsceneAudioSection)steps.Sections[^1]).FadeOut = 0.4f;
         var doorB = cs.AddBinding("Door", new GameObject(world, door));
         doorB.AddTransformTrack().AddPositionKey(200, new Vector3(0, 1.2f, 6)).AddPositionKey(240, new Vector3(0, 3.6f, 6))   // 200 より前は最初のキーの値のまま
              .AddScaleKey(200, new Vector3(1.6f, 2.4f, 0.2f)).AddScaleKey(240, new Vector3(1.6f, 0.2f, 0.2f));
@@ -128,6 +142,10 @@ internal static class CutsceneSamples
         sparkB.AddActivationTrack().AddSection(205, 330);
         sparkB.AddTransformTrack().AddPositionKey(205, new Vector3(0, 1.2f, 6.2f)).AddPositionKey(330, new Vector3(0, 5.5f, 6.2f))
               .AddScaleKey(205, new Vector3(0.1f)).AddScaleKey(240, new Vector3(0.45f)).AddScaleKey(330, new Vector3(0.2f));
+        // v5.0 : 光のうなり (3D。上がっていく光から。大きくなって消える)
+        var hum = (CutsceneAudioSection)sparkB.AddAudioTrack("Hum").AddSpatialSection(205, 330, HumPath, 0.8f, 1.5f, 20).Sections[0];
+        hum.FadeIn = 0.6f;
+        hum.FadeOut = 1.0f;
         cs.AddBinding("Sun", new GameObject(world, sun)).AddPropertyTrack<DirectionalLight>("Intensity").AddKey(0, 1.2f).AddKey(270, 1.2f).AddKey(360, 0.4f);
         cs.AddBinding("Cam A", new GameObject(world, camA));
         cs.AddBinding("Cam B", new GameObject(world, camB));

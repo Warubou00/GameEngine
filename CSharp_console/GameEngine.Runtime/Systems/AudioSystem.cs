@@ -153,7 +153,23 @@ internal sealed unsafe class AudioSystem : ISystem
     public (bool Present, ReverbPreset Preset, float Weight) Zone { get; private set; }
 
     /// <summary>v4.4 : 使うミキサーを替える (null = 既定)。次の更新でバスを作り直し、ボイスは出力先を入れ直す</summary>
-    internal void SetMixer(AudioMixer? mixer) => _mixer?.SetMixer(mixer);
+    internal void SetMixer(AudioMixer? mixer)
+    {
+        _projectMixer = mixer;
+        if (!_mixerOverridden) _mixer?.SetMixer(mixer);   // v5.0 : Audio.UseMixer の間はプロジェクトのミキサーを覚えるだけ
+    }
+
+    // v5.0 : Audio.UseMixer (この再生の間だけ使うミキサー。再生を終える (StopAll) とプロジェクトのミキサーに戻る)
+    private AudioMixer? _projectMixer;
+    private bool _mixerOverridden;
+
+    /// <summary>v5.0 : この再生の間だけ使うミキサー (null = プロジェクトのミキサーへ戻す)</summary>
+    internal void UseMixer(AudioMixer? mixer)
+    {
+        _mixerOverridden = mixer != null;
+        _mixer?.SetMixer(mixer ?? _projectMixer);
+    }
+    internal bool MixerOverridden => _mixerOverridden;
 
     // プロファイラー用 : 鳴っている AudioSource の数 (v4.1 : PlayOneShot の音も数える。一時停止中は数えない)
     public int PlayingCount { get; private set; }
@@ -1425,6 +1441,7 @@ internal sealed unsafe class AudioSystem : ISystem
         _parameters.Clear();
         _clock = 0.0;
         _listenerWarned = false;   // v4.6 : 次の再生でもう一度見る
+        if (_mixerOverridden) UseMixer(null);   // v5.0 : Audio.UseMixer はこの再生の間だけ
         PlayingCount = 0;
         RealVoices = 0;
         VirtualVoices = 0;

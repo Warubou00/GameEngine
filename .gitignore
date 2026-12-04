@@ -55,6 +55,10 @@ CSharp_console/Project/Assets/**/*.*
 # カットシーン (v3.1 -) と、その見本の音 (v4.0。Assets > Create Cutscene Samples でコードが作った物)
 !CSharp_console/Project/Assets/**/*.cutscene.json
 !CSharp_console/Project/Assets/Samples/Cutscenes/*.wav
+# 音のイベント / ミキサー (v4.5 / v4.4) と、音の見本 (v5.0。Assets > Create Audio Samples でコードが作った音)
+!CSharp_console/Project/Assets/**/*.soundevent.json
+!CSharp_console/Project/Assets/**/*.mixer.json
+!CSharp_console/Project/Assets/Samples/Audio/*.wav
 # 自作の FBX のサンプル (AN1。Assets > Create FBX Samples で作り直せる)
 !CSharp_console/Project/Assets/Samples/Fbx/*.fbx
 !CSharp_console/Project/Assets/Textures/Noise/*.png

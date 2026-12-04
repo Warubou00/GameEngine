@@ -970,7 +970,7 @@ float4 PostEffect(PostEffectInput IN)
   <li>毎フレームの順 : ゲームの Update → スプライトのアニメ → <b>カットシーン</b> (評価 → イベントを Behaviour へ) → アニメーション → Transform。書いた値はそのフレームの描画に間に合う。CameraCut は CameraSystem に渡す (エディターのカメラの方が強い)</li>
   <li>CutscenePlayer : Cutscene / PlayOnStart / Speed / Wrap (Asset / Once / Loop) / RestoreOnStop (止めた / 終わった時に Transform・Property・有効・Animator を戻す) / Bindings。<code>Play(cutscene)</code> / <code>Stop</code> / <code>Pause</code> / <code>Resume</code> / <code>Seek(秒)</code> (飛ばしたイベントは送らない) / <code>Skip</code> (最後の値で終わる) / <code>Bind(name, GameObject)</code>、<code>IsPlaying</code> / <code>Time</code> / <code>Frame</code> / <code>BoundEntity</code>。コンポーネントのコピーから呼んでも効く</li>
   <li>イベント : <code>Behaviour&lt;T&gt;.OnCutsceneEvent(ref T, in CutsceneEvent e)</code> (役のトラックは役の物、全体のトラックは CutscenePlayer の物。1 フレームで越えたキーは全部、フレームの順) / <code>OnCutsceneFinished(ref T, Cutscene)</code> (最後まで行った / Skip)</li>
-  <li>音 : 区間の始まりを越えた時だけ鳴らす (途中から / Seek の後 / Pause の後は次の区間まで鳴らさない。v5.0 のサウンドシステムで広げる)</li>
+  <li>音 : v4.0 までは区間の始まりを越えた時だけ鳴らした。v4.1 から途中から / Seek の後 / Pause の後も区間の中の位置から鳴り、Speed がピッチに掛かる。v4.2 で役の位置の 3D、v4.6 で Offset / フェード / 音量の曲線 / Output / Event / ずれ直し / エディターの確認で鳴らす (下の「サウンド」)</li>
   <li>エディターの一時停止中は止まり、再生の始め / 終わり (<code>Engine.BeginPlay</code> / <code>EndPlay</code>) で全部の再生の様子を消す</li>
 </ul>
 <pre><code>var cs = new Cutscene(durationSeconds: 3, frameRate: 30);
@@ -1016,6 +1016,7 @@ protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if
   <li>見本のスクリプトの正本は <code>Project/Scripts/CutsceneDemo.cs</code>。エディターに埋め込んで (EmbeddedResource) プロジェクトの Scripts へ写す (同じ中身なら書かない)</li>
   <li>Director に届くイベントは全体のトラック (ショットの全体のトラックも) の物。役のトラックのイベント ("run") は役の物 (Hero) に届く</li>
   <li>Build Game の比較 (書き出したゲームとエディターの再生の Transform が同じ) に cutscene_demo を入れた。書き出したゲームは .cutscene.bin を読む</li>
+  <li>v5.0 : Hero に 3D の音のトラック Steps (歩き RobotWalk.wav → 走り RobotRun.wav)、Spark に Hum (SparkHum.wav。フェードイン / アウト) を足した。音は <a href="#/t/GameEngine.Editor.SampleSounds">SampleSounds</a> がコードで作る</li>
 </ul>
 <h3>エディター (v3.3 CS3)</h3>
 <ul>
@@ -1028,6 +1029,54 @@ protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if
   <li>行は見えている物だけ描く。Project の Create &gt; Cutscene / .cutscene.json のダブルクリック / Hierarchy・シーンビューへ落とすと CutscenePlayer の物 / Inspector の Open Cutscene Editor / 起動オプション <code>--open-cutscene</code></li>
 </ul>
 <p>確認 : <code>--editor-test --editor-test-section cutscene</code> (bin も) / <code>cutscene-build</code> (書き出して Player で読む) / <code>cutscene-editor</code> (窓) / <code>cutscene-cs4</code> / <code>cutscene-samples</code> / 撮影 <code>cutscene-view</code> / <code>cutscene-samples-view</code> (CUTSCENE_SAMPLES_VIEW_FRAME) (CUTSCENE_VIEW_CURVES=1 で曲線エディターも) / 計測 <code>cutscene-bench</code> (Engine.CutsceneStats)</p>
+</article>
+
+<article data-id="audio" data-title="サウンド (v4.1 - v5.0)">
+<h2>サウンド (v4.1 - v5.0。XAudio2 / X3DAudio)</h2>
+<p class="lead">C++ の <code>Audio.dll</code> (XAudio2 と、OS の部品 X3DAudio / XAPOFX、自前の XAPO・OGG Vorbis・ストリーム) と、C# の <a href="#/t/GameEngine.AudioSystem">AudioSystem</a> (ECS の System。何を鳴らすか決め、1 フレームに 1 回 C++ に送る) でできている。外のライブラリは使わない。</p>
+<h3>C++ (Audio/Source)</h3>
+<ul>
+  <li><code>XAudio.cpp</code> : デバイス / 音 (読み方 Decompress・Compressed・Stream) / ボイス (Play・Pause・Seek・ピッチ・パン・フィルター・ループ点)。
+      <code>Audio_UpdateEx(VoiceUpdate[], Voice3D[], ListenerParams)</code> が 1 フレーム分の変更を 1 回で受け、X3DAudio で 3D (左右 / 前後 / 距離の曲線 / ドップラー / コーン) を計算する</li>
+  <li><code>audioMixer.cpp</code> (バス = サブミックスボイスの木 / メーター) / <code>audioEffects.cpp</code> (Reverb (I3DL2) / EQ / Echo / Limiter は OS、LowPass / HighPass / Compressor は自前の XAPO)</li>
+  <li><code>wavSoundLoader.cpp</code> (PCM / float / MS-ADPCM / xWMA / smpl のループ点) / <code>oggVorbis.cpp</code> (自前の Vorbis の解凍) / <code>soundStream.cpp</code> (ストリームのスレッド 1 本) / <code>msAdpcm.cpp</code></li>
+  <li>ゲームの一時停止 (<code>Audio_SetGamePaused</code>) は全部のボイスを止める。エディターの確認 / 試聴のボイスだけ <code>Audio_SetVoiceIgnoreGamePause</code> で鳴らす (編集中はゲームが一時停止している扱い)</li>
+</ul>
+<h3>C# (GameEngine.Runtime)</h3>
+<ul>
+  <li><a href="#/t/GameEngine.AudioSystem">AudioSystem</a> : 鳴らす物 = AudioSource (状態の表 <code>_states</code> と鳴っている物の一覧) + 1 回鳴らす物 (OneShot。<code>AudioSource.PlayOneShot</code> / <code>Audio.PlayOneShot</code> / 音のイベント / BGM はすべてこれの一般化。インスタンスの番号を持つ)。
+      毎フレーム : 頼み (Play / Stop …) を集める → 聞こえ方 (距離 × 音量 × Priority) で上限 (MaxRealVoices 64) を超えた分を仮想ボイス (XAudio2 のボイスは止め、C# が位置だけ進める) にする → <code>Audio_UpdateEx</code> を 1 回</li>
+  <li><a href="#/t/GameEngine.AudioMixerRuntime">AudioMixerRuntime</a> : <a href="#/t/GameEngine.AudioMixer">AudioMixer</a> (.mixer.json) からバスを作り、ダッキング / スナップショットの移り / PauseAll / リバーブのゾーンを毎フレーム計算する。
+      v5.0 の <code>Audio.UseMixer(mixer)</code> はこの再生の間だけ替える (<code>StopAll</code> = 再生の終わりでプロジェクトのミキサーに戻す)</li>
+  <li><a href="#/t/GameEngine.SoundEvent">SoundEvent</a> (.soundevent.json) : 選び方 (Choose) と揺らぎ (RollVariation) だけを持つデータ。鳴らすのは AudioSystem</li>
+  <li>カットシーンの音 : <a href="#/t/GameEngine.CutsceneSystem">CutsceneSystem</a> がトラックごとにボイスを持ち (AudioSystem の外)、3D は <code>AudioSystem.PostSpatial</code> で同じ UpdateEx に乗せる。
+      位置はカットシーンの時間から決め、0.06 秒より離れたら Seek で合わせる</li>
+  <li>静的クラス <a href="#/t/GameEngine.Audio">Audio</a> はゲームのコードの入り口 (<code>AudioSystem.Current</code> へ)。エディター / ツールは <code>engine.Audio</code> (<a href="#/t/GameEngine.AudioSettings">AudioSettings</a>) に同じ物と確認用の値 (Stats / GetVoices / DebugVoice …)</li>
+</ul>
+<pre><code>// 足音 : 毎回違う音 (Random + 揺らぎ) を足もとで 3D に
+Audio.PlayOneShot(demo.Footsteps, position - new Vector3(0, 1.5f, 0));
+// BGM : 3 秒でクロスフェード
+Audio.PlayMusic(demo.MusicNight, 3);
+// 一時停止のメニュー
+Audio.TransitionTo("Paused", 0.3f);
+Audio.PauseAll("UI", "Music");</code></pre>
+<h3>広げる時</h3>
+<ul>
+  <li>エフェクトを足す : C++ の <code>Audio::EffectType</code> と C# の <a href="#/t/GameEngine.AudioEffectType">AudioEffectType</a> に同じ番号で足し、<code>AudioEffect.ParamsOf</code> に値の並び (名前 / 範囲 / 既定) を足す (Audio Mixer の窓はこれから欄を作る)</li>
+  <li>音のファイルの形を足す : <code>soundLoaderBase.h</code> を継いだ読み手を足し、<code>AssetDatabase</code> の拡張子 → <code>AssetKind.Sound</code> に足す</li>
+  <li>C# と C++ で同じ並びの構造体 (<code>VoiceUpdate</code> / <code>Voice3D</code> / <code>ListenerParams</code> / <code>NativeVoiceDebug</code>) を変えたら、両方を変えて Audio.dll を作り直す (このページの「同じ並びの構造体」で確かめられる)</li>
+</ul>
+<h3>見本 (v5.0)</h3>
+<ul>
+  <li><a href="#/t/GameEngine.Editor.AudioSamples">AudioSamples</a> (Assets &gt; Create Audio Samples) : 音は <a href="#/t/GameEngine.Editor.SampleSounds">SampleSounds</a> がコードで作る (決まった乱数で、何度作っても同じバイト列。長い音は 22.05 kHz)。
+      C:\Windows\Media の音は再配布できないので使わない</li>
+  <li>シーン audio_demo : 噴水 (AudioSource の 3D のループ) / 洞窟 (AudioReverbZone の Cave) / Main Camera (AudioListener) / Director (AudioDemo)。AudioDemo のアセットの欄 (SoundEvent? / Sound / AudioMixer?) はシーンの JSON に Id とパスで書く</li>
+  <li>見本のスクリプトの正本は <code>Project/Scripts/AudioDemo.cs</code> (EmbeddedResource で写す)。自動の見学 (32 秒) が全部の機能を順に鳴らす</li>
+  <li>カットシーンの見本にも役の 3D の音 (Hero の足音 : 歩き → 走り / Spark のうなり : フェード) を足した</li>
+</ul>
+<p>確認 : <code>--editor-test --editor-test-section audio</code> (ボイスの操作) / <code>audio-3d</code> / <code>audio-voices</code> (仮想ボイス) / <code>audio-formats</code> / <code>audio-stream</code> / <code>audio-mixer</code> / <code>audio-event</code> /
+   <code>cutscene-audio</code> / <code>audio-samples</code> (見本と書き出し)、重さは <code>audio-bench</code> / <code>vorbis-bench</code> (全体のテストに入らない)。音の装置が無い PC では鳴らす所を飛ばす。
+   テストは <code>engine.Audio.MasterVolume = 0</code> で外に音を出さず、ボイスの位置 / 音量 / バスのメーターで確かめる (メーターはバスの音量の後)</p>
 </article>
 
 <article data-id="test" data-title="テストを書く">

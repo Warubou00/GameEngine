@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v4.6.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v5.0.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    4.6.0.0 / 2026-12-04 / 26 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    5.0.0.0 / 2026-12-04 / 26 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v4.6.0.0</div>
+  <div class="ver">エディター マニュアル v5.0.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -119,6 +119,11 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#loop-render">描画 (1 台のカメラ)</a></li>
     <li class="sub"><a href="#loop-where">どこに書けばよいか</a></li>
     <li class="sub"><a href="#loop-other">例外 / バックグラウンド</a></li>
+    <li><a href="#audio">音 (サウンド)</a></li>
+    <li class="sub"><a href="#audio-play">音を鳴らす</a></li>
+    <li class="sub"><a href="#audio-assets">音のファイルと取り込み</a></li>
+    <li class="sub"><a href="#audio-mixer">ミキサー / 音のイベント</a></li>
+    <li class="sub"><a href="#audio-samples">音の見本</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
 <li class="navcat">Transform (位置 / 親子)</li>
@@ -163,7 +168,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v4.6.0.0 ・ 2026-12-04 に作成 ・ 組み込みのコンポーネント 26 個</p>
+<p class="lead">Tsumugi Engine v5.0.0.0 ・ 2026-12-04 に作成 ・ 組み込みのコンポーネント 26 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -267,7 +272,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><td>Edit</td><td>Undo / Redo / Duplicate / Delete / Play (Stop) / Pause / Project Settings...</td></tr>
 <tr><td>GameObject</td><td>Create Empty / Create Empty Child / 3D Object (Cube, Sphere, Capsule, Cylinder, Cone, Torus, Plane, Quad) / Light (Directional, Point, Spot) / 2D (Sprite, Animated Sprite) / Audio (Audio Source, Audio Reverb Zone, Audio Mixer... v4.4) / Camera / Volume (Box) / Volume (Global)。<kbd>Shift</kbd> を押しながら 3D Object を選ぶと、選んでいる物の子になる</td></tr>
 <tr><td>Scripts</td><td>Rebuild / Open C# Project / Open Scripts Folder</td></tr>
-<tr><td>Assets</td><td>Create Material / Reload Shaders / Unload Unused Assets / Create FBX Samples / Create Sprite Samples / Create Post Effect Samples / Create Cutscene Samples (v4.0)</td></tr>
+<tr><td>Assets</td><td>Create Material / Reload Shaders / Unload Unused Assets / Create FBX Samples / Create Sprite Samples / Create Post Effect Samples / Create Cutscene Samples (v4.0) / Create Audio Samples (v5.0)</td></tr>
 <tr><td>View</td><td>Hierarchy / Inspector / Console / Project / Shader Graph / Widget Designer / Collision Editor / Audio Mixer (v4.4) / FBX Preview / Debug Display (Colliders, Contacts, Joints, Shadow Cascades, SSAO Only) / Analysis (Profiler, CPU Usage, GPU Usage, Rendering Stats, Memory, Render Graph Viewer, Frame Debugger, Audio Profiler (v4.6)) / Run In Background / Layout / Reset Layout</td></tr>
 <tr><td>Help</td><td>Script Reference / Editor Manual / Frame Loop (Engine.Run) / Built-in Components / Developer Reference</td></tr>
 </table>
@@ -467,6 +472,49 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <li><b>View &gt; Run In Background</b> を切ると、エディター / ゲームが後ろにある間と最小化中はループを止め、メッセージが来るまで眠ります (CPU / GPU を使いません)。</li>
 <li>落ちた時は、ネイティブの例外も含めてクラッシュレポートを <code>%LOCALAPPDATA%\Tsumugi Engine</code> に書きます。</li>
 </ul>
+
+<!-- ======================================================================= -->
+<h2 id="audio">音 (サウンド。v4.1 - v5.0)</h2>
+<p>音は Windows の XAudio2 で鳴らします (外のライブラリは使いません)。物に付ける <a href="#comp-AudioSource">Audio Source</a> (鳴らす) と <a href="#comp-AudioListener">Audio Listener</a> (聞く。普通はカメラに 1 つ)、リバーブの場所 <a href="#comp-AudioReverbZone">Audio Reverb Zone</a>、アセットの音 (<code>.wav</code> / <code>.ogg</code>)・音のイベント (<code>.soundevent.json</code>)・ミキサー (<code>.mixer.json</code>) と、コードから使う静的クラス <code>Audio</code> でできています。カットシーンの Audio トラックも同じ仕組みで鳴ります。</p>
+<ul>
+<li>3D の音は聞く人から見た向きで左右 / 前後に聞こえ、距離で小さくなり (Rolloff)、動くとドップラーで高さが変わります。</li>
+<li>同時に音を出すのは 64 本まで (Project Settings &gt; Audio &gt; Max Real Voices)。超えた分は聞こえにくい物から「仮想」になり、位置だけ進めます (近づけばまた鳴ります)。</li>
+<li>エディターの Pause / ゲームの一時停止では音も止まり、続きから鳴ります。音の処理は XAudio2 のスレッドで動くので、ゲームのフレームはほとんど使いません (C++ の呼び出しは 1 フレームに 1 回)。</li>
+<li>様子は <b>View &gt; Analysis &gt; Audio Profiler</b> で見られます (使用率 / ボイス / 聞く人 / バスのメーター / 鳴っている音)。</li>
+</ul>
+
+<h3 id="audio-play">音を鳴らす</h3>
+<table>
+<tr><th>したいこと</th><th>やり方</th></tr>
+<tr><td>物から鳴らす (ループの環境音 / 動く物の音)</td><td>Audio Source を付けて Clip (音) か Event (音のイベント) を入れ、Play On Start か <code>GetComponent&lt;AudioSource&gt;().Play()</code>。<b>Spatial</b> で 3D</td></tr>
+<tr><td>1 回だけ鳴らす (足音 / 弾 / UI)</td><td><code>Audio.PlayOneShot(soundEvent)</code> / <code>Audio.PlayOneShot(soundEvent, position)</code> (3D)。物について行かせたい時は <code>AudioSource.PlayOneShot</code></td></tr>
+<tr><td>BGM</td><td><code>Audio.PlayMusic(sound, 2.0f)</code> (前の BGM と 2 秒でクロスフェード。ループ。Music のバス) / <code>Audio.StopMusic(1.0f)</code></td></tr>
+<tr><td>音量の設定 (BGM / 効果音)</td><td><code>Audio.SetBusVolume("Music", 0.5f)</code> / <code>SetBusMute</code></td></tr>
+<tr><td>一時停止のメニュー</td><td><code>Audio.TransitionTo("Paused", 0.3f)</code> (スナップショット) + <code>Audio.PauseAll("UI", "Music")</code> / 戻す時は <code>TransitionTo(null, 0.3f)</code> + <code>ResumeAll()</code></td></tr>
+<tr><td>足もとの種類で音を変える</td><td><code>Audio.SetParameter("Surface", 2)</code> + Switch の音のイベント</td></tr>
+<tr><td>シーンだけ別のミキサー (v5.0)</td><td><code>Audio.UseMixer(mixer)</code> (<code>AudioMixer?</code> の欄に <code>.mixer.json</code> を入れて渡す。再生を止めるとプロジェクトのミキサーに戻る)</td></tr>
+<tr><td>カットシーンに合わせて鳴らす</td><td>カットシーンの Audio トラックの区間 (役の下なら 3D。Offset / フェード / 音量の曲線 / Output / Event)。Cutscene Editor の Play で確認できる</td></tr>
+</table>
+
+<h3 id="audio-assets">音のファイルと取り込み</h3>
+<p>WAV (PCM / float / MS-ADPCM / xWMA) と Ogg Vorbis が使えます。Project で音を選ぶと Inspector に波形・試聴と <b>取り込みの設定</b> (Load Type : Auto (10 秒より長いと Stream) / Decompress / Compressed / Stream、Build Format : Auto (長い WAV だけ ADPCM) / Original (そのまま) / Adpcm、Force Mono、ループ点) が出ます。フォルダーの右クリック &gt; <b>Audio Import Settings...</b> でまとめて変えられます。Build Game では長い WAV を MS-ADPCM (約 1/4) にします (結果に音ごとの前後の大きさが出ます)。</p>
+
+<h3 id="audio-mixer">ミキサー / 音のイベント</h3>
+<p><b>ミキサー</b> (<code>.mixer.json</code>。<b>Audio Mixer</b> の窓) はバスの木 (既定 : Master &gt; Music / SFX / Voice / UI / Reverb) で、バスごとの音量・Mute・Solo・エフェクト (Reverb / EQ / Low Pass / High Pass / Echo / Limiter / Compressor)、<b>ダッキング</b> (声が鳴っている間 BGM を下げる)、<b>スナップショット</b> (値の組。移ると混ぜ方が変わる) を持ちます。<b>音のイベント</b> (<code>.soundevent.json</code>) は複数の音から選ぶ決まり (Random / Sequence / Layer / Switch、揺らぎ、同時に鳴る数、Cooldown、フェード) で、足音などを毎回少し違う音にします。詳しくは <a href="#comp-AudioSource">Audio Source</a> の説明にあります。</p>
+
+<h3 id="audio-samples">音の見本 (v5.0)</h3>
+<p><b>Assets &gt; Create Audio Samples</b> で <code>Assets/Samples/Audio</code> (音はすべてコードで作った物 : 足音 4 種 / 水の滴り / 噴水 / 昼と夜の BGM / 無線の声 / クリック、音のイベント 4 つ、ミキサー <code>AudioDemo.mixer.json</code>) と <code>Assets/Scenes/audio_demo.scene.json</code>、<code>Scripts/AudioDemo.cs</code> ができます。シーンを開いて再生すると、カメラ (聞く人) が 32 秒で見本の中を歩きます。</p>
+<table>
+<tr><th>時間</th><th>聞こえる物</th><th>使っている機能</th></tr>
+<tr><td>0 秒〜</td><td>昼の BGM、歩く足音 (毎回少し違う)</td><td><code>Audio.PlayMusic</code> / Footsteps (Random、続けて同じ音にしない、音量とピッチの揺らぎ) を <code>Audio.PlayOneShot(event, 足もと)</code></td></tr>
+<tr><td>6 秒</td><td>噴水のそば (右 / 左から、近づくと大きく)</td><td>Audio Source (Spatial、ループ、Inverse の減衰)</td></tr>
+<tr><td>10 秒</td><td>夜の BGM へ 3 秒で入れ替わる</td><td><code>Audio.PlayMusic(night, 3)</code> (クロスフェード)</td></tr>
+<tr><td>14 秒</td><td>洞窟の中 (足音と水の滴りが響く)</td><td>Audio Reverb Zone (Cave) / 3D の <code>PlayOneShot</code></td></tr>
+<tr><td>16 秒</td><td>無線の声 (BGM が下がる)</td><td>音のイベントの Output = Voice + ミキサーのダッキング (Voice → Music -10 dB)</td></tr>
+<tr><td>24 秒</td><td>昼の BGM に戻る</td><td>クロスフェード</td></tr>
+<tr><td>28.5 秒〜30.5 秒</td><td>一時停止のメニュー (BGM がこもって小さく、ほかは止まる。クリック音)</td><td>スナップショット "Paused" (Music の Low Pass 700 Hz / -9 dB) + <code>Audio.PauseAll("UI", "Music")</code></td></tr>
+</table>
+<p>キー : W A S D / 矢印で歩く (自動の見学が止まる) / T 自動の見学に戻す / M BGM の昼 ⇔ 夜 / V 声 / P か Esc 一時停止のメニュー。ミキサーは <code>Audio.UseMixer</code> でこのシーンの再生の間だけ使います (プロジェクトの設定は変えません)。Build Game で書き出すと、噴水と BGM (長い WAV) は ADPCM になり、音の合計は約 30 % になります。カットシーンの見本 (Create Cutscene Samples) にも、ロボットの足音と光のうなりの 3D の音が入りました (v5.0)。</p>
 
 <!-- ======================================================================= -->
 <h2 id="components">組み込みのコンポーネント</h2>
@@ -1146,7 +1194,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v4.6.0.0 ・ Docs/Manual/make_manual.py が 2026-12-04 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v5.0.0.0 ・ Docs/Manual/make_manual.py が 2026-12-04 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 
