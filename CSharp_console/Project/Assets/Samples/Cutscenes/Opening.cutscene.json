@@ -8,7 +8,7 @@
     {
       "name": "Hero",
       "kind": "Scene",
-      "object": "b7fc5ee1-6cff-4cd8-ba28-99f0c15e505e",
+      "object": "a6009c8c-1ae5-45fc-acb4-0663f04cbe57",
       "objectName": "Hero",
       "tracks": [
         {
@@ -104,13 +104,37 @@
               "name": "run"
             }
           ]
+        },
+        {
+          "type": "Audio",
+          "name": "Steps",
+          "sections": [
+            {
+              "start": 0,
+              "end": 150,
+              "sound": "Assets/Samples/Cutscenes/RobotWalk.wav",
+              "volume": 0.9,
+              "spatial": true,
+              "minDistance": 2,
+              "maxDistance": 25
+            },
+            {
+              "start": 150,
+              "end": 270,
+              "sound": "Assets/Samples/Cutscenes/RobotRun.wav",
+              "spatial": true,
+              "minDistance": 2,
+              "maxDistance": 25,
+              "fadeOut": 0.4
+            }
+          ]
         }
       ]
     },
     {
       "name": "Door",
       "kind": "Scene",
-      "object": "c4b7b275-5bb6-4479-8b85-b57f8ab43567",
+      "object": "758361df-6785-4142-b0c7-3258e47a6e14",
       "objectName": "Door",
       "tracks": [
         {
@@ -277,13 +301,30 @@
               ]
             ]
           ]
+        },
+        {
+          "type": "Audio",
+          "name": "Hum",
+          "sections": [
+            {
+              "start": 205,
+              "end": 330,
+              "sound": "Assets/Samples/Cutscenes/SparkHum.wav",
+              "volume": 0.8,
+              "spatial": true,
+              "minDistance": 1.5,
+              "maxDistance": 20,
+              "fadeIn": 0.6,
+              "fadeOut": 1
+            }
+          ]
         }
       ]
     },
     {
       "name": "Sun",
       "kind": "Scene",
-      "object": "9c82abe3-30ec-4630-b596-c9acaefaebd9",
+      "object": "7f4e17d8-22a3-47a3-a53a-cf245476e86f",
       "objectName": "Sun",
       "tracks": [
         {
@@ -314,14 +355,14 @@
     {
       "name": "Cam A",
       "kind": "Scene",
-      "object": "4b386609-7989-44b9-96d2-6e2d49a167e4",
+      "object": "a93caae7-553c-4b00-b7e2-0d82aa95565f",
       "objectName": "Cam A",
       "tracks": []
     },
     {
       "name": "Cam B",
       "kind": "Scene",
-      "object": "b581ce63-e58a-4f3e-a0e8-26e83f35d81d",
+      "object": "75ce2af3-120b-433d-a34c-f80dc60f57eb",
       "objectName": "Cam B",
       "tracks": []
     }

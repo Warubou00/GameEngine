@@ -51,6 +51,12 @@ public static class Audio
     /// <summary>使っているミキサー (値を変えたら Changed() を呼ぶ)。音が使えない時は null</summary>
     public static AudioMixer? Mixer => mixer?.Mixer;
 
+    /// <summary>
+    /// v5.0 : この再生の間だけ、プロジェクトの (ProjectSettings の Audio &gt; Mixer の) 代わりに使うミキサー。null で戻す。
+    /// 再生を終える (エディターの Stop) とプロジェクトのミキサーに戻る。シーンに .mixer.json の欄 (AudioMixer?) を作って入れて使う
+    /// </summary>
+    public static void UseMixer(AudioMixer? mixer) => system?.UseMixer(mixer);
+
     /// <summary>バスの音量の倍率 (1 = そのまま)。無いバスなら false</summary>
     public static bool SetBusVolume(string bus, float volume) => mixer?.SetBusVolume(bus, volume) ?? false;
     public static float GetBusVolume(string bus) => mixer?.GetBusVolume(bus) ?? 0.0f;

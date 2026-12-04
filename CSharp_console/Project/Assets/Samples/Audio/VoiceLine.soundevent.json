@@ -1,0 +1,30 @@
+{
+  "Mode": "Single",
+  "Entries": [
+    {
+      "Sound": "Assets/Samples/Audio/Voice.wav",
+      "Weight": 1,
+      "Volume": 1,
+      "Pitch": 1,
+      "Delay": 0,
+      "SwitchValue": 0
+    }
+  ],
+  "AvoidRepeat": 1,
+  "Parameter": "",
+  "VolumeMin": 1,
+  "VolumeMax": 1,
+  "PitchMin": 1,
+  "PitchMax": 1,
+  "Output": "Voice",
+  "Loop": false,
+  "Priority": -1,
+  "MaxInstances": 1,
+  "Steal": "Oldest",
+  "Cooldown": 0,
+  "FadeIn": 0,
+  "FadeOut": 0,
+  "MinDistance": 1,
+  "MaxDistance": 50,
+  "Rolloff": "Inverse"
+}

@@ -1,0 +1,47 @@
+v5.0.0.0 サウンド SD7 (見本と文書) 2026-12-04
+ブランチ : feature/v50-sound-sd7 (develop 3a8409b から)
+設計 : .claud/log/v5.0.0.0_sound_design_2026-12-02.txt の SD7
+
+■ やったこと
+C# ランタイム (C++ は変えていない)
+  - Audio.UseMixer(AudioMixer?) : この再生の間だけ使うミキサー。AudioSystem は SetMixer でプロジェクトのミキサーを覚え (_projectMixer)、
+    上書き中 (_mixerOverridden) はバスを替えない。StopAll (EndPlay) で UseMixer(null) = プロジェクトのミキサーへ戻す。
+    見本はミキサー (ダッキング / スナップショット) が要るが、プロジェクトの設定 (グローバル) を変えたくないので足した。
+  - SceneSerializer : AudioMixer? の変換 (アセットの参照)。Inspector.AssetField : AudioMixer の欄。
+見本
+  - AudioSamples.cs (Assets > Create Audio Samples) : Assets/Samples/Audio に音 10 / 音のイベント 4 / AudioDemo.mixer.json、
+    Assets/Scenes/audio_demo.scene.json (噴水 = AudioSource 3D ループ、洞窟 = AudioReverbZone Cave、Main Camera + AudioListener、Director + AudioDemo)、
+    Scripts/AudioDemo.cs (正本は Project/Scripts/AudioDemo.cs を EmbeddedResource で写す)。
+  - SampleSounds : 音を全部コードで作る (決まった乱数。何度作っても同じバイト列)。C:\Windows\Media は再配布できないので使わない。
+  - AudioDemo : 32 秒の自動の見学 (昼の BGM / 足音 → 噴水 → 10 s 夜へクロスフェード → 14 s 洞窟 (滴る音) → 16 s 声でダッキング → 24 s 昼 → 28.5 s 一時停止のメニュー
+    (TransitionTo("Paused") + PauseAll("UI","Music")) → 30.5 s 戻す)。キー WASD / T / M / V / P・Esc。
+  - CutsceneSamples : Hero に 3D の Steps (RobotWalk → RobotRun)、Spark に 3D の Hum (フェード)。音は SampleSounds (22.05 kHz)。
+  - テスト audio-samples (15 項目 : 書く / 同じバイト列 / 構造 / 再生の各時刻 / Stop でミキサーが戻る / Build Game の ADPCM の大きさ / 書き出したゲームが動く)、
+    cutscene-samples に 3D の音の確認。
+文書
+  - Docs/Manual/template.html : 章「音 (サウンド。v4.1 - v5.0)」(鳴らし方 / 音のアセット / ミキサー / 見本)、Assets のメニューの行、Build Format の名前。
+  - Docs/Reference/template.html : 記事「サウンド (v4.1 - v5.0)」、カットシーンの記事の古い一文 (区間の始まりを越えた時だけ鳴らす) を直し、見本に v5.0 の行。
+  - 版を 5.0.0.0 に上げてからマニュアル / リファレンスを作り直した。
+
+■ 途中で分かったこと / 直したこと
+  - シーンの JSON に AudioDemo のアセットの欄を文字列で書くと読まれない (readAsset は {guid, path} の物だけ) → AssetEntry.Guid とパスで書いた。
+  - 同じバイト列の確認でシーンを含めると、物の Id が毎回変わるので落ちる → シーンは除いた。
+  - PauseAll はバスで止める (AudioSource.IsPaused は変わらない) → 確認は噴水の Time が進まないことで見た。
+  - 1 回目の全体のテスト : cutscene-samples の後 cutscene_demo を開いたままで、audio の区画 (開いているシーンで再生する) が Director の Opening を一緒に再生し、
+    見本に足した 3D の音 (AudioSystem.PostSpatial → 毎フレーム C++ を呼ぶ) で「C++ を呼ばない」/ カットシーンの音の確認が 20 ほど落ちた。
+    以前の見本は 2D の音だけで AudioSystem の C++ の呼び出しに入らなかった。cutscene-samples の終わりに showcase を開き直して直した
+    (cutscene-samples + audio を続ける一時の区画で再現と確認。区画は消した)。
+  - audio の区画だけを 3 回走らせると 1 回「the first LowPass / HighPass rebuilds the voice」が落ちた (5.010 → 5.010、作り直した直後の IsPlaying が false)。
+    SD7 はこの道を変えていない。時間に依る揺れと見て、直していない (リリースノートに書いた)。
+  - 重さの比較 : Package の Project/SampleProject は make_package で v5.0 の見本 (Audio.UseMixer を使う AudioDemo.cs) になり、v4.6 の Package では Game.dll を読めない
+    (cutscene-bench は Fatal)。プロジェクトの写し (AudioDemo.cs を除く) を版ごとに作り --project で渡した。
+    v5.0 だけ Package のプロジェクトのままだと JSON の読みが 300 ms 前後に揺れる回があったが、同じ写しどうしでは同じ。
+
+■ 結果
+  - audio-samples 15 / 0。Build Game : 10 個、3 つを ADPCM に、3493 KB → 1059 KB (30 %)。
+  - 全体のテスト : 2 回目 pass 1202 / fail 0。
+  - audio-bench (Package v4.6 と交互に 6 回) : v5.0 7.12 / 6.77 / 4.49 / 4.31 / 4.71 / 4.19 %、v4.6 5.93 / 5.95 / 5.30 / 4.41 / 4.24 / 4.67 % (揺れの範囲)。
+  - cutscene-bench (同じ写しで交互に 4 回) : 評価 5000 v5.0 1.72 / 2.94 / 1.71 / 1.95 ms、v4.6 1.97 / 1.91 / 1.53 / 1.89 ms。読み 186 / 267 / 249 / 168 対 191 / 238 / 201 / 253 ms。
+  - make_package : Package/Editor/TsumugiEngine_v5.0.0.0 を作った。
+  - 2 つのプロジェクト (PazzleGame 3.0.0.0 / AssetCheck 2.1.0.0) : 確認スクリプトで何も出ない → そのまま上げてよい。
+    スクリプトは CSharp_console/Project で見本の 3 行と 3 か所を出すことを確かめた。

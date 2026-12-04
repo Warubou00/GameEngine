@@ -1,0 +1,130 @@
+{
+  "Buses": [
+    {
+      "Name": "Master",
+      "Parent": "",
+      "VolumeDb": 0,
+      "Mute": false,
+      "Solo": false,
+      "Effects": []
+    },
+    {
+      "Name": "Music",
+      "Parent": "Master",
+      "VolumeDb": 0,
+      "Mute": false,
+      "Solo": false,
+      "Effects": [
+        {
+          "Preset": "Plate",
+          "Type": "LowPass",
+          "Enabled": true,
+          "Params": [
+            20000,
+            0.7071
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "SFX",
+      "Parent": "Master",
+      "VolumeDb": 0,
+      "Mute": false,
+      "Solo": false,
+      "Effects": []
+    },
+    {
+      "Name": "Voice",
+      "Parent": "Master",
+      "VolumeDb": 0,
+      "Mute": false,
+      "Solo": false,
+      "Effects": []
+    },
+    {
+      "Name": "UI",
+      "Parent": "Master",
+      "VolumeDb": 0,
+      "Mute": false,
+      "Solo": false,
+      "Effects": []
+    },
+    {
+      "Name": "Reverb",
+      "Parent": "Master",
+      "VolumeDb": 0,
+      "Mute": false,
+      "Solo": false,
+      "Effects": [
+        {
+          "Preset": "Generic",
+          "Type": "Reverb",
+          "Enabled": true,
+          "Params": [
+            1,
+            100
+          ]
+        }
+      ]
+    }
+  ],
+  "Ducking": [
+    {
+      "Trigger": "Voice",
+      "Target": "Music",
+      "AmountDb": -10,
+      "ThresholdDb": -45,
+      "Attack": 0.08,
+      "Release": 0.6
+    }
+  ],
+  "Snapshots": [
+    {
+      "Name": "Paused",
+      "Buses": [
+        {
+          "Bus": "Master",
+          "VolumeDb": 0,
+          "Effects": []
+        },
+        {
+          "Bus": "Music",
+          "VolumeDb": -9,
+          "Effects": [
+            [
+              700,
+              0.7071
+            ]
+          ]
+        },
+        {
+          "Bus": "SFX",
+          "VolumeDb": -6,
+          "Effects": []
+        },
+        {
+          "Bus": "Voice",
+          "VolumeDb": 0,
+          "Effects": []
+        },
+        {
+          "Bus": "UI",
+          "VolumeDb": 0,
+          "Effects": []
+        },
+        {
+          "Bus": "Reverb",
+          "VolumeDb": 0,
+          "Effects": [
+            [
+              1,
+              100
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "ReverbZoneBus": "Reverb"
+}

@@ -3,7 +3,7 @@
   "version": 1,
   "entities": [
     {
-      "id": "cede36d6-fd7d-4ddb-982a-8b9fbf231c6c",
+      "id": "63657fbc-4173-46fc-b061-e5389c769b0b",
       "name": "Main Camera",
       "active": true,
       "components": [
@@ -72,7 +72,7 @@
       ]
     },
     {
-      "id": "9c82abe3-30ec-4630-b596-c9acaefaebd9",
+      "id": "7f4e17d8-22a3-47a3-a53a-cf245476e86f",
       "name": "Sun",
       "active": true,
       "components": [
@@ -109,7 +109,7 @@
       ]
     },
     {
-      "id": "382a6873-f211-4859-9c3e-7e25180aaf3f",
+      "id": "853367f9-cd6e-42fe-a288-5b854211afba",
       "name": "Ground",
       "active": true,
       "components": [
@@ -146,7 +146,7 @@
       ]
     },
     {
-      "id": "c4b7b275-5bb6-4479-8b85-b57f8ab43567",
+      "id": "758361df-6785-4142-b0c7-3258e47a6e14",
       "name": "Door",
       "active": true,
       "components": [
@@ -183,7 +183,7 @@
       ]
     },
     {
-      "id": "11bcac93-feb1-41c2-93dc-18693c21a182",
+      "id": "b2d1f453-e9e4-4b5d-8e46-99fbd5fa879c",
       "name": "Door Frame L",
       "active": true,
       "components": [
@@ -220,7 +220,7 @@
       ]
     },
     {
-      "id": "3240ee2b-f1f8-4e8a-b2b1-b90faf464bb0",
+      "id": "fb75c262-e9ab-4cc0-b16a-8cd455981cd4",
       "name": "Door Frame R",
       "active": true,
       "components": [
@@ -257,7 +257,7 @@
       ]
     },
     {
-      "id": "b7fc5ee1-6cff-4cd8-ba28-99f0c15e505e",
+      "id": "a6009c8c-1ae5-45fc-acb4-0663f04cbe57",
       "name": "Hero",
       "active": true,
       "components": [
@@ -300,7 +300,7 @@
       ]
     },
     {
-      "id": "af417886-2921-4229-934e-1ae3e482024d",
+      "id": "133ab199-8083-4fdd-b680-005d3de7c169",
       "name": "Robot",
       "active": true,
       "components": [
@@ -322,12 +322,12 @@
             1,
             1
           ],
-          "Parent": "b7fc5ee1-6cff-4cd8-ba28-99f0c15e505e"
+          "Parent": "a6009c8c-1ae5-45fc-acb4-0663f04cbe57"
         }
       ]
     },
     {
-      "id": "248f8188-120d-4ce0-9594-be9be2704713",
+      "id": "80aab327-e638-4957-b2d7-dea7c7b2f769",
       "name": "Hips",
       "active": true,
       "components": [
@@ -349,12 +349,12 @@
             1,
             1
           ],
-          "Parent": "af417886-2921-4229-934e-1ae3e482024d"
+          "Parent": "133ab199-8083-4fdd-b680-005d3de7c169"
         }
       ]
     },
     {
-      "id": "4d6d2e5b-3d1e-4043-9b78-477d70dd006f",
+      "id": "5e9f288b-cfa4-425e-8d20-2cc82b41e6f1",
       "name": "Spine",
       "active": true,
       "components": [
@@ -376,12 +376,12 @@
             1,
             1
           ],
-          "Parent": "248f8188-120d-4ce0-9594-be9be2704713"
+          "Parent": "80aab327-e638-4957-b2d7-dea7c7b2f769"
         }
       ]
     },
     {
-      "id": "9a299740-bcde-4726-ba6f-af167ab4443c",
+      "id": "78f58f33-7b5a-41f6-99b8-8f2c65240cd9",
       "name": "Head",
       "active": true,
       "components": [
@@ -403,12 +403,12 @@
             1,
             1
           ],
-          "Parent": "4d6d2e5b-3d1e-4043-9b78-477d70dd006f"
+          "Parent": "5e9f288b-cfa4-425e-8d20-2cc82b41e6f1"
         }
       ]
     },
     {
-      "id": "a4cb476e-701d-404e-9784-31457ff517c9",
+      "id": "61a77c98-8f7c-4391-863d-57dd8d1cb440",
       "name": "ArmL",
       "active": true,
       "components": [
@@ -430,12 +430,12 @@
             1,
             1
           ],
-          "Parent": "4d6d2e5b-3d1e-4043-9b78-477d70dd006f"
+          "Parent": "5e9f288b-cfa4-425e-8d20-2cc82b41e6f1"
         }
       ]
     },
     {
-      "id": "4bf8e2d2-c3d0-44a8-aca3-6d8aefb54104",
+      "id": "10e0684f-f95e-4063-a119-6f7c1468d784",
       "name": "ArmR",
       "active": true,
       "components": [
@@ -457,12 +457,12 @@
             1,
             1
           ],
-          "Parent": "4d6d2e5b-3d1e-4043-9b78-477d70dd006f"
+          "Parent": "5e9f288b-cfa4-425e-8d20-2cc82b41e6f1"
         }
       ]
     },
     {
-      "id": "61a4d720-16b3-4736-a405-b3a764dd8447",
+      "id": "da6d046c-bdc3-4bd7-aa95-e22ea5f883ff",
       "name": "LegL",
       "active": true,
       "components": [
@@ -484,12 +484,12 @@
             1,
             1
           ],
-          "Parent": "248f8188-120d-4ce0-9594-be9be2704713"
+          "Parent": "80aab327-e638-4957-b2d7-dea7c7b2f769"
         }
       ]
     },
     {
-      "id": "37bd81cb-ed75-41ff-bb1b-1aa2917df234",
+      "id": "22f3c668-91c2-4d15-a2eb-d260255ff127",
       "name": "LegR",
       "active": true,
       "components": [
@@ -511,12 +511,12 @@
             1,
             1
           ],
-          "Parent": "248f8188-120d-4ce0-9594-be9be2704713"
+          "Parent": "80aab327-e638-4957-b2d7-dea7c7b2f769"
         }
       ]
     },
     {
-      "id": "55fc86f6-f6d8-49d4-ad44-130c5a043179",
+      "id": "f491740b-284f-4bba-a962-6d32c8b3b16d",
       "name": "Pelvis",
       "active": true,
       "components": [
@@ -549,12 +549,12 @@
             1,
             1
           ],
-          "Parent": "248f8188-120d-4ce0-9594-be9be2704713"
+          "Parent": "80aab327-e638-4957-b2d7-dea7c7b2f769"
         }
       ]
     },
     {
-      "id": "fad7a152-ea3c-46b1-9e0a-d388be818d92",
+      "id": "08f8b026-3940-4ce0-a1b5-9d81b7eadd78",
       "name": "Torso",
       "active": true,
       "components": [
@@ -587,12 +587,12 @@
             1,
             1
           ],
-          "Parent": "4d6d2e5b-3d1e-4043-9b78-477d70dd006f"
+          "Parent": "5e9f288b-cfa4-425e-8d20-2cc82b41e6f1"
         }
       ]
     },
     {
-      "id": "ead17cbf-08f5-4eff-b168-b4ddc5fd3c92",
+      "id": "a7716c47-60fa-40f4-bb62-475c75978ada",
       "name": "HeadBox",
       "active": true,
       "components": [
@@ -625,12 +625,12 @@
             1,
             1
           ],
-          "Parent": "9a299740-bcde-4726-ba6f-af167ab4443c"
+          "Parent": "78f58f33-7b5a-41f6-99b8-8f2c65240cd9"
         }
       ]
     },
     {
-      "id": "1851d484-ac6d-4d5d-b3a6-4ee91be3c117",
+      "id": "8d8ffaf9-5e3d-4f80-96ff-ae0be2a3bae7",
       "name": "ArmLBox",
       "active": true,
       "components": [
@@ -663,12 +663,12 @@
             1,
             1
           ],
-          "Parent": "a4cb476e-701d-404e-9784-31457ff517c9"
+          "Parent": "61a77c98-8f7c-4391-863d-57dd8d1cb440"
         }
       ]
     },
     {
-      "id": "6183aa64-7a59-4e5f-9601-9433e9331c5b",
+      "id": "d7103f36-a8ba-4143-8c6e-11a2170f4e66",
       "name": "ArmRBox",
       "active": true,
       "components": [
@@ -701,12 +701,12 @@
             1,
             1
           ],
-          "Parent": "4bf8e2d2-c3d0-44a8-aca3-6d8aefb54104"
+          "Parent": "10e0684f-f95e-4063-a119-6f7c1468d784"
         }
       ]
     },
     {
-      "id": "16d03e2b-6624-47b7-9c0a-1a49c85d10b8",
+      "id": "2ba47f13-da14-4f7b-9cc8-f2eee162ba42",
       "name": "LegLBox",
       "active": true,
       "components": [
@@ -739,12 +739,12 @@
             1,
             1
           ],
-          "Parent": "61a4d720-16b3-4736-a405-b3a764dd8447"
+          "Parent": "da6d046c-bdc3-4bd7-aa95-e22ea5f883ff"
         }
       ]
     },
     {
-      "id": "ed9aef08-3c00-42be-aaca-25423866a6a6",
+      "id": "234c7e95-eb21-4533-9494-0deee70f4ec0",
       "name": "LegRBox",
       "active": true,
       "components": [
@@ -777,12 +777,12 @@
             1,
             1
           ],
-          "Parent": "37bd81cb-ed75-41ff-bb1b-1aa2917df234"
+          "Parent": "22f3c668-91c2-4d15-a2eb-d260255ff127"
         }
       ]
     },
     {
-      "id": "4b386609-7989-44b9-96d2-6e2d49a167e4",
+      "id": "a93caae7-553c-4b00-b7e2-0d82aa95565f",
       "name": "Cam A",
       "active": false,
       "components": [
@@ -851,7 +851,7 @@
       ]
     },
     {
-      "id": "b581ce63-e58a-4f3e-a0e8-26e83f35d81d",
+      "id": "75ce2af3-120b-433d-a34c-f80dc60f57eb",
       "name": "Cam B",
       "active": false,
       "components": [
@@ -920,7 +920,7 @@
       ]
     },
     {
-      "id": "bd9d94b0-0b7b-426b-b644-ff1ac49a13fd",
+      "id": "e8b07940-5be1-43f2-a0e0-b364902a2b22",
       "name": "Cam Close",
       "active": false,
       "components": [
@@ -989,7 +989,7 @@
       ]
     },
     {
-      "id": "1f3aad91-6f70-4182-9b69-8be718da3599",
+      "id": "7a9086d1-43fd-4674-8237-d43b88826746",
       "name": "Director",
       "active": true,
       "components": [

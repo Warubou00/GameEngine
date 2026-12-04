@@ -1,0 +1,506 @@
+{
+  "format": "GameEngineScene",
+  "version": 1,
+  "entities": [
+    {
+      "id": "7dddd8af-be1e-4237-a94f-098e41201a87",
+      "name": "Main Camera",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.AudioListener",
+          "Volume": 1,
+          "DopplerFactor": 1
+        },
+        {
+          "type": "GameEngine.Camera",
+          "FieldOfView": 60,
+          "NearClip": 1,
+          "FarClip": 10000,
+          "Orthographic": false,
+          "Depth": 0,
+          "ViewportRect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "ClearFlags": "Skybox",
+          "BackgroundColor": [
+            0.1,
+            0.2,
+            0.4
+          ],
+          "CullingMask": 4294967295,
+          "RenderPath": "Forward",
+          "AntiAliasing": "Fxaa",
+          "Ssao": {
+            "Enabled": true,
+            "Radius": 0.6,
+            "Intensity": 1.5,
+            "Bias": 0.02,
+            "SampleCount": 12,
+            "ResolutionScale": 0.5
+          },
+          "Fxaa": {
+            "Subpixel": 0.75,
+            "EdgeThreshold": 0.166,
+            "EdgeThresholdMin": 0.0833
+          },
+          "Exposure": 1,
+          "Tonemapper": "ACES",
+          "Gamma": 2.2,
+          "PostProcessing": true,
+          "PostProcessProfile": "",
+          "VolumeMask": 4294967295
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            1.6,
+            -10
+          ],
+          "Rotation": [
+            0.019988012,
+            0,
+            0,
+            0.99980026
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "7c624972-5228-47b6-b6af-293a69f18103",
+      "name": "Sun",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.DirectionalLight",
+          "Color": [
+            1,
+            0.96,
+            0.9
+          ],
+          "Intensity": 1.1,
+          "CastShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -4,
+            9,
+            -5
+          ],
+          "Rotation": [
+            0.43257326,
+            0.29417858,
+            -0.15173852,
+            0.83863866
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "4e98e704-ce36-4205-83f1-5d5613e68f7a",
+      "name": "Ground",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Plane"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            4,
+            0,
+            2
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            40,
+            1,
+            40
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "7872943b-7ea6-4ebb-9610-4e59a3aef9b0",
+      "name": "Fountain",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cylinder"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            0.3,
+            -2
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            2.4,
+            0.6,
+            2.4
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "51ddc5d5-96bc-43c7-b1dc-8076fe62b2d3",
+      "name": "Fountain Water",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.AudioSource",
+          "Clip": {
+            "guid": "ca65d15b-4275-489b-b6cf-627da3d09f84",
+            "path": "Assets/Samples/Audio/Fountain.wav"
+          },
+          "Event": null,
+          "Volume": 0.9,
+          "Loop": true,
+          "PlayOnStart": true,
+          "Spatial": true,
+          "MinDistance": 1.5,
+          "MaxDistance": 25,
+          "SpatialBlend": 1,
+          "Rolloff": "Inverse",
+          "DopplerLevel": 1,
+          "ConeInnerAngle": 360,
+          "ConeOuterAngle": 360,
+          "ConeOuterVolume": 0,
+          "Priority": 128,
+          "Pitch": 1,
+          "StereoPan": 0,
+          "LowPass": 0,
+          "HighPass": 0,
+          "Mute": false,
+          "StartTime": 0,
+          "Output": "",
+          "ReverbSend": 0.3
+        },
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Sphere"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            1.1,
+            -2
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            0.5,
+            1.4,
+            0.5
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5d7f8cc8-b2c7-47aa-8872-6e523d2810e8",
+      "name": "Cave Wall L",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            10.5,
+            2,
+            10
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            4,
+            9
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "7f2d6748-2c7e-4968-9393-6ca95f894f65",
+      "name": "Cave Wall R",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            17.5,
+            2,
+            10
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            4,
+            9
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "7079ff79-702c-45ad-a2e7-46439f56d393",
+      "name": "Cave Wall Back",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            14,
+            2,
+            14.5
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            8,
+            4,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "3588b2ba-0970-4a5f-b619-2ab6803c52fa",
+      "name": "Cave Roof",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            14,
+            4.25,
+            10
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            8,
+            0.5,
+            10
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "e8123a3d-eabd-4623-9054-01b7fb88f573",
+      "name": "Cave Reverb",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.AudioReverbZone",
+          "Shape": "Box",
+          "Radius": 10,
+          "Size": [
+            6,
+            4,
+            8
+          ],
+          "BlendDistance": 1.5,
+          "Preset": "Cave",
+          "Strength": 1
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            14,
+            2,
+            10
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "3433b280-994f-4624-91a3-61be8959d2d4",
+      "name": "Director",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            0,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        },
+        {
+          "type": "GameEngine_console.AudioDemo",
+          "Mixer": {
+            "guid": "033f1233-cc83-481d-ad95-315d36c94d03",
+            "path": "Assets/Samples/Audio/AudioDemo.mixer.json"
+          },
+          "Footsteps": {
+            "guid": "fef9ef99-dfa6-4c78-b8cc-30905fdd361e",
+            "path": "Assets/Samples/Audio/Footsteps.soundevent.json"
+          },
+          "Drips": {
+            "guid": "9ac3717f-6798-4276-b17d-f290a933828b",
+            "path": "Assets/Samples/Audio/Drips.soundevent.json"
+          },
+          "VoiceLine": {
+            "guid": "b664dd01-73ac-447e-8b7b-d9044b3b5dfa",
+            "path": "Assets/Samples/Audio/VoiceLine.soundevent.json"
+          },
+          "Click": {
+            "guid": "5f46a270-b416-450c-b2a9-f2cffbbf09cc",
+            "path": "Assets/Samples/Audio/Click.soundevent.json"
+          },
+          "MusicDay": {
+            "guid": "957d8778-55d8-4422-85fd-92783530b2ae",
+            "path": "Assets/Samples/Audio/Music_Day.wav"
+          },
+          "MusicNight": {
+            "guid": "95ae56a2-6bea-4542-aeda-379a2f23e96a",
+            "path": "Assets/Samples/Audio/Music_Night.wav"
+          },
+          "AutoTour": true,
+          "StepInterval": 0.5,
+          "WalkSpeed": 4
+        }
+      ]
+    }
+  ]
+}

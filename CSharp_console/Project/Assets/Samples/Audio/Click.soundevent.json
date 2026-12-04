@@ -1,0 +1,30 @@
+{
+  "Mode": "Single",
+  "Entries": [
+    {
+      "Sound": "Assets/Samples/Audio/Click.wav",
+      "Weight": 1,
+      "Volume": 0.6,
+      "Pitch": 1,
+      "Delay": 0,
+      "SwitchValue": 0
+    }
+  ],
+  "AvoidRepeat": 1,
+  "Parameter": "",
+  "VolumeMin": 1,
+  "VolumeMax": 1,
+  "PitchMin": 1,
+  "PitchMax": 1,
+  "Output": "UI",
+  "Loop": false,
+  "Priority": -1,
+  "MaxInstances": 0,
+  "Steal": "Oldest",
+  "Cooldown": 0,
+  "FadeIn": 0,
+  "FadeOut": 0,
+  "MinDistance": 1,
+  "MaxDistance": 50,
+  "Rolloff": "Inverse"
+}
