@@ -64,6 +64,9 @@ public sealed partial class AssetManager
         File.WriteAllText(file, asset.ToJson(), new System.Text.UTF8Encoding(false));
     }
 
+    /// <summary>v5.1 : 画像のテクスチャを作り直す / 返すたびに増える (番号を覚えておく側 (VisualEffectSystem) が読み直す印)</summary>
+    public int SpriteTextureGeneration { get; private set; }
+
     /// <summary>画像全体を 1 枚のスプライトのテクスチャにする (SpriteRenderer.Sprite / UImage。同じパスは共有)</summary>
     public SpriteFrameTexture LoadSpriteTexture(string? path)
     {
@@ -82,6 +85,7 @@ public sealed partial class AssetManager
     {
         var count = 0;
         (var key, _) = resolve(path);
+        SpriteTextureGeneration++;
         if (_spriteImages.Remove(key, out var old))
         {
             if (old.IsValid) NativeMethods.Renderer_ReleaseUITexture(old.Texture);
@@ -159,6 +163,7 @@ public sealed partial class AssetManager
         }
         foreach (var texture in _spriteImages.Values) if (texture.IsValid) NativeMethods.Renderer_ReleaseUITexture(texture.Texture);
         _spriteImages.Clear();
+        SpriteTextureGeneration++;
     }
 
     private static ImageBuffer? decodeSpriteImage(string path, string file)

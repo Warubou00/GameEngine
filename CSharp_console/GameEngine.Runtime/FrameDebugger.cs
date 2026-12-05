@@ -25,6 +25,8 @@ public enum FrameDebugEventType : uint
     DrawParticles   = 6,
     CustomDraw      = 7,   // 自分のシェーダー (SH2) の 1 個
     Preview         = 8,   // プレビューの窓 (AN5)
+    UpdateVfx       = 9,   // v5.1 VX1 : VFX の更新
+    DrawVfx         = 10,  // v5.1 VX1 : VFX の描画
 }
 
 /// <summary>イベント 1 つ (Pass = Passes の番号、-1 はパスの外。Colors / Depth = その時の描画先)</summary>

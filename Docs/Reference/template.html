@@ -1079,6 +1079,36 @@ Audio.PauseAll("UI", "Music");</code></pre>
    テストは <code>engine.Audio.MasterVolume = 0</code> で外に音を出さず、ボイスの位置 / 音量 / バスのメーターで確かめる (メーターはバスの音量の後)</p>
 </article>
 
+<article data-id="vfx" data-title="VFX (v5.1)">
+<h2>VFX (v5.1。UE の Niagara / Unity の VFX Graph に近い物の 1 段目)</h2>
+<p class="lead">C# の <a href="#/t/GameEngine.VisualEffectSystem">VisualEffectSystem</a> がエミッターごとの「このフレームに出す数」と値 (256 バイトの <code>VfxEmitterData</code>) を決めて送り、C++ (RHI) の計算シェーダーが共有の粒の池で出す / 動かす / 消す / 並べる / 描く。粒は GPU にしか無い。外のライブラリは使わない。v1.x の GPU パーティクル (ParticleEmitter) の道はそのまま (VFX が無い時は描画のパスも増えない)。</p>
+<h3>C++ (RHI / Renderer)</h3>
+<ul>
+  <li><code>RHI/Source/Shader/vfxSim.shader</code> : CSVfxBegin (数を数える / 出す数を容量で切る / 間接の引数) → CSVfxEmit (1 スレッド 1 個。スレッド → エミッターは SpawnOffset の二分探索。乱数は <code>pcgHash(Seed ^ pcgHash(SpawnBase + i))</code> で決まる) → CSVfxSimulate (力 / ノイズ / 深度の当たり / 寿命) → 見える物の一覧と、Alpha の物は並べ替え (<code>recordParticleSort</code> を GPU パーティクルと共有)</li>
+  <li><code>RHI/Source/Shader/vfxDraw.shader</code> : 1 粒 = 四角 1 枚。曲線 / グラデーションは LUT (1 行 128 点、<code>Renderer_SetVfxLut</code>) を引く。見た目の組 (<code>RenderBits</code> : テクスチャ / コマ数 / 向き / Additive / 形 / ソフト) はエミッターごと</li>
+  <li><code>CommandContext_Vfx.cpp</code> : 描画の命令 UpdateVfx (14) / DrawVfx (15)。<code>Renderer_SetVfxCapacity / SetVfxEmitters / GetVfxStats / GetVfxEmitterAlive</code> (数は 2〜3 フレーム遅れて戻る)</li>
+</ul>
+<h3>C# (GameEngine.Runtime)</h3>
+<ul>
+  <li><a href="#/t/GameEngine.VisualEffectAsset">VisualEffectAsset</a> (.vfx.json。形の版 1、新しい版は読まない) : エミッター = <a href="#/t/GameEngine.VfxSpawn">VfxSpawn</a> / <a href="#/t/GameEngine.VfxInitialize">VfxInitialize</a> / <a href="#/t/GameEngine.VfxUpdate">VfxUpdate</a> / <a href="#/t/GameEngine.VfxRender">VfxRender</a>。値は <a href="#/t/GameEngine.VfxFloat">VfxFloat</a> (数 / [最小, 最大] / パラメーター)、<a href="#/t/GameEngine.VfxCurve">VfxCurve</a> / <a href="#/t/GameEngine.VfxGradient">VfxGradient</a></li>
+  <li><a href="#/t/GameEngine.VisualEffectSystem">VisualEffectSystem</a> : エミッター 1 つ = スロット 1 つ (4096 まで。小さい番号から使う)。止めた / 外したスロットは粒の寿命 + 0.25 秒待ってから返す。出す数は Rate × 時間 + 端数 / Bursts (ループごと) / PerDistance。LUT はアセットの組が変わった時だけ作り直す</li>
+  <li><a href="#/t/GameEngine.VisualEffect">VisualEffect</a> (コンポーネント) の Play / Stop / SetFloat … は頼みを置くだけ (<code>VisualEffectSystem.Post</code>)。<a href="#/t/GameEngine.Vfx">Vfx</a>.PlayAt は持ち主の無いインスタンス (出し終えて粒が消えたら片付く)</li>
+  <li>描画のパイプライン : <code>Graphics.Vfx.Active</code> の時だけ、粒の更新の後に "VFX Update"、パーティクルと同じ描き先に続けて描く (パスの名前 "Particles"。パーティクルが無ければ "VFX")</li>
+</ul>
+<pre><code>// 当たった所に火花
+var handle = Vfx.PlayAt(hitSparks, hit.Point);
+handle.SetFloat("Count", 2);
+// 焚き火を弱める
+campfire.SetFloat("Intensity", 0.3f);</code></pre>
+<h3>広げる時</h3>
+<ul>
+  <li>値を足す : <code>VfxEmitterData</code> (C# の NativeMethods と C++ の rhiTypes.h、256 バイトのまま) の空きに足し、<code>fillData</code> と両方のシェーダーを直す。並びを変えたら RHI と Renderer を作り直す</li>
+  <li>出す形を足す : <code>VfxShape</code> と <code>spawnOffset</code> (vfxSim.shader) に同じ番号で足す</li>
+  <li>この先 (VX2 以降) : モジュールの積み重ね / グラフ / メッシュの粒 / リボン / 事前の再生 (Prewarm) / シーク</li>
+</ul>
+<p>確認 : <code>--editor-test --editor-test-section vfx</code> (読み書き / 決まった種 / パラメーター / 止める / PlayAt / 変換 / 見本)、重さは <code>vfx-bench</code> (焚き火 100 / 1000 個、20 万粒。全体のテストに入らない)、撮影 <code>vfx-view</code></p>
+</article>
+
 <article data-id="test" data-title="テストを書く">
 <h2>テストを書く</h2>
 <p><a href="#/t/GameEngine.Editor.EditorTest">EditorTest</a> はフレームを進めるコルーチン。<code>yield return 0</code> で 1 フレーム進み、<code>check(条件, "説明")</code> が PASS / FAIL を出す。</p>

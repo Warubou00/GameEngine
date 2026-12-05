@@ -241,6 +241,102 @@ internal static unsafe class NativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_GetParticleStats(out ParticleStats stats);
 
+    // ---------- v5.1 VX1 : VFX (VisualEffect。C++ の RHI::VfxEmitterData / VfxFrameSettings / VfxStats と同じ並び) ----------
+    public const int  MaxVfxEmitters = 4096;      // C++ の RHI::MAX_VFX_EMITTERS
+    public const int  MaxVfxCapacity = 1 << 21;   // C++ の RHI::MAX_VFX_CAPACITY
+    public const int  VfxLutSamples  = 128;       // C++ の RHI::VFX_LUT_SAMPLES (LUT の 1 行の点の数)
+    public const uint VfxLutNone     = 0xFFFFFFFFu;
+
+    // 256byte (vfxSim.shader の struct Emitter)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct VfxEmitterData
+    {
+        public Vector3    Position;
+        public uint       SpawnCount;
+        public Vector3    PrevPosition;
+        public uint       SpawnOffset;      // C++ が書く
+        public Quaternion Rotation;
+        public Vector3    Velocity;         // エミッターの速度 × 受け継ぐ割合
+        public uint       Seed;
+        public uint       SpawnBase;        // これまでに出した数
+        public float      Time;             // エフェクトの時間 (秒)
+        public uint       Flags;            // 1 : 衝突 / 2 : カールノイズ / 4 : 揺れ / 8 : 半透明 (ソートが要る)
+        public uint       RenderBits;       // vfxDraw.shader の RenderBits
+        public uint       Shape;
+        public float      ShapeRadius;
+        public float      ShapeAngle;
+        public float      ShapeThickness;
+        public Vector3    ShapeSize;
+        public float      LifeMin;
+        public Vector3    Direction;
+        public float      LifeMax;
+        public float      ConeAngle;
+        public float      SpeedMin;
+        public float      SpeedMax;
+        public uint       VelocityMode;
+        public Vector2    SizeMin;
+        public Vector2    SizeMax;
+        public ulong      ColorA;           // half4 (線形)
+        public ulong      ColorB;
+        public float      RotationMin;
+        public float      RotationMax;
+        public float      AngularMin;
+        public float      AngularMax;
+        public Vector3    Gravity;
+        public float      Drag;
+        public float      NoiseStrength;
+        public float      NoiseFrequency;
+        public float      NoiseScroll;
+        public float      Turbulence;
+        public uint       SizeCurve;        // LUT の行 × 4 + チャンネル (VfxLutNone = 変えない)
+        public uint       ColorGradient;    // LUT の行
+        public uint       FlipbookFrames;
+        public float      FlipbookRate;
+        public uint       FlipbookMode;
+        public float      Restitution;
+        public uint       CollisionMode;
+        public float      StretchScale;
+    }
+
+    // 32byte
+    [StructLayout(LayoutKind.Sequential)]
+    public struct VfxFrameSettings
+    {
+        public float DeltaTime;
+        public uint  Flags;               // 1 : 衝突 / 2 : ソート
+        public float CollisionThickness;
+        public uint  Padding0, Padding1, Padding2, Padding3, Padding4;
+    }
+
+    // 32byte
+    [StructLayout(LayoutKind.Sequential)]
+    public struct VfxStats
+    {
+        public uint Capacity;
+        public uint Alive;
+        public uint Visible;
+        public uint Emitters;
+        public uint LutRows;
+        public uint Valid;
+        public uint Frame;
+        public uint Padding;
+    }
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetVfxCapacity(uint capacity);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetVfxLut(float* rgba, uint rows);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetVfxEmitters(VfxEmitterData* emitters, uint count, ref VfxFrameSettings settings);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_GetVfxStats(out VfxStats stats);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_GetVfxEmitterAlive(uint* counts, uint count);
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void LogCallback([MarshalAs(UnmanagedType.LPStr)] string message);
 

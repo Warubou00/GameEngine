@@ -485,6 +485,12 @@ namespace RHI
 
 		void CommandContext::sortParticles(uint32_t upperBound)
 		{
+			// v5.1 VX1 : 並べ方は VFX の粒と共通 (recordParticleSort)。以前はここに直接書いていた
+			recordParticleSort(false, _particleCapacity, upperBound);
+		}
+
+		void CommandContext::recordParticleSort(bool vfx, uint32_t capacity, uint32_t upperBound)
+		{
 			// ==============================================================
 			// ソート : 出力の生存リストを、使い終わった入力のリストへ写しながら奥から順に並べる
 			//          (出力は次のフレームの入力なので崩さない)
@@ -493,27 +499,32 @@ namespace RHI
 			//   (以前はバイトニックソートだけで、100 万個で 3.4 ms かかっていた。今は 0.34 ms)
 			// ==============================================================
 			auto cmdList = _frameCommandList->GetCmdList();
+			// v5.1 VX1 : カーネルは GPU パーティクルの物 か VFX の物 (並び順は同じ。ルート定数の場所も同じ)
+			auto kernel = [&](Pipeline::ParticleKernel k) -> ID3D12PipelineState*
+			{
+				return vfx ? _currentPipeline->GetVfxPipeline(k) : _currentPipeline->GetParticlePipeline(k);
+			};
 			const uint32_t group = Pipeline::PARTICLE_SORT_GROUP;
-			const uint32_t n = (std::min)((std::max)(nextPowerOfTwo((std::max)(upperBound, 1u)), group), _particleCapacity);
+			const uint32_t n = (std::min)((std::max)(nextPowerOfTwo((std::max)(upperBound, 1u)), group), capacity);
 			const bool countingSort = n > Pipeline::PARTICLE_COUNTING_SORT_MIN &&
-			                          _currentPipeline->GetParticlePipeline(Pipeline::PARTICLE_KERNEL_BIN_CLEAR) &&
-			                          _currentPipeline->GetParticlePipeline(Pipeline::PARTICLE_KERNEL_BIN_COUNT) &&
-			                          _currentPipeline->GetParticlePipeline(Pipeline::PARTICLE_KERNEL_BIN_SCAN) &&
-			                          _currentPipeline->GetParticlePipeline(Pipeline::PARTICLE_KERNEL_BIN_SCATTER);
+			                          kernel(Pipeline::PARTICLE_KERNEL_BIN_CLEAR) &&
+			                          kernel(Pipeline::PARTICLE_KERNEL_BIN_COUNT) &&
+			                          kernel(Pipeline::PARTICLE_KERNEL_BIN_SCAN) &&
+			                          kernel(Pipeline::PARTICLE_KERNEL_BIN_SCATTER);
 			if (countingSort)
 			{
 				// 数える / 書くスレッドは上限の数だけ (生存数より後ろはシェーダーが何もしない)
 				const UINT threads = Pipeline::PARTICLE_THREAD_GROUP;
-				cmdList->SetPipelineState(_currentPipeline->GetParticlePipeline(Pipeline::PARTICLE_KERNEL_BIN_CLEAR));
+				cmdList->SetPipelineState(kernel(Pipeline::PARTICLE_KERNEL_BIN_CLEAR));
 				cmdList->Dispatch(Pipeline::PARTICLE_SORT_BUCKETS / threads, 1, 1);
 				uavBarrier(cmdList);
-				cmdList->SetPipelineState(_currentPipeline->GetParticlePipeline(Pipeline::PARTICLE_KERNEL_BIN_COUNT));
+				cmdList->SetPipelineState(kernel(Pipeline::PARTICLE_KERNEL_BIN_COUNT));
 				cmdList->Dispatch((upperBound + threads - 1) / threads, 1, 1);
 				uavBarrier(cmdList);
-				cmdList->SetPipelineState(_currentPipeline->GetParticlePipeline(Pipeline::PARTICLE_KERNEL_BIN_SCAN));
+				cmdList->SetPipelineState(kernel(Pipeline::PARTICLE_KERNEL_BIN_SCAN));
 				cmdList->Dispatch(1, 1, 1);
 				uavBarrier(cmdList);
-				cmdList->SetPipelineState(_currentPipeline->GetParticlePipeline(Pipeline::PARTICLE_KERNEL_BIN_SCATTER));
+				cmdList->SetPipelineState(kernel(Pipeline::PARTICLE_KERNEL_BIN_SCATTER));
 				cmdList->Dispatch((upperBound + threads - 1) / threads, 1, 1);
 				uavBarrier(cmdList);
 				return;
@@ -524,7 +535,7 @@ namespace RHI
 			//   2. k = 4096〜n の段ごとに : 距離 j >= 2048 は SortStep (1 スレッド最大 16 個で 4 段ずつまとめる)、
 			//      残り (1024〜1) は SortMerge (共有メモリ)
 			//   Dispatch の数 : 65536 個 (2^16) で 1 + 6 + 5 = 12 回 (以前は 1 段 1 回で 21 回)
-			cmdList->SetPipelineState(_currentPipeline->GetParticlePipeline(Pipeline::PARTICLE_KERNEL_SORT_LOCAL));
+			cmdList->SetPipelineState(kernel(Pipeline::PARTICLE_KERNEL_SORT_LOCAL));
 			cmdList->Dispatch(n / group, 1, 1);
 			uavBarrier(cmdList);
 
@@ -538,14 +549,14 @@ namespace RHI
 					while (levels < Pipeline::PARTICLE_SORT_STEP_LEVELS && (j >> levels) >= group) ++levels;
 					sortConstants[1] = j;
 					sortConstants[2] = levels;
-					cmdList->SetPipelineState(_currentPipeline->GetParticlePipeline(Pipeline::PARTICLE_KERNEL_SORT_STEP));
+					cmdList->SetPipelineState(kernel(Pipeline::PARTICLE_KERNEL_SORT_STEP));
 					cmdList->SetComputeRoot32BitConstants(Pipeline::PARTICLE_PARAM_CONSTANTS, 3, sortConstants, SORT_CONSTANT_OFFSET);
 					cmdList->Dispatch((n >> levels) / Pipeline::PARTICLE_THREAD_GROUP, 1, 1);   // 1 スレッド 2^段 個
 					uavBarrier(cmdList);
 					j >>= levels;
 				}
 				cmdList->SetComputeRoot32BitConstants(Pipeline::PARTICLE_PARAM_CONSTANTS, 3, sortConstants, SORT_CONSTANT_OFFSET);
-				cmdList->SetPipelineState(_currentPipeline->GetParticlePipeline(Pipeline::PARTICLE_KERNEL_SORT_MERGE));
+				cmdList->SetPipelineState(kernel(Pipeline::PARTICLE_KERNEL_SORT_MERGE));
 				cmdList->Dispatch(n / group, 1, 1);
 				uavBarrier(cmdList);
 			}

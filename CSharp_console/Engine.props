@@ -67,12 +67,15 @@
          4.2.0.0 : サウンド SD2 (3D : X3DAudio で定位 / ドップラー / コーン、減衰の曲線 (Linear / Inverse / InverseSquare) / SpatialBlend、
                    AudioListener の向きと速さ、実ボイスの上限 (MaxRealVoices) と仮想ボイス / Priority、鳴っている物だけを処理する、
                    Inspector の減衰のグラフ / シーンのギズモ、カットシーンの 3D の音 (bin の形 3))
+         5.1.0.0 : VFX VX1 (VisualEffect のコンポーネントと .vfx.json (固定のモジュール : Spawn / Initialize / Update / Render)、
+                   GPU の共有の粒の池 (VFX Update の計算 / 描画)、曲線とグラデーションの LUT、パラメーター、決まった種、Vfx.PlayAt、
+                   Create > Visual Effect / Inspector の ▶ / Convert to Visual Effect、見本 Assets > Create VFX Samples (焚き火))
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>5.0.0.0</EngineVersion>
+    <EngineVersion>5.1.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

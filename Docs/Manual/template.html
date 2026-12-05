@@ -124,6 +124,10 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#audio-assets">音のファイルと取り込み</a></li>
     <li class="sub"><a href="#audio-mixer">ミキサー / 音のイベント</a></li>
     <li class="sub"><a href="#audio-samples">音の見本</a></li>
+    <li><a href="#vfx">VFX (エフェクト)</a></li>
+    <li class="sub"><a href="#vfx-use">エフェクトを出す</a></li>
+    <li class="sub"><a href="#vfx-asset">.vfx.json の中身</a></li>
+    <li class="sub"><a href="#vfx-samples">VFX の見本</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
 <!--COMPONENT_NAV-->
@@ -483,6 +487,48 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <p>キー : W A S D / 矢印で歩く (自動の見学が止まる) / T 自動の見学に戻す / M BGM の昼 ⇔ 夜 / V 声 / P か Esc 一時停止のメニュー。ミキサーは <code>Audio.UseMixer</code> でこのシーンの再生の間だけ使います (プロジェクトの設定は変えません)。Build Game で書き出すと、噴水と BGM (長い WAV) は ADPCM になり、音の合計は約 30 % になります。カットシーンの見本 (Create Cutscene Samples) にも、ロボットの足音と光のうなりの 3D の音が入りました (v5.0)。</p>
 
 <!-- ======================================================================= -->
+<h2 id="vfx">VFX (エフェクト。v5.1)</h2>
+<p>火 / 煙 / 火花 / 魔法のようなエフェクトは、物に付ける <a href="#comp-VisualEffect">Visual Effect</a> と、アセットの <b>VFX</b> (<code>.vfx.json</code>) で作ります。粒は GPU の上だけで生まれて動いて消えるので、数万〜20 万個でも軽く動きます (C# は毎フレーム「何個出すか」を送るだけ)。外のライブラリは使いません。今までの <a href="#comp-ParticleEmitter">Particle Emitter</a> もそのまま使えます。</p>
+<ul>
+<li>1 つの VFX は <b>エミッター</b> (炎 / 火の粉 / 煙 …) の集まりで、エミッターは決まった 4 つの段 (Spawn 出し方 / Initialize 生まれた時 / Update 毎フレーム / Render 見た目) の値でできています。</li>
+<li>大きさ・色は寿命の間の <b>曲線</b> / <b>グラデーション</b> で変えられます。値は「数」「[最小, 最大] (この間の乱数)」「パラメーターの名前」のどれでも書けます。</li>
+<li><b>Seed</b> (種) を決めると、同じ時間には同じ粒が同じ所に出ます (0 なら毎回変わる)。</li>
+<li>様子はエディターの下の行の <code>VFX ...</code> (粒の数 / エミッター / エフェクトの数) と、プロファイラーの GPU の <code>VFX Update</code> / <code>Particles</code> で見られます。</li>
+</ul>
+
+<h3 id="vfx-use">エフェクトを出す</h3>
+<table>
+<tr><th>したいこと</th><th>やり方</th></tr>
+<tr><td>VFX を作る</td><td>Project の右クリック &gt; <b>Create &gt; Visual Effect</b> (火花の VFX ができる)。選ぶと Inspector に <b>▶ Preview</b> (シーンビューの中心で出す)、エミッターの入 / 切、JSON の編集 (Apply / Revert、Undo できる) が出ます</td></tr>
+<tr><td>置く</td><td>VFX を Hierarchy かシーンビューへ落とす (Visual Effect の付いた物ができる) か、<b>GameObject &gt; Effects &gt; Visual Effect</b>。物の Inspector の ▶ / ■ で再生中でなくても確かめられます</td></tr>
+<tr><td>コードで止める / また出す</td><td><code>GetComponent&lt;VisualEffect&gt;().Stop()</code> (新しく出さない。出た粒は寿命まで残る) / <code>Play()</code> / <code>Pause()</code> / <code>Resume()</code> / <code>Restart()</code></td></tr>
+<tr><td>強さや色を変える</td><td><code>effect.SetFloat("Intensity", 2)</code> / <code>SetColor("FlameColor", color)</code> / <code>SetVector</code> / <code>SetBool</code> (その物だけ。アセットの Parameters に名前を書いておく)</td></tr>
+<tr><td>当たった所に 1 回だけ出す</td><td><code>Vfx.PlayAt(hitEffect, position)</code> (物を作らない。出し終えて粒が消えると自動で片付く。返す <code>VfxHandle</code> で Stop / Move / SetFloat)</td></tr>
+<tr><td>今の Particle Emitter を VFX にする</td><td>Particle Emitter の Inspector の <b>Convert to Visual Effect</b> (<code>Assets/VFX/&lt;名前&gt;.vfx.json</code> を作って付け替える。Undo できる)</td></tr>
+</table>
+
+<h3 id="vfx-asset">.vfx.json の中身</h3>
+<table>
+<tr><th>段</th><th>主な値</th></tr>
+<tr><td>Spawn</td><td>Rate (1 秒の数) / PerDistance (動いた 1 m の数) / Duration・Loop / Delay / Bursts (時刻・数・回数・間隔)</td></tr>
+<tr><td>Initialize</td><td>Shape (Point / Sphere / Shell / Box / Disc / Cone / Line / Ring) と大きさ、VelocityMode (Direction / Outward)、Speed / Direction / Spread、Lifetime、Size / AspectRatio、Color (2 色の間の乱数)、Rotation / AngularVelocity、InheritVelocity</td></tr>
+<tr><td>Update</td><td>Gravity / Drag / Turbulence / Noise (強さ・細かさ・流れ)、SizeOverLife (曲線)、ColorOverLife (グラデーション)、Collision (深度で Bounce / Kill / Stick)</td></tr>
+<tr><td>Render</td><td>Texture (Columns × Rows のコマ送り。FlipbookMode OverLife / Fps、FrameBlend で間をなめらかに)、画像が無い時の Shape (SoftCircle / Spark / Ring / Square)、Blend (Additive / Alpha (後ろから順に並べて描く))、Facing (Camera / Velocity (速さの向きに伸ばす) / Horizontal / Vertical)、SoftDistance (地面との境をぼかす)</td></tr>
+</table>
+<p>アセットの Parameters (名前 / 型 Float・Vector3・Color・Bool / 既定値) に書いた名前は、値の所に <code>{"Param": "Intensity", "Min": 20, "Max": 30}</code> (数ならパラメーターの値 × Min〜Max) や <code>{"Param": "FlameColor"}</code> と書いて使います。エミッターの <code>EnabledParam</code> に Bool のパラメーターを書くと、そのエミッターを入 / 切できます。</p>
+<p>決まり (v5.1) : 粒は世界の座標で動きます (物を動かしても出た粒はついて来ない)。物の大きさ (Scale) は使いません。全部のエフェクトで粒は合わせて 26 万個まで (<code>engine.Graphics.Vfx.Capacity</code>)、エミッターは 4096 個までです。Particle Emitter の粒とは混ぜて並べないので、半透明同士が重なると VFX が手前に描かれます。</p>
+
+<h3 id="vfx-samples">VFX の見本 (v5.1)</h3>
+<p><b>Assets &gt; Create VFX Samples</b> で <code>Assets/Samples/Vfx</code> (炎のコマ送りの画像 <code>Flame.png</code> (コードで描いた物)、<code>Campfire.vfx.json</code>) と夜のシーン <code>Assets/Scenes/vfx_campfire.scene.json</code> ができます。焚き火は 4 つのエミッターです。</p>
+<table>
+<tr><th>エミッター</th><th>使っている機能</th></tr>
+<tr><td>Flames</td><td>4 × 4 のコマ送り (FrameBlend) / Additive / Facing = Vertical / SoftDistance / 色はパラメーター FlameColor / 数は Intensity</td></tr>
+<tr><td>Embers (火の粉)</td><td>Facing = Velocity (伸びた光) / カールノイズでゆらぐ / Gravity は上向き</td></tr>
+<tr><td>Smoke</td><td>Alpha (並べて描く) / SizeOverLife で広がる / ColorOverLife で薄くなる</td></tr>
+<tr><td>Sparks</td><td>4.6 秒のループの中の Bursts (ときどきはぜる) / 重力 / Collision = Bounce (地面で跳ねる)</td></tr>
+</table>
+
+<!-- ======================================================================= -->
 <h2 id="components">組み込みのコンポーネント</h2>
 <p>コンポーネントは物 (エンティティ) に付ける値の入れ物 (<code>struct</code>) です。Inspector の <b>Add Component</b> で付け、スクリプトからは次のように使います。</p>
 <pre><code>var e = world.CreateEntity("Ball");
@@ -656,6 +702,10 @@ body.AddForce(new Vector3(0, 10, 0));</code></pre>
 </section>
 <section data-comp="AudioReverbZone">
 <p>この範囲 (<b>Shape</b> : <b>Sphere</b> は <b>Radius</b>、<b>Box</b> は <b>Size</b> (Transform の向きに合わせる)) の中で聞くと、ミキサーの Reverb Zone Bus (既定 Reverb) のリバーブが <b>Preset</b> の響きになり、<b>Strength</b> の大きさで鳴ります (v4.4。Unity の Audio Reverb Zone に当たります)。範囲の外側 <b>Blend Distance</b> の間は少しずつ弱くなり、外ではリバーブを止めます。ゾーンが重なる所では一番強い物を使います。シーンにゾーンがある間、3D の AudioSource は <b>Reverb Send</b> の量でリバーブのバスへ送ります (2D の音は送りません)。選ぶとシーンビューに範囲 (と混ぜる幅) が出ます。GameObject &gt; Audio &gt; Audio Reverb Zone で作れます。</p>
+</section>
+<section data-comp="VisualEffect">
+<p><b>Asset</b> の VFX (<code>.vfx.json</code>) を、この物の位置と向きから出します (v5.1。<a href="#vfx">VFX (エフェクト)</a>)。<b>Play On Start</b> なら再生の始まりに出し始めます。<b>Seed</b> は乱数の種で、0 以外にすると毎回同じ粒が同じ所に出ます。<b>Time Scale</b> はエフェクトの時間の速さです。</p>
+<p>コードからは <code>Play</code> / <code>Stop</code> (新しく出さない。出た粒は寿命まで残る) / <code>Pause</code> / <code>Resume</code> / <code>Restart</code>、<code>SetFloat</code> / <code>SetVector</code> / <code>SetColor</code> / <code>SetBool</code> (アセットのパラメーターをこの物だけ変える)、<code>IsPlaying</code> / <code>AliveCount</code> (数は数フレーム遅れ)。Inspector の ▶ / ■ で、再生中でなくても確かめられます。物を消すと新しく出さなくなり、出た粒は寿命まで残ります。</p>
 </section>
 <section data-comp="UIWidget">
 <p>シーンに UI を置きます (UE の CreateWidget + AddToViewport に当たる)。再生中、<b>Widget</b> (<code>.widget.json</code>。Widget Designer で作る) から画面の UI を作って出し、外す / 物を消すと消えます。</p>

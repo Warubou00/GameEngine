@@ -218,6 +218,8 @@ internal sealed class FrameDebuggerWindow
         FrameDebugEventType.Fullscreen      => $"Draw fullscreen  {FrameDebugger.FullscreenShaderName(e.Arg0)}",
         FrameDebugEventType.UpdateParticles => "Update particles (compute)",
         FrameDebugEventType.DrawParticles   => "Draw particles",
+        FrameDebugEventType.UpdateVfx       => "Update VFX (compute)",   // v5.1 VX1
+        FrameDebugEventType.DrawVfx         => "Draw VFX",
         FrameDebugEventType.CustomDraw      => $"Draw custom shader  {e.IndexCount / 3:N0} tris",
         FrameDebugEventType.Preview         => $"Draw preview (view {e.View})",
         _ => e.Type.ToString(),

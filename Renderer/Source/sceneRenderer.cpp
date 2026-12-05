@@ -1158,6 +1158,32 @@ namespace Renderer
 		return IsInitialized() ? _rhi->GetParticleStats() : RHI::ParticleStats();
 	}
 
+	// v5.1 VX1 : VFX の粒
+	void SceneRenderer::SetVfxCapacity(uint32_t capacity)
+	{
+		if (IsInitialized()) _rhi->SetVfxCapacity(capacity);
+	}
+
+	void SceneRenderer::SetVfxLut(const float* rgba, uint32_t rows)
+	{
+		if (IsInitialized()) _rhi->SetVfxLut(rgba, rows);
+	}
+
+	void SceneRenderer::SetVfxEmitters(const RHI::VfxEmitterData* emitters, uint32_t count, const RHI::VfxFrameSettings& settings)
+	{
+		if (IsInitialized()) _rhi->SetVfxEmitters(emitters, count, settings);
+	}
+
+	RHI::VfxStats SceneRenderer::GetVfxStats() const
+	{
+		return IsInitialized() ? _rhi->GetVfxStats() : RHI::VfxStats();
+	}
+
+	uint32_t SceneRenderer::GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count) const
+	{
+		return IsInitialized() ? _rhi->GetVfxEmitterAlive(outCounts, count) : 0u;
+	}
+
 	uint32_t SceneRenderer::GetMaxSampleCount() const
 	{
 		return IsInitialized() ? _rhi->GetMaxSampleCount() : 1;

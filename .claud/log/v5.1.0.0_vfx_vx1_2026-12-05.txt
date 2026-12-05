@@ -1,0 +1,65 @@
+v5.1.0.0 VFX VX1 (土台 : アセットと標準の池) 2026-12-05
+ブランチ : feature/v50-sound-sd7 の作業ツリーの上 (develop 9aad21a = v5.0.0.0 の後)
+設計 : .claud/log/v6.0.0.0_vfx_design_2026-12-05.txt の VX1
+
+■ やったこと
+C++ (RHI / Renderer)
+  - Shader/vfxSim.shader : CSVfxBegin (数を数える / 出す数を容量で切る / 間接の引数) → CSVfxEmit (1 スレッド 1 個、スレッド → エミッターは
+    SpawnOffset の二分探索、乱数 pcgHash(Seed ^ pcgHash(SpawnBase + i)) で決まる) → CSVfxSimulate (重力 / Drag / Turbulence / カールノイズ /
+    深度の当たり Bounce・Kill・Stick / 寿命) → 見える物の一覧。Alpha の物は並べ替え。
+  - Shader/vfxDraw.shader : 1 粒 = 四角 1 枚。曲線 / グラデーションは LUT (1 行 128 点)、コマ送り (FrameBlend)、向き 4 種 (Camera / Velocity / Horizontal / Vertical)、
+    形 4 種 (SoftCircle / Spark / Ring / Square)、ソフト (深度でぼかす)。FXC の予約語 texture → textureIndex。
+  - CommandContext_Vfx.cpp (新) : 命令 UpdateVfx (14) / DrawVfx (15)。CommandContext_Particles.cpp の並べ替えを recordParticleSort に分けて共有 (G の結果は同じ)。
+  - rendererDll.cpp : Renderer_SetVfxCapacity / SetVfxLut / SetVfxEmitters / GetVfxStats / GetVfxEmitterAlive。
+C# ランタイム
+  - VisualEffectAsset (.vfx.json、形の版 1。新しい版は読まない) : エミッター = Spawn / Initialize / Update / Render の固定の値。
+    VfxCurve / VfxGradient (LUT に焼く)、VfxFloat (数 / [最小, 最大] / {"Param", "Min", "Max"})、VfxVector3 / VfxColor、Parameters (Float / Vector3 / Color / Bool)。
+    FromParticleEmitter (ParticleEmitter から変換)。AssetDatabase の AssetKind.VisualEffect、AssetManager の Load / Reload / Save、SceneSerializer の参照。
+  - VisualEffect コンポーネント (Asset / PlayOnStart / Seed / TimeScale、Play / Stop / Pause / Resume / Restart / SetFloat … / IsPlaying / AliveCount)。
+  - VisualEffectSystem : エミッター 1 つ = スロット 1 つ (4096 まで)、出す数 (Rate × 時間 + 端数 / Bursts (ループごと) / PerDistance)、
+    止めたスロットは寿命 + 0.25 秒待って返す、LUT はアセットの組が変わった時だけ作り直す、数は GPU から数フレーム遅れて戻る。
+  - Vfx.PlayAt (持ち主の無いエフェクト。出し終えて粒が消えたら片付く) / VfxHandle。engine.Graphics.Vfx (VfxSettings)。
+  - RenderPipeline : Graphics.Vfx.Active の時だけ "VFX Update" のパスと、パーティクルと同じ描き先への描画 (VFX が無い時は今までと同じパス)。
+    FrameDebugger の UpdateVfx / DrawVfx。
+エディター
+  - Project の Create > Visual Effect、Hierarchy / シーンビューへ落とす、GameObject > Effects > Visual Effect、
+    物の Inspector (▶ / ■ / Restart / Pause、状態、パラメーター)、アセットの Inspector (▶ Preview、エミッターの入 / 切 (Undo)、JSON の編集 Apply / Revert)、
+    ParticleEmitter の Convert to Visual Effect (Assets/VFX/<名前>.vfx.json、Undo できる)、下の行の "VFX ..."。
+  - 見本 Assets > Create VFX Samples (VfxSamples.cs) : Flame.png (4×4 コマをコードで描く)、Campfire.vfx.json (Flames / Embers / Smoke / Sparks、
+    パラメーター Intensity / FlameColor)、夜のシーン vfx_campfire.scene.json。
+  - テスト vfx (22 項目、全体のテストに入れた) / vfx-bench (全体に入らない) / vfx-view (撮影)。
+文書
+  - マニュアル : 章「VFX (エフェクト。v5.1)」(出し方 / .vfx.json の中身 / 見本)、Visual Effect の説明、コンポーネントの分類 Effects。
+  - リファレンス : 記事「VFX (v5.1)」。版を 5.1.0.0 に上げてから作り直した。
+
+■ 設計から変えた所
+  - 標準の池の可変長の値の列はやめ、エミッターごとに 256 バイト固定の VfxEmitterData にした (VX1 の値はこれに入る。VX5 の自分の池で可変にする)。
+  - 形は 8 種 (Point / Sphere / Shell / Box / Disc / Cone / Line / Ring)。メッシュの表面は VX3 へ。
+  - 粒の読み戻し (Renderer_ReadVfxParticles) は作らず、テストは VfxStats と エミッターごとの数で確かめた。GPU の時間は VfxStats でなくパスの時間で見る。
+  - 事前の再生 (Prewarm) / シークは VX7 (カットシーン) へ。粒は世界の座標だけ、Transform の Scale は使わない。
+  - VFX は G (ParticleEmitter) の後に描く (G と混ぜて並べない)。
+
+■ 途中で分かったこと / 直したこと
+  - SetFloat("Rate", 0) でエフェクトが終わってしまった (Bursts だけの物と同じ扱い) → Rate / PerDistance がパラメーターの時は終わらない。
+  - 焚き火 1000 個で CPU 4.35 ms : 1 物ごとにパラメーターの表を作り直していた / 毎フレーム画像のパスを解いていた →
+    無い名前はアセットの既定値を見る (VfxParameterValues.Defaults)、画像の番号を覚える (AssetManager.SpriteTextureGeneration で作り直しを知る) → 1.7 ms。
+  - 消した物のスロットが戻ってもエミッターの数が 4096 のまま : 空きを Stack に積み、上から削った番号も残っていた →
+    SortedSet で小さい番号から使い、削った番号は空きから消す。
+  - ベンチ : Profiler.PassTimingEnabled は ProfilerWindows が毎フレーム上書きする → ShowGpu を入れる。
+    テストのフレームは速い (4 ms) ので、待ちはフレームの数でなく実時間で (20 万粒が 0.6 秒分しか出ていなかった)。
+  - RenderGraphCapture.Capture は毎フレーム入れ直す (エディターが戻す)。
+  - 版を上げた後、ソリューションの並列ビルドだと全体のテストが "No game type Spin" で落ちた → エディターを作り直して走らせ直した。
+
+■ 結果
+  - vfx-bench (RTX 2070、Release) :
+      焚き火 100 個 (エミッター 400)   CPU 0.15〜0.37 ms、GPU 更新 0.07〜0.09 ms、描画 0.03 ms、粒 約 6000
+      焚き火 1000 個 (エミッター 4000) CPU 1.7 ms (以前 4.35)、GPU 更新 0.23〜0.34 ms、描画 0.04〜0.09 ms、粒 約 6 万
+      20 万粒 (ノイズ、加算)           CPU 0.02 ms、GPU 更新 0.17 ms、描画 0.15 ms
+      20 万粒 (Alpha、並べ替え)         CPU 0.02 ms、GPU 更新 0.34 ms、描画 0.15 ms
+  - 区画 vfx : pass 22 / fail 0。vfx-bench : pass 7 / fail 0。
+  - 全体のテスト : pass 1221 / fail 2。
+      [vfx] the campfire plays : 240 フレーム (速いので約 1 秒) しか待たず 74 粒 → 実時間で 3 秒待つように直し、区画 vfx は 22 / 0。
+      [sprites] a ray hits the sprite quad : 区画だけでも毎回落ちる。Package v5.0.0.0 に同じプロジェクトの写しを渡しても同じく落ちる
+      (光線がシーンの別の物 Entity(0:1) に当たる) ので VX1 の前からの物。直していない。
+  - 目で見た確認 : 焚き火のシーンで炎のコマ送り / 伸びた火の粉 / 煙が出る (PrintWindow で撮った)。
+  - 確認スクリプト : PazzleGame (3.0.0.0) / AssetCheckProject (2.1.0.0) は該当なし。

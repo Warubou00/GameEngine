@@ -209,6 +209,8 @@ public sealed class GraphicsSettings
     public ShadowSettings Shadows { get; } = new();
     // GPU パーティクル (ParticleEmitter。Forward / Deferred の両方。容量 / ソート / 衝突)
     public ParticleSettings Particles { get; } = new();
+    // v5.1 VX1 : VFX (VisualEffect) の設定と計測値
+    public VfxSettings Vfx { get; } = new();
     // 影を落とすライトの番号 (LightSystem が決める。-1 なら影を落とすライトが無い)
     public int ShadowLightIndex { get; internal set; } = -1;
     // v2.2 : 点光源 / スポットライト (クラスター / 影)
@@ -779,6 +781,7 @@ public sealed class Engine : IDisposable
     private readonly LightSystem      _lightSystem     = new();
     private readonly RenderSettingsSystem _renderSettingsSystem = new();   // カメラ / Project Settings / Volume → Graphics (ED6 / v1.5)
     private readonly ParticleSystem   _particleSystem;
+    private readonly VisualEffectSystem _visualEffectSystem;   // v5.1 VX1
     private readonly AnimationSystem  _animationSystem = new();   // AN3
     private readonly SkinningSystem   _skinningSystem = new();    // AN4
 
@@ -954,6 +957,7 @@ public sealed class Engine : IDisposable
         Scenes = new SceneManager(World, Assets);      // v1.14 : シーンの管理
         SceneManager.Current = Scenes;
         _particleSystem   = new ParticleSystem(World, Graphics.Particles);
+        _visualEffectSystem = new VisualEffectSystem(World, Graphics.Vfx, Assets);   // v5.1 VX1
 
         // カメラを動かす System は既定で入れておく (コンポーネントを付けた物だけが動く)
         AddSystem(new FreeCameraSystem());
@@ -1002,6 +1006,7 @@ public sealed class Engine : IDisposable
         CrashReporter.SetInfo("Playing", "False");   // v1.8
         _audioSystem.StopAll();
         _cutsceneSystem.ResetAll(World);   // v3.1 : カットシーンの音も止める
+        _visualEffectSystem.StopFree();    // v5.1 VX1 : Vfx.PlayAt の物も止める
         GameEngine.UI.Manager?.Clear();   // v1.7 : 画面の UI も全部外す
     }
 
@@ -1291,6 +1296,7 @@ public sealed class Engine : IDisposable
             Profiler.BeginSample("Lights + particles + audio");
             _lightSystem.Update(World, Graphics, _cameraSystem.Position);   // v2.2 : 影はカメラに近いライトから
             _particleSystem.Update(World);   // GPU パーティクルのエミッター (出す数) を C++ へ
+            _visualEffectSystem.Update(World);   // v5.1 VX1 : VFX のエミッター (出す数 / LUT) を C++ へ
             if (IsPlaying) _audioSystem.Update(World, _cameraSystem.Position, _cameraSystem.Forward, _cameraSystem.Up);   // 編集中は鳴らさない (ED3)。聞く位置が無ければカメラ (ED6。v4.2 : 向きも)
             else           _audioSystem.UpdateStopped();   // v1.6 : 外された AudioSource のボイスは編集中も消す (以前は Stop 後も鳴り続けた)
                                                            // v4.1 : 一時停止中は鳴っている音 (カットシーンの音も) を一時停止する (以前は鳴り続けた)

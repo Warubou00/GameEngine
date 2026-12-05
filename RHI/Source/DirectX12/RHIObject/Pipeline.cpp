@@ -82,6 +82,8 @@ namespace RHI
 			constexpr const wchar_t* UI_SHADER_PATH            = L"../Shader/ui.shader";             // UI (エディター。ED3)
 			constexpr const wchar_t* PARTICLE_SIM_SHADER_PATH  = L"../Shader/particleSim.shader";    // GPU パーティクル (コンピュート)
 			constexpr const wchar_t* PARTICLE_DRAW_SHADER_PATH = L"../Shader/particleDraw.shader";   // GPU パーティクル (描画)
+			constexpr const wchar_t* VFX_SIM_SHADER_PATH       = L"../Shader/vfxSim.shader";         // v5.1 VX1 : VFX の粒 (コンピュート)
+			constexpr const wchar_t* VFX_DRAW_SHADER_PATH      = L"../Shader/vfxDraw.shader";        // v5.1 VX1 : VFX の粒 (描画)
 			constexpr const wchar_t* SKINNING_SHADER_PATH      = L"../Shader/skinning.shader";       // GPU スキニング (AN4)
 			constexpr const wchar_t* PREVIEW_SHADER_PATH       = L"../Shader/preview.shader";        // プレビューの窓 (AN5)
 
@@ -149,6 +151,9 @@ namespace RHI
 			_indirectDrawSignature.reset();
 			for (auto& pso : _particlePipelines) pso.reset();
 			_particleRootSignature.reset();
+			for (auto& pso : _vfxPipelines) pso.reset();   // v5.1 VX1
+			_vfxRootSignature.reset();
+			_vfxDrawShaders.reset();
 			_skinPipeline.reset();
 			_skinRootSignature.reset();
 			_particleDrawSignature.reset();
@@ -202,6 +207,7 @@ namespace RHI
             if (IsGpuCullingAvailable()) makeHiZPipeline(device);
             // GPU パーティクル (作れなくても、パーティクルを描かずに続けられる)
             makeParticlePipeline(device);
+            makeVfxPipeline(device);    // v5.1 VX1 : VFX の粒 (作れなくても、VFX を描かずに続けられる)
             makeSkinPipeline(device);   // AN4 (作れなければ曲げずに休みの姿勢で描く)
             return RHI_SUCCEEDED;
 		}
@@ -1622,6 +1628,158 @@ namespace RHI
             desc.DSVFormat        = DXGI_FORMAT_UNKNOWN;
             desc.SampleDesc.Count = (std::max)(1u, sampleCount);
             return createPso(key, L"Particle", desc);
+        }
+
+        // ==============================================================
+        // v5.1 VX1 : VFX の粒 (vfxSim.shader / vfxDraw.shader)
+        //   ルートシグネチャは GPU パーティクルの物に 2 つ足した形 (t2 = LUT / u8 = エミッターごとの数)。
+        //   0〜11 の番号を同じにしてあるので、ソートの段の定数の場所 (CommandContext のソート) も同じ
+        //   ルートの大きさ : 定数 16 + ルート CBV / SRV / UAV 12 個 × 2 + テーブル 1 = 41 DWORD (上限 64)
+        // ==============================================================
+        void Pipeline::makeVfxPipeline(Device* device)
+        {
+            ID3D12Device* dx12Device = device->GetDevice()->GetDevice();
+
+            D3D12_DESCRIPTOR_RANGE1 depthRange = {};
+            depthRange.RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+            depthRange.NumDescriptors                    = 1;
+            depthRange.BaseShaderRegister                = 1;   // t1
+            depthRange.Flags                             = D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE;   // GPU パーティクルと同じ理由
+            depthRange.OffsetInDescriptorsFromTableStart = 0;
+
+            D3D12_ROOT_PARAMETER1 params[VFX_PARAM_COUNT] = {};
+            params[PARTICLE_PARAM_FRAME].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
+            params[PARTICLE_PARAM_FRAME].Descriptor.ShaderRegister = 0;
+            params[PARTICLE_PARAM_FRAME].Descriptor.Flags          = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
+            params[PARTICLE_PARAM_CONSTANTS].ParameterType            = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+            params[PARTICLE_PARAM_CONSTANTS].Constants.ShaderRegister = 1;
+            params[PARTICLE_PARAM_CONSTANTS].Constants.Num32BitValues = PARTICLE_CONSTANT_COUNT;
+            params[PARTICLE_PARAM_EMITTERS].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_SRV;
+            params[PARTICLE_PARAM_EMITTERS].Descriptor.ShaderRegister = 0;
+            params[PARTICLE_PARAM_EMITTERS].Descriptor.Flags          = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
+            params[VFX_PARAM_LUT].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_SRV;
+            params[VFX_PARAM_LUT].Descriptor.ShaderRegister           = 2;
+            params[VFX_PARAM_LUT].Descriptor.Flags                    = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
+            const unsigned int uavs[] = { PARTICLE_PARAM_PARTICLES_IN, PARTICLE_PARAM_PARTICLES_OUT, PARTICLE_PARAM_SORTED,
+                                          PARTICLE_PARAM_KEYS, PARTICLE_PARAM_COUNTERS, PARTICLE_PARAM_ARGS,
+                                          PARTICLE_PARAM_SORT_BINS, PARTICLE_PARAM_DRAW_DATA, VFX_PARAM_ALIVE };
+            for (UINT i = 0; i < _countof(uavs); ++i)
+            {
+                auto& param = params[uavs[i]];
+                param.ParameterType             = D3D12_ROOT_PARAMETER_TYPE_UAV;
+                param.Descriptor.ShaderRegister = i;   // u0〜u8
+                param.Descriptor.Flags          = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
+            }
+            params[PARTICLE_PARAM_DEPTH].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+            params[PARTICLE_PARAM_DEPTH].DescriptorTable.NumDescriptorRanges = 1;
+            params[PARTICLE_PARAM_DEPTH].DescriptorTable.pDescriptorRanges   = &depthRange;
+            for (auto& param : params) param.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+            D3D12_VERSIONED_ROOT_SIGNATURE_DESC desc = {};
+            desc.Version                = D3D_ROOT_SIGNATURE_VERSION_1_1;
+            desc.Desc_1_1.NumParameters = VFX_PARAM_COUNT;
+            desc.Desc_1_1.pParameters   = params;
+
+            auto rootSignature = std::make_unique<DirectX12::RootSignature>();
+            if (FAILED(rootSignature->Create(dx12Device, desc)))
+            {
+                Core::Logger::Log("[Pipeline] Failed create VFX root signature. VFX disabled.");
+                return;
+            }
+
+            static const char* const ENTRIES[VFX_KERNEL_COUNT] = {
+                "CSVfxInit", "CSVfxBegin", "CSVfxEmit", "CSVfxSimulate", "CSVfxFinish",
+                "CSVfxSortLocal", "CSVfxSortStep", "CSVfxSortMerge",
+                "CSVfxBinClear", "CSVfxBinCount", "CSVfxBinScan", "CSVfxBinScatter",
+                "CSVfxClearCounts" };
+            for (uint32_t i = 0; i < VFX_KERNEL_COUNT; ++i)
+            {
+                Shader::CompiledShader cs;
+                if (!_shaderCompiler->Compile(VFX_SIM_SHADER_PATH, ENTRIES[i], Shader::Stage::Compute, cs))
+                {
+                    Core::Logger::Log((std::string("[Pipeline] Failed compile VFX shader : ") + ENTRIES[i]).c_str());
+                    continue;
+                }
+                D3D12_COMPUTE_PIPELINE_STATE_DESC psoDesc = {};
+                psoDesc.pRootSignature = rootSignature->Get();
+                psoDesc.CS             = cs.View();
+                const uint64_t rootSignatureHash = rootSignature->GetHash();
+                uint64_t hash = fnv1a(&rootSignatureHash, sizeof(rootSignatureHash));
+                hash = fnv1a(cs.Bytecode.data(), cs.Bytecode.size(), hash);
+                wchar_t psoName[64] = {};
+                swprintf_s(psoName, L"Vfx%u_%016llx", i, hash);
+                Microsoft::WRL::ComPtr<ID3D12PipelineState> pso;
+                if (FAILED(_pipelineCache->GetOrCreateComputePipeline(psoName, psoDesc, pso))) continue;
+                _vfxPipelines[i] = std::make_unique<DirectX12::PipelineState>();
+                _vfxPipelines[i]->Attach(pso);
+            }
+            _vfxRootSignature = std::move(rootSignature);
+            if (!IsVfxAvailable()) Core::Logger::Log("[Pipeline] VFX particles are not available.");
+        }
+
+        bool Pipeline::IsVfxAvailable()const
+        {
+            // 描画 / Dispatch のコマンドシグネチャは GPU パーティクルの物を使う
+            if (!_vfxRootSignature || !_particleDrawSignature || !_particleDispatchSignature) return false;
+            for (uint32_t i = 0; i <= PARTICLE_KERNEL_FINISH; ++i)
+            {
+                if (!_vfxPipelines[i]) return false;
+            }
+            return _vfxPipelines[VFX_KERNEL_CLEAR_COUNTS] != nullptr;
+        }
+
+        ID3D12RootSignature* Pipeline::GetVfxRootSignature()const
+        {
+            return _vfxRootSignature ? _vfxRootSignature->Get() : nullptr;
+        }
+
+        ID3D12PipelineState* Pipeline::GetVfxPipeline(unsigned int kernel)const
+        {
+            return kernel < VFX_KERNEL_COUNT && _vfxPipelines[kernel] ? _vfxPipelines[kernel]->Get() : nullptr;
+        }
+
+        ID3D12PipelineState* Pipeline::GetVfxDrawPso(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount)
+        {
+            // GetParticleDrawPso と同じ形 (乗算済みアルファ・深度なし)。シェーダーだけ vfxDraw.shader
+            if (_vfxDrawFailed || rtvCount == 0 || rtvCount > RHI::MAX_PASS_COLOR_TARGETS) return nullptr;
+            uint64_t key = fnv1a(&sampleCount, sizeof(sampleCount), 0x5F1C0D3Aull);
+            key = hashFormats(key, rtvFormats, rtvCount, DXGI_FORMAT_UNKNOWN);
+            auto found = _psoMap.find(key);
+            if (found != _psoMap.end()) return found->second.Get();
+
+            if (!_vfxDrawShaders)
+            {
+                auto shaders = std::make_unique<ParticleDrawShaders>();
+                if (!_shaderCompiler->Compile(VFX_DRAW_SHADER_PATH, "VSVfx", Shader::Stage::Vertex, shaders->Vs) ||
+                    !_shaderCompiler->Compile(VFX_DRAW_SHADER_PATH, "PSVfx", Shader::Stage::Pixel, shaders->Ps))
+                {
+                    Core::Logger::Log("[Pipeline] Failed compile VFX draw shader.");
+                    _vfxDrawFailed = true;
+                    return nullptr;
+                }
+                _vfxDrawShaders = std::move(shaders);
+            }
+
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = makeBaseDesc(_rootSignature->Get());
+            desc.VS = _vfxDrawShaders->Vs.View();
+            desc.PS = _vfxDrawShaders->Ps.View();
+            desc.InputLayout = { nullptr, 0 };
+            desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;   // 水平 / 縦の向きは裏から見えることがある
+            desc.DepthStencilState.DepthEnable    = FALSE;
+            desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+            auto& target = desc.BlendState.RenderTarget[0];
+            target.BlendEnable    = TRUE;
+            target.SrcBlend       = D3D12_BLEND_ONE;
+            target.DestBlend      = D3D12_BLEND_INV_SRC_ALPHA;
+            target.BlendOp        = D3D12_BLEND_OP_ADD;
+            target.SrcBlendAlpha  = D3D12_BLEND_ONE;
+            target.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+            target.BlendOpAlpha   = D3D12_BLEND_OP_ADD;
+            desc.NumRenderTargets = rtvCount;
+            for (uint32_t i = 0; i < rtvCount; ++i) desc.RTVFormats[i] = rtvFormats[i];
+            desc.DSVFormat        = DXGI_FORMAT_UNKNOWN;
+            desc.SampleDesc.Count = (std::max)(1u, sampleCount);
+            return createPso(key, L"Vfx", desc);
         }
 
         RHI_RESULT Pipeline::MakeCustomPipeline(const std::wstring& vsPath, const std::string& vsEntry, const std::wstring& psPath, const std::string& psEntry)

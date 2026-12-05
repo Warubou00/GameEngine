@@ -420,6 +420,32 @@ namespace RHI
         return _isInitialized ? _commandContext->GetParticleStats() : ParticleStats();
     }
 
+    // v5.1 VX1 : VFX の粒
+    void RenderHardwareInterface::SetVfxCapacity(uint32_t capacity)
+    {
+        if (_isInitialized) _commandContext->SetVfxCapacity(capacity);
+    }
+
+    void RenderHardwareInterface::SetVfxLut(const float* rgba, uint32_t rows)
+    {
+        if (_isInitialized) _commandContext->SetVfxLut(rgba, rows);
+    }
+
+    void RenderHardwareInterface::SetVfxEmitters(const VfxEmitterData* emitters, uint32_t count, const VfxFrameSettings& settings)
+    {
+        if (_isInitialized) _commandContext->SetVfxEmitters(emitters, count, settings);
+    }
+
+    VfxStats RenderHardwareInterface::GetVfxStats() const
+    {
+        return _isInitialized ? _commandContext->GetVfxStats() : VfxStats();
+    }
+
+    uint32_t RenderHardwareInterface::GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count) const
+    {
+        return _isInitialized ? _commandContext->GetVfxEmitterAlive(outCounts, count) : 0u;
+    }
+
     uint32_t RenderHardwareInterface::GetMaxSampleCount() const
     {
         return _isInitialized ? _commandContext->GetMaxSampleCount() : 1;
@@ -522,6 +548,14 @@ namespace RHI
             _profiler.SetValue("GPU particles update (ms)", particles.UpdateMs);
             _profiler.SetValue("GPU particles sort (ms)", particles.SortMs);
             _profiler.SetValue("GPU particles draw (ms)", particles.DrawMs);
+        }
+        // v5.1 VX1 : VFX の粒
+        const VfxStats vfx = _commandContext->GetVfxStats();
+        if (vfx.Capacity > 0 && vfx.Valid)
+        {
+            _profiler.SetValue("VFX particles alive", vfx.Alive);
+            _profiler.SetValue("VFX particles visible", vfx.Visible);
+            _profiler.SetValue("VFX emitters", vfx.Emitters);
         }
 
         return _commandContext->RenderEnd();

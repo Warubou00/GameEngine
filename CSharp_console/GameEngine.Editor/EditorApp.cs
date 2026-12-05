@@ -144,6 +144,7 @@ internal sealed partial class EditorApp
         _inspector.ReadOnlyReason = readOnlyReason;    // v1.14 S3 : サブシーンの中の物は見るだけ
         _inspector.OpenOwningScene = OpenOwningScene;
         _inspector.DrawSubSceneInfo = drawSubSceneInfo;
+        _inspector.VfxPreviewPosition = () => CameraPivot;   // v5.1 VX1 : .vfx.json の ▶ はシーンビューの注視点に出す
         _inspector.DrawCutscenePlayerInfo = drawCutscenePlayerInfo;   // v3.3 : Open Cutscene Editor
         _inspector.OpenReference = type => OpenReference(type);   // コンポーネントの右クリック > Open Reference (ED9)
         _inspector.OpenManual = type => OpenManual(type);         // v3.0 : コンポーネントの右クリック > Open Manual
@@ -413,6 +414,11 @@ internal sealed partial class EditorApp
             drawLightMenu();   // v2.2 : Directional / Point / Spot
             drawSpriteMenu();  // v2.4 : 2D > Sprite / Animated Sprite
             drawAudioMenu();   // v4.4 : Audio > Audio Source / Audio Reverb Zone
+            if (ImGui.BeginMenu("Effects"))   // v5.1 VX1
+            {
+                if (ImGui.MenuItem("Visual Effect")) CreateVisualEffectObject(null, CameraPivot, Entity.Null);
+                ImGui.EndMenu();
+            }
             ImGui.Separator();
             if (ImGui.MenuItem("Camera"))          CreateCamera();   // v1.5 (以前は Render Settings。描き方はカメラごとになった)
             if (ImGui.MenuItem("Volume (Box)"))    CreateVolume(VolumeShape.Box);
@@ -438,6 +444,7 @@ internal sealed partial class EditorApp
             if (ImGui.MenuItem("Create Sprite Samples")) Console.WriteLine($"[Assets] Sprite samples : {SpriteSamples.Write(_database).Count} files ({SpriteSamples.Folder}, {SpriteSamples.ScenePath})");   // v2.4
             if (ImGui.MenuItem("Create Cutscene Samples")) Console.WriteLine($"[Assets] Cutscene samples : {CutsceneSamples.Write(_database, _engine.Assets).Count} files ({CutsceneSamples.Folder}, {CutsceneSamples.ScenePath})");   // v4.0
             if (ImGui.MenuItem("Create Audio Samples")) Console.WriteLine($"[Assets] Audio samples : {AudioSamples.Write(_database, _engine.Assets).Count} files ({AudioSamples.Folder}, {AudioSamples.ScenePath})");   // v5.0
+            if (ImGui.MenuItem("Create VFX Samples")) Console.WriteLine($"[Assets] VFX samples : {VfxSamples.Write(_database, _engine.Assets).Count} files ({VfxSamples.Folder}, {VfxSamples.ScenePath})");   // v5.1 VX1
             if (ImGui.MenuItem("Create Post Effect Samples")) Console.WriteLine($"[Assets] Post effect samples : {PostEffectSamples.Write(_database, _engine.Assets).Count} files ({PostEffectSamples.Folder}, {PostEffectSamples.ScenePath})");   // v2.7
             ImGui.EndMenu();
         }
@@ -599,12 +606,13 @@ internal sealed partial class EditorApp
             // Project からドラッグ : モデルはマウスの下 (当たった所 / 地面 / 10 m 先) に置く、シーンは開く
             if (ImGui.BeginDragDropTarget())
             {
-                if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Scene, AssetKind.Material, AssetKind.Prefab, AssetKind.FbxSkeleton, AssetKind.FbxAnimation, AssetKind.Cutscene, AssetKind.SoundEvent) is { } asset)   // AN2 : FBX のモデルも / AN3 : スケルトン / アニメーション / v3.3 : カットシーン / v4.5 : 音のイベント
+                if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Scene, AssetKind.Material, AssetKind.Prefab, AssetKind.FbxSkeleton, AssetKind.FbxAnimation, AssetKind.Cutscene, AssetKind.SoundEvent, AssetKind.VisualEffect) is { } asset)   // v5.1 : VFX / AN2 : FBX のモデルも / AN3 : スケルトン / アニメーション / v3.3 : カットシーン / v4.5 : 音のイベント
                 {
                     var view = new SceneCamera(_cameraPosition, cameraRotation, FieldOfView, ImGui.GetItemRectMin(), new Vector2(width, height));
                     var ray = view.RayDirection(ImGui.GetIO().MousePos);
                     if (asset.Kind == AssetKind.Cutscene) CreateCutscenePlayer(asset, Entity.Null);   // v3.3 : CutscenePlayer の物
                     else if (asset.Kind == AssetKind.SoundEvent) CreateSoundEventSource(asset, dropPoint(ray), Entity.Null);   // v4.5 : AudioSource (Event) の物
+                    else if (asset.Kind == AssetKind.VisualEffect) CreateVisualEffectObject(asset, dropPoint(ray), Entity.Null);   // v5.1 : VisualEffect の物
                     else if (asset.Kind == AssetKind.Scene) RequestOpenScene(_database.FullPath(asset.Path));
                     else if (asset.Kind == AssetKind.Material) AssignMaterial(_picker.Pick(_cameraPosition, ray, out _), asset);   // マウスの下の物に付ける
                     else if (asset.Kind == AssetKind.Prefab) InstantiatePrefab(asset, dropPoint(ray), Entity.Null);              // ED8
@@ -1018,11 +1026,12 @@ internal sealed partial class EditorApp
             if (ImGui.BeginDragDropTarget())
             {
                 if (acceptEntity()) SetParent(_dragged, Entity.Null);
-                if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Prefab, AssetKind.Scene, AssetKind.Cutscene, AssetKind.SoundEvent) is { } asset)
+                if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Prefab, AssetKind.Scene, AssetKind.Cutscene, AssetKind.SoundEvent, AssetKind.VisualEffect) is { } asset)
                 {
                     if (asset.Kind == AssetKind.Scene) CreateSubScene(asset, Entity.Null);   // v1.14 S3 : シーンをサブシーンとして置く
                     else if (asset.Kind == AssetKind.Cutscene) CreateCutscenePlayer(asset, Entity.Null);   // v3.3 : CutscenePlayer の物
                     else if (asset.Kind == AssetKind.SoundEvent) CreateSoundEventSource(asset, Vector3.Zero, Entity.Null);   // v4.5 : AudioSource (Event) の物
+                    else if (asset.Kind == AssetKind.VisualEffect) CreateVisualEffectObject(asset, Vector3.Zero, Entity.Null);   // v5.1
                     else if (asset.Kind == AssetKind.Prefab) InstantiatePrefab(asset, Vector3.Zero, Entity.Null);
                     else PlaceModel(asset, Vector3.Zero, Entity.Null);
                 }
@@ -1077,11 +1086,12 @@ internal sealed partial class EditorApp
         if (ImGui.BeginDragDropTarget())
         {
             if (acceptEntity() && _dragged != entity) SetParent(_dragged, entity);
-            if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Material, AssetKind.Prefab, AssetKind.FbxSkeleton, AssetKind.FbxAnimation, AssetKind.Scene, AssetKind.SoundEvent) is { } asset)
+            if (ProjectPanel.AcceptDrop(AssetKind.Model, AssetKind.FbxModel, AssetKind.Material, AssetKind.Prefab, AssetKind.FbxSkeleton, AssetKind.FbxAnimation, AssetKind.Scene, AssetKind.SoundEvent, AssetKind.VisualEffect) is { } asset)
             {
                 if (asset.Kind == AssetKind.Scene) CreateSubScene(asset, entity);   // v1.14 S3 : 子のサブシーンとして
                 else if (refuseReadOnly(entity, "add to")) { }                        // v1.14 S3 : サブシーンの中の物には足さない
                 else if (asset.Kind == AssetKind.SoundEvent) CreateSoundEventSource(asset, Vector3.Zero, entity);   // v4.5 : 子の AudioSource (Event)
+                else if (asset.Kind == AssetKind.VisualEffect) CreateVisualEffectObject(asset, Vector3.Zero, entity);   // v5.1 : 子の VisualEffect
                 else if (asset.Kind == AssetKind.Material) AssignMaterial(entity, asset);
                 else if (asset.Kind == AssetKind.FbxAnimation) AssignClip(entity, asset);   // AN3
                 else if (asset.Kind == AssetKind.FbxSkeleton) CreateAnimated(asset, Hierarchy.GetWorldMatrix(World, entity).Translation, entity);
@@ -1152,7 +1162,7 @@ internal sealed partial class EditorApp
             _seenAssetSelection = _project.SelectionVersion;
             _inspectAsset = _project.Selected?.Kind is AssetKind.Material or AssetKind.Shader or AssetKind.ShaderGraph
                             or AssetKind.FbxModel or AssetKind.FbxSkeleton or AssetKind.FbxAnimation or AssetKind.UserData
-                            or AssetKind.PostProcessProfile or AssetKind.Sound or AssetKind.SoundEvent;   // v4.5 : 音のイベントも / v4.3 : 音も / SH2 : シェーダーも / SH4 : グラフも / AN1 : FBX も / v2.0 : UserData も / v2.5 : ポストプロセスも
+                            or AssetKind.PostProcessProfile or AssetKind.Sound or AssetKind.SoundEvent or AssetKind.VisualEffect;   // v5.1 : VFX も / v4.5 : 音のイベントも / v4.3 : 音も / SH2 : シェーダーも / SH4 : グラフも / AN1 : FBX も / v2.0 : UserData も / v2.5 : ポストプロセスも
         }
         // v2.0 UD2 : UserData を出していない時は、変えたまま残っている値を書く (別の物を選んだフレームに書き損ねないように)
         if (!(_inspectAsset && _project.Selected is { Kind: AssetKind.UserData }) && !_playing) _inspector.FlushUserData();
@@ -1181,6 +1191,10 @@ internal sealed partial class EditorApp
             else if (_inspectAsset && _project.Selected is { Kind: AssetKind.SoundEvent } soundEventEntry)
             {
                 _inspector.DrawSoundEvent(soundEventEntry.Path, _playing);   // v4.5 (SD5) (読めない時の理由も中で出す)
+            }
+            else if (_inspectAsset && _project.Selected is { Kind: AssetKind.VisualEffect } vfxEntry)
+            {
+                _inspector.DrawVisualEffectAsset(vfxEntry.Path, _playing);   // v5.1 VX1 (読めない時の理由も中で出す)
             }
             else if (_inspectAsset && _project.Selected is { Kind: AssetKind.Sound } soundEntry)
             {
@@ -1343,6 +1357,8 @@ internal sealed partial class EditorApp
             ImGui.Text($"Physics bodies {_engine.Physics.Bodies}, rigid {_engine.Physics.RigidBodies}");
             var particles = _engine.Graphics.Particles;
             ImGui.Text($"Particles {particles.AliveCount} alive, {particles.VisibleCount} visible, {particles.EmitterCount} emitters");
+            var vfx = _engine.Graphics.Vfx;   // v5.1 VX1
+            ImGui.Text($"VFX {vfx.AliveCount} alive, {vfx.VisibleCount} visible, {vfx.EffectCount} effects, {vfx.EmitterCount} emitters, CPU {vfx.CpuMilliseconds:F3} ms");
             ImGui.Text($"Undo {_undo.Count}{(_undo.UndoName is { } name ? $" (last : {name})" : "")}");
             ImGui.Text($"Models {_engine.Graphics.LoadedModelCount}, materials {_engine.Assets.LoadedMaterials.Count()}, mesh memory {_engine.Graphics.MeshBytesUsed / (1024.0 * 1024.0):F2} MB");
             ImGui.Text($"Asset reloads {_engine.Assets.ReloadCount}, shader reloads {_shaders?.ReloadCount ?? 0}");

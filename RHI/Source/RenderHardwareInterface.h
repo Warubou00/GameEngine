@@ -123,6 +123,11 @@ namespace RHI
         void                   SetParticleCapacity(uint32_t capacity)override;
         void                   SetParticleEmitters(const ParticleEmitterData* emitters, uint32_t count, const ParticleFrameSettings& settings)override;
         ParticleStats          GetParticleStats()const override;
+        void                   SetVfxCapacity(uint32_t capacity)override;
+        void                   SetVfxLut(const float* rgba, uint32_t rows)override;
+        void                   SetVfxEmitters(const VfxEmitterData* emitters, uint32_t count, const VfxFrameSettings& settings)override;
+        VfxStats               GetVfxStats()const override;
+        uint32_t               GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const override;
         void WaitForGpu()override;
 
         void SetIndirectDrawEnabled(bool enabled)override;

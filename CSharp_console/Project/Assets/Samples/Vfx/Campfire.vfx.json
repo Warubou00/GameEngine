@@ -1,0 +1,547 @@
+{
+  "Version": 1,
+  "Parameters": [
+    {
+      "Name": "Intensity",
+      "Type": "Float",
+      "Value": [
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "Name": "FlameColor",
+      "Type": "Color",
+      "Value": [
+        2.6,
+        1.25,
+        0.45,
+        1
+      ]
+    }
+  ],
+  "Emitters": [
+    {
+      "FrameCount": 16,
+      "Name": "Flames",
+      "Enabled": true,
+      "EnabledParam": "",
+      "Spawn": {
+        "Rate": {
+          "Param": "Intensity",
+          "Min": 34,
+          "Max": 34
+        },
+        "PerDistance": 0,
+        "Duration": 0,
+        "Loop": true,
+        "Delay": 0,
+        "Bursts": []
+      },
+      "Initialize": {
+        "Shape": "Disc",
+        "Radius": 0.2,
+        "Angle": 25,
+        "Thickness": 1,
+        "BoxSize": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "Length": 1,
+        "Direction": [
+          0,
+          1,
+          0
+        ],
+        "Spread": 6,
+        "VelocityMode": "Direction",
+        "Speed": [
+          0.55,
+          0.95
+        ],
+        "Lifetime": [
+          0.55,
+          0.85
+        ],
+        "Size": [
+          0.2,
+          0.32
+        ],
+        "AspectRatio": 1.4,
+        "Color": {
+          "Param": "FlameColor",
+          "Value": [
+            2.6,
+            1.25,
+            0.45,
+            1
+          ]
+        },
+        "Color2": null,
+        "Rotation": [
+          -8,
+          8
+        ],
+        "AngularVelocity": 0,
+        "InheritVelocity": 0
+      },
+      "Update": {
+        "Gravity": [
+          0,
+          0.6,
+          0
+        ],
+        "Drag": 0.8,
+        "Turbulence": 0,
+        "NoiseStrength": 1.4,
+        "NoiseFrequency": 1.8,
+        "NoiseScroll": 1.2,
+        "SizeOverLife": {
+          "Mode": "Smooth",
+          "Keys": [
+            [
+              0,
+              0.55
+            ],
+            [
+              0.3,
+              1
+            ],
+            [
+              1,
+              0.25
+            ]
+          ]
+        },
+        "ColorOverLife": {
+          "Keys": [
+            [
+              0,
+              1,
+              1,
+              1,
+              0
+            ],
+            [
+              0.12,
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              0.6,
+              1,
+              0.7,
+              0.45,
+              0.85
+            ],
+            [
+              1,
+              0.7,
+              0.25,
+              0.12,
+              0
+            ]
+          ]
+        },
+        "Collision": "None",
+        "Restitution": 0.4
+      },
+      "Render": {
+        "Texture": "Assets/Samples/Vfx/Flame.png",
+        "Shape": "SoftCircle",
+        "Blend": "Additive",
+        "Facing": "Vertical",
+        "Columns": 4,
+        "Rows": 4,
+        "Frames": 0,
+        "FlipbookMode": "OverLife",
+        "FlipbookRate": 1,
+        "RandomStartFrame": false,
+        "FrameBlend": true,
+        "SoftDistance": 0.2,
+        "StretchScale": 0.05
+      }
+    },
+    {
+      "FrameCount": 1,
+      "Name": "Embers",
+      "Enabled": true,
+      "EnabledParam": "",
+      "Spawn": {
+        "Rate": {
+          "Param": "Intensity",
+          "Min": 9,
+          "Max": 9
+        },
+        "PerDistance": 0,
+        "Duration": 0,
+        "Loop": true,
+        "Delay": 0,
+        "Bursts": []
+      },
+      "Initialize": {
+        "Shape": "Disc",
+        "Radius": 0.25,
+        "Angle": 25,
+        "Thickness": 1,
+        "BoxSize": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "Length": 1,
+        "Direction": [
+          0,
+          1,
+          0
+        ],
+        "Spread": 22,
+        "VelocityMode": "Direction",
+        "Speed": [
+          0.9,
+          2
+        ],
+        "Lifetime": [
+          1.4,
+          2.8
+        ],
+        "Size": [
+          0.008,
+          0.016
+        ],
+        "AspectRatio": 1,
+        "Color": [
+          4,
+          1.6,
+          0.35,
+          1
+        ],
+        "Color2": [
+          3,
+          0.9,
+          0.2,
+          1
+        ],
+        "Rotation": 0,
+        "AngularVelocity": 0,
+        "InheritVelocity": 0
+      },
+      "Update": {
+        "Gravity": [
+          0,
+          0.35,
+          0
+        ],
+        "Drag": 0.7,
+        "Turbulence": 0,
+        "NoiseStrength": 3,
+        "NoiseFrequency": 1.3,
+        "NoiseScroll": 0.6,
+        "SizeOverLife": null,
+        "ColorOverLife": {
+          "Keys": [
+            [
+              0,
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              0.7,
+              1,
+              0.8,
+              0.6,
+              1
+            ],
+            [
+              1,
+              0.6,
+              0.2,
+              0.1,
+              0
+            ]
+          ]
+        },
+        "Collision": "None",
+        "Restitution": 0.4
+      },
+      "Render": {
+        "Texture": "",
+        "Shape": "Spark",
+        "Blend": "Additive",
+        "Facing": "Velocity",
+        "Columns": 1,
+        "Rows": 1,
+        "Frames": 0,
+        "FlipbookMode": "None",
+        "FlipbookRate": 1,
+        "RandomStartFrame": false,
+        "FrameBlend": false,
+        "SoftDistance": 0,
+        "StretchScale": 0.035
+      }
+    },
+    {
+      "FrameCount": 1,
+      "Name": "Smoke",
+      "Enabled": true,
+      "EnabledParam": "",
+      "Spawn": {
+        "Rate": {
+          "Param": "Intensity",
+          "Min": 5,
+          "Max": 5
+        },
+        "PerDistance": 0,
+        "Duration": 0,
+        "Loop": true,
+        "Delay": 0.4,
+        "Bursts": []
+      },
+      "Initialize": {
+        "Shape": "Disc",
+        "Radius": 0.15,
+        "Angle": 25,
+        "Thickness": 1,
+        "BoxSize": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "Length": 1,
+        "Direction": [
+          0,
+          1,
+          0
+        ],
+        "Spread": 10,
+        "VelocityMode": "Direction",
+        "Speed": [
+          0.45,
+          0.7
+        ],
+        "Lifetime": [
+          3.2,
+          4.2
+        ],
+        "Size": [
+          0.25,
+          0.4
+        ],
+        "AspectRatio": 1,
+        "Color": [
+          0.16,
+          0.15,
+          0.14,
+          0.45
+        ],
+        "Color2": null,
+        "Rotation": [
+          0,
+          360
+        ],
+        "AngularVelocity": [
+          -25,
+          25
+        ],
+        "InheritVelocity": 0
+      },
+      "Update": {
+        "Gravity": [
+          0.15,
+          0.25,
+          0
+        ],
+        "Drag": 0.35,
+        "Turbulence": 0,
+        "NoiseStrength": 0.5,
+        "NoiseFrequency": 0.8,
+        "NoiseScroll": 0.3,
+        "SizeOverLife": {
+          "Mode": "Smooth",
+          "Keys": [
+            [
+              0,
+              0.6
+            ],
+            [
+              1,
+              2.6
+            ]
+          ]
+        },
+        "ColorOverLife": {
+          "Keys": [
+            [
+              0,
+              1,
+              1,
+              1,
+              0
+            ],
+            [
+              0.2,
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              1,
+              1,
+              1,
+              0
+            ]
+          ]
+        },
+        "Collision": "None",
+        "Restitution": 0.4
+      },
+      "Render": {
+        "Texture": "",
+        "Shape": "SoftCircle",
+        "Blend": "Alpha",
+        "Facing": "Camera",
+        "Columns": 1,
+        "Rows": 1,
+        "Frames": 0,
+        "FlipbookMode": "None",
+        "FlipbookRate": 1,
+        "RandomStartFrame": false,
+        "FrameBlend": false,
+        "SoftDistance": 0.5,
+        "StretchScale": 0.05
+      }
+    },
+    {
+      "FrameCount": 1,
+      "Name": "Sparks",
+      "Enabled": true,
+      "EnabledParam": "",
+      "Spawn": {
+        "Rate": 0,
+        "PerDistance": 0,
+        "Duration": 4.6,
+        "Loop": true,
+        "Delay": 0,
+        "Bursts": [
+          {
+            "Time": 1,
+            "Count": [
+              6,
+              12
+            ],
+            "Cycles": 1,
+            "Interval": 1
+          },
+          {
+            "Time": 3.2,
+            "Count": [
+              4,
+              8
+            ],
+            "Cycles": 2,
+            "Interval": 0.25
+          }
+        ]
+      },
+      "Initialize": {
+        "Shape": "Sphere",
+        "Radius": 0.08,
+        "Angle": 25,
+        "Thickness": 1,
+        "BoxSize": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "Length": 1,
+        "Direction": [
+          0,
+          1,
+          0
+        ],
+        "Spread": 35,
+        "VelocityMode": "Direction",
+        "Speed": [
+          1.8,
+          3.6
+        ],
+        "Lifetime": [
+          0.6,
+          1.1
+        ],
+        "Size": [
+          0.01,
+          0.018
+        ],
+        "AspectRatio": 1,
+        "Color": [
+          5,
+          2.4,
+          0.6,
+          1
+        ],
+        "Color2": null,
+        "Rotation": 0,
+        "AngularVelocity": 0,
+        "InheritVelocity": 0
+      },
+      "Update": {
+        "Gravity": [
+          0,
+          -5,
+          0
+        ],
+        "Drag": 0.3,
+        "Turbulence": 0,
+        "NoiseStrength": 0,
+        "NoiseFrequency": 1,
+        "NoiseScroll": 0,
+        "SizeOverLife": null,
+        "ColorOverLife": {
+          "Keys": [
+            [
+              0,
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              0.8,
+              0.3,
+              0.1,
+              0
+            ]
+          ]
+        },
+        "Collision": "Bounce",
+        "Restitution": 0.35
+      },
+      "Render": {
+        "Texture": "",
+        "Shape": "Spark",
+        "Blend": "Additive",
+        "Facing": "Velocity",
+        "Columns": 1,
+        "Rows": 1,
+        "Frames": 0,
+        "FlipbookMode": "None",
+        "FlipbookRate": 1,
+        "RandomStartFrame": false,
+        "FrameBlend": false,
+        "SoftDistance": 0,
+        "StretchScale": 0.03
+      }
+    }
+  ]
+}
