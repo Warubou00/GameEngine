@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v5.0.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v5.1.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    5.0.0.0 / 2026-12-04 / 26 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    5.1.0.0 / 2026-12-05 / 27 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v5.0.0.0</div>
+  <div class="ver">エディター マニュアル v5.1.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -124,6 +124,10 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#audio-assets">音のファイルと取り込み</a></li>
     <li class="sub"><a href="#audio-mixer">ミキサー / 音のイベント</a></li>
     <li class="sub"><a href="#audio-samples">音の見本</a></li>
+    <li><a href="#vfx">VFX (エフェクト)</a></li>
+    <li class="sub"><a href="#vfx-use">エフェクトを出す</a></li>
+    <li class="sub"><a href="#vfx-asset">.vfx.json の中身</a></li>
+    <li class="sub"><a href="#vfx-samples">VFX の見本</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
 <li class="navcat">Transform (位置 / 親子)</li>
@@ -144,6 +148,8 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li><a href="#comp-SpriteAnimator">Sprite Animator</a></li>
 <li><a href="#comp-SpriteRenderer">Sprite Renderer</a></li>
 <li><a href="#comp-Volume">Volume</a></li>
+<li class="navcat">Effects (VFX)</li>
+<li><a href="#comp-VisualEffect">Visual Effect</a></li>
 <li class="navcat">Animation (アニメーション)</li>
 <li><a href="#comp-Animator">Animator</a></li>
 <li><a href="#comp-CutscenePlayer">Cutscene Player</a></li>
@@ -168,7 +174,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v5.0.0.0 ・ 2026-12-04 に作成 ・ 組み込みのコンポーネント 26 個</p>
+<p class="lead">Tsumugi Engine v5.1.0.0 ・ 2026-12-05 に作成 ・ 組み込みのコンポーネント 27 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -515,6 +521,48 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <tr><td>28.5 秒〜30.5 秒</td><td>一時停止のメニュー (BGM がこもって小さく、ほかは止まる。クリック音)</td><td>スナップショット "Paused" (Music の Low Pass 700 Hz / -9 dB) + <code>Audio.PauseAll("UI", "Music")</code></td></tr>
 </table>
 <p>キー : W A S D / 矢印で歩く (自動の見学が止まる) / T 自動の見学に戻す / M BGM の昼 ⇔ 夜 / V 声 / P か Esc 一時停止のメニュー。ミキサーは <code>Audio.UseMixer</code> でこのシーンの再生の間だけ使います (プロジェクトの設定は変えません)。Build Game で書き出すと、噴水と BGM (長い WAV) は ADPCM になり、音の合計は約 30 % になります。カットシーンの見本 (Create Cutscene Samples) にも、ロボットの足音と光のうなりの 3D の音が入りました (v5.0)。</p>
+
+<!-- ======================================================================= -->
+<h2 id="vfx">VFX (エフェクト。v5.1)</h2>
+<p>火 / 煙 / 火花 / 魔法のようなエフェクトは、物に付ける <a href="#comp-VisualEffect">Visual Effect</a> と、アセットの <b>VFX</b> (<code>.vfx.json</code>) で作ります。粒は GPU の上だけで生まれて動いて消えるので、数万〜20 万個でも軽く動きます (C# は毎フレーム「何個出すか」を送るだけ)。外のライブラリは使いません。今までの <a href="#comp-ParticleEmitter">Particle Emitter</a> もそのまま使えます。</p>
+<ul>
+<li>1 つの VFX は <b>エミッター</b> (炎 / 火の粉 / 煙 …) の集まりで、エミッターは決まった 4 つの段 (Spawn 出し方 / Initialize 生まれた時 / Update 毎フレーム / Render 見た目) の値でできています。</li>
+<li>大きさ・色は寿命の間の <b>曲線</b> / <b>グラデーション</b> で変えられます。値は「数」「[最小, 最大] (この間の乱数)」「パラメーターの名前」のどれでも書けます。</li>
+<li><b>Seed</b> (種) を決めると、同じ時間には同じ粒が同じ所に出ます (0 なら毎回変わる)。</li>
+<li>様子はエディターの下の行の <code>VFX ...</code> (粒の数 / エミッター / エフェクトの数) と、プロファイラーの GPU の <code>VFX Update</code> / <code>Particles</code> で見られます。</li>
+</ul>
+
+<h3 id="vfx-use">エフェクトを出す</h3>
+<table>
+<tr><th>したいこと</th><th>やり方</th></tr>
+<tr><td>VFX を作る</td><td>Project の右クリック &gt; <b>Create &gt; Visual Effect</b> (火花の VFX ができる)。選ぶと Inspector に <b>▶ Preview</b> (シーンビューの中心で出す)、エミッターの入 / 切、JSON の編集 (Apply / Revert、Undo できる) が出ます</td></tr>
+<tr><td>置く</td><td>VFX を Hierarchy かシーンビューへ落とす (Visual Effect の付いた物ができる) か、<b>GameObject &gt; Effects &gt; Visual Effect</b>。物の Inspector の ▶ / ■ で再生中でなくても確かめられます</td></tr>
+<tr><td>コードで止める / また出す</td><td><code>GetComponent&lt;VisualEffect&gt;().Stop()</code> (新しく出さない。出た粒は寿命まで残る) / <code>Play()</code> / <code>Pause()</code> / <code>Resume()</code> / <code>Restart()</code></td></tr>
+<tr><td>強さや色を変える</td><td><code>effect.SetFloat("Intensity", 2)</code> / <code>SetColor("FlameColor", color)</code> / <code>SetVector</code> / <code>SetBool</code> (その物だけ。アセットの Parameters に名前を書いておく)</td></tr>
+<tr><td>当たった所に 1 回だけ出す</td><td><code>Vfx.PlayAt(hitEffect, position)</code> (物を作らない。出し終えて粒が消えると自動で片付く。返す <code>VfxHandle</code> で Stop / Move / SetFloat)</td></tr>
+<tr><td>今の Particle Emitter を VFX にする</td><td>Particle Emitter の Inspector の <b>Convert to Visual Effect</b> (<code>Assets/VFX/&lt;名前&gt;.vfx.json</code> を作って付け替える。Undo できる)</td></tr>
+</table>
+
+<h3 id="vfx-asset">.vfx.json の中身</h3>
+<table>
+<tr><th>段</th><th>主な値</th></tr>
+<tr><td>Spawn</td><td>Rate (1 秒の数) / PerDistance (動いた 1 m の数) / Duration・Loop / Delay / Bursts (時刻・数・回数・間隔)</td></tr>
+<tr><td>Initialize</td><td>Shape (Point / Sphere / Shell / Box / Disc / Cone / Line / Ring) と大きさ、VelocityMode (Direction / Outward)、Speed / Direction / Spread、Lifetime、Size / AspectRatio、Color (2 色の間の乱数)、Rotation / AngularVelocity、InheritVelocity</td></tr>
+<tr><td>Update</td><td>Gravity / Drag / Turbulence / Noise (強さ・細かさ・流れ)、SizeOverLife (曲線)、ColorOverLife (グラデーション)、Collision (深度で Bounce / Kill / Stick)</td></tr>
+<tr><td>Render</td><td>Texture (Columns × Rows のコマ送り。FlipbookMode OverLife / Fps、FrameBlend で間をなめらかに)、画像が無い時の Shape (SoftCircle / Spark / Ring / Square)、Blend (Additive / Alpha (後ろから順に並べて描く))、Facing (Camera / Velocity (速さの向きに伸ばす) / Horizontal / Vertical)、SoftDistance (地面との境をぼかす)</td></tr>
+</table>
+<p>アセットの Parameters (名前 / 型 Float・Vector3・Color・Bool / 既定値) に書いた名前は、値の所に <code>{"Param": "Intensity", "Min": 20, "Max": 30}</code> (数ならパラメーターの値 × Min〜Max) や <code>{"Param": "FlameColor"}</code> と書いて使います。エミッターの <code>EnabledParam</code> に Bool のパラメーターを書くと、そのエミッターを入 / 切できます。</p>
+<p>決まり (v5.1) : 粒は世界の座標で動きます (物を動かしても出た粒はついて来ない)。物の大きさ (Scale) は使いません。全部のエフェクトで粒は合わせて 26 万個まで (<code>engine.Graphics.Vfx.Capacity</code>)、エミッターは 4096 個までです。Particle Emitter の粒とは混ぜて並べないので、半透明同士が重なると VFX が手前に描かれます。</p>
+
+<h3 id="vfx-samples">VFX の見本 (v5.1)</h3>
+<p><b>Assets &gt; Create VFX Samples</b> で <code>Assets/Samples/Vfx</code> (炎のコマ送りの画像 <code>Flame.png</code> (コードで描いた物)、<code>Campfire.vfx.json</code>) と夜のシーン <code>Assets/Scenes/vfx_campfire.scene.json</code> ができます。焚き火は 4 つのエミッターです。</p>
+<table>
+<tr><th>エミッター</th><th>使っている機能</th></tr>
+<tr><td>Flames</td><td>4 × 4 のコマ送り (FrameBlend) / Additive / Facing = Vertical / SoftDistance / 色はパラメーター FlameColor / 数は Intensity</td></tr>
+<tr><td>Embers (火の粉)</td><td>Facing = Velocity (伸びた光) / カールノイズでゆらぐ / Gravity は上向き</td></tr>
+<tr><td>Smoke</td><td>Alpha (並べて描く) / SizeOverLife で広がる / ColorOverLife で薄くなる</td></tr>
+<tr><td>Sparks</td><td>4.6 秒のループの中の Bursts (ときどきはぜる) / 重力 / Collision = Bounce (地面で跳ねる)</td></tr>
+</table>
 
 <!-- ======================================================================= -->
 <h2 id="components">組み込みのコンポーネント</h2>
@@ -876,6 +924,28 @@ protected override void OnSpriteFinished(ref Player player) { ... }             
 BlendDistance : 範囲の外側のこの距離から、だんだん効き始める。Priority の小さい物から順に混ぜる (大きい物が勝つ)
 v2.5 : Profile (.postprocess.json) のポストエフェクトも同じ重みで混ぜる (UE の Post Process Volume。Global = Unbound)</pre></details>
 </section>
+<h2 class="cat" id="cat-Effects">Effects (VFX)</h2>
+<section class="comp" id="comp-VisualEffect" data-search="visualeffect visual effect effects">
+<h3>Visual Effect <span class="tname">VisualEffect</span></h3>
+<p class="meta">分類 : Effects ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/VisualEffect.cs</code> 17 行目</p>
+<div class="note"><p><b>Asset</b> の VFX (<code>.vfx.json</code>) を、この物の位置と向きから出します (v5.1。<a href="#vfx">VFX (エフェクト)</a>)。<b>Play On Start</b> なら再生の始まりに出し始めます。<b>Seed</b> は乱数の種で、0 以外にすると毎回同じ粒が同じ所に出ます。<b>Time Scale</b> はエフェクトの時間の速さです。</p>
+<p>コードからは <code>Play</code> / <code>Stop</code> (新しく出さない。出た粒は寿命まで残る) / <code>Pause</code> / <code>Resume</code> / <code>Restart</code>、<code>SetFloat</code> / <code>SetVector</code> / <code>SetColor</code> / <code>SetBool</code> (アセットのパラメーターをこの物だけ変える)、<code>IsPlaying</code> / <code>AliveCount</code> (数は数フレーム遅れ)。Inspector の ▶ / ■ で、再生中でなくても確かめられます。物を消すと新しく出さなくなり、出た粒は寿命まで残ります。</p></div>
+<table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
+<tr data-field="Asset"><td><b>Asset</b></td><td><code>VisualEffectAsset?</code></td><td><code></code></td><td></td><td></td></tr>
+<tr data-field="PlayOnStart"><td><b>PlayOnStart</b></td><td><code>bool</code></td><td><code>true</code></td><td></td><td></td></tr>
+<tr data-field="Seed"><td><b>Seed</b></td><td><code>int</code></td><td><code></code></td><td></td><td><span class="src">乱数の種 (0 = 再生のたびに変わる)</span></td></tr>
+<tr data-field="TimeScale"><td><b>TimeScale</b></td><td><code>float</code></td><td><code>1.0</code></td><td>0.0 〜 4.0</td><td></td></tr>
+</tbody></table>
+<details><summary>ソースのコメント</summary><pre class="srcdoc">v5.1 VX1 : VFX を出す (Transform と一緒に付ける。UE の Niagara Component / Unity の Visual Effect)
+Asset (.vfx.json) のエミッターを、この物の位置と回転から出す。粒は GPU にしか無い (VisualEffectSystem が出す数を送るだけ)
+PlayOnStart : 付けて最初の更新で Play (Asset を差し替えた時も)
+Seed        : 乱数の種 (0 = 再生のたびに変わる)。同じ種・同じ経過時間なら、同じ粒が同じ所に出る
+TimeScale   : エフェクトの時間の速さ (0 で止まって見える。粒の動きは止まらない)
+Play / Stop (新しく出さない。出た物は寿命まで残る) / Pause (出すのを止めて時間も止める) / Resume / Restart
+SetFloat / SetVector / SetColor / SetBool : アセットのパラメーターの値をこの物だけ変える
+AudioSource と同じく、フィールドに取っておいたコピー (VisualEffect v = GetComponent&lt;VisualEffect&gt;()) から呼んでも本物に届く
+外す / エンティティを削除すると新しく出さなくなり、出た物は寿命まで残る</pre></details>
+</section>
 <h2 class="cat" id="cat-Animation">Animation (アニメーション)</h2>
 <section class="comp" id="comp-Animator" data-search="animator animator animation">
 <h3>Animator <span class="tname">Animator</span></h3>
@@ -1194,7 +1264,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v5.0.0.0 ・ Docs/Manual/make_manual.py が 2026-12-04 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v5.1.0.0 ・ Docs/Manual/make_manual.py が 2026-12-05 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

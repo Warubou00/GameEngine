@@ -221,6 +221,20 @@ namespace RHI
                 PARTICLE_KERNEL_COUNT
             };
 
+            // v5.1 VX1 : VFX の粒のルートシグネチャ (vfxSim.shader)。0〜11 は GPU パーティクルと同じ番号 (ソートの段の定数の場所も同じ)
+            enum VfxRootParameterIndex : unsigned int
+            {
+                VFX_PARAM_LUT    = PARTICLE_PARAM_COUNT,       // t2 : 曲線 / グラデーションの表 (Root SRV)
+                VFX_PARAM_ALIVE  = PARTICLE_PARAM_COUNT + 1,   // u8 : エミッターごとの生きている数 (Root UAV)
+                VFX_PARAM_COUNT
+            };
+            // VFX のカーネル : 0〜11 は ParticleKernel と同じ並び (CSVfx*)、その後ろに足した物
+            enum VfxKernel : unsigned int
+            {
+                VFX_KERNEL_CLEAR_COUNTS = PARTICLE_KERNEL_COUNT,   // CSVfxClearCounts : エミッターごとの数を 0 に
+                VFX_KERNEL_COUNT
+            };
+
         public:          /*---コンストラクタ・デストラクタ---*/
             Pipeline();
             ~Pipeline()override;
@@ -338,6 +352,12 @@ namespace RHI
             // 描く PSO (乗算済みアルファのブレンド・深度なし。描画先の形式ごとに初めて使う時に作る)
             ID3D12PipelineState*    GetParticleDrawPso(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
 
+            // v5.1 VX1 : VFX の粒 (vfxSim.shader / vfxDraw.shader)。描く / Dispatch のコマンドシグネチャは GPU パーティクルの物を使う
+            bool                    IsVfxAvailable()const;
+            ID3D12RootSignature*    GetVfxRootSignature()const;
+            ID3D12PipelineState*    GetVfxPipeline(unsigned int kernel)const;   // ParticleKernel の番号 か VfxKernel
+            ID3D12PipelineState*    GetVfxDrawPso(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
+
             // ---------- 自分のシェーダー (SH2) ----------
             // ソースはシーンのシェーダー (hlslTemplate.shader) の後ろに付けてコンパイルする (エントリーは PSCustom)。番号は 1〜 (0 = 無し)
             // 失敗時は 0 / false で、error にコンパイラーの文
@@ -392,6 +412,10 @@ namespace RHI
             struct ParticleDrawShaders;
             std::unique_ptr<ParticleDrawShaders>         _particleDrawShaders;     // particleDraw.shader (初めて描く時にコンパイル)
             bool                                         _particleDrawFailed = false;
+            std::unique_ptr<DirectX12::RootSignature>    _vfxRootSignature;        // v5.1 VX1
+            std::unique_ptr<DirectX12::PipelineState>    _vfxPipelines[VFX_KERNEL_COUNT];
+            std::unique_ptr<ParticleDrawShaders>         _vfxDrawShaders;          // vfxDraw.shader (初めて描く時にコンパイル)
+            bool                                         _vfxDrawFailed = false;
             struct CustomShader;
             std::vector<std::unique_ptr<CustomShader>>   _customShaders;           // 番号 - 1 の場所 (消した所は nullptr)
             bool compileCustomShader(const std::string& source, CustomShader& shader, std::string& error);
@@ -407,6 +431,7 @@ namespace RHI
             void       makeCullingPipeline(Device* device);
             void       makeHiZPipeline(Device* device);
             void       makeParticlePipeline(Device* device);
+            void       makeVfxPipeline(Device* device);    // v5.1 VX1
             void       makeSkinPipeline(Device* device);   // AN4
         };
 

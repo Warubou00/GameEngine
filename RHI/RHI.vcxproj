@@ -232,6 +232,7 @@
     <ClCompile Include="Source\DirectX12\RHIObject\Buffer.cpp" />
     <ClCompile Include="Source\DirectX12\RHIObject\CommandContext.cpp" />
     <ClCompile Include="Source\DirectX12\RHIObject\CommandContext_Particles.cpp" />
+    <ClCompile Include="Source\DirectX12\RHIObject\CommandContext_Vfx.cpp" />
     <ClCompile Include="Source\DirectX12\RHIObject\CommandContext_Passes.cpp" />
     <ClCompile Include="Source\DirectX12\RHIObject\CommandContext_FrameDebug.cpp" />
     <ClCompile Include="Source\DirectX12\RHIObject\Device.cpp" />

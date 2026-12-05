@@ -193,6 +193,16 @@ namespace RHI
             void SetParticleEmitters(const RHI::ParticleEmitterData* emitters, uint32_t count, const RHI::ParticleFrameSettings& settings);
             const RHI::ParticleStats& GetParticleStats()const { return _particleStats; }
 
+            // ==========================================================
+            // v5.1 VX1 : VFX (VisualEffect) の粒 (CommandContext_Vfx.cpp)。GPU パーティクルと同じしくみの別の池
+            //   描画パスの命令 UpdateVfx / DrawVfx で実行する
+            // ==========================================================
+            void SetVfxCapacity(uint32_t capacity);
+            void SetVfxLut(const float* rgba, uint32_t rows);
+            void SetVfxEmitters(const RHI::VfxEmitterData* emitters, uint32_t count, const RHI::VfxFrameSettings& settings);
+            const RHI::VfxStats& GetVfxStats()const { return _vfxStats; }
+            uint32_t GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const;
+
             /***********************************************************************************
              * @brief ExecuteIndirect で描くか (false なら 1 個ずつ DrawIndexedInstanced)
              * @details ExecuteIndirect : 描画の引数をバッファに並べ、1 回の命令で全部描く。
@@ -696,7 +706,57 @@ namespace RHI
             void readParticleResults();                 // RenderStart : FRAME_COUNT フレーム前の生存数 / GPU 時間を読む
             void updateParticles(Buffer* buffer);       // 命令 UpdateParticles
             void sortParticles(uint32_t upperBound);    // 出力の生存リストを、入力のリストへ写しながら奥行きで並べる (UpdateParticles の中)
+            // v5.1 VX1 : 並べる命令を積む (GPU パーティクル / VFX の粒で共通。vfx = VFX のカーネルを使う)
+            void recordParticleSort(bool vfx, uint32_t capacity, uint32_t upperBound);
             void drawParticles(Buffer* buffer);         // 命令 DrawParticles
+
+            // ---------- v5.1 VX1 : VFX の粒 (CommandContext_Vfx.cpp) ----------
+            //   バッファの役目は GPU パーティクルと同じ (粒 80byte = 16byte × 5 枚 / 描画用 48byte)
+            //   _vfxLut     : 曲線 / グラデーションの表 [行 × 128 点] (float4)。変わった時だけ UPLOAD → DEFAULT へ写す
+            //   _vfxAlive   : エミッターごとの生きている数 [MAX_VFX_EMITTERS] (読み戻して C# の VisualEffect.AliveCount)
+            ParticleBuffer                                       _vfxData[2];
+            ParticleBuffer                                       _vfxKeys;
+            ParticleBuffer                                       _vfxSorted;
+            ParticleBuffer                                       _vfxDrawData;
+            ParticleBuffer                                       _vfxCounters;
+            ParticleBuffer                                       _vfxArgs;
+            ParticleBuffer                                       _vfxEmitters;
+            ParticleBuffer                                       _vfxSortBins;
+            ParticleBuffer                                       _vfxAlive;
+            ParticleBuffer                                       _vfxLut;
+            std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxEmitterUpload;    // [FRAME_COUNT][MAX_VFX_EMITTERS] (UPLOAD。Map したまま)
+            std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxLutUpload;        // [FRAME_COUNT][LUT の容量の行] (UPLOAD。Map したまま)
+            std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxReadback;         // [FRAME_COUNT][数 + エミッターごとの数] (READBACK)
+            std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxQuadIndices;
+            std::vector<RHI::VfxEmitterData>                     _vfxEmitterData;
+            std::vector<float>                                   _vfxLutData;          // SetVfxLut の写し (行 × 128 × 4)
+            std::vector<uint32_t>                                _vfxAliveRead;        // 読み戻したエミッターごとの数
+            RHI::VfxFrameSettings                                _vfxSettings;
+            RHI::VfxStats                                        _vfxStats;
+            uint32_t                                             _vfxCapacity        = 0;
+            uint32_t                                             _vfxLutCapacity     = 0;      // 行
+            uint32_t                                             _vfxLutRows         = 0;
+            uint32_t                                             _vfxLutPending      = 0;      // まだ GPU へ写していない (1 = 写す)
+            uint32_t                                             _vfxSpawnRequested  = 0;
+            uint32_t                                             _vfxSpawnHistory[FRAME_COUNT] = {};
+            uint32_t                                             _vfxAliveCountRead  = 0xFFFFFFFFu;
+            uint32_t                                             _vfxInput           = 0;
+            uint32_t                                             _vfxFrameNumber     = 0;      // SetVfxEmitters の回数
+            uint32_t                                             _vfxReadbackFrame[FRAME_COUNT] = {};
+            uint32_t                                             _vfxReadbackEmitters[FRAME_COUNT] = {};
+            bool                                                 _vfxDrawSorted      = false;
+            bool                                                 _vfxHasAlpha        = false;
+            bool                                                 _vfxNeedInit        = false;
+            bool                                                 _vfxUpdated         = false;
+            bool                                                 _vfxEverUpdated     = false;
+            bool                                                 _vfxReadbackRecorded[FRAME_COUNT] = {};
+
+            bool createVfxBuffers(uint32_t capacity);
+            void releaseVfxBuffers();
+            bool ensureVfxLutCapacity(uint32_t rows);
+            void readVfxResults();                      // RenderStart : FRAME_COUNT フレーム前の数を読む
+            void updateVfx(Buffer* buffer);             // 命令 UpdateVfx
+            void drawVfx(Buffer* buffer);               // 命令 DrawVfx
             void drawCustom(Buffer* buffer, uint32_t queue, float time, bool readDepth);   // 命令 DrawCustom (SH2。readDepth : SH3)
             std::vector<uint32_t>                                _customOrder;      // DrawCustom の作業用 (描く順)
             std::vector<int64_t>                                 _customParamBase;  // DrawCustom の作業用 (マテリアル → パラメーターの先頭)

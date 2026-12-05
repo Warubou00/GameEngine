@@ -219,31 +219,44 @@ public abstract class RenderPipeline : IDisposable
     //   UpdateParticles : 不透明を描いた後 (シーンの深度で跳ね返るため)
     //   DrawParticles   : 半透明の後、トーンマップの前の HDR へ (光る物は 1 を超えた色でよい)
     //   描画先に深度は付けない (C++ のシェーダーがシーンの深度を読んで比べる。MSAA の時は解決した深度)
+    //   v5.1 VX1 : VFX (VisualEffect) も同じ所で動かす。VFX が 1 つも無い時は何も足さない (今までのフレームと同じ)
     protected static void UpdateParticles(RenderCommandBuffer cmd, GraphicsSettings settings)
     {
-        if (!settings.Particles.Enabled) return;
-        using var pass = cmd.BeginPass("Particles Update");   // v1.10 P2
-        cmd.UpdateParticles();
+        if (settings.Particles.Enabled)
+        {
+            using var pass = cmd.BeginPass("Particles Update");   // v1.10 P2
+            cmd.UpdateParticles();
+        }
+        if (settings.Vfx.Enabled && settings.Vfx.Active)
+        {
+            using var pass = cmd.BeginPass("VFX Update");
+            cmd.UpdateVfx();
+        }
     }
 
     //   半分の解像度 (Particles.HalfResolution) : 縮小バッファ (RGBA16F) を 0 で消して描き、HDR へ乗算済みアルファで重ねる
     //     縮小バッファ : rgb = 乗算済みの色の合計 / a = 覆った割合。合成は 色 + HDR × (1 - a) で、HDR に直接描いた時と同じ式
     //     (以前は HDR に直接描くだけだった。画面を覆う大きな煙で、塗りつぶしと重ね描きが重かった)
+    //   v5.1 VX1 : VFX も同じ描画先へ GPU パーティクルの後に描く (前後の並べ替えはそれぞれの中だけ)。VFX だけの時はパスの名前が "VFX"
     protected void DrawParticles(RenderCommandBuffer cmd, RenderTexture hdr, GraphicsSettings settings)
     {
-        if (!settings.Particles.Enabled) return;
-        using var pass = cmd.BeginPass("Particles");   // v1.10 P2
+        var particles = settings.Particles.Enabled;
+        var vfx       = settings.Vfx.Enabled && settings.Vfx.Active;
+        if (!particles && !vfx) return;
+        using var pass = cmd.BeginPass(particles ? "Particles" : "VFX");   // v1.10 P2
         if (!settings.Particles.HalfResolution)
         {
             cmd.SetRenderTarget(hdr);
-            cmd.DrawParticles();
+            if (particles) cmd.DrawParticles();
+            if (vfx) cmd.DrawVfx();
             return;
         }
         _particleTarget    ??= RenderTexture.Create(RenderTextureFormat.RGBA16F, 0.5f, name: "Particles (half res)");
         _particleComposite ??= FullscreenShader.Load(ShaderPaths.PostProcess, "PSParticleComposite");
         cmd.SetRenderTarget(_particleTarget);
         cmd.ClearColor(Vector4.Zero);
-        cmd.DrawParticles();
+        if (particles) cmd.DrawParticles();
+        if (vfx) cmd.DrawVfx();
         cmd.SetRenderTarget(hdr);
         cmd.DrawFullscreen(_particleComposite, [_particleTarget], [], FullscreenBlend.Premultiplied);
     }

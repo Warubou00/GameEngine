@@ -396,6 +396,7 @@ namespace RHI
 			_visibilityState = D3D12_RESOURCE_STATE_COMMON;
 			// GPU パーティクル : FRAME_COUNT フレーム前の生存数 / GPU 時間を読む。バッファも COMMON に戻っている
 			readParticleResults();
+			readVfxResults();   // v5.1 VX1 : VFX の粒も同じ
 
 			// 3. アロケーター → コマンドリストの順にリセット (GPU が使い終わったので安全)
 			hr = frame.Allocator->Reset();
@@ -809,6 +810,19 @@ namespace RHI
 					drawParticles(buffer);
 					graphBoundWrite(false);   // v1.12 P3
 					graphAccess(RHI::RenderTargetHandle::SCENE_DEPTH, RHI::RENDER_GRAPH_READ);   // シェーダーが深度を読んで比べる
+					break;
+
+				case RHI::RenderCommandType::UpdateVfx:   // v5.1 VX1 (UpdateParticles と同じ)
+					if (_fdActive) { RHI::FrameDebugEvent e; e.Type = static_cast<uint32_t>(RHI::FrameDebugEventType::UpdateVfx); fdEvent(e); }
+					updateVfx(buffer);
+					graphAccess(RHI::RenderTargetHandle::SCENE_DEPTH, RHI::RENDER_GRAPH_READ);
+					break;
+
+				case RHI::RenderCommandType::DrawVfx:     // v5.1 VX1 (DrawParticles と同じ)
+					if (_fdActive) { RHI::FrameDebugEvent e; e.Type = static_cast<uint32_t>(RHI::FrameDebugEventType::DrawVfx); fdEvent(e); }
+					drawVfx(buffer);
+					graphBoundWrite(false);
+					graphAccess(RHI::RenderTargetHandle::SCENE_DEPTH, RHI::RENDER_GRAPH_READ);
 					break;
 
 				case RHI::RenderCommandType::DrawCustom:
@@ -3048,6 +3062,7 @@ namespace RHI
 			_visibility.reset();
 			_drawIdBuffer.reset();
 			releaseParticleBuffers();
+			releaseVfxBuffers();   // v5.1 VX1
 			for (auto& lines : _debugLineBuffer) lines.reset();
 			for (auto& ui : _uiBuffer) ui.reset();
 			_uiTextures.clear();

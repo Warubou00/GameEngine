@@ -1,0 +1,765 @@
+using System.Numerics;
+using GameEngine.Native;
+
+namespace GameEngine;
+
+// ==========================================================================
+// v5.1 VX1 : VFX の設定と計測値 (Graphics.Vfx)
+// ==========================================================================
+public sealed class VfxSettings
+{
+    // 使うか (false なら描画パスに VFX を積まない)
+    public bool  Enabled            { get; set; } = true;
+    // 同時に生きていられる最大数 (2 の累乗に切り上げ。最大 2^21)。1 個 約 220byte (本体 80byte × 2 本 + 描画用 48byte + 並べる列)
+    // 変えると GPU の完了を待って作り直す (生きている物は消える)。最初の VisualEffect が現れた時に確保する
+    public int   Capacity           { get; set; } = 1 << 18;
+    // 半透明 (Blend = Alpha) のエミッターがある時、奥から手前へ並べ替えて描く
+    public bool  Sorting            { get; set; } = true;
+    // シーンの深度で当たる (Update.Collision の物だけ)
+    public bool  Collision          { get; set; } = true;
+    // 深度の面の後ろ、どこまでを「当たった」とみなすか (m)
+    public float CollisionThickness { get; set; } = 0.5f;
+
+    // 描画パスに積むか (VisualEffectSystem が決める。VFX が 1 つも無い時は false で、今までと同じフレームになる)
+    public bool  Active             { get; internal set; }
+
+    // 計測値 (GPU の値は 2〜3 フレーム前)。毎フレーム VisualEffectSystem が読む
+    public int   AliveCount      { get; internal set; }
+    public int   VisibleCount    { get; internal set; }   // 画面に映った数 (描いた数)
+    public int   EmitterCount    { get; internal set; }   // 送ったエミッターの数 (止めた物の残りも)
+    public int   EffectCount     { get; internal set; }   // 動いている VisualEffect / Vfx.PlayAt の数
+    public int   AppliedCapacity { get; internal set; }   // C++ が実際に作った容量 (2 の累乗)
+    public int   LutRows         { get; internal set; }   // 曲線 / グラデーションの LUT の行の数
+    public bool  StatsValid      { get; internal set; }
+    // CPU の時間 (ms。出す数を決めて送るまで)
+    public double CpuMilliseconds { get; internal set; }
+}
+
+// ==========================================================================
+// v5.1 VX1 : VisualEffect / Vfx.PlayAt を集めて C++ へ送る (エンジン組み込み。ParticleSystem の後に動く)
+//   1 つのエフェクト = アセットのエミッターの数だけ「エミッターの番号 (スロット)」を使う。粒は生まれたスロットで動かし方を読むので、
+//   止めた / 外したエフェクトのスロットは、出た物が消える (寿命の最大 + 少し) まで使い回さない (ParticleSystem と同じ)
+//   出す数 : エフェクトの時間 (Play からの経過 × TimeScale) の区間ごとに、Rate × 時間 (端数は持ち越す) + Bursts + 動いた距離 × PerDistance
+//   乱数 : 粒ごとの乱数は「エミッターの種」と「そのエミッターがこれまでに出した数」で決まる (GPU)。
+//          → 同じ Seed・同じ時間の進み方なら同じ粒が同じ所に出る (他のエフェクトの数やフレームの順に左右されない)
+//   曲線 / グラデーションは LUT (1 行 128 点) に焼いて、使うアセットが変わった時だけ送る
+// ==========================================================================
+internal sealed unsafe class VisualEffectSystem : ISystem
+{
+    private const float RetireMargin = 0.25f;   // 止めたスロットを使い回すまでの余裕 (秒。GPU は 2〜3 フレーム遅れ)
+    private const float AliveLatency = 0.15f;   // 止めてからこの秒の間は GPU の数が古いので、生きている扱い
+    private const uint  TextureNone  = 0xFFFu;
+
+    private enum SlotState : byte { Free, Active, Retiring }
+
+    private sealed class EmitterState
+    {
+        public int     Slot = -1;
+        public float   Remainder;          // Rate × 時間 の端数
+        public float   DistanceRemainder;  // PerDistance × 距離 の端数
+        public uint    Spawned;            // これまでに出した数 (GPU の乱数の SpawnBase)
+        public bool    Finished;           // 出し終えた (Duration を過ぎた / Bursts だけで全部出した)
+        public uint    Seed;
+    }
+
+    private sealed class Instance
+    {
+        public Entity Owner;                 // Null = Vfx.PlayAt の物
+        public VisualEffectAsset? Asset;
+        public int    AssetChange = -1;
+        public EmitterState[] Emitters = Array.Empty<EmitterState>();
+        public readonly VfxParameterValues Overrides = new();
+        public readonly List<VfxRequest> Requests = new();
+        public bool   Seen;                  // PlayOnStart を見た
+        public bool   Playing;
+        public bool   Paused;
+        public float  Time;                  // エフェクトの時間
+        public float  IdleTime;              // 出していない時間 (止めてから)
+        public uint   PlaySeed;
+        public int    SeedSetting;
+        public float  TimeScale = 1.0f;
+        public Vector3    Position;
+        public Quaternion Rotation = Quaternion.Identity;
+        public Vector3    LastPosition;
+        public bool       HasLastPosition;
+        public bool       Removed;
+        public int        Handle;            // Vfx.PlayAt の番号
+        public int        AliveCount;
+    }
+
+    private static VisualEffectSystem? s_current;
+
+    private readonly VfxSettings  _settings;
+    private readonly AssetManager _assets;
+    private readonly NativeMethods.VfxEmitterData[] _data = new NativeMethods.VfxEmitterData[NativeMethods.MaxVfxEmitters];
+    private readonly SlotState[]  _states = new SlotState[NativeMethods.MaxVfxEmitters];
+    private readonly float[]      _retireTimers = new float[NativeMethods.MaxVfxEmitters];
+    private readonly VisualEffectAsset?[] _slotAssets = new VisualEffectAsset?[NativeMethods.MaxVfxEmitters];
+    private readonly int[]        _slotEmitters = new int[NativeMethods.MaxVfxEmitters];
+    private readonly uint[]       _alive = new uint[NativeMethods.MaxVfxEmitters];
+    private readonly SortedSet<int> _freeSlots = new();   // 小さい番号から使う (送る数 = 一番大きい番号 + 1 を小さく保つ)
+    private readonly Dictionary<Entity, Instance> _byOwner = new();
+    private readonly List<Instance> _free = new();      // Vfx.PlayAt の物
+    private readonly List<Instance> _work = new();
+    private int  _slotCount;
+    private int  _activeSlots;
+    private int  _appliedCapacity = -1;
+    private bool _warned;
+    private uint _seedCounter = 0x9E3779B9u;
+    private int  _nextHandle;
+    private bool _everUsed;
+
+    // LUT (使うアセットと、その変わった回数の組が変わった時だけ作り直して送る)
+    private readonly Dictionary<(VisualEffectAsset Asset, int Emitter), (uint Size, uint Gradient)> _lutMap = new();
+    private readonly List<(VisualEffectAsset Asset, int Change)> _lutKey = new();
+    private readonly List<(VisualEffectAsset Asset, int Change)> _lutKeyScratch = new();
+    private float[] _lut = Array.Empty<float>();
+    private readonly Dictionary<string, uint> _textures = new(StringComparer.OrdinalIgnoreCase);
+    private int _textureGeneration = -1;
+
+    public VisualEffectSystem(World world, VfxSettings settings, AssetManager assets)
+    {
+        _settings = settings;
+        _assets   = assets;
+        s_current = this;
+        var pool = world.GetPool<VisualEffect>();
+        pool.Added += entity => pool.Get(entity.Id).Owner = entity;
+        // 外した / エンティティを削除した : 新しく出さなくし、出た物が消えるまでスロットを取っておく
+        pool.Removed += (entity, _) =>
+        {
+            if (!_byOwner.Remove(entity, out var instance)) return;
+            retireInstance(instance);
+        };
+        world.Cleared += StopFree;
+    }
+
+    // ---------------------------------------------------------------------
+    // VisualEffect から (持ち主のエンティティで本物を探す)
+    // ---------------------------------------------------------------------
+    internal static void Post(Entity owner, VfxRequest request)
+    {
+        if (owner.IsNull || s_current is not { } system) return;
+        system.instanceOf(owner).Requests.Add(request);
+    }
+
+    internal static void SetParameter(Entity owner, string name, Vector4 value)
+    {
+        if (owner.IsNull || string.IsNullOrEmpty(name) || s_current is not { } system) return;
+        system.instanceOf(owner).Overrides.Set(name, value);
+    }
+
+    internal static void ResetParameters(Entity owner)
+    {
+        if (owner.IsNull || s_current is not { } system || !system._byOwner.TryGetValue(owner, out var instance)) return;
+        instance.Overrides.Clear();
+    }
+
+    internal static Vector4 GetParameter(Entity owner, string name, VisualEffectAsset? asset)
+    {
+        if (!owner.IsNull && s_current is { } system && system._byOwner.TryGetValue(owner, out var instance) && instance.Overrides.TryGet(name, out var v)) return v;
+        return asset?.FindParameter(name)?.Value ?? Vector4.Zero;
+    }
+
+    internal static bool  IsPlayingOf(Entity owner)  => s_current is { } s && s._byOwner.TryGetValue(owner, out var i) && i.Playing && !i.Paused;
+    internal static bool  IsAliveOf(Entity owner)    => s_current is { } s && s._byOwner.TryGetValue(owner, out var i) && isAlive(i);
+    internal static int   AliveCountOf(Entity owner) => s_current is { } s && s._byOwner.TryGetValue(owner, out var i) ? i.AliveCount : 0;
+    internal static float TimeOf(Entity owner)       => s_current is { } s && s._byOwner.TryGetValue(owner, out var i) ? i.Time : 0.0f;
+
+    private static bool isAlive(Instance i) => i.Playing || i.AliveCount > 0 || i.IdleTime < AliveLatency;
+
+    private Instance instanceOf(Entity owner)
+    {
+        if (!_byOwner.TryGetValue(owner, out var instance))
+        {
+            instance = new Instance { Owner = owner };
+            _byOwner.Add(owner, instance);
+        }
+        return instance;
+    }
+
+    // ---------------------------------------------------------------------
+    // Vfx.PlayAt (エンティティ無し。出し終えて粒が消えたら自分で消える)
+    // ---------------------------------------------------------------------
+    internal static int PlayAt(VisualEffectAsset asset, Vector3 position, Quaternion rotation, int seed, Action<VfxParameterValues>? setup)
+    {
+        if (asset == null || s_current is not { } system) return 0;
+        var instance = new Instance
+        {
+            Owner = Entity.Null, Asset = asset, Position = position, Rotation = rotation, SeedSetting = seed, Seen = true,
+            Handle = ++system._nextHandle,
+        };
+        setup?.Invoke(instance.Overrides);
+        instance.Requests.Add(VfxRequest.Play);
+        system._free.Add(instance);
+        return instance.Handle;
+    }
+
+    private static Instance? freeInstance(int handle)
+    {
+        if (handle == 0 || s_current is not { } system) return null;
+        foreach (var i in system._free) if (i.Handle == handle) return i;
+        return null;
+    }
+
+    internal static void PostFree(int handle, VfxRequest request) => freeInstance(handle)?.Requests.Add(request);
+    internal static void SetFreeParameter(int handle, string name, Vector4 value) => freeInstance(handle)?.Overrides.Set(name, value);
+    internal static void MoveFree(int handle, Vector3 position, Quaternion rotation)
+    {
+        if (freeInstance(handle) is { } i) { i.Position = position; i.Rotation = rotation; }
+    }
+    internal static bool IsFreeAlive(int handle) => freeInstance(handle) is { } i && isAlive(i);
+    internal static int  FreeAliveCount(int handle) => freeInstance(handle)?.AliveCount ?? 0;
+    internal static int  FreeCount => s_current?._free.Count ?? 0;
+
+    /// <summary>Vfx.PlayAt の物を全部止めて消す (再生を終えた / シーンを消した)。出た粒は寿命まで残る</summary>
+    internal void StopFree()
+    {
+        foreach (var instance in _free) retireInstance(instance);
+        _free.Clear();
+    }
+
+    internal static void StopAllFree() => s_current?.StopFree();
+
+    // ---------------------------------------------------------------------
+    // 毎フレーム
+    // ---------------------------------------------------------------------
+    public void Update(World world)
+    {
+        var pool = world.GetPool<VisualEffect>();
+        if (pool.Count == 0 && _free.Count == 0 && _slotCount == 0 && !_everUsed) { _settings.Active = false; return; }
+        _everUsed = true;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        var capacity = _settings.Enabled ? Math.Clamp(_settings.Capacity, 0, NativeMethods.MaxVfxCapacity) : 0;
+        if (capacity != _appliedCapacity)
+        {
+            NativeMethods.Renderer_SetVfxCapacity((uint)capacity);
+            _appliedCapacity = capacity;
+        }
+
+        var dt = global::GameEngine.Time.DeltaTime;
+        var transforms = world.GetPool<Transform>();
+        var entities   = pool.Entities;
+        var components = pool.Components;
+        for (int i = 0; i < components.Length; i++)
+        {
+            ref var component = ref components[i];
+            var entity = entities[i];
+            if (component.Owner != entity) component.Owner = entity;
+            var instance = instanceOf(entity);
+            ref var transform = ref transforms.TryGet(entity.Id, out var hasTransform);
+            instance.Position    = hasTransform ? transform.WorldPosition : Vector3.Zero;
+            instance.Rotation    = hasTransform ? transform.WorldRotation : Quaternion.Identity;
+            instance.TimeScale   = float.IsFinite(component.TimeScale) ? Math.Max(0.0f, component.TimeScale) : 1.0f;
+            instance.SeedSetting = component.Seed;
+            if (!ReferenceEquals(instance.Asset, component.Asset))
+            {
+                // アセットを差し替えた : 前のスロットは粒が消えるまで残して、新しく出し直す
+                releaseEmitters(instance);
+                instance.Asset = component.Asset;
+                instance.AssetChange = -1;
+                instance.Playing = false;
+                instance.Seen = false;
+            }
+            if (!instance.Seen)
+            {
+                instance.Seen = true;
+                if (component.PlayOnStart && component.Asset != null) instance.Requests.Insert(0, VfxRequest.Play);
+            }
+            step(instance, dt, world.IsActive(entity));
+        }
+        // 持ち主が居なくなった物 (Post だけされて付いていない物) を消す
+        if (_byOwner.Count > pool.Count)
+        {
+            _work.Clear();
+            foreach (var instance in _byOwner.Values) if (!pool.Has(instance.Owner.Id) || pool.Get(instance.Owner.Id).Owner != instance.Owner) _work.Add(instance);
+            foreach (var instance in _work)
+            {
+                _byOwner.Remove(instance.Owner);
+                retireInstance(instance);
+            }
+        }
+
+        for (int i = _free.Count - 1; i >= 0; i--)
+        {
+            var instance = _free[i];
+            step(instance, dt, true);
+            // 出し終えて、粒も消えた (GPU の数 / 寿命の最大) → 消す
+            var maxLife = instance.Asset?.MaxLifetime(instance.Overrides) ?? 0.0f;
+            if (!instance.Playing && ((instance.IdleTime > AliveLatency && instance.AliveCount == 0) || instance.IdleTime > maxLife + RetireMargin))
+            {
+                retireInstance(instance);
+                _free.RemoveAt(i);
+            }
+        }
+
+        // 止めたスロット : 出た物が消えるまで待ってから返す
+        for (int slot = 0; slot < _slotCount; slot++)
+        {
+            if (_states[slot] != SlotState.Retiring) continue;
+            _retireTimers[slot] -= dt;
+            if (_retireTimers[slot] > 0.0f) continue;
+            _states[slot] = SlotState.Free;
+            _slotAssets[slot] = null;
+            _data[slot] = default;
+            _freeSlots.Add(slot);
+        }
+        while (_slotCount > 0 && _states[_slotCount - 1] == SlotState.Free) _freeSlots.Remove(--_slotCount);
+
+        updateLut();
+
+        var active = _settings.Enabled && capacity > 0 && _slotCount > 0;
+        _settings.Active = active;
+        if (active)
+        {
+            var frame = new NativeMethods.VfxFrameSettings
+            {
+                DeltaTime          = dt,
+                Flags              = (_settings.Collision ? 1u : 0u) | (_settings.Sorting ? 2u : 0u),
+                CollisionThickness = _settings.CollisionThickness,
+            };
+            fixed (NativeMethods.VfxEmitterData* data = _data)
+            {
+                NativeMethods.Renderer_SetVfxEmitters(data, (uint)_slotCount, ref frame);
+            }
+        }
+
+        // 計測値 / エフェクトごとの生きている数
+        NativeMethods.Renderer_GetVfxStats(out var stats);
+        _settings.AliveCount      = (int)stats.Alive;
+        _settings.VisibleCount    = (int)stats.Visible;
+        _settings.EmitterCount    = _slotCount;
+        _settings.EffectCount     = _byOwner.Count + _free.Count;
+        _settings.AppliedCapacity = (int)stats.Capacity;
+        _settings.LutRows         = (int)stats.LutRows;
+        _settings.StatsValid      = stats.Valid != 0;
+        uint read;
+        fixed (uint* alive = _alive) read = NativeMethods.Renderer_GetVfxEmitterAlive(alive, (uint)_slotCount);
+        for (int i = (int)read; i < _slotCount; i++) _alive[i] = 0;
+        foreach (var instance in _byOwner.Values) instance.AliveCount = aliveOf(instance);
+        foreach (var instance in _free) instance.AliveCount = aliveOf(instance);
+        _settings.CpuMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+    }
+
+    private int aliveOf(Instance instance)
+    {
+        var sum = 0L;
+        foreach (var e in instance.Emitters) if (e.Slot >= 0 && e.Slot < _slotCount) sum += _alive[e.Slot];
+        return (int)Math.Min(sum, int.MaxValue);
+    }
+
+    // ---------------------------------------------------------------------
+    // 1 つのエフェクトを進める
+    // ---------------------------------------------------------------------
+    private void step(Instance instance, float dt, bool active)
+    {
+        var asset = instance.Asset;
+        // アセットの中身が変わった : エミッターの数を合わせる (スロットはそのまま)
+        if (asset != null && instance.AssetChange != asset.ChangeCount)
+        {
+            instance.AssetChange = asset.ChangeCount;
+            var count = asset.Emitters.Count;
+            if (instance.Emitters.Length != count)
+            {
+                for (int i = count; i < instance.Emitters.Length; i++) retireSlot(instance.Emitters[i], asset);
+                var old = instance.Emitters;
+                instance.Emitters = new EmitterState[count];
+                for (int i = 0; i < count; i++) instance.Emitters[i] = i < old.Length ? old[i] : new EmitterState();
+                reseed(instance);
+            }
+        }
+
+        foreach (var request in instance.Requests)
+        {
+            switch (request)
+            {
+                case VfxRequest.Play:
+                case VfxRequest.Restart:
+                    if (asset == null) break;
+                    instance.Playing = true;
+                    instance.Paused  = false;
+                    instance.Time    = 0.0f;
+                    instance.IdleTime = 0.0f;
+                    instance.HasLastPosition = false;
+                    instance.PlaySeed = instance.SeedSetting != 0 ? (uint)instance.SeedSetting : nextSeed();
+                    foreach (var e in instance.Emitters) { e.Remainder = 0.0f; e.DistanceRemainder = 0.0f; e.Spawned = 0; e.Finished = false; }
+                    reseed(instance);
+                    break;
+                case VfxRequest.Stop:   instance.Playing = false; break;
+                case VfxRequest.Pause:  instance.Paused = true; break;
+                case VfxRequest.Resume: instance.Paused = false; break;
+            }
+        }
+        instance.Requests.Clear();
+        if (asset == null) return;
+
+        var effectDt = instance.Paused ? 0.0f : dt * instance.TimeScale;
+        var t0 = instance.Time;
+        var spawning = instance.Playing && !instance.Paused && active;
+        if (instance.Playing && !instance.Paused) instance.Time += effectDt;
+        var t1 = instance.Time;
+        var previous = instance.HasLastPosition ? instance.LastPosition : instance.Position;
+        var moved = Vector3.Distance(previous, instance.Position);
+        var velocity = dt > 1e-6f && instance.HasLastPosition ? (instance.Position - previous) / dt : Vector3.Zero;
+        instance.LastPosition = instance.Position;
+        instance.HasLastPosition = true;
+
+        var allFinished = true;
+        var values = parameterValues(instance, asset);
+        for (int i = 0; i < instance.Emitters.Length; i++)
+        {
+            var state = instance.Emitters[i];
+            var emitter = asset.Emitters[i];
+            if (state.Slot < 0)
+            {
+                if (!instance.Playing) continue;   // まだ出していない物にスロットは要らない
+                state.Slot = allocateSlot();
+                if (state.Slot < 0)
+                {
+                    if (!_warned) Console.WriteLine($"[VFX] Too many emitters. Only {NativeMethods.MaxVfxEmitters} are used.");
+                    _warned = true;
+                    continue;
+                }
+                _slotAssets[state.Slot] = asset;
+                _slotEmitters[state.Slot] = i;
+            }
+            _slotAssets[state.Slot] = asset;
+            _slotEmitters[state.Slot] = i;
+
+            uint spawn = 0;
+            var enabled = emitter.Enabled && (emitter.EnabledParam.Length == 0 || !values.TryGet(emitter.EnabledParam, out var flag) || flag.X != 0.0f);
+            if (spawning && enabled && !state.Finished) spawn = spawnCount(emitter, state, instance.PlaySeed, i, t0, t1, moved, values);
+            if (!state.Finished) allFinished = false;
+            state.Spawned += spawn;
+
+            fillData(ref _data[state.Slot], emitter, i, state, instance, values, spawn, previous, velocity, t1);   // SpawnBase = 出す前の数
+        }
+        if (instance.Playing && allFinished && instance.Emitters.Length > 0) instance.Playing = false;   // 出し終えた
+        if (asset.Emitters.Count == 0) instance.Playing = false;
+        instance.IdleTime = instance.Playing && !instance.Paused ? 0.0f : instance.IdleTime + dt;
+    }
+
+    // 区間 [t0, t1) (エフェクトの時間) に出す数。出し終えたら state.Finished
+    private static uint spawnCount(VfxEmitter emitter, EmitterState state, uint seed, int emitterIndex, float t0, float t1, float moved, VfxParameterValues values)
+    {
+        var spawn = emitter.Spawn;
+        var a = MathF.Max(t0 - spawn.Delay, 0.0f);
+        var b = t1 - spawn.Delay;
+        var (rateMin, rateMax) = spawn.Rate.Resolve(values);
+        var rate = MathF.Max(0.0f, (rateMin + rateMax) * 0.5f);
+        var (pdMin, pdMax) = spawn.PerDistance.Resolve(values);
+        var perDistance = MathF.Max(0.0f, (pdMin + pdMax) * 0.5f);
+        var duration = spawn.Duration;
+        var lastBurst = 0.0f;
+        foreach (var burst in spawn.Bursts) lastBurst = MathF.Max(lastBurst, burst.Time + burst.Interval * (burst.Cycles - 1));
+
+        double count = 0.0;
+        if (b > a)
+        {
+            var end = b;
+            if (duration > 0.0f && !spawn.Loop) end = MathF.Min(b, duration);
+            if (end > a)
+            {
+                count += rate * (end - a) + state.Remainder;
+                count += perDistance * moved * ((end - a) / (b - a));
+                // Bursts : 1 周 (Duration。0 なら全体) の中の時刻で数える
+                if (spawn.Bursts.Count > 0)
+                {
+                    if (duration > 0.0f && spawn.Loop)
+                    {
+                        var loop = (int)MathF.Floor(a / duration);
+                        var start = a;
+                        while (start < end && loop < int.MaxValue)
+                        {
+                            var loopEnd = MathF.Min(end, (loop + 1) * duration);
+                            count += burstCount(spawn, seed, emitterIndex, loop, start - loop * duration, loopEnd - loop * duration, duration, values);
+                            start = loopEnd;
+                            loop++;
+                        }
+                    }
+                    else count += burstCount(spawn, seed, emitterIndex, 0, a, end, duration > 0.0f ? duration : float.MaxValue, values);
+                }
+            }
+            if (duration > 0.0f && !spawn.Loop && b >= duration) state.Finished = true;
+            // Bursts だけの物 (Rate / PerDistance がパラメーターでなく 0) は、最後の Burst を出したら終わり
+            //   (パラメーターで 0 にした時は終わらない。後で値を上げるとまた出る)
+            var noRate = spawn.Rate.Param == null && rateMax <= 0.0f && spawn.PerDistance.Param == null && pdMax <= 0.0f;
+            if (duration <= 0.0f && noRate && b > lastBurst) state.Finished = true;
+        }
+        var whole = Math.Floor(count);
+        state.Remainder = (float)Math.Clamp(count - whole, 0.0, 1.0);
+        return (uint)Math.Min(whole, NativeMethods.MaxVfxCapacity);
+    }
+
+    private static double burstCount(VfxSpawn spawn, uint seed, int emitterIndex, int loop, float a, float b, float loopLength, VfxParameterValues values)
+    {
+        double count = 0.0;
+        for (int k = 0; k < spawn.Bursts.Count; k++)
+        {
+            var burst = spawn.Bursts[k];
+            for (int c = 0; c < burst.Cycles; c++)
+            {
+                var t = burst.Time + burst.Interval * c;
+                if (t >= loopLength) break;
+                if (t < a || t >= b) continue;
+                var (min, max) = burst.Count.Resolve(values);
+                var r = hash(seed ^ hash((uint)emitterIndex * 0x9E3779B9u ^ hash((uint)k * 7919u + (uint)c * 104729u + (uint)loop * 1299709u))) * (1.0f / 4294967296.0f);
+                count += MathF.Max(0.0f, MathF.Round(min + (max - min) * r));
+            }
+        }
+        return count;
+    }
+
+    private void fillData(ref NativeMethods.VfxEmitterData data, VfxEmitter emitter, int emitterIndex, EmitterState state, Instance instance, VfxParameterValues values,
+                          uint spawn, Vector3 previous, Vector3 velocity, float time)
+    {
+        var init = emitter.Initialize;
+        var update = emitter.Update;
+        var render = emitter.Render;
+        var deg = MathF.PI / 180.0f;
+        var (speedMin, speedMax) = init.Speed.Resolve(values);
+        var (lifeMin, lifeMax)   = init.Lifetime.Resolve(values);
+        var (sizeMin, sizeMax)   = init.Size.Resolve(values);
+        var (rotMin, rotMax)     = init.Rotation.Resolve(values);
+        var (angMin, angMax)     = init.AngularVelocity.Resolve(values);
+        lifeMin = MathF.Max(0.001f, lifeMin);
+        lifeMax = MathF.Max(lifeMin, lifeMax);
+        var colorA = init.Color.Resolve(values);
+        var colorB = init.Color2 is { } c2 ? c2.Resolve(values) : colorA;
+        var direction = Vector3.Transform(init.Direction, instance.Rotation);
+        direction = direction.LengthSquared() > 1e-12f ? Vector3.Normalize(direction) : Vector3.UnitY;
+
+        uint flags = 0;
+        if (update.Collision != VfxCollisionMode.None) flags |= 1u;
+        if (update.NoiseStrength != 0.0f) flags |= 2u;
+        if (update.Turbulence > 0.0f) flags |= 4u;
+        if (render.Blend == VfxBlend.Alpha) flags |= 8u;
+
+        var (size, gradient) = _lutMap.TryGetValue((instance.Asset!, emitterIndex), out var lut) ? lut : (NativeMethods.VfxLutNone, NativeMethods.VfxLutNone);
+        var frames = (uint)Math.Max(1, emitter.FrameCount);
+
+        data = new NativeMethods.VfxEmitterData
+        {
+            Position       = instance.Position,
+            SpawnCount     = spawn,
+            PrevPosition   = previous,
+            Rotation       = instance.Rotation,
+            Velocity       = velocity * init.InheritVelocity,
+            Seed           = state.Seed,
+            SpawnBase      = state.Spawned - spawn,
+            Time           = time,
+            Flags          = flags,
+            RenderBits     = renderBits(emitter),
+            Shape          = (uint)init.Shape,
+            ShapeRadius    = MathF.Max(0.0f, init.Radius),
+            ShapeAngle     = Math.Clamp(init.Angle, 0.0f, 89.0f) * deg,
+            ShapeThickness = init.Thickness,
+            ShapeSize      = init.Shape == VfxShape.Line ? new Vector3(MathF.Max(0.0f, init.Length), 0.0f, 0.0f) : Vector3.Max(init.BoxSize, Vector3.Zero),
+            LifeMin        = lifeMin,
+            Direction      = direction,
+            LifeMax        = lifeMax,
+            ConeAngle      = Math.Clamp(init.Spread, 0.0f, 180.0f) * deg,
+            SpeedMin       = speedMin,
+            SpeedMax       = speedMax,
+            VelocityMode   = (uint)init.VelocityMode,
+            SizeMin        = new Vector2(sizeMin, sizeMin * init.AspectRatio),
+            SizeMax        = new Vector2(sizeMax, sizeMax * init.AspectRatio),
+            ColorA         = packHalf4(colorA),
+            ColorB         = packHalf4(colorB),
+            RotationMin    = rotMin * deg,
+            RotationMax    = rotMax * deg,
+            AngularMin     = angMin * deg,
+            AngularMax     = angMax * deg,
+            Gravity        = update.Gravity.Resolve(values),
+            Drag           = MathF.Max(0.0f, update.Drag),
+            NoiseStrength  = update.NoiseStrength,
+            NoiseFrequency = MathF.Max(0.0f, update.NoiseFrequency),
+            NoiseScroll    = update.NoiseScroll,
+            Turbulence     = MathF.Max(0.0f, update.Turbulence),
+            SizeCurve      = size,
+            ColorGradient  = gradient,
+            FlipbookFrames = frames,
+            FlipbookRate   = MathF.Max(0.0f, render.FlipbookRate),
+            FlipbookMode   = (uint)render.FlipbookMode | (render.RandomStartFrame ? 0x100u : 0u),
+            Restitution    = Math.Clamp(update.Restitution, 0.0f, 1.0f),
+            CollisionMode  = (uint)update.Collision,
+            StretchScale   = render.Facing == VfxFacing.Velocity ? MathF.Max(0.0f, render.StretchScale) : 0.0f,
+        };
+    }
+
+    // vfxDraw.shader の RenderBits
+    private uint renderBits(VfxEmitter emitter)
+    {
+        var render = emitter.Render;
+        uint texture = TextureNone;
+        if (!string.IsNullOrEmpty(render.Texture))
+        {
+            // 画像のパス → 番号 は覚えておく (毎フレームのパスの解決が重い。作り直し / 返した時は読み直す)
+            if (_textureGeneration != _assets.SpriteTextureGeneration) { _textures.Clear(); _textureGeneration = _assets.SpriteTextureGeneration; }
+            if (!_textures.TryGetValue(render.Texture, out texture))
+            {
+                var t = _assets.LoadSpriteTexture(render.Texture);
+                texture = t.IsValid && t.Texture < TextureNone ? t.Texture : TextureNone;
+                _textures[render.Texture] = texture;
+            }
+        }
+        var soft = (uint)Math.Clamp((int)MathF.Round(render.SoftDistance * 10.0f), 0, 15);
+        return texture
+             | ((uint)(Math.Clamp(render.Columns, 1, 32) - 1) << 12)
+             | ((uint)(Math.Clamp(render.Rows, 1, 32) - 1) << 17)
+             | (((uint)render.Facing & 3u) << 22)
+             | (render.Blend == VfxBlend.Additive ? 1u << 24 : 0u)
+             | (render.FrameBlend ? 1u << 25 : 0u)
+             | (((uint)render.Shape & 3u) << 26)
+             | (soft << 28);
+    }
+
+    private static ulong packHalf4(Vector4 c)
+    {
+        static ulong h(float v) => BitConverter.HalfToUInt16Bits((Half)(float.IsFinite(v) ? Math.Clamp(v, -65000.0f, 65000.0f) : 0.0f));
+        return h(c.X) | (h(c.Y) << 16) | (h(c.Z) << 32) | (h(c.W) << 48);
+    }
+
+    // この物で変えた値 + 無ければアセットの既定値
+    private static VfxParameterValues parameterValues(Instance instance, VisualEffectAsset asset)
+    {
+        instance.Overrides.Defaults = asset;
+        return instance.Overrides;
+    }
+
+    // ---------------------------------------------------------------------
+    // LUT (曲線は 4 つで 1 行、グラデーションは 1 つで 1 行)
+    // ---------------------------------------------------------------------
+    private void updateLut()
+    {
+        _lutKeyScratch.Clear();
+        for (int slot = 0; slot < _slotCount; slot++)
+        {
+            var asset = _slotAssets[slot];
+            if (_states[slot] == SlotState.Free || asset == null) continue;
+            var key = (asset, asset.ChangeCount);
+            if (!_lutKeyScratch.Contains(key)) _lutKeyScratch.Add(key);
+        }
+        if (!sameKey(_lutKeyScratch, _lutKey))
+        {
+            _lutKey.Clear();
+            _lutKey.AddRange(_lutKeyScratch);
+            rebuildLut();
+        }
+        // 止めた物のスロットも、今の LUT の番号に合わせる
+        for (int slot = 0; slot < _slotCount; slot++)
+        {
+            var asset = _slotAssets[slot];
+            if (_states[slot] == SlotState.Free || asset == null) continue;
+            var (size, gradient) = _lutMap.TryGetValue((asset, _slotEmitters[slot]), out var lut) ? lut : (NativeMethods.VfxLutNone, NativeMethods.VfxLutNone);
+            _data[slot].SizeCurve = size;
+            _data[slot].ColorGradient = gradient;
+        }
+    }
+
+    private static bool sameKey(List<(VisualEffectAsset, int)> a, List<(VisualEffectAsset, int)> b)
+    {
+        if (a.Count != b.Count) return false;
+        foreach (var k in a) if (!b.Contains(k)) return false;
+        return true;
+    }
+
+    private void rebuildLut()
+    {
+        _lutMap.Clear();
+        int curves = 0, gradients = 0;
+        foreach (var (asset, _) in _lutKey)
+            foreach (var e in asset.Emitters)
+            {
+                if (e.Update.SizeOverLife != null) curves++;
+                if (e.Update.ColorOverLife != null) gradients++;
+            }
+        var rows = gradients + (curves + 3) / 4;
+        const int samples = NativeMethods.VfxLutSamples;
+        var needed = rows * samples * 4;
+        if (_lut.Length < needed) _lut = new float[needed];
+        int gradientRow = 0, curveIndex = 0;
+        var curveBase = gradients;
+        foreach (var (asset, _) in _lutKey)
+        {
+            for (int i = 0; i < asset.Emitters.Count; i++)
+            {
+                var e = asset.Emitters[i];
+                uint size = NativeMethods.VfxLutNone, gradient = NativeMethods.VfxLutNone;
+                if (e.Update.ColorOverLife is { } g)
+                {
+                    g.Bake(_lut.AsSpan(gradientRow * samples * 4, samples * 4));
+                    gradient = (uint)gradientRow++;
+                }
+                if (e.Update.SizeOverLife is { } c)
+                {
+                    var row = curveBase + curveIndex / 4;
+                    var channel = curveIndex % 4;
+                    c.Bake(_lut.AsSpan(row * samples * 4 + channel), 4);
+                    size = (uint)(row * 4 + channel);
+                    curveIndex++;
+                }
+                _lutMap[(asset, i)] = (size, gradient);
+            }
+        }
+        fixed (float* p = _lut) NativeMethods.Renderer_SetVfxLut(p, (uint)rows);
+    }
+
+    // ---------------------------------------------------------------------
+    // スロット
+    // ---------------------------------------------------------------------
+    private int allocateSlot()
+    {
+        int slot;
+        if (_freeSlots.Count > 0) { slot = _freeSlots.Min; _freeSlots.Remove(slot); }
+        else if (_slotCount < NativeMethods.MaxVfxEmitters) slot = _slotCount;
+        else return -1;
+        _slotCount = Math.Max(_slotCount, slot + 1);
+        _states[slot] = SlotState.Active;
+        _activeSlots++;
+        return slot;
+    }
+
+    private void retireSlot(EmitterState state, VisualEffectAsset? asset)
+    {
+        var slot = state.Slot;
+        state.Slot = -1;
+        if (slot < 0 || slot >= _states.Length || _states[slot] != SlotState.Active) return;
+        _states[slot] = SlotState.Retiring;
+        _retireTimers[slot] = MathF.Max(0.001f, _data[slot].LifeMax) + RetireMargin;
+        _data[slot].SpawnCount = 0;   // 新しく出さない (動かし方はそのまま = 出た物はそのまま動く)
+        _activeSlots--;
+    }
+
+    private void releaseEmitters(Instance instance)
+    {
+        foreach (var e in instance.Emitters) retireSlot(e, instance.Asset);
+        instance.Emitters = Array.Empty<EmitterState>();
+    }
+
+    private void retireInstance(Instance instance)
+    {
+        instance.Removed = true;
+        instance.Playing = false;
+        releaseEmitters(instance);
+    }
+
+    private void reseed(Instance instance)
+    {
+        for (int i = 0; i < instance.Emitters.Length; i++)
+            instance.Emitters[i].Seed = hash(instance.PlaySeed ^ hash((uint)(i + 1) * 0x9E3779B9u));
+    }
+
+    private uint nextSeed()
+    {
+        _seedCounter = _seedCounter * 1664525u + 1013904223u;
+        return hash(_seedCounter) | 1u;
+    }
+
+    private static uint hash(uint v)
+    {
+        var state = v * 747796405u + 2891336453u;
+        var word  = ((state >> (int)((state >> 28) + 4u)) ^ state) * 277803737u;
+        return (word >> 22) ^ word;
+    }
+}

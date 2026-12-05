@@ -1,0 +1,571 @@
+﻿
+/***********************************************************************************
+* @file    CommandContext_Vfx.cpp
+* @brief   RHI CommandContext : VFX (VisualEffect) の粒 (v5.1 VX1)
+* @details GPU パーティクル (CommandContext_Particles.cpp) と同じしくみの別の池。
+*          粒 80byte (16byte × 5 枚)、エミッター 256byte (曲線 / グラデーションは LUT の番号)、描画用 48byte
+*          (テクスチャ / フリップブック / 向き / ソフトの距離はエミッターの RenderBits を描画用の記録に写す)
+*          今の ParticleEmitter の道 (UpdateParticles / DrawParticles) は変えない。ソートの命令だけ共通 (recordParticleSort)
+*
+*          描画パスの命令 (C# の RenderPipeline が積む)
+*            UpdateVfx : エミッター (+ 変わった LUT) を VRAM へ → ClearCounts → Begin → Emit → Simulate (DispatchIndirect)
+*                        → Finish → (ソート) → 数の読み戻し
+*            DrawVfx   : ExecuteIndirect (DrawIndexedInstanced 1 回 = 四角 × 映る数)
+*          シェーダー : vfxSim.shader / vfxDraw.shader。設計 : .claud/log/v6.0.0.0_vfx_design_2026-12-05.txt
+*
+* @author  Keigo Onari
+* @date    2026/12/05
+* @version v_5.1.0
+*
+* @copyright
+* Copyright (c) 2024 Keigo Onari. All rights reserved.
+************************************************************************************/
+
+
+/******************************************************************
+* Include Headers
+******************************************************************/
+#include "CommandContext.h"
+
+#include "Device.h"
+#include "Pipeline.h"
+#include "Buffer.h"
+
+#include "../Object/dx12_device.h"
+#include "../Object/dx12_graphicsCommandList.h"
+#include "../Object/dx12_resourceBuffer.h"
+#include "../dx12_descriptorHeapManager.h"
+
+#include <algorithm>
+#include <cstring>
+
+#include "../../Core/Source/Log/logger.h"
+
+namespace RHI
+{
+	namespace ObjectInterface
+	{
+		namespace
+		{
+			D3D12_RESOURCE_BARRIER vfxTransition(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
+			{
+				D3D12_RESOURCE_BARRIER barrier = {};
+				barrier.Type                   = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+				barrier.Transition.pResource   = resource;
+				barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+				barrier.Transition.StateBefore = before;
+				barrier.Transition.StateAfter  = after;
+				return barrier;
+			}
+
+			void vfxUavBarrier(ID3D12GraphicsCommandList* cmdList)
+			{
+				D3D12_RESOURCE_BARRIER barrier = {};
+				barrier.Type          = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+				barrier.UAV.pResource = nullptr;
+				cmdList->ResourceBarrier(1, &barrier);
+			}
+
+			// vfxSim.shader の cbuffer VfxConstants と同じ並び (ルート定数 16 個。particleSim.shader の物と同じ場所)
+			struct VfxConstants
+			{
+				float    DeltaTime;
+				uint32_t EmitterCount;
+				uint32_t SpawnRequested;
+				uint32_t Capacity;
+				uint32_t FrameSeed;
+				uint32_t SimFlags;
+				float    CollisionThickness;
+				float    Time;
+				uint32_t SortK;
+				uint32_t SortJ;
+				uint32_t SortLevels;
+				uint32_t Padding0;
+				float    Padding1[4];
+			};
+			static_assert(sizeof(VfxConstants) == Pipeline::PARTICLE_CONSTANT_COUNT * sizeof(uint32_t), "VfxConstants size mismatch");
+
+			constexpr UINT64 VFX_PARTICLE_STRIDE = 80;     // 16byte × 5 枚 (vfxSim.shader の VFX_LOAD)
+			constexpr UINT64 VFX_DRAW_STRIDE     = 48;     // 描画用 (vfxSim.shader の storeDrawData)
+			constexpr UINT64 VFX_COUNTERS_SIZE   = 256;
+			constexpr UINT64 VFX_ARGS_SIZE       = 256;
+			constexpr UINT64 VFX_ARGS_DRAW       = 16;
+			constexpr UINT64 VFX_LUT_ROW_BYTES   = RHI::VFX_LUT_SAMPLES * sizeof(float) * 4;
+			constexpr uint32_t VFX_LUT_MIN_ROWS  = 64;
+			// 読み戻し : 数 6 個 (24byte) を先頭 64byte に、その後ろにエミッターごとの数
+			constexpr UINT64 VFX_READBACK_COUNTERS = 24;
+			constexpr UINT64 VFX_READBACK_ALIVE    = 64;
+			constexpr UINT64 VFX_READBACK_STRIDE   = VFX_READBACK_ALIVE + sizeof(uint32_t) * RHI::MAX_VFX_EMITTERS;
+
+			uint32_t vfxNextPowerOfTwo(uint32_t value)
+			{
+				uint32_t result = 1;
+				while (result < value && result < 0x80000000u) result <<= 1;
+				return result;
+			}
+		}
+
+		// ==============================================================
+		// 作成 / 破棄
+		// ==============================================================
+
+		void CommandContext::SetVfxCapacity(uint32_t capacity)
+		{
+			if (capacity > 0)
+			{
+				capacity = (std::min)(capacity, RHI::MAX_VFX_CAPACITY);
+				capacity = (std::max)(vfxNextPowerOfTwo(capacity), Pipeline::PARTICLE_SORT_GROUP);
+			}
+			if (capacity == _vfxCapacity) return;
+
+			// 使用中のバッファを消さないよう、GPU の完了を待ってから作り直す (フレームの記録の外で呼ばれる)
+			WaitForGpu();
+			releaseVfxBuffers();
+			if (capacity == 0) return;
+			if (!createVfxBuffers(capacity))
+			{
+				Core::Logger::Log("[CommandContext] Failed create VFX buffers. VFX disabled.");
+				releaseVfxBuffers();
+			}
+		}
+
+		bool CommandContext::createVfxBuffers(uint32_t capacity)
+		{
+			ID3D12Device* device = _device->GetDevice()->GetDevice();
+			auto make = [&](ParticleBuffer& target, UINT64 size, D3D12_RESOURCE_FLAGS flags, const wchar_t* name) -> bool
+			{
+				target.Resource = std::make_unique<DirectX12::ResourceBuffer>();
+				target.State    = D3D12_RESOURCE_STATE_COMMON;
+				if (FAILED(target.Resource->Create(device, size, D3D12_HEAP_TYPE_DEFAULT, flags))) return false;
+				target.Resource->Get()->SetName(name);
+				return true;
+			};
+			const auto uav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+			if (!make(_vfxData[0],   capacity * VFX_PARTICLE_STRIDE, uav, L"VfxParticles0"))  return false;
+			if (!make(_vfxData[1],   capacity * VFX_PARTICLE_STRIDE, uav, L"VfxParticles1"))  return false;
+			if (!make(_vfxKeys,      capacity * sizeof(uint32_t) * 2, uav, L"VfxKeys"))       return false;
+			if (!make(_vfxSorted,    capacity * sizeof(uint32_t) * 2, uav, L"VfxSorted"))     return false;
+			if (!make(_vfxDrawData,  capacity * VFX_DRAW_STRIDE, uav, L"VfxDrawData"))        return false;
+			if (!make(_vfxCounters,  VFX_COUNTERS_SIZE, uav, L"VfxCounters"))                 return false;
+			if (!make(_vfxArgs,      VFX_ARGS_SIZE, uav, L"VfxArgs"))                         return false;
+			if (!make(_vfxEmitters,  sizeof(RHI::VfxEmitterData) * RHI::MAX_VFX_EMITTERS, D3D12_RESOURCE_FLAG_NONE, L"VfxEmitters")) return false;
+			if (!make(_vfxSortBins,  sizeof(uint32_t) * Pipeline::PARTICLE_SORT_BUCKETS, uav, L"VfxSortBins")) return false;
+			if (!make(_vfxAlive,     sizeof(uint32_t) * RHI::MAX_VFX_EMITTERS, uav, L"VfxEmitterAlive")) return false;
+
+			_vfxEmitterUpload = std::make_unique<DirectX12::ResourceBuffer>();
+			if (FAILED(_vfxEmitterUpload->Create(device, sizeof(RHI::VfxEmitterData) * RHI::MAX_VFX_EMITTERS * FRAME_COUNT, D3D12_HEAP_TYPE_UPLOAD)) ||
+				FAILED(_vfxEmitterUpload->Map()))
+			{
+				return false;
+			}
+			_vfxQuadIndices = std::make_unique<DirectX12::ResourceBuffer>();
+			if (FAILED(_vfxQuadIndices->Create(device, 16, D3D12_HEAP_TYPE_UPLOAD)) || FAILED(_vfxQuadIndices->Map())) return false;
+			static const uint16_t QUAD_INDICES[6] = { 0, 1, 2, 0, 2, 3 };
+			std::memcpy(_vfxQuadIndices->GetMappedData(), QUAD_INDICES, sizeof(QUAD_INDICES));
+			_vfxQuadIndices->Unmap();
+
+			_vfxReadback = std::make_unique<DirectX12::ResourceBuffer>();
+			if (FAILED(_vfxReadback->Create(device, VFX_READBACK_STRIDE * FRAME_COUNT, D3D12_HEAP_TYPE_READBACK))) return false;
+
+			_vfxCapacity = capacity;
+			_vfxLutCapacity = 0;
+			if (!ensureVfxLutCapacity(_vfxLutRows)) return false;
+
+			_vfxNeedInit        = true;
+			_vfxInput           = 0;
+			_vfxEverUpdated     = false;
+			_vfxAliveCountRead  = 0xFFFFFFFFu;
+			_vfxLutPending      = 1;   // 表を写し直す (作り直したので空)
+			for (uint32_t i = 0; i < FRAME_COUNT; ++i)
+			{
+				_vfxReadbackRecorded[i] = false;
+				_vfxSpawnHistory[i]     = 0;
+			}
+			_vfxStats          = RHI::VfxStats();
+			_vfxStats.Capacity = capacity;
+
+			char message[128] = {};
+			sprintf_s(message, "[CommandContext] VFX particles : capacity %u (%.1f MB)", capacity,
+				static_cast<double>(capacity * (VFX_PARTICLE_STRIDE * 2 + VFX_DRAW_STRIDE + sizeof(uint32_t) * 4)) / (1024.0 * 1024.0));
+			Core::Logger::Log(message);
+			return true;
+		}
+
+		bool CommandContext::ensureVfxLutCapacity(uint32_t rows)
+		{
+			// 表は行が増えた時だけ作り直す (エディターでアセットを足した時など)。VFX のバッファが無い時は作らない (作る時に呼ぶ)
+			if (_vfxCapacity == 0) return true;
+			const uint32_t wanted = vfxNextPowerOfTwo((std::max)(rows, VFX_LUT_MIN_ROWS));
+			if (wanted <= _vfxLutCapacity) return true;
+
+			if (_vfxLutCapacity > 0) WaitForGpu();   // 使っている表を消す前に (フレームの記録の外で呼ばれる)
+			ID3D12Device* device = _device->GetDevice()->GetDevice();
+			_vfxLut.Resource = std::make_unique<DirectX12::ResourceBuffer>();
+			_vfxLut.State    = D3D12_RESOURCE_STATE_COMMON;
+			if (FAILED(_vfxLut.Resource->Create(device, wanted * VFX_LUT_ROW_BYTES, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_NONE))) return false;
+			_vfxLut.Resource->Get()->SetName(L"VfxLut");
+			if (_vfxLutUpload) _vfxLutUpload->Unmap();
+			_vfxLutUpload = std::make_unique<DirectX12::ResourceBuffer>();
+			if (FAILED(_vfxLutUpload->Create(device, wanted * VFX_LUT_ROW_BYTES * FRAME_COUNT, D3D12_HEAP_TYPE_UPLOAD)) || FAILED(_vfxLutUpload->Map())) return false;
+			_vfxLutCapacity = wanted;
+			_vfxLutPending  = 1;
+			return true;
+		}
+
+		void CommandContext::releaseVfxBuffers()
+		{
+			for (ParticleBuffer* target : { &_vfxData[0], &_vfxData[1], &_vfxKeys, &_vfxSorted, &_vfxDrawData, &_vfxCounters, &_vfxArgs,
+			                                &_vfxEmitters, &_vfxSortBins, &_vfxAlive, &_vfxLut })
+			{
+				target->Resource.reset();
+				target->State = D3D12_RESOURCE_STATE_COMMON;
+			}
+			if (_vfxEmitterUpload) _vfxEmitterUpload->Unmap();
+			_vfxEmitterUpload.reset();
+			if (_vfxLutUpload) _vfxLutUpload->Unmap();
+			_vfxLutUpload.reset();
+			_vfxReadback.reset();
+			_vfxQuadIndices.reset();
+			_vfxCapacity    = 0;
+			_vfxLutCapacity = 0;
+			_vfxEverUpdated = false;
+			_vfxStats       = RHI::VfxStats();
+			_vfxAliveRead.clear();
+		}
+
+		// ==============================================================
+		// C# から (毎フレーム / 変わった時)
+		// ==============================================================
+
+		void CommandContext::SetVfxLut(const float* rgba, uint32_t rows)
+		{
+			if (!rgba) rows = 0;
+			_vfxLutData.assign(rgba, rgba + static_cast<size_t>(rows) * RHI::VFX_LUT_SAMPLES * 4);
+			_vfxLutRows = rows;
+			if (!ensureVfxLutCapacity(rows))
+			{
+				Core::Logger::Log("[CommandContext] Failed create VFX LUT.");
+				releaseVfxBuffers();
+				return;
+			}
+			_vfxLutPending = 1;
+		}
+
+		void CommandContext::SetVfxEmitters(const RHI::VfxEmitterData* emitters, uint32_t count, const RHI::VfxFrameSettings& settings)
+		{
+			count = (std::min)(emitters ? count : 0u, RHI::MAX_VFX_EMITTERS);
+			_vfxEmitterData.assign(emitters, emitters + count);
+			_vfxSettings = settings;
+			++_vfxFrameNumber;
+
+			// 発生のスレッド → エミッター : 前のエミッターまでの出す数の合計 (CSVfxEmit が二分探索する)
+			uint64_t total = 0;
+			_vfxHasAlpha = false;
+			for (auto& emitter : _vfxEmitterData)
+			{
+				if ((emitter.Flags & RHI::VFX_EMITTER_ALPHA) != 0) _vfxHasAlpha = true;
+				emitter.SpawnOffset = static_cast<uint32_t>((std::min)(total, static_cast<uint64_t>(0xFFFFFFFFu)));
+				total += emitter.SpawnCount;
+			}
+			_vfxSpawnRequested = static_cast<uint32_t>((std::min)(total, static_cast<uint64_t>(_vfxCapacity)));
+		}
+
+		uint32_t CommandContext::GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const
+		{
+			if (!outCounts) return 0;
+			const uint32_t n = (std::min)(count, static_cast<uint32_t>(_vfxAliveRead.size()));
+			if (n > 0) std::memcpy(outCounts, _vfxAliveRead.data(), n * sizeof(uint32_t));
+			return n;
+		}
+
+		// ==============================================================
+		// 読み戻し (RenderStart : このフレームの FrameContext を GPU が使い終わった後)
+		// ==============================================================
+
+		void CommandContext::readVfxResults()
+		{
+			for (ParticleBuffer* target : { &_vfxData[0], &_vfxData[1], &_vfxKeys, &_vfxSorted, &_vfxDrawData, &_vfxCounters, &_vfxArgs,
+			                                &_vfxEmitters, &_vfxSortBins, &_vfxAlive, &_vfxLut })
+			{
+				target->State = D3D12_RESOURCE_STATE_COMMON;
+			}
+			_vfxUpdated = false;
+			if (_vfxCapacity == 0) return;
+
+			if (_vfxReadbackRecorded[_frameIndex] && _vfxReadback)
+			{
+				const uint32_t emitters = _vfxReadbackEmitters[_frameIndex];
+				void* mapped = nullptr;
+				const D3D12_RANGE readRange = { VFX_READBACK_STRIDE * _frameIndex,
+				                                VFX_READBACK_STRIDE * _frameIndex + VFX_READBACK_ALIVE + sizeof(uint32_t) * emitters };
+				if (SUCCEEDED(_vfxReadback->Get()->Map(0, &readRange, &mapped)))
+				{
+					const uint8_t*  base     = static_cast<const uint8_t*>(mapped) + readRange.Begin;
+					const uint32_t* counters = reinterpret_cast<const uint32_t*>(base);
+					_vfxAliveCountRead = counters[0];
+					_vfxStats.Alive    = counters[0];
+					_vfxStats.Visible  = counters[5];
+					_vfxStats.Valid    = 1;
+					_vfxStats.Frame    = _vfxReadbackFrame[_frameIndex];
+					_vfxAliveRead.resize(emitters);
+					if (emitters > 0) std::memcpy(_vfxAliveRead.data(), base + VFX_READBACK_ALIVE, sizeof(uint32_t) * emitters);
+					const D3D12_RANGE noWrite = { 0, 0 };
+					_vfxReadback->Get()->Unmap(0, &noWrite);
+				}
+			}
+			_vfxReadbackRecorded[_frameIndex] = false;
+			_vfxStats.Emitters = static_cast<uint32_t>(_vfxEmitterData.size());
+			_vfxStats.LutRows  = _vfxLutRows;
+		}
+
+		// ==============================================================
+		// 命令 UpdateVfx (CommandContext::updateParticles と同じ流れ)
+		// ==============================================================
+
+		void CommandContext::updateVfx(Buffer* buffer)
+		{
+			if (_vfxUpdated || _vfxCapacity == 0 || !_currentPipeline->IsVfxAvailable()) return;
+			_vfxUpdated = true;
+
+			auto cmdList     = _frameCommandList->GetCmdList();
+			auto heapManager = buffer->GetDescHeapManager();
+			const uint32_t emitterCount = static_cast<uint32_t>(_vfxEmitterData.size());
+			const uint32_t spawn        = _vfxSpawnRequested;
+			_vfxSpawnHistory[_frameIndex] = spawn;
+
+			// 衝突 : シーンの深度を読む (GPU パーティクルと同じ。描画先から一度外し、終わったら付け直す)
+			D3D12_GPU_DESCRIPTOR_HANDLE depthHandle = heapManager->GetSrvGpuHandle(Buffer::SRV_INDEX_TEXTURE_BEGIN);
+			const bool collision = (_vfxSettings.Flags & RHI::VFX_FRAME_COLLISION) != 0 && _depthBuffer && ensureDepthSrv(buffer);
+			const bool rebindDepth = collision && _boundDepth == RHI::RenderTargetHandle::SCENE_DEPTH && !_boundDepthMsaa;
+			if (collision)
+			{
+				if (rebindDepth) cmdList->OMSetRenderTargets(_boundColorCount, _boundColorCount > 0 ? _boundRtvs : nullptr, FALSE, nullptr);
+				if (_msaaDepthDirty) resolveSceneDepth(buffer);
+				transitionDepth(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+				_sceneDepthReadThisFrame = true;
+				depthHandle = heapManager->GetSrvGpuHandle(_depthSrvIndex);
+			}
+
+			D3D12_RESOURCE_BARRIER barriers[16] = {};
+			UINT barrierCount = 0;
+
+			// 1. エミッター / 変わった表 を VRAM へ (このフレームの UPLOAD の領域 → DEFAULT)
+			const UINT64 uploadOffset = static_cast<UINT64>(_frameIndex) * RHI::MAX_VFX_EMITTERS * sizeof(RHI::VfxEmitterData);
+			if (emitterCount > 0) transitionParticle(_vfxEmitters, D3D12_RESOURCE_STATE_COPY_DEST, barriers, barrierCount);
+			const bool copyLut = _vfxLutPending != 0 && _vfxLutRows > 0 && _vfxLutRows <= _vfxLutCapacity && _vfxLutUpload;
+			if (copyLut) transitionParticle(_vfxLut, D3D12_RESOURCE_STATE_COPY_DEST, barriers, barrierCount);
+			if (barrierCount > 0) cmdList->ResourceBarrier(barrierCount, barriers);
+			barrierCount = 0;
+			if (emitterCount > 0)
+			{
+				std::memcpy(static_cast<uint8_t*>(_vfxEmitterUpload->GetMappedData()) + uploadOffset,
+					_vfxEmitterData.data(), emitterCount * sizeof(RHI::VfxEmitterData));
+				cmdList->CopyBufferRegion(_vfxEmitters.Resource->Get(), 0, _vfxEmitterUpload->Get(), uploadOffset,
+					emitterCount * sizeof(RHI::VfxEmitterData));
+			}
+			if (copyLut)
+			{
+				const UINT64 lutBytes  = static_cast<UINT64>(_vfxLutRows) * VFX_LUT_ROW_BYTES;
+				const UINT64 lutOffset = static_cast<UINT64>(_frameIndex) * _vfxLutCapacity * VFX_LUT_ROW_BYTES;
+				std::memcpy(static_cast<uint8_t*>(_vfxLutUpload->GetMappedData()) + lutOffset, _vfxLutData.data(), static_cast<size_t>(lutBytes));
+				cmdList->CopyBufferRegion(_vfxLut.Resource->Get(), 0, _vfxLutUpload->Get(), lutOffset, lutBytes);
+				_vfxLutPending = 0;
+			}
+
+			// 2. コンピュートが書く物を UAV へ、読む物を SRV へ
+			ParticleBuffer& dataIn  = _vfxData[_vfxInput];
+			ParticleBuffer& dataOut = _vfxData[_vfxInput ^ 1];
+			const D3D12_RESOURCE_STATES uavState = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+			transitionParticle(_vfxEmitters, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);
+			transitionParticle(_vfxLut,      D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);
+			transitionParticle(dataIn,       uavState, barriers, barrierCount);
+			transitionParticle(dataOut,      uavState, barriers, barrierCount);
+			transitionParticle(_vfxKeys,     uavState, barriers, barrierCount);
+			transitionParticle(_vfxSorted,   uavState, barriers, barrierCount);
+			transitionParticle(_vfxDrawData, uavState, barriers, barrierCount);
+			transitionParticle(_vfxCounters, uavState, barriers, barrierCount);
+			transitionParticle(_vfxArgs,     uavState, barriers, barrierCount);
+			transitionParticle(_vfxSortBins, uavState, barriers, barrierCount);
+			transitionParticle(_vfxAlive,    uavState, barriers, barrierCount);
+			if (barrierCount > 0) cmdList->ResourceBarrier(barrierCount, barriers);
+			barrierCount = 0;
+
+			// 3. ルート引数
+			VfxConstants constants = {};
+			constants.DeltaTime          = _vfxSettings.DeltaTime;
+			constants.EmitterCount       = emitterCount;
+			constants.SpawnRequested     = spawn;
+			constants.Capacity           = _vfxCapacity;
+			constants.SimFlags           = collision ? RHI::VFX_FRAME_COLLISION : 0u;
+			constants.CollisionThickness = _vfxSettings.CollisionThickness;
+
+			cmdList->SetComputeRootSignature(_currentPipeline->GetVfxRootSignature());
+			cmdList->SetComputeRootConstantBufferView(Pipeline::PARTICLE_PARAM_FRAME, buffer->GetViewConstants(_frameIndex, 0));
+			cmdList->SetComputeRoot32BitConstants(Pipeline::PARTICLE_PARAM_CONSTANTS, Pipeline::PARTICLE_CONSTANT_COUNT, &constants, 0);
+			cmdList->SetComputeRootShaderResourceView(Pipeline::PARTICLE_PARAM_EMITTERS,       _vfxEmitters.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootUnorderedAccessView(Pipeline::PARTICLE_PARAM_PARTICLES_IN,  dataIn.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootUnorderedAccessView(Pipeline::PARTICLE_PARAM_PARTICLES_OUT, dataOut.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootUnorderedAccessView(Pipeline::PARTICLE_PARAM_SORTED,        _vfxSorted.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootUnorderedAccessView(Pipeline::PARTICLE_PARAM_KEYS,          _vfxKeys.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootUnorderedAccessView(Pipeline::PARTICLE_PARAM_COUNTERS,      _vfxCounters.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootUnorderedAccessView(Pipeline::PARTICLE_PARAM_ARGS,          _vfxArgs.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootDescriptorTable(Pipeline::PARTICLE_PARAM_DEPTH, depthHandle);
+			cmdList->SetComputeRootUnorderedAccessView(Pipeline::PARTICLE_PARAM_SORT_BINS,     _vfxSortBins.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootUnorderedAccessView(Pipeline::PARTICLE_PARAM_DRAW_DATA,     _vfxDrawData.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootShaderResourceView(Pipeline::VFX_PARAM_LUT,                 _vfxLut.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootUnorderedAccessView(Pipeline::VFX_PARAM_ALIVE,              _vfxAlive.Resource->GetGPUVirtualAddress());
+
+			// 4. 作り直した直後 : 数を 0 に
+			if (_vfxNeedInit)
+			{
+				cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_INIT));
+				cmdList->Dispatch(1, 1, 1);
+				vfxUavBarrier(cmdList);
+				_vfxNeedInit = false;
+			}
+
+			// 5. エミッターごとの数を 0 に → Begin (出す数を決める)
+			if (emitterCount > 0)
+			{
+				cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::VFX_KERNEL_CLEAR_COUNTS));
+				cmdList->Dispatch((emitterCount + Pipeline::PARTICLE_THREAD_GROUP - 1) / Pipeline::PARTICLE_THREAD_GROUP, 1, 1);
+			}
+			cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_BEGIN));
+			cmdList->Dispatch(1, 1, 1);
+			vfxUavBarrier(cmdList);
+
+			// 6. Emit
+			if (spawn > 0 && emitterCount > 0)
+			{
+				cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_EMIT));
+				cmdList->Dispatch((spawn + Pipeline::PARTICLE_EMIT_GROUP - 1) / Pipeline::PARTICLE_EMIT_GROUP, 1, 1);
+				vfxUavBarrier(cmdList);
+			}
+
+			// 7. Simulate (Begin が書いた引数で Dispatch)
+			transitionParticle(_vfxArgs, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, barriers, barrierCount);
+			cmdList->ResourceBarrier(barrierCount, barriers);
+			barrierCount = 0;
+			cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_SIMULATE));
+			cmdList->ExecuteIndirect(_currentPipeline->GetParticleDispatchSignature(), 1, _vfxArgs.Resource->Get(), 0, nullptr, 0);
+			transitionParticle(_vfxArgs, uavState, barriers, barrierCount);
+			cmdList->ResourceBarrier(barrierCount, barriers);
+			barrierCount = 0;
+			vfxUavBarrier(cmdList);
+
+			// 8. Finish
+			cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_FINISH));
+			cmdList->Dispatch(1, 1, 1);
+			vfxUavBarrier(cmdList);
+
+			// 9. ソート (半透明のエミッターがある時だけ)
+			const bool sortAvailable = _currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_SORT_LOCAL) &&
+			                           _currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_SORT_STEP) &&
+			                           _currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_SORT_MERGE);
+			const bool sort = (_vfxSettings.Flags & RHI::VFX_FRAME_SORT) != 0 && sortAvailable && _vfxHasAlpha;
+			if (sort)
+			{
+				uint64_t bound = _vfxCapacity;
+				if (_vfxAliveCountRead != 0xFFFFFFFFu)
+				{
+					bound = _vfxAliveCountRead;
+					for (uint32_t i = 0; i < FRAME_COUNT; ++i) bound += _vfxSpawnHistory[i];
+				}
+				recordParticleSort(true, _vfxCapacity, static_cast<uint32_t>((std::min)(bound, static_cast<uint64_t>(_vfxCapacity))));
+			}
+
+			// 10. 数を読み戻す (全体の数 + エミッターごとの数。FRAME_COUNT フレーム後に RenderStart で読む)
+			transitionParticle(_vfxCounters, D3D12_RESOURCE_STATE_COPY_SOURCE, barriers, barrierCount);
+			transitionParticle(_vfxAlive,    D3D12_RESOURCE_STATE_COPY_SOURCE, barriers, barrierCount);
+			cmdList->ResourceBarrier(barrierCount, barriers);
+			barrierCount = 0;
+			cmdList->CopyBufferRegion(_vfxReadback->Get(), VFX_READBACK_STRIDE * _frameIndex, _vfxCounters.Resource->Get(), 0, VFX_READBACK_COUNTERS);
+			if (emitterCount > 0)
+			{
+				cmdList->CopyBufferRegion(_vfxReadback->Get(), VFX_READBACK_STRIDE * _frameIndex + VFX_READBACK_ALIVE, _vfxAlive.Resource->Get(), 0,
+					sizeof(uint32_t) * emitterCount);
+			}
+			_vfxReadbackRecorded[_frameIndex] = true;
+			_vfxReadbackFrame[_frameIndex]    = _vfxFrameNumber;
+			_vfxReadbackEmitters[_frameIndex] = emitterCount;
+
+			// 11. 後片付け
+			if (rebindDepth)
+			{
+				transitionDepth(D3D12_RESOURCE_STATE_DEPTH_WRITE);
+				const D3D12_CPU_DESCRIPTOR_HANDLE dsv = boundDsv();
+				cmdList->OMSetRenderTargets(_boundColorCount, _boundColorCount > 0 ? _boundRtvs : nullptr, FALSE, &dsv);
+			}
+			cmdList->SetPipelineState(_currentPipeline->GetPipelineState());
+			_vfxDrawSorted  = sort;
+			_vfxInput      ^= 1;
+			_vfxEverUpdated = true;
+
+			// 出す数は使い切り (C# が次のフレームも送り直す)
+			for (auto& emitter : _vfxEmitterData) emitter.SpawnCount = 0;
+			_vfxSpawnRequested = 0;
+		}
+
+		// ==============================================================
+		// 命令 DrawVfx (CommandContext::drawParticles と同じ形)
+		// ==============================================================
+
+		void CommandContext::drawVfx(Buffer* buffer)
+		{
+			if (!_vfxEverUpdated || _vfxCapacity == 0 || !_currentPipeline->IsVfxAvailable() || _boundColorCount == 0) return;
+			ID3D12PipelineState* pso = _currentPipeline->GetVfxDrawPso(_boundFormats, _boundColorCount, _boundSamples);
+			if (!pso) return;
+
+			auto cmdList = _frameCommandList->GetCmdList();
+			uint32_t constants[Pipeline::PASS_CONSTANT_COUNT] = {};
+			constants[0] = 0xFFFFFFFFu;
+			if (_depthBuffer && ensureDepthSrv(buffer))
+			{
+				if (_boundDepth == RHI::RenderTargetHandle::SCENE_DEPTH)
+				{
+					cmdList->OMSetRenderTargets(_boundColorCount, _boundRtvs, FALSE, nullptr);
+					_boundDepth     = RHI::RenderTargetHandle::INVALID;
+					_boundDepthMsaa = false;
+				}
+				if (_msaaDepthDirty) resolveSceneDepth(buffer);
+				transitionDepth(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+				_sceneDepthReadThisFrame = true;
+				constants[0] = _depthSrvIndex - Buffer::SRV_INDEX_TEXTURE_BEGIN;
+			}
+			// g_Params[0].y : 描画先のピクセル → 深度のピクセルの倍率 (ソフトの距離はエミッターごとに RenderBits)
+			const float params[2] = { 0.0f, _boundWidth > 0 && _depthWidth > 0 ? static_cast<float>(_depthWidth) / static_cast<float>(_boundWidth) : 1.0f };
+			std::memcpy(&constants[RHI::MAX_PASS_INPUTS], params, sizeof(params));
+
+			ParticleBuffer& drawList = _vfxDrawSorted ? _vfxSorted : _vfxKeys;
+			D3D12_RESOURCE_BARRIER barriers[3] = {};
+			UINT barrierCount = 0;
+			transitionParticle(_vfxArgs,     D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, barriers, barrierCount);
+			transitionParticle(_vfxDrawData, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);
+			transitionParticle(drawList,     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);
+			if (barrierCount > 0) cmdList->ResourceBarrier(barrierCount, barriers);
+
+			cmdList->SetPipelineState(pso);
+			cmdList->SetGraphicsRoot32BitConstants(Pipeline::ROOT_PARAM_PASS_CONSTANTS, Pipeline::PASS_CONSTANT_COUNT, constants, 0);
+			cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_DRAW_DATA_SRV,   _vfxDrawData.Resource->GetGPUVirtualAddress());
+			cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_OBJECT_DATA_SRV, drawList.Resource->GetGPUVirtualAddress());
+			D3D12_INDEX_BUFFER_VIEW quadView = {};
+			quadView.BufferLocation = _vfxQuadIndices->GetGPUVirtualAddress();
+			quadView.SizeInBytes    = sizeof(uint16_t) * 6;
+			quadView.Format         = DXGI_FORMAT_R16_UINT;
+			cmdList->IASetIndexBuffer(&quadView);
+			cmdList->ExecuteIndirect(_currentPipeline->GetParticleDrawSignature(), 1, _vfxArgs.Resource->Get(), VFX_ARGS_DRAW, nullptr, 0);
+			D3D12_INDEX_BUFFER_VIEW sceneView = {};
+			sceneView.BufferLocation = buffer->GetSceneIB()->GetGPUVirtualAddress();
+			sceneView.SizeInBytes    = static_cast<UINT>(buffer->GetSceneIndexBufferSize());
+			sceneView.Format         = DXGI_FORMAT_R32_UINT;
+			cmdList->IASetIndexBuffer(&sceneView);
+
+			if (_scene.ObjectData != 0) cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_OBJECT_DATA_SRV, _scene.ObjectData);
+			if (_draws[_frameIndex].Gpu) cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_DRAW_DATA_SRV, _draws[_frameIndex].Gpu->GetGPUVirtualAddress());
+		}
+	}
+}
+
+/************************************
+* End of file
+************************************/

@@ -319,6 +319,8 @@ namespace RHI
 		EndPass          = 12,  // v1.10 P2 : 最後に始めたパスの終わり (閉じ忘れはフレームの終わりで閉じる)
 		DrawDebugTriangles = 13, // v2.2 : SetDebugTriangles の塗りつぶしの三角形を今の描画先へ描く (深度があれば深度を見て書く。エディターの CollisionMap)
 		                         //   Arg0 bit0 = ワイヤーフレーム (辺だけ。陰なし。少し手前にずらす) / Params[0] = 色の明るさの倍率 (0 なら 1)
+		UpdateVfx        = 14,  // v5.1 VX1 : VFX の粒の発生 / 更新 (/ ソート)。不透明の後に置く (深度で当たる)。1 フレームに 1 回
+		DrawVfx          = 15,  // v5.1 VX1 : VFX の粒を今の描画先へ描く (DrawParticles と同じ。深度はシェーダーが読む)
 	};
 
 	constexpr uint32_t MAX_PASS_COLOR_TARGETS = 4;
@@ -602,6 +604,106 @@ namespace RHI
 	static_assert(sizeof(ParticleStats) == 36, "ParticleStats must be 36 bytes (same as C#)");
 
 	// ==========================================================================
+	// v5.1 VX1 : VFX (VisualEffect) の粒 (CommandContext_Vfx.cpp / vfxSim.shader / vfxDraw.shader)
+	//   GPU パーティクル (上) と同じしくみの別の池。粒 80byte、エミッター 256byte、曲線 / グラデーションは LUT (1 行 128 点の float4)
+	//   CPU (C# の VisualEffectSystem) は毎フレーム、エミッター (置き場所・出す数・モジュールの値) を送るだけ
+	//   今の ParticleEmitter の道 (上の Particle*) は変えない。設計 : .claud/log/v6.0.0.0_vfx_design_2026-12-05.txt
+	// ==========================================================================
+	static constexpr uint32_t MAX_VFX_EMITTERS   = 4096;
+	static constexpr uint32_t MAX_VFX_CAPACITY   = 1u << 21;
+	static constexpr uint32_t VFX_LUT_SAMPLES    = 128;      // LUT の 1 行の点の数 (vfxSim.shader の LUT_SAMPLES)
+	static constexpr uint32_t VFX_LUT_NONE       = 0xFFFFFFFFu;
+
+	enum VfxEmitterFlags : uint32_t
+	{
+		VFX_EMITTER_COLLIDE    = 1,   // シーンの深度で当たる (VfxFrameSettings の衝突が有効な時)
+		VFX_EMITTER_NOISE      = 2,   // カールノイズ
+		VFX_EMITTER_TURBULENCE = 4,   // 揺れ (ParticleEmitter の Turbulence と同じ式)
+		VFX_EMITTER_ALPHA      = 8,   // 半透明 (並べ替えが要る)。無ければ加算だけ
+	};
+
+	// エミッター 1 個分 (C# の Native.VfxEmitterData / vfxSim.shader の struct Emitter と同じ並び : 256byte)
+	struct VfxEmitterData
+	{
+		float    Position[3]    = {};
+		uint32_t SpawnCount     = 0;
+		float    PrevPosition[3] = {};
+		uint32_t SpawnOffset    = 0;          // RHI が書く (前のエミッターまでの SpawnCount の合計)
+		float    Rotation[4]    = { 0.0f, 0.0f, 0.0f, 1.0f };   // 四元数 (出す形の向き)
+		float    Velocity[3]    = {};         // エミッターの速度 × 受け継ぐ割合
+		uint32_t Seed           = 0;
+		uint32_t SpawnBase      = 0;          // これまでに出した数 (決まった乱数)
+		float    Time           = 0.0f;       // エフェクトの時間 (秒。ノイズを動かす)
+		uint32_t Flags          = 0;          // VfxEmitterFlags
+		uint32_t RenderBits     = 0;          // vfxDraw.shader の RenderBits
+		uint32_t Shape          = 0;
+		float    ShapeRadius    = 0.0f;
+		float    ShapeAngle     = 0.0f;       // Cone のふちの開き (ラジアン)
+		float    ShapeThickness = 1.0f;       // 0 = 面 (ふち) だけ / 1 = 中まで
+		float    ShapeSize[3]   = {};         // Box の半分の大きさ / Line の長さ (x)
+		float    LifeMin        = 1.0f;
+		float    Direction[3]   = { 0.0f, 1.0f, 0.0f };
+		float    LifeMax        = 1.0f;
+		float    ConeAngle      = 0.0f;
+		float    SpeedMin       = 0.0f;
+		float    SpeedMax       = 0.0f;
+		uint32_t VelocityMode   = 0;          // 0 = Direction / 1 = Outward
+		float    SizeMin[2]     = { 0.1f, 0.1f };
+		float    SizeMax[2]     = { 0.1f, 0.1f };
+		uint32_t ColorA[2]      = {};         // half4 (線形)
+		uint32_t ColorB[2]      = {};
+		float    RotationMin    = 0.0f;
+		float    RotationMax    = 0.0f;
+		float    AngularMin     = 0.0f;
+		float    AngularMax     = 0.0f;
+		float    Gravity[3]     = {};
+		float    Drag           = 0.0f;
+		float    NoiseStrength  = 0.0f;
+		float    NoiseFrequency = 1.0f;
+		float    NoiseScroll    = 0.0f;
+		float    Turbulence     = 0.0f;
+		uint32_t SizeCurve      = VFX_LUT_NONE;   // LUT の行 × 4 + チャンネル
+		uint32_t ColorGradient  = VFX_LUT_NONE;   // LUT の行
+		uint32_t FlipbookFrames = 1;
+		float    FlipbookRate   = 1.0f;
+		uint32_t FlipbookMode   = 0;
+		float    Restitution    = 0.5f;
+		uint32_t CollisionMode  = 0;
+		float    StretchScale   = 0.0f;
+	};
+	static_assert(sizeof(VfxEmitterData) == 256, "VfxEmitterData must be 256 bytes (same as HLSL / C#)");
+
+	enum VfxFrameFlags : uint32_t
+	{
+		VFX_FRAME_COLLISION = 1,   // シーンの深度との衝突
+		VFX_FRAME_SORT      = 2,   // 半透明を奥から順に描く
+	};
+
+	// フレームごとの設定 (C# の Native.VfxFrameSettings と同じ並び : 32byte)
+	struct VfxFrameSettings
+	{
+		float    DeltaTime          = 0.0f;
+		uint32_t Flags              = 0;      // VfxFrameFlags
+		float    CollisionThickness = 0.5f;
+		uint32_t Padding[5]         = {};
+	};
+	static_assert(sizeof(VfxFrameSettings) == 32, "VfxFrameSettings must be 32 bytes (same as C#)");
+
+	// 計測値 (C# の Native.VfxStats と同じ並び : 32byte)。GPU の値は FRAME_COUNT フレーム前のもの
+	struct VfxStats
+	{
+		uint32_t Capacity  = 0;
+		uint32_t Alive     = 0;
+		uint32_t Visible   = 0;
+		uint32_t Emitters  = 0;      // 送られたエミッターの数
+		uint32_t LutRows   = 0;
+		uint32_t Valid     = 0;      // 1 : GPU の値が読めた
+		uint32_t Frame     = 0;      // 読み戻したフレームの番号 (SetVfxEmitters を呼んだ回数。エミッターごとの数と組)
+		uint32_t Padding   = 0;
+	};
+	static_assert(sizeof(VfxStats) == 32, "VfxStats must be 32 bytes (same as C#)");
+
+	// ==========================================================================
 	// プロファイラーの計測値 (v1.10)
 	//   エディターが自分の ImGui の窓 (Profiler / CPU / GPU / Rendering / Memory) に出すために読む
 	//   以前は RHI.dll の ImGui の窓に描くだけで、外からは読めなかった
@@ -761,6 +863,8 @@ namespace RHI
 		DrawParticles   = 6,
 		CustomDraw      = 7,   // 自分のシェーダー (SH2) の 1 個
 		Preview         = 8,   // プレビューの窓 (AN5)
+		UpdateVfx       = 9,   // v5.1 VX1
+		DrawVfx         = 10,  // v5.1 VX1
 	};
 
 	struct FrameDebugEvent   // 144 byte

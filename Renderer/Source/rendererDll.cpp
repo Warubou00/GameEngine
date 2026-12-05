@@ -428,6 +428,35 @@ extern "C"
 		if (outStats) *outStats = g_renderer ? g_renderer->GetParticleStats() : RHI::ParticleStats();
 	}
 
+	// ======================================================================
+	// v5.1 VX1 : VFX (VisualEffect) の粒 (C# の VisualEffectSystem が使う。GPU パーティクルとは別の池)
+	// ======================================================================
+	RENDERER_API void Renderer_SetVfxCapacity(uint32_t capacity)
+	{
+		if (g_renderer) g_renderer->SetVfxCapacity(capacity);
+	}
+
+	// 曲線 / グラデーションの表 (rows 行 × 128 点 × float4)。変わった時だけ
+	RENDERER_API void Renderer_SetVfxLut(const float* rgba, uint32_t rows)
+	{
+		if (g_renderer) g_renderer->SetVfxLut(rgba, rgba ? rows : 0);
+	}
+
+	RENDERER_API void Renderer_SetVfxEmitters(const RHI::VfxEmitterData* emitters, uint32_t count, const RHI::VfxFrameSettings* settings)
+	{
+		if (g_renderer && settings) g_renderer->SetVfxEmitters(emitters, emitters ? count : 0, *settings);
+	}
+
+	RENDERER_API void Renderer_GetVfxStats(RHI::VfxStats* outStats)
+	{
+		if (outStats) *outStats = g_renderer ? g_renderer->GetVfxStats() : RHI::VfxStats();
+	}
+
+	RENDERER_API uint32_t Renderer_GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)
+	{
+		return g_renderer ? g_renderer->GetVfxEmitterAlive(outCounts, count) : 0u;
+	}
+
 	// MSAA で使えるサンプル数の上限 (1 なら MSAA は使えない)
 	RENDERER_API uint32_t Renderer_GetMaxSampleCount()
 	{

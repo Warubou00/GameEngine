@@ -1,0 +1,377 @@
+v5.1.0.0〜v6.0.0.0 本格的な VFX を作れるエディターの機能拡張 設計案 (2026-12-05) ※2026-12-05 承認 : 決めてほしいこと 1〜12 は全部推奨どおり (ユーザー「推奨どおり」)。ソースはまだ変更していない
+==========================================================================
+
+■ 目的
+  今の GPU パーティクル (ParticleEmitter 1 個 = 決まった項目の 1 種類の粒) を、UE の Niagara / Unity の VFX Graph に近い
+  「エフェクトをアセットとして組み立て、エディターで見ながら作り、ゲーム / カットシーン / 音とつなげる」所まで広げる。全部自前で作る。
+  - アセット (.vfx.json) : 1 つのエフェクト = 複数のエミッター。エミッター = モジュールの並び (出す / 初期化 / 毎フレーム / イベント / 描く)
+  - 値の曲線 (寿命に沿った大きさ / 速さ) とグラデーション (色)、外から変えられるパラメーター (SetFloat / SetColor / SetTexture ...)
+  - 描き方 : Sprite (テクスチャ / フリップブック) / Mesh / Ribbon / Trail / Beam、向き (カメラ / 速度 / 軸)、ソフトパーティクル、
+    光の当たる粒 (Lit)、歪み (陽炎 / 衝撃波)、HDR の発光 (今のブルームに乗る)、ShaderGraph で粒の見た目を作る
+  - 当たり判定 : シーンの深度 (今ある物を強くする) / 物理の Collider の形 (球 / 箱 / カプセル / 平面) / SDF (メッシュから焼く)
+  - イベント : 生まれた / 死んだ / 当たった → 子エミッター (GPU の中で同じフレーム)、音 (SoundEvent)、スクリプト、カットシーン
+  - 力 : 乱れ (カールノイズ) / ベクトル場 (3D テクスチャ) / 引き寄せ / 渦 / 風のゾーン
+  - 自分で書くモジュール : 式のグラフ (ShaderGraph と同じキャンバス) → HLSL の compute を作って DXC でコンパイル
+  - エディター : VFX Editor の窓 (モジュールのスタック + カスタムのグラフ)、曲線 / グラデーションの編集、プレビュー (再生 / 一時停止 / 1 フレーム /
+    速さ / 繰り返し)、デバッグ (数 / 範囲 / GPU 時間 / 粒の値の読み出し)
+  - 大きな規模 : 同時に数百のエフェクト、数十万の粒でも、範囲の外 / 遠い / 予算を超えた物を止めて、フレームを守る (LOD / カリング / 予算)
+  - Build Game : .vfx.bin (焼いた曲線 + コンパイル済みのシェーダー。Player で DXC を使わない)
+  見た目について : 見本 (VX9) の絵は全部自分で作る (テクスチャはコードでノイズから合成)。既存のゲームのエフェクトの形 / 色 / 名前を写さない。
+  「Niagara / VFX Graph に近い」は機能の範囲と作り方の考えだけを指す。
+
+■ 調査で分かったこと
+  GPU パーティクル (G1〜G5、2026-11-03。RHI/Source/DirectX12/RHIObject/CommandContext_Particles.cpp 629 行、
+  RHI/Source/Shader/particleSim.shader 732 行 / particleDraw.shader 161 行、C# Components/ParticleEmitter.cs / Systems/ParticleSystem.cs)
+  - CPU (ParticleSystem) は毎フレーム「エミッターの置き場所 + このフレームに出す数」だけを 1 回の P/Invoke (Renderer_SetParticleEmitters) で送る。
+    粒そのものは GPU にしか無い (CPU は読まない)。エミッターは最大 1024 (MAX_PARTICLE_EMITTERS)、容量は最大 2^21
+  - 粒 1 個 64 byte (16 byte × 4 枚の SoA)。2 本のバッファを交互に使い、生き残りを wave でまとめた Atomic で詰める (空きリスト無し)。
+    Simulate は描画用の 32 byte も書き、頂点シェーダーはそれを読む
+  - 全エミッターの粒が 1 つの池 (プール) にあり、1 回の Dispatch で全部動く。動かし方は粒の Emitter 番号でエミッターのデータ (160 byte) を読む
+    → 項目は全エミッター共通の固定 : 形 (Point / Sphere / Shell / Box / Disc)、円錐、速さ、寿命、重力、Drag、Turbulence、色 2 つ (始め → 終わりの直線)、
+      大きさ 2 つ (直線)、回転、速度で伸ばす、深度で跳ね返る
+  - 曲線 / グラデーション無し (始めと終わりの直線だけ)、テクスチャ無し (形は SoftCircle / Spark / Ring の 3 つをシェーダーで描く)、フリップブック無し、
+    Mesh / Ribbon / Trail / Beam 無し、光の当たり無し、歪み無し、イベント / 子エミッター無し、パラメーター無し、アセット無し (コンポーネントの値だけ)
+  - ソート : 65536 個を超えると深度の計数ソート (32768 区間)、以下は bitonic。100 万個で 0.34 ms。画面の外は Simulate で落とす
+  - 描画 : DrawIndexedInstanced (6, 見える数) を ExecuteIndirect 1 回。乗算済みアルファ (加算 = α 0) の 1 PSO。半分の解像度の描画先 (既定 on)
+  - 深度の当たり : 不透明の後のシーンの深度を読む (DATA_VOLATILE の注意あり)。CollisionThickness / Restitution だけ。法線は深度の差から
+  - 描画パス : UpdateParticles (コマンド 5、不透明の後) / DrawParticles (コマンド 6、半透明の後、トーンマップの前の HDR へ)。
+    ルートシグネチャはシーンの物で、ルート SRV の t1 / t2 を差し替える
+  - サンプル : --scene particles (fountain / smoke)、--particle-bench N、Project/Scripts/ParticleGame.cs (花火)。エディターのテストの区画は無い
+    (EditorTest.cs の Build Game の比較のシーンに particles.scene.json が入っているだけ)。ParticleEmitter の Inspector は汎用の物
+
+  カスタムシェーダー / シェーダーグラフ (SH、v1.x)
+  - .hlsl に // @queue / @blend / @param を書き、float4 Surface(SurfaceInput IN) を作る形。ShaderAsset が hlslTemplate に足して
+    Renderer_CreateCustomShader (ピクセルシェーダーだけ、DXC の CompileSource) → DrawCustom (コマンド 7) で 1 個ずつ描く
+  - ShaderGraph.cs (734 行) が .shadergraph.json → 同じ形の HLSL を作る。ノードの前に #line 1 "node_<id>" でエラーをノードへ戻す。
+    ShaderGraphWindow.cs (1047 行) は自前のノードのキャンバス (ドラッグ / 線 / 範囲選択 / 元に戻す / 自動保存とコンパイル)
+  - 実行時にコンパイルできるのはピクセル (カスタム) と全画面 (ポストエフェクト) だけ。compute をソースから作る API は無い → VX5 で足す
+  - Noise3D (builtin:PerlinWorley3D:64 など) の 3D テクスチャを作れる → ベクトル場 / カールノイズの材料になる
+
+  ポストエフェクト (v2.5〜v2.8)
+  - SSR が「HDR を Source へ写す → 読みながら HDR へ書く」(PostProcessStack.RunInPlace) を持っている → 歪みのパスに同じ形を使える
+  - Bloom は HDR の 1 を超えた色を拾う → 発光する粒は今のままブルームに乗る
+  - 値の塊 (SetPassData → t5) と DrawFullscreenConstants がある
+
+  スプライトアニメーション (v2.4)
+  - フレームを UI テクスチャ (Renderer_CreateUITexture) にすると、同じ番号がマテリアルの g_Textures (bindless 4096) で読める
+    → 粒のテクスチャ / フリップブックのアトラスも同じ仕組みで g_Textures の番号を渡せる (シェーダーの g_Textures は particleDraw.shader にも宣言済み)
+
+  カットシーン (v4.0)
+  - CutsceneTrackKind : Transform / Property / Activation / Event / Animation / Audio / CameraCut / SubCutscene / SpriteAnimation / Fade / Subtitle
+    (後ろに足す決まり)。Spawn の結び付け (プレハブ)、bin の形 4 (CutsceneBinary)。曲線は CutsceneCurve (整数のフレーム + 接線)
+  - 今は Property トラックで ParticleEmitter.Rate などを動かすか、Activation で出す / 止めるしかできない。Seek すると粒は合わない (GPU の中の状態は戻せない)
+
+  サウンド (v5.0)
+  - Audio.PlayOneShot(SoundEvent, position) が AudioSource 無しで 3D の音を鳴らせる。MaxInstances / Cooldown / Steal がある
+    → 粒のイベント (当たった / 弾けた) から音を鳴らすのは、この API を呼ぶだけでよい (鳴らしすぎは SoundEvent の上限が止める)
+
+  物理 / コリジョン (Physics.dll、CPU)
+  - Physics_Raycast / RaycastBatch / OverlapSphere / OverlapBox、Collider (球 / 箱 / カプセル / メッシュ)、CompoundCollider、CollisionMesh
+  - 全部 CPU。GPU の粒から 1 個ずつ問い合わせるのは無理 (数十万 × 毎フレーム)。
+    → 使い方は 2 つ : (a) エフェクトの範囲に入る Collider の形を CPU で集め、GPU のバッファ (最大 256 個) に毎フレーム送る (解析の形との当たり)
+                      (b) CollisionMesh / モデルから SDF (3D テクスチャ) を焼く (C#)。GPU はテクスチャを引くだけ
+    v7 以降の Tsumugi PysiX が SDF / 高さ場を持てば、(b) の作り方をそちらに移せる
+
+  エディターの窓の作り方
+  - CutsceneEditor (状態 / 操作) + CutsceneEditor.Draw (窓) + CutsceneEditor.Curves (曲線のエディター) + EditorApp.Cutscenes (つなぎ) の分け方
+  - AudioMixerWindow (556 行、View のメニュー)、Inspector.SoundEvent (試聴 / 自動保存 / 元に戻す)、PreviewWindow (AN5 : 別の小さな世界 PreviewScene を
+    窓の中だけに描く。DrawPreview コマンド 8)、SpriteAnimationEditor、ShaderGraphWindow
+  - Project でアセットを作る (Create > ...)、Hierarchy / シーンビューへ落とすとコンポーネントの付いた物を作る (SoundEvent で作った形)
+  - 書いた直後のファイルは NoteOwnWrite を先に呼ばないと 0.3 秒後に読み直される (sprite / sound の落とし穴)
+
+■ 今の作りとの差 (この版で足す物)
+  項目                   今 (G1〜G5)                              v6.0
+  -------------------- ---------------------------------------- ----------------------------------------------------
+  データ                 コンポーネントの値だけ                     .vfx.json (エフェクト = エミッター × モジュール)、.vfx.bin
+  エミッターの数          1 コンポーネント = 1 エミッター            1 エフェクト = 複数 (最大 16)。子エミッター
+  値の変化               始め → 終わりの直線 (色 / 大きさ)          曲線 / グラデーション (寿命 / 速さ / 乱数で引く)
+  形                    3 つの描いた形                             テクスチャ / フリップブック / Mesh / Ribbon / Trail / Beam / ShaderGraph
+  光                    無し                                       Lit (頂点 / ピクセル + 法線マップ)、受ける影 (主のライト)
+  歪み                  無し                                       Distortion のパス
+  当たり                 深度で跳ね返るだけ                         深度 (摩擦 / 消える / イベント) + Collider の形 + SDF
+  力                    重力 / Drag / Turbulence                   + カールノイズ / ベクトル場 / 引き寄せ / 渦 / 風のゾーン
+  イベント               無し                                       生まれ / 死 / 当たり → 子エミッター / 音 / スクリプト / カットシーン
+  自分の処理             無し                                       式のグラフ → compute の HLSL
+  パラメーター            無し                                       VisualEffect.SetFloat / SetVector / SetColor / SetTexture / SetBool
+  エディター              汎用の Inspector                          VFX Editor (スタック / グラフ / 曲線 / プレビュー / デバッグ)
+  LOD / 予算             無し (画面の外は描かないだけ)               範囲 / 距離 / 品質の段 / 全体の予算 / 重要度
+  カットシーン            Property / Activation だけ                VFX のトラック (再生 / 止める / パラメーターの曲線 / Seek = 決まった乱数で再計算)
+
+■ 方針
+  1. 新しい GPU の道 (VFX の道) を足し、今の ParticleEmitter の道 (G1〜G5) は変えない
+     - ParticleEmitter のシーンは今と同じに見え、同じ速さで動く (コマンド 5 / 6 も今のまま)。Inspector に「Visual Effect に変換」を付ける
+     - VFX の道は G のしくみ (2 本のバッファの交互 + wave の Atomic で詰める / SoA / 描画用の記録 / 計数ソート / 画面の外を落とす / 半分の解像度) を
+       そのまま使い回す (コードは共通の関数に分ける。G の結果が変わらないことをテストで確かめる)
+  2. 粒の池は「属性の並び (レイアウト)」ごとに分ける
+     - 標準のレイアウト (80 byte = 今の 64 byte + 16 byte : フリップブックの番号 / Ribbon の番号と順 / 自由な値 2 つ) の池を 1 つ。
+       固定のモジュールだけのエミッターは全部ここに入り、今と同じく 1 回の Dispatch で全部動く (エミッターの値は可変長の値の列から読む)
+     - 自分の属性 / 式のグラフを持つエミッターは、そのエミッター (アセット) 用の池と、作った compute のシェーダーを持つ (Dispatch はエミッターの種類ごとに 1 回)
+     - 予算 : 全部の池の合計の上限 (ProjectSettings、既定 100 万個) を超えないように、作る時に割り振る
+  3. 曲線 / グラデーションは GPU では表 (LUT) にする
+     - VfxCurve (時間 0〜1 の float のキー + 接線) / VfxGradient (色のキー + α のキー) を C# で持ち、128 点に焼いて
+       1 枚の RGBA16F のアトラス (256 × 行。1 行 = 曲線 4 本 か グラデーション 1 本) に入れる。シェーダーは行の番号と 0〜1 で 1 回引くだけ
+     - 定数 (曲線でない) の時は表を使わない (今と同じ速さ)
+  4. 実行は GPU。CPU は「出す数 / エミッターの位置 / パラメーター / ビームの端点 / イベントの受け取り」だけ (今の考えと同じ)
+     - CPU で粒を動かす道 (Niagara の CPU Sim) は v6.0 では作らない (同じモジュールを C# と HLSL の 2 つ書くことになる。決めてほしいこと 3)
+     - 決まった乱数 : エフェクトごとの種 + 粒の番号 → 同じ種なら同じ動き (カットシーンの Seek / テストの比較に使う)
+  5. エディターはスタック式 (モジュールを上から並べる) を主にし、自分で書くモジュールだけを式のグラフにする (決めてほしいこと 2)
+     - スタック : 項目が多くても上から読めば分かる / 曲線の欄をそのまま置ける / 既定のモジュールだけなら HLSL を作らない (コンパイル待ち無し)
+     - グラフ : ShaderGraphWindow のキャンバス (自前) を使い回す。ノードは ShaderGraph の算数 / ノイズのノードを共通にし、属性を読む / 書くノードを足す
+  6. 外のライブラリは使わない (ノードの窓 / SDF の焼き / 曲線の編集 / テクスチャの合成も自前)
+  7. 今の動きを変えない。変わる所 (カットシーンの bin の形 5、ProjectSettings の項目) は足すだけで、古い物も読める
+
+■ データの形
+  エフェクトのアセット (.vfx.json。AssetKind.VisualEffect を後ろに足す)
+    {
+      "version": 1,
+      "bounds": { "mode": "Fixed", "center": [0,1,0], "size": [4,4,4] },      // Fixed / Auto (GPU で測った範囲を 2 フレーム遅れで使う)
+      "space": "World",                                                    // World / Local (エフェクトと一緒に動く)
+      "seed": 0, "prewarm": 0.0, "loop": true, "duration": 3.0,
+      "lod": { "cullDistance": 80, "levels": [ { "distance": 20, "spawnScale": 0.5 } ], "whenCulled": "Pause" },
+      "parameters": [ { "name": "Intensity", "type": "Float", "default": 1 }, { "name": "Tint", "type": "Color", "default": [1,0.6,0.2,1] } ],
+      "emitters": [
+        { "name": "Flames", "enabled": true, "capacity": 4096, "scalability": "Low",
+          "spawn":      [ { "module": "Rate", "rate": { "curve": [[0,40],[1,60]] } }, { "module": "Burst", "time": 0, "count": 20 } ],
+          "initialize": [ { "module": "Shape", "shape": "Cone", "radius": 0.3, "angle": 15 }, { "module": "Lifetime", "min": 0.6, "max": 1.2 },
+                          { "module": "Velocity", "speed": [1.5, 2.5] }, { "module": "Size", "value": [0.3, 0.5] }, { "module": "SpriteFrame", "random": true } ],
+          "update":     [ { "module": "CurlNoise", "strength": 2, "frequency": 0.8 }, { "module": "SizeOverLife", "curve": [[0,0.5],[0.3,1],[1,0]] },
+                          { "module": "ColorOverLife", "gradient": { "color": [[0,[4,2,0.6]],[1,[0.5,0.1,0]]], "alpha": [[0,0],[0.1,1],[1,0]] } },
+                          { "module": "Collision", "kind": "Depth", "bounce": 0.2, "onHit": "Kill" } ],
+          "events":     [ { "on": "Death", "emitter": "Smoke", "count": 1, "inherit": ["Position","Velocity*0.3"] }, { "on": "Collision", "sound": "Assets/Sounds/sizzle.soundevent.json" } ],
+          "renderers":  [ { "kind": "Sprite", "texture": "Assets/Vfx/flame_sheet.png", "flipbook": [4,4], "blend": "Additive", "facing": "Camera",
+                            "soft": 0.3, "lit": "None", "sort": "None" } ],
+          "custom": null },                                                // 自分のモジュール : 式のグラフ (VX5)。あればこのエミッターは自分の池
+        { "name": "Smoke", "spawn": [ { "module": "FromEvent" } ], ... }
+      ]
+    }
+    - 値の書き方 : 数 / [最小, 最大] (乱数) / { "curve": ... } (寿命 0〜1 で引く) / { "param": "Intensity", "scale": 2 } (パラメーター) を同じ欄で受ける
+    - パスは "Assets/..." の文字列 (AssetDependencies が今のまま辿れる。カットシーンと同じ)
+
+  固定のモジュール (標準の池で動く。HLSL を作らない)
+    Spawn      : Rate (曲線可) / Burst (時刻 + 数 + 繰り返し) / PerDistance (動いた距離あたり。剣の軌跡) / FromEvent (親のイベントから)
+    Initialize : Shape (Point / Sphere / Shell / Box / Disc / Cone / Line / Ring / Mesh の面 (モデルの三角形を面積で選ぶ)) / Lifetime / Velocity
+                 (向き + 円錐 / 外向き / 接線) / Size (2 軸) / Color / Rotation / AngularVelocity / Mass / SpriteFrame / InheritVelocity (エミッターの速さ)
+    Update     : Gravity / Drag / CurlNoise / VectorField (3D テクスチャ) / PointAttractor / Vortex / Orbit / Wind (風のゾーンを読む) /
+                 SizeOverLife / ColorOverLife / VelocityOverLife / RotationOverLife / SizeBySpeed / ColorBySpeed / Flipbook (寿命 / 速さ / FPS) /
+                 Collision (Depth / Colliders / SDF) / ConformToSdf / KillVolume (箱 / 球の中 or 外) / CameraFade (近いと薄く)
+    Event      : OnBirth / OnDeath / OnCollision → 子エミッター (GPU) / CPU のイベント (音 / スクリプト / 数を数える)
+    Render     : Sprite / Mesh / Ribbon / Beam (Trail は Ribbon の「エミッターの通った跡」の作り方)
+
+  C# の型 (GameEngine.Runtime)
+    VisualEffectAsset (Assets/VisualEffect.cs + VisualEffectJson.cs) : 上の JSON の読み書き、Validate (エラーをモジュールの場所で返す)
+    VfxCurve / VfxGradient (Assets/VfxCurve.cs) : 時間 0〜1 のキー (Auto / Linear / Constant / Free の接線)、Bake(128)。CutsceneCurve とは別
+      (カットシーンは整数のフレーム、VFX は 0〜1 の正規化した時間。キーの編集の部品は共通にする)
+    VisualEffect (コンポーネント。struct) : Asset / PlayOnStart / Seed / TimeScale / Parameters (上書き)。
+      Play() / Stop(immediate) / Pause / Resume / Restart / Seek(t) (決まった乱数で再計算) / SetFloat / SetVector / SetColor / SetBool / SetTexture /
+      AliveCount (2 フレーム遅れ) / IsAlive (出し終わって全部消えたら false)
+    Vfx (静的) : Vfx.PlayAt(asset, position, rotation, parameters?) (AudioSource 無しの Audio.PlayOneShot と同じ考え。中で使い回しの池から出す) /
+      Vfx.SetGlobalFloat (全エフェクトが読める値) / Vfx.Stats
+    VfxForceField (コンポーネント) : 風 / 引き寄せ / 渦 の箱 or 球 (Update の Wind / Attractor モジュールが読む。最大 64 個を毎フレーム送る)
+    VfxCollisionVolume (コンポーネント) : SDF のアセットを置く (Transform で動かせる。最大 8 個)
+    Behaviour の受け取り : OnVfxEvent(ref T, in VfxEvent e) (e.Kind / Position / Velocity / Emitter 名 / 数)。OnCutsceneEvent と同じ形
+    GraphicsSettings.Vfx (VfxSettings) : 予算 (粒の上限 / エフェクトの上限 / GPU ms の目安) / 品質の段 (Low / Medium / High / Epic) /
+      半分の解像度 / ソート / 計測値 (エフェクト数 / 粒 / 見えた数 / 止めた数 / GPU の時間)
+
+  C++ (RHI / Renderer) の新しい物
+    rhiTypes.h : VfxEmitterHeader (位置 / 前の位置 / 回転 / 出す数 / 値の列の先頭 / 池 / フラグ。64 byte) + 値の列 (uint の可変長の列)、
+                 VfxFrameSettings、VfxStats、VfxEventRecord (32 byte : 種類 / エミッター / 位置 / 速度 / 粒の番号)
+    コマンド : UpdateVfx (14) / DrawVfx (15。Arg0 = 描き方の組 : 不透明 Mesh / 半透明 / 歪み / 半分の解像度) — 後ろに足す
+    Renderer_SetVfxFrame(headers, count, values, valueCount, colliders, colliderCount, fields, fieldCount, settings)  — 1 フレーム 1 回
+    Renderer_CreateVfxPool(layout, capacity) / DestroyVfxPool
+    Renderer_CreateVfxKernel(source, name, error) / DestroyVfxKernel   — 式のグラフの compute (DXC の CompileSource に Compute を足す) /
+      Renderer_CreateVfxKernelBytecode(bytes) (Build Game の .vfx.bin から。Player は DXC を使わない)
+    Renderer_SetVfxLut(rows, data) / Renderer_SetVfxMesh(id, model の番号) / Renderer_SetVfxSdf(id, 3D テクスチャ)
+    Renderer_GetVfxEvents(VfxEventRecord* out, max) — 2 フレーム前の CPU のイベント (読み戻しのリングバッファ)
+    Renderer_GetVfxStats(VfxStats*) / Renderer_ReadVfxParticles(pool, out, max) (テストとデバッグ用。2 フレーム遅れ)
+    シェーダー : vfxCommon.hlsli (池の読み書き / 乱数 / LUT / ノイズ / 当たり)、vfxSim.shader (標準の池の Emit / Simulate / Event / Finish)、
+                 vfxDraw.shader (Sprite / Mesh / Ribbon / Beam の VS、Lit / 歪み / ソフトの PS)、vfxKernelTemplate.shader (グラフから作る compute の枠)
+
+  SDF のアセット (.sdf.json + .sdf.bin)
+    元 (CollisionMesh / モデル / .collision.json) + 解像度 (既定 64^3) + 余白。焼くのは C# (BVH で最近点。Parallel.For)。R16F の 3D テクスチャ
+    焼き直しは元のファイルが変わった時 (エディター)。Build Game は .sdf.bin をそのまま入れる
+
+■ 実行時 (Runtime)
+  毎フレームの順 : 今の ParticleSystem の後に VisualEffectSystem (C#)
+    1. 頼み (Play / Stop / Seek / Vfx.PlayAt / パラメーター) の反映。アセットが変わったら (エディター) 値の列 / LUT / カーネルを作り直す
+    2. LOD / カリング / 予算 : エフェクトの範囲 (bounds) をカメラの錐台と距離で調べる → 見えない物は whenCulled (Pause / KeepSimulating / Kill)、
+       遠い物は LOD の段 (出す数の倍率 / エミッターを切る)、品質の段で切るエミッター、全体の予算を超えたら重要度 (距離 × 大きさ × 優先度) の低い物から止める
+    3. エミッターごとの出す数 (Rate × dt の端数持ち越し / Burst / PerDistance)、値の列 (パラメーターを埋め込む)、Collider / 風のゾーン / SDF を集める
+    4. Renderer_SetVfxFrame 1 回 (何も無ければ 0 回。今と同じ)
+    5. 2 フレーム前の CPU のイベントを読み、Behaviour の OnVfxEvent / 音 (Audio.PlayOneShot、1 フレームの上限 + SoundEvent の上限) / 統計に配る
+  GPU (UpdateVfx の中。不透明の後)
+    Begin → Emit (エミッターごと、親のイベントから出す物は次の段) → Simulate (標準の池 1 回 + 自分の池ごと 1 回) →
+    子エミッターの Emit (同じフレームのイベントのバッファを読む。ExecuteIndirect の Dispatch。親 → 子の順は最大 2 段) → Ribbon の並べ替え → ソート → Finish
+    イベントのバッファ : 1 フレーム最大 16384 (溢れた分は捨てて数だけ数える)。CPU へ送る物は印の付いたイベントだけ (最大 1024 / フレーム)
+  描画 (DrawVfx)
+    - 不透明の Mesh の粒 : 不透明の後 (深度を書く。光は普通のメッシュと同じ)
+    - 半透明 : 今の DrawParticles と同じ所 (半透明の後、HDR へ)。半分の解像度の描画先は今の物を共用
+    - 歪み : 歪みの粒を RG16F (半分の解像度) にずれを書く → 全画面の Distortion で HDR をずらす (SSR と同じ RunInPlace の形。歪みの粒が 0 なら何もしない)
+  Ribbon / Trail
+    - 粒に「Ribbon の番号 + 生まれた順」を持たせ、(番号, 順) で並べる (今の計数ソートの鍵を替えるだけ) → 頂点シェーダーが隣の粒をつないで帯を作る
+    - 幅 / 色は寿命の曲線、UV は長さに沿って (伸ばす / 繰り返す)、向きはカメラ / 法線を固定 (剣の軌跡)
+  Beam
+    - CPU が端点 (2〜8 点、Transform の参照も可) を送り、頂点シェーダーがその間を分割して描く (ノイズで揺らす / 枝分かれは子の Beam)。粒の池を使わない
+  Mesh の粒
+    - モデルの 1 つの部品を ExecuteIndirect の DrawIndexedInstanced で描く (VS が粒の描画用の記録から行列を作る)。最大 4 種のメッシュ / エミッター
+    - シーンのメッシュのバッファの付け方は VX3 の最初に確かめる (分からない所)
+  光の当たる粒 (Lit)
+    - 頂点 (既定) : 4 頂点でクラスター (v2.2、t6 の g_Clusters) のライトを回し、主のライトの影 (カスケード) を 1 回引く。安い
+    - ピクセル : 法線マップのフリップブック + 同じライト。大きな煙の前の方だけに使う想定
+    - 粒が影を落とすのは作らない (決めてほしいこと 11)
+  カットシーンの VFX トラック (CutsceneTrackKind.Vfx を後ろに足す)
+    - 区間 = エフェクト (結び付けた物 or Spawn) + 開始 / 終わり + パラメーターの曲線
+    - Seek / スクラブ : 決まった種で「区間の始め → Seek の時刻」を固定の刻み (1/30 秒) で GPU で再計算 (最大 10 秒分。超えたら近い所から)
+    - bin の形 5 (形 1〜4 も読む)
+  一時停止 : エディターの Pause / ゲームの一時停止で粒の時間も止まる (dt = 0。今の ParticleSystem と同じ)
+
+■ エディター
+  - VFX Editor の窓 (View > VFX Editor、.vfx.json をダブルクリック)
+    左 : エミッターの列 (足す / 複製 / 有効 / 名前 / 子エミッターの線) と、そのエミッターのモジュールのスタック (Spawn / Initialize / Update / Event / Render の
+         段ごと。足すのは検索できるメニュー、ドラッグで順を替える、チェックで切る、エラーのあるモジュールは赤)
+    右 : 選んだモジュールの値 (数 / 範囲 / 曲線 / グラデーション / パラメーターの結び付けを欄の右の ▼ で選ぶ)
+    下 : プレビュー (PreviewScene を使う。床 / 空 / 背景の色 / 光の向き、▶ / ‖ / 1 フレーム / 最初から / 速さ 0.1〜4 / ループ / 種を固定)
+    上 : パラメーターの一覧 (値を変えるとプレビューにすぐ出る)、自動保存 (少し後) / Ctrl+S / 元に戻す (窓の中だけ。ShaderGraphWindow と同じ考え)
+  - 曲線の編集 : CutsceneEditor.Curves の描き方 (キー / 接線 / 拡大) を「時間 0〜1」に使えるよう共通の部品 (CurveEditorWidget) に分ける。
+    欄の中の小さな絵 → クリックで大きな編集の窓。見本の形 (直線 / ふくらむ / しぼむ / 山) を 1 クリックで
+  - グラデーションの編集 : 帯の上に色のキー、下に α のキー。HDR の強さ (1 を超える色) は別の数で
+  - 式のグラフ (VX5) : カスタムのモジュールを開くと ShaderGraphWindow と同じキャンバス。ノード = 属性を読む / 書く、パラメーター、算数、ノイズ、
+    曲線を引く、乱数、SDF を引く。エラーは #line でノードへ戻す (SH4 と同じ)。コンパイルは別スレッド、終わるまで前のカーネルで動く
+  - デバッグ : エミッターごとの生きている数 / 見えた数 / 容量 / GPU の時間 (更新 / ソート / 描画)、範囲の箱、粒の値の表 (先頭 64 個を読み戻す)、
+    表示の切り替え (重なり (オーバードロー) の熱の色 / 寿命の色 / 当たった所の点)、一時停止して 1 フレームずつ。Frame Debugger / Render Graph に
+    「VFX Update / VFX Opaque / VFX Transparent / VFX Distortion」のパスを出す
+  - シーンビュー : 選んだ VisualEffect の範囲の箱 / 出す形 / 風のゾーン / SDF の箱をギズモで描く。編集中 (プレイ前) もプレビューのために再生できる
+    (シーンビューの左下の小さな操作 : ▶ / 最初から / 速さ。止めた時に元に戻る)
+  - Inspector : VisualEffect (アセット / パラメーターの上書き / ▶ 試し)、.vfx.json を選ぶと情報 (エミッター / 予算 / 依存) と「VFX Editor で開く」
+  - Create メニュー : Visual Effect (空 / 見本の形 : 火 / 煙 / 火花 / 軌跡 / ビーム) / VFX Force Field / VFX Collision Volume / SDF (選んだモデルから)。
+    .vfx.json を Hierarchy / シーンビューへ落とすと VisualEffect の付いた物
+  - VFX Profiler (View > Analysis) : 動いているエフェクトの一覧 (アセット / 距離 / LOD / 状態 (見える / 止めた / 予算で止めた) / 粒 / GPU の目安)
+
+■ LOD / カリング / 予算
+  - 範囲 : Fixed (アセットに書く。既定) / Auto (GPU で粒の範囲を測る、2 フレーム遅れ。エディターの「今の範囲を Fixed にする」ボタン)
+  - 錐台の外 : whenCulled = Pause (既定。時間を止めて描かない。戻ると続き) / KeepSimulating (描かないだけ) / Kill
+  - 距離 : cullDistance の外は止める。levels で出す数の倍率 / エミッターを切る / Lit をやめる
+  - 品質の段 : ProjectSettings の Vfx.Quality (Low / Medium / High / Epic) とエミッターの scalability (この段より下では動かさない)
+  - 全体の予算 : 生きている粒の上限 / 動いているエフェクトの上限 / Vfx.PlayAt の同じアセットの同時の上限 (古い物から止める)。超えた時は重要度で選ぶ
+  - 使い回し : Vfx.PlayAt の物は終わったら池に戻す (エンティティを作らない)
+
+■ Build Game
+  - .vfx.json → .vfx.bin (CutsceneBinary と同じ考え : "TSMGVFX" の頭 + 形の番号 + Brotli)。中身 = エミッター / モジュールの値 / 焼いた LUT /
+    カスタムのカーネルの DXIL (コンパイル済み) とその元の HLSL の hash。Player は .vfx.bin を読み、DXIL からカーネルを作る (DXC を呼ばない)
+  - SDF : .sdf.bin をそのまま。テクスチャ / メッシュ / 音のイベントは AssetDependencies が JSON の中の "Assets/..." を辿る
+  - BuildSettings.VfxStripQuality : 書き出す品質の段より上でしか動かないエミッターを落とす (既定 : 落とさない)
+  - Build の結果に .vfx.json と .vfx.bin の大きさ、カーネルの数を出す
+
+■ 性能の目標 (RTX 2070 / Release / 1280x720。GPU は 2 回測る、誤差 ±0.02 ms)
+  - 今の ParticleEmitter のシーン (--scene particles / --particle-bench 1M) : 前の版と差が誤差の内 (G の道を変えないことの確認)
+  - VisualEffect の無いシーン : 増える時間が誤差の内。P/Invoke 0 回
+  - 標準の池 : 粒 20 万 / エミッター 300 / エフェクト 100 (曲線 4 本 / エミッター、半透明、ソートあり) で 更新 + 描画 1.0 ms 以下
+  - 100 万個 (固定のモジュール、加算、ソート無し) の更新 : 今の G (1.65 ms) の 1.3 倍以下 (80 byte になる分)
+  - Ribbon : 1000 本 × 64 点 で 0.3 ms 以下 / Mesh の粒 5 万個 (200 三角形) 0.5 ms 以下 / Lit (頂点、ライト 8 個) 10 万個 で +0.2 ms 以下 /
+    歪みのパス (画面の半分を覆う) 0.15 ms 以下 / 子エミッター (イベント 1 万 / フレーム) +0.1 ms 以下
+  - CPU (VisualEffectSystem) : エフェクト 300 で 0.15 ms 以下、止まった (カリングされた) 1000 個で 0.05 ms 以下
+  - カットシーンの Seek : 5 秒分の再計算が 16 ms 以下 (エディターのスクラブで 1 回引っかかる程度)
+  - エディター : 式のグラフの保存 → カーネルのコンパイル 300 ms 以下 (別スレッド。窓は止まらない)、VFX Editor のプレビューを開いた時の重さ +0.3 ms 以下
+  - SDF の焼き : 2 万三角形 64^3 で 2 秒以下 (別スレッド)
+  ※比べ方 : Package どうし (前の版の Package の editor と新しい物) を交互に測る (SD5 / SD6 の落とし穴)
+
+■ テストの区画 (--editor-test-section)
+  vfx           : .vfx.json の読み書き / 往復で同じ / 壊れた JSON で落ちない / 曲線とグラデーションの焼き / パラメーター / Play / Stop / 決まった種で同じ数
+  vfx-render    : Sprite / フリップブック / Mesh / Ribbon / Beam / Lit / 歪み / ソフト がそれぞれ描かれる (Frame Debugger のイベントと読み戻しの数)
+  vfx-graph     : 式のグラフ → HLSL → コンパイル / エラーがノードに戻る / 自分の属性が読める / 保存すると動いているエフェクトが替わる
+  vfx-collision : 深度 / Collider (球 / 箱 / カプセル) / SDF で粒が止まる・跳ねる (ReadVfxParticles の位置が面より外)
+  vfx-events    : 死 → 子エミッターの数が合う / 当たり → CPU のイベントが 2〜3 フレーム後に届く / 音が鳴る (Audio の統計) / OnVfxEvent
+  vfx-lod       : 錐台の外で止まる・戻ると続き / 距離の段 / 品質の段 / 予算を超えると重要度の低い物が止まる / Vfx.PlayAt の使い回し
+  vfx-cutscene  : VFX のトラック / Seek で同じ種なら同じ粒の数と位置 / bin の形 5 と形 4 の読み込み
+  vfx-build     : .vfx.bin の往復 / Player で DXC 無しに動く (cutscene-build と同じく Player を起動)
+  vfx-editor    : VFX Editor の操作 (モジュールを足す / 順を替える / 元に戻す / 自動保存 / プレビュー)、曲線とグラデーションの部品
+  vfx-samples   : 見本を作る / 開く / 全部のエフェクトが動く
+  vfx-bench     : 上の性能の目標の数 (GPU / CPU)。particles-legacy (今の G のシーンが前と同じに見える : 撮った絵の差 0 に近い)
+  vfx-view      : 撮影用 (VFX_VIEW_NAME。capwin.ps1 の PrintWindow)
+  ※粒は GPU にしか無いので、テストは Renderer_ReadVfxParticles (読み戻し) と VfxStats で確かめる。時間は waitReal (実時間) で待つ
+
+■ 段階 (各段階でビルド / エディターの全体のテスト / ログ / Engine.props の版を上げてパッケージ / リリースノート / 見本の追加)
+  VX1 (v5.1.0.0) 土台 : アセットと標準の池
+     C++ : 標準の池 (80 byte)、可変長の値の列、LUT のアトラス、コマンド UpdateVfx / DrawVfx、Sprite (テクスチャ / フリップブック / 向き 4 種 / ソフト)、
+           G の共通部分を関数に分ける (G の結果は変えない)
+     C# : VisualEffectAsset (JSON)、VfxCurve / VfxGradient、固定のモジュール (Spawn / Initialize / Update の基本 : 形 9 種 / 曲線の OverLife 系 /
+          Gravity / Drag / CurlNoise / Flipbook)、VisualEffect コンポーネント、VisualEffectSystem、Vfx.PlayAt、パラメーター、決まった種
+     エディター : Create > Visual Effect、Hierarchy へ落とす、Inspector (汎用 + ▶)、ParticleEmitter の「Visual Effect に変換」
+     テスト vfx / vfx-bench (標準の池 / G と並べて)、見本 : 焚き火 (炎のフリップブック + 火の粉) を SampleProject に
+  VX2 (v5.2.0.0) エディター : VFX Editor
+     VFX Editor の窓 (エミッターの列 / スタック / 値 / パラメーター / 自動保存 / 元に戻す)、曲線とグラデーションの部品 (CurveEditorWidget に分ける。
+     カットシーンの曲線エディターもこれを使う形にする = 見た目は今と同じ)、プレビュー (PreviewScene)、デバッグ (数 / 時間 / 範囲 / 読み戻しの表 / 熱の色)、
+     シーンビューのギズモと編集中の再生、VFX Profiler
+     テスト vfx-editor、vfx-view
+  VX3 (v5.3.0.0) 描き方 : Mesh / Ribbon / Trail / Beam
+     Mesh の粒 (不透明 / 半透明)、Ribbon (番号 + 順のソート、幅 / UV / 向き)、Trail (PerDistance + Ribbon)、Beam (端点 / 分割 / 揺れ)、
+     描き方ごとのソート (エミッターの順 / 粒の深度)
+     テスト vfx-render (の一部)、bench に Ribbon / Mesh、見本 : 剣の軌跡 / 電撃のビーム
+  VX4 (v5.4.0.0) 見た目 : 光 / 歪み / ShaderGraph
+     Lit (頂点 / ピクセル + 法線マップのフリップブック、クラスターのライト、主のライトの影を受ける)、歪みのパス、HDR の強さ、
+     ShaderGraph の出力に「Particle」を足す (粒の色 / 寿命 / 属性をノードで読める。.shadergraph.json をレンダラーに指定)、フリップブックの 2 枚の混ぜ
+     テスト vfx-render (残り)、見本 : 衝撃波の歪み / 光を受ける煙
+  VX5 (v5.5.0.0) 自分のモジュール : 式のグラフ
+     C++ : Renderer_CreateVfxKernel (Compute の CompileSource)、自分の池 (レイアウト)、カーネルごとの Dispatch
+     C# : VfxGraph (式のグラフ → HLSL。ShaderGraph のノードの算数 / ノイズを共通にする)、自分の属性、エラーの場所
+     エディター : カスタムのモジュールのグラフ (ShaderGraphWindow のキャンバス)、別スレッドのコンパイル
+     テスト vfx-graph、見本 : 渦を巻いて文字の形に集まる粒
+  VX6 (v5.6.0.0) 当たりと力
+     深度の当たりを強くする (摩擦 / 消える / 止まる / イベントの印)、Collider の形 (CollisionSystem から範囲の中の物を最大 256 個)、
+     SDF (焼き / アセット / VfxCollisionVolume / ConformToSdf)、VectorField (Noise3D / 3D テクスチャのアセット)、VfxForceField (風 / 引き寄せ / 渦)
+     テスト vfx-collision、見本 : 雨が屋根で跳ねる / 像の形にまとわりつく粒
+  VX7 (v5.7.0.0) イベント : 子エミッター / 音 / スクリプト / カットシーン
+     GPU のイベントのバッファと子エミッター (2 段まで)、CPU への読み戻し (OnVfxEvent / 音 / 数)、カットシーンの VFX トラック (Seek の再計算、bin の形 5)、
+     Cutscene Editor の VFX の区間 (確認再生で動く)
+     テスト vfx-events / vfx-cutscene、見本 : 花火 (弾けて子の火花 + 音)、雨の跳ね (当たり → 子の飛沫)
+  VX8 (v5.8.0.0) 大きな規模と書き出し : LOD / カリング / 予算 / Build Game
+     範囲 (Fixed / Auto)、錐台 / 距離 / 品質の段 / 全体の予算 / 重要度 / 使い回し、.vfx.bin (DXIL を入れる)、BuildSettings、ProjectSettings の Vfx
+     テスト vfx-lod / vfx-build、bench を全部 (性能の目標の表を埋める)
+  VX9 (v6.0.0.0) 見本と文書
+     見本 : vfx_demo のシーン (焚き火 / 剣の軌跡 / 電撃 / 衝撃波 / 雨と屋根 / 花火と音 / SDF の像 / 渦の文字 / 光を受ける煙。順に見て回る自動の見学 +
+            Assets > Create VFX Samples。テクスチャは全部コードで作る)、cutscene_demo に VFX のトラック、Build Game の比較に vfx_demo
+     文書 : Docs/Manual の「VFX (ビジュアルエフェクト)」の章、Docs/Reference の記事 (make_manual.py / make_reference.py で作り直す)、Script Reference、
+            リリースノート、パッケージ (SampleProject に見本を写す)
+     テスト vfx-samples、全体のテスト
+
+■ 新しく足す主なファイル (予定)
+  C++ (RHI) : DirectX12/RHIObject/CommandContext_Vfx.cpp (+ CommandContext_Particles.cpp の共通部分を ParticleCommon に分ける)、
+              Shader/vfxCommon.hlsli, vfxSim.shader, vfxDraw.shader, vfxDistortion.shader, vfxKernelTemplate.shader
+              変える : Public/rhi.h / rhiTypes.h (後ろに足す)、Pipeline.cpp (PSO / Compute の CompileSource)、shaderCompiler (Compute の段)、
+              Renderer/Source/sceneRenderer.cpp / rendererDll.cpp
+  Runtime : Assets/VisualEffect.cs, VisualEffectJson.cs, VisualEffectBinary.cs, VfxCurve.cs, VfxGraph.cs, SdfAsset.cs, SdfBaker.cs,
+            AssetManager.Vfx.cs, Components/VisualEffect.cs, VfxForceField.cs, VfxCollisionVolume.cs, Systems/VisualEffectSystem.cs (+ .Lod / .Events),
+            Vfx.cs (静的 API), Native/NativeMethods.Vfx.cs
+            変える : AssetDatabase.cs (AssetKind を後ろに足す)、Engine.cs (順)、RenderPipeline.cs (パス)、Cutscene*.cs + CutsceneSystem.cs (トラック)、
+                     ShaderGraph.cs (Particle の出力)、Behaviour (OnVfxEvent)
+  Editor  : VfxEditor.cs (状態 / 操作) + VfxEditor.Draw.cs + VfxEditor.Preview.cs + VfxGraphWindow.cs、CurveEditorWidget.cs / GradientEditorWidget.cs、
+            Inspector.Vfx.cs、VfxProfiler.cs、VfxSamples.cs、EditorTest.Vfx*.cs、EditorApp.Vfx.cs
+            変える : CutsceneEditor.Curves.cs (部品を使う形)、CutsceneEditor.Draw.cs (VFX の区間)、ShaderGraphWindow.cs (キャンバスを共通に)、
+                     GameBuilder.cs、ProjectPanel.cs、ProjectSettingsWindow.cs、SceneTools.cs (ギズモ)、FrameDebuggerWindow.cs
+  .gitignore : *.vfx.json / *.sdf.json / Samples/Vfx の生成物の白リスト
+
+■ 決めてほしいこと (推奨つき)
+  1. 外のライブラリ : 使わない (ノードの窓は ShaderGraphWindow の自前のキャンバス、SDF の焼き / テクスチャの合成 / 曲線の編集も自前)
+     → 推奨 : 使わない。imgui-node-editor などを使えば VX2 / VX5 の窓が早く作れるが、承認が要る外のライブラリになる
+  2. エディターの形 : (a) スタック式を主に、自分のモジュールだけ式のグラフ (Niagara に近い) / (b) 全部グラフ (VFX Graph に近い) / (c) スタックだけ
+     → 推奨 : (a)。固定のモジュールだけなら HLSL を作らず、保存してすぐ動く。グラフは ShaderGraph と同じ操作で自由に書ける
+  3. 実行の場所 : GPU だけ (CPU は出す数 / 端点 / イベントの受け取り) / CPU で粒を動かす道も作る
+     → 推奨 : GPU だけ。CPU の道は同じモジュールを C# と HLSL で 2 回書くことになり、v6.0 が 2 段ほど延びる。必要なら v6.0 の後
+  4. 今の ParticleEmitter : そのまま残し、「Visual Effect に変換」を付ける / VisualEffect の道に乗せ替える (内部で 1 エミッターのエフェクトにする)
+     → 推奨 : そのまま残す (CLAUD.md 6 : 今の動きを変えない。見た目 / 重さ / テストが変わらない)。乗せ替えは v6.0 の後に考える
+  5. 粒の池 : 標準のレイアウト 80 byte の池 + 自分の属性を持つエミッターは別の池 (方針 2)
+     → 推奨 : これ。全部を 1 つの大きなレイアウトにすると、簡単な粒まで重くなる
+  6. 当たり判定 : 深度 + Collider の形 + SDF の 3 つ (VX6) / SDF を v6.0 の後に回す
+     → 推奨 : 3 つとも。SDF の焼きが重くなったら VX6 を「深度 + Collider」と「SDF」に分ける
+  7. 粒からのイベントの CPU への遅れ (2〜3 フレーム。GPU の読み戻しのため) を受け入れるか
+     → 推奨 : 受け入れる (音 / スクリプトには十分。子エミッターは GPU の中なので遅れ 0)
+  8. カットシーン : CutsceneTrackKind.Vfx を後ろに足し、bin の形 5 にする (形 1〜4 も読む)。Seek は決まった種で再計算
+     → 推奨 : これ (今のトラックの動きは変えない)
+  9. 見本のテクスチャ (炎 / 煙 / 火花のフリップブック、法線マップ) : コードでノイズから合成する / 外の CC0 の素材を使う
+     → 推奨 : コードで作る (SD7 の音と同じ考え。再配布の心配が無く、既存のゲームの見た目も写さない)
+  10. 段と版 : VX1 = 5.1 … VX8 = 5.8、VX9 = 6.0 (9 段。サウンドより 2 段多い)
+     → 推奨 : これ。VX5 (グラフ) と VX6 (当たり) は入れ替えられる順にしてある
+  11. v6.0 の外にする物 : 粒が光源になる (粒のライト) / 粒が影を落とす / 流体 (SPH / グリッド) / 粒どうしの当たり / 骨で動くメッシュの面から出す /
+      頂点アニメーションのテクスチャ (VAT) / モーションベクトルのフリップブック / CPU の粒
+     → 推奨 : 外す (v6.0 の後、Tsumugi PysiX の後に必要なら)
+  12. 名前 : コンポーネント VisualEffect / アセット .vfx.json / 窓 VFX Editor / 静的 API Vfx (Unity の VisualEffect と同じ名前だが、型の名前だけで中身は別)
+     → 推奨 : これ。気になるなら TsumugiEffect などに替える (ゲームの型と名前が重なる確認はリリースノートの検査に入れる)

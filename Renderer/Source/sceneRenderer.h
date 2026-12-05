@@ -269,6 +269,12 @@ namespace Renderer
 		void SetParticleCapacity(uint32_t capacity);
 		void SetParticleEmitters(const RHI::ParticleEmitterData* emitters, uint32_t count, const RHI::ParticleFrameSettings& settings);
 		RHI::ParticleStats GetParticleStats() const;
+		// v5.1 VX1 : VFX の粒
+		void SetVfxCapacity(uint32_t capacity);
+		void SetVfxLut(const float* rgba, uint32_t rows);
+		void SetVfxEmitters(const RHI::VfxEmitterData* emitters, uint32_t count, const RHI::VfxFrameSettings& settings);
+		RHI::VfxStats GetVfxStats() const;
+		uint32_t GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count) const;
 		void SetProfilerInfo(const char* name, const char* text);
 
 		// GPU の処理が全て終わるまで待つ (計測用)

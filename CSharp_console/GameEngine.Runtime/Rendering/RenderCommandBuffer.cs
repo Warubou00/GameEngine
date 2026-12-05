@@ -175,6 +175,14 @@ public sealed unsafe class RenderCommandBuffer
     /// <summary>GPU パーティクルを今の描画先へ描く (色の描画先だけを付けておく。深度はシェーダーがシーンの深度を読む)</summary>
     public void DrawParticles() => Add(6);
 
+    // ---------- v5.1 VX1 : VFX (VisualEffect) ----------
+
+    /// <summary>VFX の発生 / 更新 (/ ソート)。UpdateParticles と同じ所に置く。1 フレームに 1 回</summary>
+    public void UpdateVfx() => Add(14);
+
+    /// <summary>VFX を今の描画先へ描く (DrawParticles と同じ決まり)</summary>
+    public void DrawVfx() => Add(15);
+
     // ---------- 自分のシェーダー (SH2) ----------
 
     /// <summary>

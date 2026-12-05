@@ -257,6 +257,20 @@ namespace RHI
 		virtual ParticleStats GetParticleStats()const = 0;
 
 		// ======================================================================
+		// v5.1 VX1 : VFX (VisualEffect) の粒 (GPU パーティクルとは別の池)
+		// ======================================================================
+
+		// 粒の最大数 (2 の累乗に切り上げ。0 で使わない)。GPU の完了を待ってから作り直す
+		virtual void SetVfxCapacity(uint32_t capacity) = 0;
+		// 曲線 / グラデーションの表 (rows 行 × VFX_LUT_SAMPLES 点 × float4)。変わった時だけ呼ぶ (増える時は GPU の完了を待つ)
+		virtual void SetVfxLut(const float* rgba, uint32_t rows) = 0;
+		// エミッター (毎フレーム)。描くのは C# の描画パスの UpdateVfx / DrawVfx
+		virtual void SetVfxEmitters(const VfxEmitterData* emitters, uint32_t count, const VfxFrameSettings& settings) = 0;
+		virtual VfxStats GetVfxStats()const = 0;
+		// エミッターごとの生きている数 (GetVfxStats().Frame のフレーム。FRAME_COUNT フレーム前)。写した数を返す
+		virtual uint32_t GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const = 0;
+
+		// ======================================================================
 		// プロファイラー (ImGui のウィンドウ。F1 キーでも表示 / 非表示を切り替えられる)
 		// ======================================================================
 

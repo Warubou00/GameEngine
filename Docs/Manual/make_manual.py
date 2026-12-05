@@ -22,9 +22,9 @@ sys.path.insert(0, os.path.join(ROOT, "Docs", "Reference"))
 import make_reference as mr   # C# の読み方 (コメントを消す / 宣言の上のコメント) を同じにする
 
 # コンポーネントの分類の並び (ComponentInfo の Category。無い物は GROUP で決める)
-CATEGORY_ORDER = ["Transform", "Camera", "Light", "Rendering", "Animation", "Physics", "Audio", "UI", "Scene", ""]
+CATEGORY_ORDER = ["Transform", "Camera", "Light", "Rendering", "Effects", "Animation", "Physics", "Audio", "UI", "Scene", ""]
 CATEGORY_TITLE = {"": "その他", "Transform": "Transform (位置 / 親子)", "Light": "Light (ライト)", "Camera": "Camera (カメラ)",
-                  "Rendering": "Rendering (描画)", "Animation": "Animation (アニメーション)", "Physics": "Physics (物理 / 当たり判定)",
+                  "Rendering": "Rendering (描画)", "Effects": "Effects (VFX)", "Animation": "Animation (アニメーション)", "Physics": "Physics (物理 / 当たり判定)",
                   "Audio": "Audio (音)", "UI": "UI", "Scene": "Scene (サブシーン)"}
 # Category を持たないコンポーネントのマニュアルでの分類 (Add Component のメニューでは分類なしのまま)
 GROUP = {"Transform": "Transform", "Static": "Transform", "DirectionalLight": "Light", "PointLight": "Light", "SpotLight": "Light",

@@ -157,6 +157,7 @@ internal sealed class ProjectPanel : IDisposable
                     AssetKind.PostProcessProfile => _engine.Assets.ReloadPostProcessProfile(path) ? 1 : 0,   // v2.5
                     AssetKind.AudioMixer => _engine.Assets.ReloadAudioMixer(path) ? 1 : 0,   // v4.4 : 同じインスタンスの中身を差し替える
                     AssetKind.SoundEvent => _engine.Assets.ReloadSoundEvent(path) ? 1 : 0,   // v4.5 : 同じインスタンスの中身を差し替える
+                    AssetKind.VisualEffect => _engine.Assets.ReloadVisualEffect(path) ? 1 : 0,   // v5.1 : 同じインスタンスの中身を差し替える
                     AssetKind.Cutscene => _engine.Assets.ReloadCutscene(path) ? 1 : 0,   // v3.1 : 同じインスタンスの中身を差し替える (再生中の物は結び直す)
                     AssetKind.PostEffectShader => _engine.Assets.ReloadPostEffectShader(path) ? 1 : 0,       // v2.5 : コンパイルし直す (失敗したら前の物のまま)
                     AssetKind.Sound    => reloadSound(path),   // v4.3 (SD3) : 同じ Sound のまま読み直す (鳴っていた物は止まる)
@@ -568,6 +569,7 @@ internal sealed class ProjectPanel : IDisposable
         AssetKind.PostProcessProfile => ("PostFX", 0xFF3070D0u),   // v2.5
         AssetKind.AudioMixer => ("Mixer", 0xFFC09030u),   // v4.4
         AssetKind.SoundEvent => ("SndEvt", 0xFF50A040u),   // v4.5
+        AssetKind.VisualEffect => ("VFX", 0xFF2080E0u),   // v5.1
         AssetKind.PostEffectShader => ("FX HLSL", 0xFF5050C0u),    // v2.5
         AssetKind.Cutscene => ("Cutscene", 0xFF2060D0u),   // v3.1
         AssetKind.UserData => ("Data", 0xFF9060C0u),   // v2.0 : UserData
@@ -1034,6 +1036,28 @@ internal sealed class ProjectPanel : IDisposable
         }
     }
 
+    /// <summary>v5.1 VX1 : VFX のアセットを作る (既定の火花)。戻り値 = パス</summary>
+    public string? CreateVisualEffect(string name = "New Visual Effect", string? folder = null)
+    {
+        try
+        {
+            folder ??= _folder;
+            var path = $"{folder}/{name}{VisualEffectAsset.Extension}";
+            for (int i = 1; File.Exists(_database.FullPath(path)); i++) path = $"{folder}/{name} {i}{VisualEffectAsset.Extension}";
+            _engine.Assets.NoteOwnWrite(_database.FullPath(path));
+            File.WriteAllText(_database.FullPath(path), VisualEffectAsset.CreateDefault().ToJson(), new System.Text.UTF8Encoding(false));
+            _database.Refresh();
+            Select(_database.Find(path));
+            Console.WriteLine($"[Assets] Created {path}");
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[Assets] Failed to create a visual effect : {ex.Message}");
+            return null;
+        }
+    }
+
     public string? CreateSpriteAnimation(string name = "New Sprite Animation", string? image = null)
     {
         try
@@ -1248,6 +1272,7 @@ internal sealed class ProjectPanel : IDisposable
             var selectedSound = Selected is { Kind: AssetKind.Sound } s ? new[] { s.Path } : null;
             CreateSoundEvent(selectedSound != null ? Path.GetFileNameWithoutExtension(selectedSound[0]) : "New Sound Event", selectedSound);
         }
+        if (ImGui.MenuItem("Visual Effect")) { _folder = folder; CreateVisualEffect(); }   // v5.1 VX1
         ImGui.Separator();
         if (ImGui.MenuItem("Post Process Profile")) { _folder = folder; CreatePostProcessProfile(); }   // v2.5
         if (ImGui.MenuItem("Post Effect Shader"))   { _folder = folder; CreatePostEffectShader(); }     // v2.5

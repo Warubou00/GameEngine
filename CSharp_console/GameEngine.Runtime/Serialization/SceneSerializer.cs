@@ -137,6 +137,10 @@ public static partial class SceneSerializer
         RegisterConverter<SoundEvent?>(
             (w, v, _) => writeAsset(w, string.IsNullOrEmpty(v?.Path) ? null : v.Path),
             (e, c) => readAsset<SoundEvent?>(e, c, path => c.Assets!.LoadSoundEvent(path), null));
+        // v5.1 VX1 : VFX (.vfx.json)
+        RegisterConverter<VisualEffectAsset?>(
+            (w, v, _) => writeAsset(w, string.IsNullOrEmpty(v?.Path) ? null : v.Path),
+            (e, c) => readAsset<VisualEffectAsset?>(e, c, path => c.Assets!.LoadVisualEffect(path), null));
         // v5.0 : ミキサー (.mixer.json。Audio.UseMixer に渡す)
         RegisterConverter<AudioMixer?>(
             (w, v, _) => writeAsset(w, string.IsNullOrEmpty(v?.Path) ? null : v.Path),
