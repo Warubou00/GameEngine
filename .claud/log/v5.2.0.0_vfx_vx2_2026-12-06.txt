@@ -1,0 +1,61 @@
+v5.2.0.0 VFX VX2 (VFX Editor) 2026-12-06
+ブランチ : feature/v51-vfx-vx1 の作業ツリーの上 (develop bcde5b4 = v5.1.0.0 の後)
+設計 : .claud/log/v6.0.0.0_vfx_design_2026-12-05.txt の VX2
+
+■ やったこと
+C++ (RHI / Renderer)
+  - vfxSim.shader : エミッターの Flags に VFX_EMITTER_PREVIEW (16) / VFX_EMITTER_TIME_SCALE (32、上 16 bit に half の時間の倍率)。
+    エミッターごとの dt (emitterDeltaTime)。プレビューの粒は画面の外でも消さない / キー = プレビューのカメラからの距離 /
+    床 (g_PreviewFloorY) で当たる (collideWithFloor) / 並べる列のスロットの bit 31 に印。定数の最後の空きに PreviewCamera / PreviewFloorY。
+  - vfxDraw.shader : スロットの bit 31 を外して読む。g_Inputs[0].y (0 シーン / 1 プレビュー) と違う方の四角は面積 0。
+    g_Inputs[0].z = 1 で重なりの熱の色 (1 枚ごとに (0.045, 0.018, 0.006) を足す)。
+  - rhiTypes.h : VfxPreviewView (160 バイト : 窓の View / Projection / カメラ / 番号 / 床 / 表示の形 / 大きさ)。
+    rhi.h / RenderHardwareInterface / CommandContext::SetVfxPreview、sceneRenderer、rendererDll の Renderer_SetVfxPreview。
+  - CommandContext_Vfx.cpp : drawVfx を drawVfxList (シーン / プレビュー、表示の形) に分け、drawVfxPreview (窓のカメラの FrameData を作り、
+    深度を外して描く。ソフト無し) を足した。CommandContext.cpp の drawPreview の UPLOAD の並び : [0,256) 窓 / [256,512) VFX のフレーム / 512〜 線。
+C# ランタイム
+  - Vfx.PlayPreview(asset, view, position, seed) / Vfx.GetEffects(list) / VfxEffectInfo。VfxHandle.Restart / Time / IsPlaying /
+    GetEmitterAliveCounts / SetPreviewTime / StepPreview / RemovePreview。
+  - VisualEffectSystem : プレビューのインスタンス (PlayingCount / StopAll の対象外、止める / 1 フレーム / 速さ、ParticleScale = その dt / 全体の dt)、
+    片付けたプレビューのスロットは時間の倍率 1000 で粒をすぐ消す (同じスロットを使う次の物に混ざらない)。
+  - PreviewScene : ViewMatrix / ProjectionMatrix を分けた、ShowVfx / VfxDebugMode / VfxFloorY (Submit で Renderer_SetVfxPreview、Dispose で外す)。
+エディター
+  - VfxEditor.cs / VfxEditor.Draw.cs / VfxEditor.Preview.cs : VFX Editor の窓 (パラメーター、エミッターの列 (入 / 切、名前、複製、消す、ドラッグで順、
+    見本の形 Empty / Fire / Smoke / Sparks)、モジュールのスタック (段の色、切れる物はチェック / + Module、問題は赤とわけ)、値の欄、
+    窓の中の元に戻す (JSON の写し、ドラッグは 1 つ)、自動保存 0.75 秒 (Ctrl+S、再生中は保存しない)、プレビュー)。
+  - VfxWidgets.cs : CurveEditorWidget (点の足す / 動かす / 消す、形の見本) / GradientEditorWidget (色の点、強さ) / VfxFields (▼ でパラメーターに結ぶ) / VfxShapeGizmo。
+  - VfxProfiler.cs : View > Analysis > VFX Profiler (数 / 容量 / CPU / GPU の更新・描画 / グラフ / エフェクトの表 (並べ替え / 行で持ち主を選ぶ))。
+    開いている間は ProfilerWindows.ExtraPassTiming でパスの GPU の時間を計る。
+  - EditorApp.VfxScene.cs : シーンビューで選んだ Visual Effect の形の線と、左下の ▶ / ■ / ↺ / Edit と状態。
+  - つなぎ : View > VFX Editor、Project のダブルクリック、Inspector の Open in VFX Editor / Edit、ショートカットを窓に譲る、CloseToolWindowsForTest。
+  - テスト vfx-editor (15 項目、全体のテストに入れた) / vfx-editor-view (撮影)。vfx の「焚き火が動く」の例外の数を区画の始めからの数に直した
+    (前の区画の UI のテストがわざと出す例外で、全体のテストだけ落ちていた。v5.1 の全体のテストでも同じ理由で落ちていた)。
+文書
+  - マニュアル : 「VFX Editor (v5.2)」「VFX Profiler (v5.2)」。リファレンス : 記事 VFX に「VFX Editor (v5.2 VX2)」。版を 5.2.0.0 に上げてから作り直した。
+
+■ 設計から変えた所
+  - 曲線の部品は VFX だけで使う (カットシーンの曲線はそのまま。今の動きを変えないため)。
+  - 確かめる道具の「粒の読み戻しの表」は作らなかった (数 / 時間 / エミッターごとの数 / 熱の色 / Profiler の表で見る)。範囲の箱 (bounds) も無し。
+  - プレビューの「光の向き」の操作は無し (VFX の粒は光を受けないので)。シーンビューの操作に速さは付けず、▶ / ■ / ↺ / Edit だけ。
+  - プレビューは床の面とだけ当たる (シーンの深度は使わない)。プレビューの窓は同時に 1 つ。
+  - グラデーションの色と透明は同じ点で持つ (VX1 の形のまま。色と透明を別の点にしない)。
+
+■ 途中で分かったこと
+  - エディターの作業フォルダは GameEngine_console/bin/x64/<構成>/net9.0-windows (Program.cs) で、シェーダーは GameEngine_console/bin/x64/<構成>/Shader から読む。
+    エディターの csproj だけ作り直すと DLL は新しいがシェーダーは古いまま。古い vfxDraw でもスロットの bit 31 は 32 bit の掛け算で消えて
+    見た目は正しく出たため、熱の色だけが出ないという形で気づくのが遅れた。シェーダーを変えたら GameEngine_console (か sln) も作り直す。
+  - 版を上げた後は sln の作り直しだけでは Game.dll が読めない (No game type Spin)。エディターの csproj を -t:Rebuild する (v5.1 と同じ)。
+  - 確認用の ExpireAutoSaveForTest は「汚れた時刻」を負にすると汚れていない扱いになるので、0.75 秒より前の正の時刻にする。
+  - ゲームが一時停止している間は GPU の dt が 0 なので、プレビューも止まる (再生中の一時停止の時だけ。受け入れた)。
+
+■ 結果
+  - vfx-bench (RTX 2070、Release、同じプロジェクトの写しで Package v5.1.0.0 と交互に 2 回ずつ) :
+      焚き火 100 個   v5.1 CPU 0.12 / GPU 更新 0.072〜0.074 / 描画 0.030 ms → v5.2 0.12〜0.14 / 0.075〜0.076 / 0.030 ms
+      焚き火 1000 個  v5.1 CPU 1.31〜1.38 / GPU 更新 0.272〜0.274 / 描画 0.088 ms → v5.2 1.40〜1.45 / 0.282〜0.288 / 0.089 ms
+      20 万粒 (ノイズ / 並べ替え) は同じ (GPU 更新 0.17 / 0.34 ms、描画 0.15 ms)
+      エミッターの多い時の GPU 更新が約 +0.01 ms (4 %)。CPU の差は揺れの中。
+  - 区画 vfx-editor : pass 15 / fail 0。区画 vfx : pass 22 / fail 0。
+  - 全体のテスト : pass 1237 / fail 1 ([sprites] a ray hits the sprite quad : v5.1 と同じく前からの物。直していない)。
+  - 目で見た確認 (PrintWindow) : 焚き火を VFX Editor で開き、パラメーター / エミッター / モジュール / グラデーションの部品 / プレビュー (エミッターごとの数) /
+    Heat (煙の四角の重なりが見える) / VFX Profiler (プレビューの行と Campfire の行) が出る。
+  - 確認スクリプト : PazzleGame (3.0.0.0) / AssetCheckProject (2.1.0.0) は該当なし。見本のプロジェクトでは Campfire.vfx.json が出る (働くことの確認)。

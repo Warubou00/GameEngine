@@ -78,7 +78,10 @@ VSOutput VSVfx(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
 {
     static const float2 CORNERS[4] = { float2(-1, -1), float2(-1, 1), float2(1, 1), float2(1, -1) };
     const float2 corner = CORNERS[vertexID];
-    const uint  slot  = g_DrawList[instanceID].y;
+    // v5.2 : g_Inputs[0].y = 0 シーン / 1 プレビューの窓。違う方の粒は描かない (面積 0 の四角)
+    const uint  item     = g_DrawList[instanceID].y;
+    const bool  previewParticle = (item & 0x80000000u) != 0;
+    const uint  slot  = item & 0x7FFFFFFFu;
     const uint4 d0 = g_DrawData[slot * 3];
     const uint4 d1 = g_DrawData[slot * 3 + 1];
     const uint4 d2 = g_DrawData[slot * 3 + 2];
@@ -145,6 +148,7 @@ VSOutput VSVfx(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
 
     VSOutput output;
     output.Position = mul(viewPos, g_ProjectionMatrix);
+    if (previewParticle != (g_Inputs[0].y == 1u)) output.Position = float4(0.0f, 0.0f, -1.0f, 1.0f);
     output.Color    = unpackColor(d1.xy);
     output.Corner   = corner;
     output.UV       = float4(cellUV(cell, columns, rows, uv), cellUV((cell + 1u) % frames, columns, rows, uv));
@@ -196,6 +200,9 @@ float4 PSVfx(VSOutput input) : SV_TARGET
             if (softDistance > 0.0f) fade = saturate(gap / softDistance);
         }
     }
+
+    // v5.2 : 重なりの熱の色 (g_Inputs[0].z = 1。四角の 1 枚ごとに足す)
+    if (g_Inputs[0].z == 1u) return shape.a > 0.02f ? float4(0.045f, 0.018f, 0.006f, 0.0f) : 0.0f.xxxx;
 
     const float4 color = input.Color * shape;
     const float  alpha = saturate(color.a * fade);

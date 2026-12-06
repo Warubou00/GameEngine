@@ -337,6 +337,27 @@ internal static unsafe class NativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern uint Renderer_GetVfxEmitterAlive(uint* counts, uint count);
 
+    // v5.2 VX2 : エミッターの印 (rhiTypes.h の VfxEmitterFlags)
+    public const uint VfxEmitterPreview   = 16;   // VFX Editor のプレビューの粒 (その窓だけに描く。床で当たる)
+    public const uint VfxEmitterTimeScale = 32;   // 粒の時間の速さ (Flags の上 16bit に half)
+
+    // v5.2 VX2 : VFX Editor のプレビューの窓のカメラ (rhiTypes.h の VfxPreviewView と同じ並び : 160byte)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct VfxPreviewView
+    {
+        public Matrix4x4 View;          // 行ベクトル (RHI が転置する)
+        public Matrix4x4 Projection;
+        public Vector3   CameraPosition;
+        public uint      PreviewView;   // 0 = 無し
+        public float     FloorY;
+        public uint      DebugMode;     // 0 = ふつう / 1 = 重なりの熱の色
+        public uint      Width;
+        public uint      Height;
+    }
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetVfxPreview(VfxPreviewView* preview);
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void LogCallback([MarshalAs(UnmanagedType.LPStr)] string message);
 

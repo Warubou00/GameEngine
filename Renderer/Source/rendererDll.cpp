@@ -457,6 +457,12 @@ extern "C"
 		return g_renderer ? g_renderer->GetVfxEmitterAlive(outCounts, count) : 0u;
 	}
 
+	// v5.2 VX2 : VFX Editor のプレビューの窓のカメラ (毎フレーム。null / PreviewView = 0 で無し)
+	RENDERER_API void Renderer_SetVfxPreview(const RHI::VfxPreviewView* preview)
+	{
+		if (g_renderer) g_renderer->SetVfxPreview(preview ? *preview : RHI::VfxPreviewView());
+	}
+
 	// MSAA で使えるサンプル数の上限 (1 なら MSAA は使えない)
 	RENDERER_API uint32_t Renderer_GetMaxSampleCount()
 	{

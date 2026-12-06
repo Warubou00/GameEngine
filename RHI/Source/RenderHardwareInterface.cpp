@@ -446,6 +446,11 @@ namespace RHI
         return _isInitialized ? _commandContext->GetVfxEmitterAlive(outCounts, count) : 0u;
     }
 
+    void RenderHardwareInterface::SetVfxPreview(const VfxPreviewView& preview)
+    {
+        if (_isInitialized) _commandContext->SetVfxPreview(preview);
+    }
+
     uint32_t RenderHardwareInterface::GetMaxSampleCount() const
     {
         return _isInitialized ? _commandContext->GetMaxSampleCount() : 1;

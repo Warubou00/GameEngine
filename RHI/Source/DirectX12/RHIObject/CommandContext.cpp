@@ -1178,8 +1178,10 @@ namespace RHI
 			auto cmdList = _frameCommandList->GetCmdList();
 
 			// 窓の定数 (256 byte の境目) と線を、このフレームの UPLOAD へ
+			//   v5.2 : [0, 256) 窓の定数 / [256, 512) VFX のフレームの定数 (窓のカメラ) / [512, ) 線。以前は線が 256 から
 			const UINT64 lineBytes = preview.Lines.size() * sizeof(RHI::DebugLineVertex);
-			const UINT64 needed    = 256 + ((lineBytes + 255) & ~255ull);
+			const UINT64 lineOffset = 512;
+			const UINT64 needed    = lineOffset + ((lineBytes + 255) & ~255ull);
 			auto& upload = _previewUpload[_frameIndex];
 			if (!upload || _previewUploadSize[_frameIndex] < _previewUploadUsed + needed)
 			{
@@ -1204,7 +1206,7 @@ namespace RHI
 				for (int c = 0; c < 4; ++c)
 					frame.ViewProjection[r * 4 + c] = preview.Frame.ViewProjection[c * 4 + r];   // HLSL の cbuffer は列優先で読むので転置
 			std::memcpy(mapped, &frame, sizeof(frame));
-			if (lineBytes > 0) std::memcpy(mapped + 256, preview.Lines.data(), lineBytes);
+			if (lineBytes > 0) std::memcpy(mapped + lineOffset, preview.Lines.data(), lineBytes);
 			_previewUploadUsed += needed;
 
 			cmdList->SetGraphicsRootConstantBufferView(Pipeline::ROOT_PARAM_GLOBAL_CBV, address);
@@ -1234,11 +1236,15 @@ namespace RHI
 				}
 			}
 
+			// v5.2 : VFX Editor のプレビューの粒 (この窓が VfxPreviewView の窓の時だけ)
+			drawVfxPreview(buffer, view, mapped + 256, address + 256);
+			cmdList->SetGraphicsRootConstantBufferView(Pipeline::ROOT_PARAM_GLOBAL_CBV, address);
+
 			// 線 (深度で隠れる物 → 一番上の物)
 			const UINT lineCount = static_cast<UINT>(preview.Lines.size());
 			if (lineCount > 0)
 			{
-				D3D12_VERTEX_BUFFER_VIEW lineView = { address + 256, static_cast<UINT>(lineBytes), sizeof(RHI::DebugLineVertex) };
+				D3D12_VERTEX_BUFFER_VIEW lineView = { address + lineOffset, static_cast<UINT>(lineBytes), sizeof(RHI::DebugLineVertex) };
 				cmdList->IASetVertexBuffers(0, 1, &lineView);
 				cmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
 				if (preview.DepthLines > 0 && _currentPipeline->GetPreviewPso(Pipeline::PREVIEW_PSO_LINE))

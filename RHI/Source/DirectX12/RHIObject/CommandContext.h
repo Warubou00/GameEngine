@@ -202,6 +202,7 @@ namespace RHI
             void SetVfxEmitters(const RHI::VfxEmitterData* emitters, uint32_t count, const RHI::VfxFrameSettings& settings);
             const RHI::VfxStats& GetVfxStats()const { return _vfxStats; }
             uint32_t GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const;
+            void SetVfxPreview(const RHI::VfxPreviewView& preview) { _vfxPreview = preview; }   // v5.2 VX2
 
             /***********************************************************************************
              * @brief ExecuteIndirect で描くか (false なら 1 個ずつ DrawIndexedInstanced)
@@ -732,6 +733,7 @@ namespace RHI
             std::vector<float>                                   _vfxLutData;          // SetVfxLut の写し (行 × 128 × 4)
             std::vector<uint32_t>                                _vfxAliveRead;        // 読み戻したエミッターごとの数
             RHI::VfxFrameSettings                                _vfxSettings;
+            RHI::VfxPreviewView                                  _vfxPreview;          // v5.2 : VFX Editor のプレビューの窓
             RHI::VfxStats                                        _vfxStats;
             uint32_t                                             _vfxCapacity        = 0;
             uint32_t                                             _vfxLutCapacity     = 0;      // 行
@@ -757,6 +759,9 @@ namespace RHI
             void readVfxResults();                      // RenderStart : FRAME_COUNT フレーム前の数を読む
             void updateVfx(Buffer* buffer);             // 命令 UpdateVfx
             void drawVfx(Buffer* buffer);               // 命令 DrawVfx
+            // v5.2 : 描く一覧を ExecuteIndirect (preview = プレビューの粒だけ / debugMode 1 = 重なりの熱の色)
+            void drawVfxList(Buffer* buffer, uint32_t depthTexture, float depthScale, bool preview, uint32_t debugMode);
+            void drawVfxPreview(Buffer* buffer, uint32_t view, uint8_t* mapped, D3D12_GPU_VIRTUAL_ADDRESS address);   // DrawPreview の中
             void drawCustom(Buffer* buffer, uint32_t queue, float time, bool readDepth);   // 命令 DrawCustom (SH2。readDepth : SH3)
             std::vector<uint32_t>                                _customOrder;      // DrawCustom の作業用 (描く順)
             std::vector<int64_t>                                 _customParamBase;  // DrawCustom の作業用 (マテリアル → パラメーターの先頭)

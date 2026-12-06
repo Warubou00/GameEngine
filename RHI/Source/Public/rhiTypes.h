@@ -620,6 +620,8 @@ namespace RHI
 		VFX_EMITTER_NOISE      = 2,   // カールノイズ
 		VFX_EMITTER_TURBULENCE = 4,   // 揺れ (ParticleEmitter の Turbulence と同じ式)
 		VFX_EMITTER_ALPHA      = 8,   // 半透明 (並べ替えが要る)。無ければ加算だけ
+		VFX_EMITTER_PREVIEW    = 16,  // v5.2 : VFX Editor のプレビューの粒 (VfxPreviewView の窓だけに描く。床で当たる)
+		VFX_EMITTER_TIME_SCALE = 32,  // v5.2 : 粒の時間の速さ (Flags の上 16bit に half)
 	};
 
 	// エミッター 1 個分 (C# の Native.VfxEmitterData / vfxSim.shader の struct Emitter と同じ並び : 256byte)
@@ -688,6 +690,21 @@ namespace RHI
 		uint32_t Padding[5]         = {};
 	};
 	static_assert(sizeof(VfxFrameSettings) == 32, "VfxFrameSettings must be 32 bytes (same as C#)");
+
+	// v5.2 VX2 : VFX Editor のプレビューの窓 (C# の Native.VfxPreviewView と同じ並び : 160byte)
+	//   PreviewView の窓の DrawPreview で VFX_EMITTER_PREVIEW の粒を、このカメラで描く (シーンの描画には出さない)
+	struct VfxPreviewView
+	{
+		float    View[16]          = {};      // 行ベクトル (v × M) の行列 (C# の Matrix4x4 のまま。RHI が転置する)
+		float    Projection[16]    = {};
+		float    CameraPosition[3] = {};
+		uint32_t PreviewView       = 0;       // プレビューの視点の番号 (0 = 無し)
+		float    FloorY            = 0.0f;    // 床の高さ (当たる)
+		uint32_t DebugMode         = 0;       // 0 = ふつう / 1 = 重なりの熱の色
+		uint32_t Width             = 1;       // 窓の大きさ (ピクセル)
+		uint32_t Height            = 1;
+	};
+	static_assert(sizeof(VfxPreviewView) == 160, "VfxPreviewView must be 160 bytes (same as C#)");
 
 	// 計測値 (C# の Native.VfxStats と同じ並び : 32byte)。GPU の値は FRAME_COUNT フレーム前のもの
 	struct VfxStats

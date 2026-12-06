@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <DirectXMath.h>
 
 #include "../../Core/Source/Log/logger.h"
 
@@ -81,7 +82,8 @@ namespace RHI
 				uint32_t SortJ;
 				uint32_t SortLevels;
 				uint32_t Padding0;
-				float    Padding1[4];
+				float    PreviewCamera[3];   // v5.2 : プレビューのカメラ (半透明の並べ替えの鍵)
+				float    PreviewFloorY;      // v5.2 : プレビューの床
 			};
 			static_assert(sizeof(VfxConstants) == Pipeline::PARTICLE_CONSTANT_COUNT * sizeof(uint32_t), "VfxConstants size mismatch");
 
@@ -398,6 +400,8 @@ namespace RHI
 			constants.Capacity           = _vfxCapacity;
 			constants.SimFlags           = collision ? RHI::VFX_FRAME_COLLISION : 0u;
 			constants.CollisionThickness = _vfxSettings.CollisionThickness;
+			for (int i = 0; i < 3; ++i) constants.PreviewCamera[i] = _vfxPreview.CameraPosition[i];
+			constants.PreviewFloorY      = _vfxPreview.FloorY;
 
 			cmdList->SetComputeRootSignature(_currentPipeline->GetVfxRootSignature());
 			cmdList->SetComputeRootConstantBufferView(Pipeline::PARTICLE_PARAM_FRAME, buffer->GetViewConstants(_frameIndex, 0));
@@ -533,7 +537,21 @@ namespace RHI
 				constants[0] = _depthSrvIndex - Buffer::SRV_INDEX_TEXTURE_BEGIN;
 			}
 			// g_Params[0].y : 描画先のピクセル → 深度のピクセルの倍率 (ソフトの距離はエミッターごとに RenderBits)
-			const float params[2] = { 0.0f, _boundWidth > 0 && _depthWidth > 0 ? static_cast<float>(_depthWidth) / static_cast<float>(_boundWidth) : 1.0f };
+			drawVfxList(buffer, constants[0], _boundWidth > 0 && _depthWidth > 0 ? static_cast<float>(_depthWidth) / static_cast<float>(_boundWidth) : 1.0f,
+			            false, 0u);
+		}
+
+		// v5.2 : 描く一覧を ExecuteIndirect (シーン = プレビューの粒を除く / プレビュー = プレビューの粒だけ。vfxDraw.shader の g_Inputs[0].y)
+		void CommandContext::drawVfxList(Buffer* buffer, uint32_t depthTexture, float depthScale, bool preview, uint32_t debugMode)
+		{
+			ID3D12PipelineState* pso = _currentPipeline->GetVfxDrawPso(_boundFormats, _boundColorCount, _boundSamples);
+			if (!pso) return;
+			auto cmdList = _frameCommandList->GetCmdList();
+			uint32_t constants[Pipeline::PASS_CONSTANT_COUNT] = {};
+			constants[0] = depthTexture;
+			constants[1] = preview ? 1u : 0u;
+			constants[2] = debugMode;
+			const float params[2] = { 0.0f, depthScale };
 			std::memcpy(&constants[RHI::MAX_PASS_INPUTS], params, sizeof(params));
 
 			ParticleBuffer& drawList = _vfxDrawSorted ? _vfxSorted : _vfxKeys;
@@ -562,6 +580,58 @@ namespace RHI
 
 			if (_scene.ObjectData != 0) cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_OBJECT_DATA_SRV, _scene.ObjectData);
 			if (_draws[_frameIndex].Gpu) cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_DRAW_DATA_SRV, _draws[_frameIndex].Gpu->GetGPUVirtualAddress());
+		}
+
+		// ==============================================================
+		// v5.2 VX2 : VFX Editor のプレビューの窓 (drawPreview の中から。描画先は窓の RGBA8 + Depth32)
+		//   vfxDraw.shader の cbuffer FrameData (先頭 240byte) を窓のカメラで作って b0 に付け、プレビューの粒だけを描く
+		//   窓の深度は読まない (ソフト無し)。VFX の PSO は深度を使わないので、描く間だけ DSV を外す。b0 は呼んだ側が戻す
+		// ==============================================================
+
+		void CommandContext::drawVfxPreview(Buffer* buffer, uint32_t view, uint8_t* mapped, D3D12_GPU_VIRTUAL_ADDRESS address)
+		{
+			if (!_vfxEverUpdated || _vfxCapacity == 0 || !_currentPipeline->IsVfxAvailable() || _boundColorCount == 0) return;
+			if (_vfxPreview.PreviewView == 0 || _vfxPreview.PreviewView != view) return;
+			using namespace ::DirectX;
+
+			struct PreviewFrameConstants   // Buffer::FrameConstants の先頭と同じ並び
+			{
+				XMFLOAT4X4 View;
+				XMFLOAT4X4 Projection;
+				XMFLOAT4X4 InvViewProj;
+				float      CameraPosition[3];
+				uint32_t   LightCount;
+				float      Ambient[3];
+				uint32_t   LightingModel;
+				float      ScreenSize[2];
+				float      InvScreenSize[2];
+			};
+			static_assert(sizeof(PreviewFrameConstants) <= 256, "PreviewFrameConstants must fit in 256 bytes");
+
+			const XMMATRIX viewMatrix = XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4*>(_vfxPreview.View));
+			const XMMATRIX projection = XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4*>(_vfxPreview.Projection));
+			XMVECTOR determinant;
+			const XMMATRIX invViewProj = XMMatrixInverse(&determinant, XMMatrixMultiply(viewMatrix, projection));
+			PreviewFrameConstants frame = {};
+			XMStoreFloat4x4(&frame.View,        XMMatrixTranspose(viewMatrix));   // HLSL の cbuffer は列優先で読むので転置
+			XMStoreFloat4x4(&frame.Projection,  XMMatrixTranspose(projection));
+			XMStoreFloat4x4(&frame.InvViewProj, XMMatrixTranspose(invViewProj));
+			for (int i = 0; i < 3; ++i) frame.CameraPosition[i] = _vfxPreview.CameraPosition[i];
+			const float width  = static_cast<float>((std::max)(_vfxPreview.Width, 1u));
+			const float height = static_cast<float>((std::max)(_vfxPreview.Height, 1u));
+			frame.ScreenSize[0]    = width;
+			frame.ScreenSize[1]    = height;
+			frame.InvScreenSize[0] = 1.0f / width;
+			frame.InvScreenSize[1] = 1.0f / height;
+			std::memcpy(mapped, &frame, sizeof(frame));
+
+			auto cmdList = _frameCommandList->GetCmdList();
+			cmdList->SetGraphicsRootConstantBufferView(Pipeline::ROOT_PARAM_GLOBAL_CBV, address);
+			cmdList->OMSetRenderTargets(_boundColorCount, _boundRtvs, FALSE, nullptr);
+			drawVfxList(buffer, 0xFFFFFFFFu, 1.0f, true, _vfxPreview.DebugMode);
+			const D3D12_CPU_DESCRIPTOR_HANDLE dsv = boundDsv();
+			cmdList->OMSetRenderTargets(_boundColorCount, _boundRtvs, FALSE, &dsv);
+			++_previewDrawCount;
 		}
 	}
 }

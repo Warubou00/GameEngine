@@ -56,6 +56,7 @@ internal sealed class ProjectPanel : IDisposable
     public Action<string>? OpenCutscene;          // v3.3 : カットシーンの窓
     public Action<string>? OpenAudioMixer;        // v4.4 : Audio Mixer の窓
     public Action<string>? OpenAudioImport;       // v4.6 : 音の取り込みの設定をまとめて変える窓 (フォルダー)
+    public Action<string>? OpenVisualEffect;   // v5.2 VX2 : VFX Editor
     public Action<string>? OpenPreview;   // AN5 : FBX をダブルクリック
     // Project の窓にフォーカスがあるか (前のフレーム。Delete キーをシーンの物ではなくアセットに使う。v1.1)
     public bool HasFocus { get; private set; }
@@ -486,6 +487,7 @@ internal sealed class ProjectPanel : IDisposable
             else if (entry.Kind == AssetKind.SpriteAnimation) OpenSpriteAnimation?.Invoke(entry.Path);   // v2.4
             else if (entry.Kind == AssetKind.Cutscene && entry.Path.EndsWith(Cutscene.Extension, StringComparison.OrdinalIgnoreCase)) OpenCutscene?.Invoke(entry.Path);   // v3.3
             else if (entry.Kind == AssetKind.AudioMixer) OpenAudioMixer?.Invoke(entry.Path);   // v4.4
+            else if (entry.Kind == AssetKind.VisualEffect) OpenVisualEffect?.Invoke(entry.Path);   // v5.2 VX2
             else if (entry.Kind is AssetKind.FbxModel or AssetKind.FbxSkeleton or AssetKind.FbxAnimation) OpenPreview?.Invoke(entry.Path);   // AN5
             else if (entry.Kind == AssetKind.Script) OpenScript(entry.Path);   // v1.1 : Visual Studio で sln と .cs を開く
             else if (entry.Kind == AssetKind.Texture && ImageEditorManager.CanOpen(entry.Path)) OpenImage?.Invoke(entry.Path);   // v2.3 : 画像エディター (.dds は開かない)

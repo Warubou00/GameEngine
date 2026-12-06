@@ -63,6 +63,8 @@ internal sealed partial class EditorApp
     private readonly SpriteAnimationEditor _spriteEditor;   // v2.4 : スプライトのアニメーション
     private readonly CutsceneEditor _cutsceneEditor;        // v3.3 : カットシーン
     private readonly AudioMixerWindow _audioMixer;          // v4.4 : Audio Mixer
+    private readonly VfxEditor _vfxEditor;                  // v5.2 VX2 : VFX Editor
+    private readonly VfxProfiler _vfxProfiler;              // v5.2 VX2 : VFX Profiler
     private bool    _showWidgetDesigner;
     private readonly ScriptReference _reference;   // スクリプトリファレンス (ED9)
     private readonly HelpBrowser _help = new();    // v3.0 : ヘルプの窓 (Editor Manual / Developer Reference。WebView2)
@@ -132,6 +134,9 @@ internal sealed partial class EditorApp
         _audioImport = new AudioImportWindow(engine, _database);      // v4.6
         _project.OpenAudioImport = folder => _audioImport.Open(folder);
         _project.OpenPreview = path => OpenPreview(path);
+        _vfxEditor = new VfxEditor(this, engine, database);   // v5.2 VX2
+        _vfxProfiler = new VfxProfiler(engine) { SelectEntity = e => Selected = e };   // v5.2 VX2
+        _project.OpenVisualEffect = path => OpenVfxEditor(path);   // v5.2 VX2
         _scripts.BuildSucceeded += _ => ReloadScripts();
         engine.Assets.AssetReloaded += _ => _picker.Clear();   // 形が変わったかもしれないので、クリックの当たりの形を捨てる
         _inspector = new Inspector(engine, _undo);
@@ -144,6 +149,7 @@ internal sealed partial class EditorApp
         _inspector.ReadOnlyReason = readOnlyReason;    // v1.14 S3 : サブシーンの中の物は見るだけ
         _inspector.OpenOwningScene = OpenOwningScene;
         _inspector.DrawSubSceneInfo = drawSubSceneInfo;
+        _inspector.OpenVisualEffect = path => OpenVfxEditor(path);   // v5.2 VX2 : Open in VFX Editor
         _inspector.VfxPreviewPosition = () => CameraPivot;   // v5.1 VX1 : .vfx.json の ▶ はシーンビューの注視点に出す
         _inspector.DrawCutscenePlayerInfo = drawCutscenePlayerInfo;   // v3.3 : Open Cutscene Editor
         _inspector.OpenReference = type => OpenReference(type);   // コンポーネントの右クリック > Open Reference (ED9)
@@ -310,10 +316,13 @@ internal sealed partial class EditorApp
         if (_showHierarchy) drawHierarchy();
         if (_showInspector) drawInspectorWindow();
         if (_showConsole)   _log.Draw(ref _showConsole);
+        _profiler.ExtraPassTiming = _vfxProfiler.Show;   // v5.2 VX2 : VFX Profiler も描画パスの GPU の時間を使う
         _profiler.Update();   // v1.10 (開いている窓が無ければ何もしない)
         _profiler.Draw();
         _audioProfiler.Update();   // v4.6 : 音のプロファイラー (閉じていれば何もしない)
         _audioProfiler.Draw();
+        _vfxProfiler.Update();   // v5.2 VX2 : VFX のプロファイラー (閉じていれば何もしない)
+        _vfxProfiler.Draw();
         _audioImport.Draw();       // v4.6 : 音の取り込みの設定をまとめて
         _renderGraph.Update(_profiler.ShowMemory);   // v1.12 P3 (Render Graph Viewer / Memory の窓が閉じていれば記録しない)
         _renderGraph.Draw();
@@ -332,6 +341,7 @@ internal sealed partial class EditorApp
         _images.Draw();                // v2.3 : 画像エディター
         _spriteEditor.Draw();          // v2.4 : スプライトのアニメーション
         _cutsceneEditor.Draw();        // v3.3 : カットシーン (確認の値を書くのもここ)
+        _vfxEditor.Draw();             // v5.2 VX2 : VFX Editor
         _audioMixer.Draw();            // v4.4 : Audio Mixer (閉じていても、再生を止めた時の「残すか」を出す)
         drawLayoutsWindow();           // v2.1
         _shaders?.Update();
@@ -464,6 +474,12 @@ internal sealed partial class EditorApp
                          World.Get<CompoundCollider>(Selected).Assets?.FirstOrDefault(a => a != null) is { } collision) OpenCollision(collision.Path);
                 else Console.WriteLine("[Collision] Double-click a .collision.json in Project (right-click > Create > Collision Asset to make one)");
             }
+            if (ImGui.MenuItem("VFX Editor", null, _vfxEditor.IsOpen))   // v5.2 VX2 : 選んだ物の VisualEffect のアセット
+            {
+                if (_vfxEditor.IsOpen) _vfxEditor.Close();
+                else if (World.IsAlive(Selected) && World.Has<VisualEffect>(Selected) && World.Get<VisualEffect>(Selected).Asset is { Path.Length: > 0 } vfx) OpenVfxEditor(vfx.Path);
+                else _vfxEditor.OpenEmpty();
+            }
             if (ImGui.MenuItem("Audio Mixer", null, _audioMixer.Show))   // v4.4
             {
                 if (_audioMixer.Show) _audioMixer.Show = false;
@@ -503,6 +519,7 @@ internal sealed partial class EditorApp
                 ImGui.MenuItem("Rendering Stats", null, ref _profiler.ShowRendering);
                 ImGui.MenuItem("Memory", null, ref _profiler.ShowMemory);
                 ImGui.MenuItem("Audio Profiler", null, ref _audioProfiler.Show);   // v4.6
+                ImGui.MenuItem("VFX Profiler", null, ref _vfxProfiler.Show);   // v5.2 VX2
                 ImGui.Separator();
                 ImGui.MenuItem("Render Graph Viewer", null, ref _renderGraph.Show);   // v1.12 P3
                 ImGui.MenuItem("Frame Debugger", null, ref _frameDebugger.Show);      // v1.13 P4
@@ -561,6 +578,7 @@ internal sealed partial class EditorApp
         if (_collisionEditor.HasFocus) return;   // v1.9 : コリジョンの窓 (元に戻す / 消す / W E R)
         if (_images.HasFocus) return;   // v2.3 : 画像エディター (元に戻す / やり直す / 保存)
         if (_spriteEditor.HasFocus) return;   // v2.4 : スプライトのアニメーション (元に戻す / 消す / 保存)
+        if (_vfxEditor.HasFocus) return;   // v5.2 VX2 : VFX Editor (元に戻す / やり直す / 保存)
         if (_cutsceneEditor.HasFocus) return;   // v3.3 : カットシーン (元に戻す / 消す / 保存 / Space / S)
         if (io.KeyCtrl)
         {
@@ -634,6 +652,7 @@ internal sealed partial class EditorApp
                 drawSelection(camera, draw);
                 drawVolume(camera, draw);
                 drawLightRange(camera, draw);   // v2.2
+                drawVfxGizmo(camera, draw, min, new Vector2(width, height));   // v5.2 VX2 : 選んだ VisualEffect の形と ▶ / ■ / ↺
                 drawLightIcons(camera, draw);
                 drawExtensionGizmos(camera, draw);
                 updateGizmo(camera, draw);
