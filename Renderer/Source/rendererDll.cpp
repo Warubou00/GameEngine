@@ -507,6 +507,24 @@ extern "C"
 		if (auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr) rhi->SetVfxVolumes(data, count);
 	}
 
+	// v5.7 VX7 : Seek の刻み (次のフレームの VFX の更新の前に回す。steps = [刻み][slotCount] のエミッター、SEEK の印の物だけ動く)
+	RENDERER_API void Renderer_SetVfxSeek(const uint32_t* slots, uint32_t slotCount, const RHI::VfxEmitterData* steps, uint32_t stepCount, float stepDeltaTime)
+	{
+		if (auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr) rhi->SetVfxSeek(slots, slotCount, steps, stepCount, stepDeltaTime);
+	}
+
+	// v5.7 VX7 : CPU へのイベント (FRAME_COUNT フレーム前の物)。写した数を返す。stats は無くてよい
+	RENDERER_API uint32_t Renderer_GetVfxEvents(RHI::VfxEventRecord* outEvents, uint32_t capacity, RHI::VfxEventStats* outStats)
+	{
+		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
+		if (!rhi)
+		{
+			if (outStats) *outStats = RHI::VfxEventStats();
+			return 0;
+		}
+		return rhi->GetVfxEvents(outEvents, capacity, outStats);
+	}
+
 	RENDERER_API void Renderer_SetVfxPreview(const RHI::VfxPreviewView* preview)
 	{
 		if (g_renderer) g_renderer->SetVfxPreview(preview ? *preview : RHI::VfxPreviewView());

@@ -51,8 +51,31 @@ public sealed class VisualEffectAsset
     public float MaxLifetime(VfxParameterValues? values = null)
     {
         var max = 0.0f;
-        foreach (var e in Emitters) max = MathF.Max(max, e.Initialize.Lifetime.Resolve(values).Max);
+        // v5.7 VX7 : 子のエミッターは親の寿命の後に出る (親 → 子 → 孫の寿命の合計。8 段まで)
+        for (int i = 0; i < Emitters.Count; i++) max = MathF.Max(max, chainLifetime(i, values, 0));
         return max;
+    }
+
+    private float chainLifetime(int index, VfxParameterValues? values, int depth)
+    {
+        var own = Emitters[index].Initialize.Lifetime.Resolve(values).Max;
+        if (depth >= 8) return own;
+        var parent = 0.0f;
+        var name = Emitters[index].Name;
+        for (int i = 0; i < Emitters.Count; i++)
+        {
+            if (i == index || Emitters[i].Events is not { } events) continue;
+            foreach (var ev in events)
+                if (ev != null && !string.IsNullOrEmpty(ev.Emitter) && ev.Emitter == name) { parent = MathF.Max(parent, chainLifetime(i, values, depth + 1)); break; }
+        }
+        return own + parent;
+    }
+
+    /// <summary>v5.7 VX7 : 名前のエミッターの番号 (無ければ -1)</summary>
+    public int IndexOfEmitter(string name)
+    {
+        for (int i = 0; i < Emitters.Count; i++) if (Emitters[i].Name == name) return i;
+        return -1;
     }
 
     // ---------------------------------------------------------------------
@@ -219,6 +242,12 @@ public sealed class VfxEmitter
     /// <summary>v5.5 VX5 : 自分のモジュール (VFX のグラフ)。null = 使わない (JSON にも書かない。v5.4 までのファイルと同じ中身のまま)</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public VfxCustom?    Custom;
+    /// <summary>v5.7 VX7 : イベント (生まれた / 死んだ / 当たった → 子のエミッター / 音 / OnVfxEvent)。null = 無し (JSON にも書かない)</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<VfxEventTrigger>? Events;
+
+    /// <summary>v5.7 VX7 : 子のエミッターへのイベントは 4 つまで (エミッターのデータの場所)</summary>
+    public const int MaxChildLinks = 4;
 
     internal void Normalize()
     {
@@ -277,6 +306,18 @@ public sealed class VfxEmitter
             Update.Forces.ConformToSdf = Math.Clamp(finite(Update.Forces.ConformToSdf), 0.0f, 10000.0f);
         }
         Initialize.BeamJitter   = MathF.Max(0.0f, finite(Initialize.BeamJitter));
+        // v5.7 VX7
+        if (Events != null)
+        {
+            Events.RemoveAll(e => e == null);
+            foreach (var e in Events)
+            {
+                e.Emitter = (e.Emitter ?? "").Trim();
+                e.Sound   = (e.Sound ?? "").Trim();
+                e.Count   = Math.Clamp(e.Count, 1, 256);
+                e.InheritVelocity = Math.Clamp(finite(e.InheritVelocity), -4.0f, 4.0f);
+            }
+        }
     }
 
     private static float finite(float v, float fallback = 0.0f) => float.IsFinite(v) ? v : fallback;
@@ -293,8 +334,43 @@ public sealed class VfxCustom
     [JsonIgnore] public bool IsUsed => Enabled && !string.IsNullOrWhiteSpace(Graph);
 }
 
+// ==========================================================================
+// v5.7 VX7 : イベント (Niagara の Event Handler / Unity VFX Graph の GPU Event)
+//   On の時に : Emitter (同じエフェクトの別のエミッター) から Count 個の粒をその場所に出す (GPU の中。同じフレーム)
+//              Sound の音のイベントを鳴らす / Notify なら持ち主の Behaviour の OnVfxEvent (CPU。2〜3 フレーム遅れ)
+// ==========================================================================
+public enum VfxEventKind : uint
+{
+    Birth     = 0,   // 生まれた (Spawn の Rate / Burst で出た粒。イベントで出た子の粒は無し)
+    Death     = 1,   // 死んだ (寿命 / 当たって消えた)
+    Collision = 2,   // 当たった (Update の Collision が None 以外)
+}
+
+public sealed class VfxEventTrigger
+{
+    /// <summary>1 つのイベントで出す子の粒の数の上限 / 1 つのエミッターの子のエミッターの数の上限</summary>
+    public const int MaxCount = 256, MaxChildEmitters = 4;
+    public VfxEventKind On = VfxEventKind.Death;
+    /// <summary>子のエミッターの名前 (同じエフェクトの中。空 = 出さない)。子は Spawn の FromEvent にしておくと自分では出さない</summary>
+    public string Emitter = "";
+    /// <summary>1 つのイベントで出す子の粒の数 (1〜256)</summary>
+    public int Count = 8;
+    /// <summary>子の粒が受け継ぐ親の粒の速さの割合</summary>
+    public float InheritVelocity;
+    /// <summary>鳴らす音のイベント (Assets/...soundevent.json。空 = 鳴らさない。ゲームの再生中だけ)</summary>
+    public string Sound = "";
+    /// <summary>持ち主の Behaviour の OnVfxEvent を呼ぶ</summary>
+    public bool Notify;
+
+    [JsonIgnore] public bool HasChild => !string.IsNullOrEmpty(Emitter);
+    [JsonIgnore] public bool IsCpu => Notify || !string.IsNullOrEmpty(Sound);
+}
+
 public sealed class VfxSpawn
 {
+    /// <summary>v5.7 VX7 : 親のエミッターのイベントからだけ出す (Rate / PerDistance / Bursts は使わない)。false は JSON に書かない</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FromEvent;
     /// <summary>1 秒に出す数</summary>
     public VfxFloat Rate = 10.0f;
     /// <summary>動いた 1 m に出す数 (軌跡)</summary>

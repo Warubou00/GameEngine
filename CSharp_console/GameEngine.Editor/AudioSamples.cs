@@ -281,6 +281,30 @@ internal static class SampleSounds
         return s;
     }
 
+    /// <summary>v5.7 : 花火の破裂 (1.4 秒。低い「ドン」+ 広がる音 + 後のパチパチ)</summary>
+    public static float[] Boom()
+    {
+        var n = (int)(Rate * 1.4f);
+        var s = new float[n];
+        var noise = new Noise(5757);
+        var crackle = new Noise(9191);
+        var lp = new OnePole(500, Rate);
+        var hp = new OnePole(2500, Rate);
+        for (int i = 0; i < n; i++)
+        {
+            var t = i / (float)Rate;
+            var attack = MathF.Min(1, t * 800);
+            var thump = MathF.Sin(MathF.Tau * 52 * t * (1 - t * 0.6f)) * MathF.Exp(-t * 7) * attack;
+            var body = lp.Process(noise.Next()) * MathF.Exp(-t * 4.5f) * attack;
+            var x = noise.Next();
+            var crack = t > 0.3f && crackle.Next() > 0.9985f ? 1.0f : 0.0f;
+            var sparkle = (x - hp.Process(x)) * crack * MathF.Exp(-(t - 0.3f) * 2.5f);
+            s[i] = thump * 1.1f + body * 1.6f + sparkle * 0.8f;
+        }
+        normalize(s, 0.9f);
+        return s;
+    }
+
     /// <summary>水の滴る音 (0.5 秒。上がる短いさえずり + 小さな「ピチャ」)</summary>
     public static float[] Drip()
     {

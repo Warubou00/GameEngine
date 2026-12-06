@@ -83,6 +83,9 @@ internal sealed class CutsceneTrackRuntime
     public Dictionary<string, Cutscene?>? SubAssets;
     // v3.4 : SpriteAnimation
     public Dictionary<string, SpriteAnimation?>? Sprites;
+    // v5.7 VX7 : Vfx : 今の区間 (-1 = 外) / 前に書いたエフェクトの時間
+    public int VfxSection = -1;
+    public float VfxTime;
 }
 
 // v4.6 : 鳴らしている区間の音
@@ -107,7 +110,7 @@ public struct CutscenePreviewAudio
     public float ScrubSeconds;
 }
 
-internal enum CutsceneRestoreKind : byte { Transform, Property, Active, Animator, SpriteAnimator }   // v3.4 : SpriteAnimator
+internal enum CutsceneRestoreKind : byte { Transform, Property, Active, Animator, SpriteAnimator, Vfx }   // v3.4 : SpriteAnimator / v5.7 : Vfx
 
 // 元に戻す値 (RestoreOnStop)
 internal struct CutsceneRestore
@@ -524,10 +527,16 @@ internal sealed class CutsceneSystem
                 ref var sa = ref world.Get<SpriteAnimator>(r.Entity);
                 sa.Animation = r.Sprite; sa.Time = r.AnimationTime; sa.Playing = r.AnimationPlaying; sa.CutsceneStamp = -10;
                 break;
+            case CutsceneRestoreKind.Vfx:   // v5.7 : 止めて、止めた時間 / 種を外す (確認の時は粒も消す)
+                if (r.Active) VisualEffectSystem.Seek(r.Entity, 0.0f);
+                VisualEffectSystem.Post(r.Entity, VfxRequest.Stop);
+                VisualEffectSystem.SetHold(r.Entity, false);
+                VisualEffectSystem.SetSeedOverride(r.Entity, 0);
+                break;
             }
         }
         pb.Restores.Clear();
-        forEachRuntime(pb, t => { t.Snapshotted = false; t.HasLast = false; t.LastActive = -1; t.LastEuler = new Vector3(float.NaN); });
+        forEachRuntime(pb, t => { t.Snapshotted = false; t.HasLast = false; t.LastActive = -1; t.LastEuler = new Vector3(float.NaN); t.VfxSection = -1; });
     }
 
     // v3.4 : ショットの中のトラックも含めて全部
@@ -755,6 +764,9 @@ internal sealed class CutsceneSystem
             case CutsceneSpriteAnimationTrack sp:
                 if (rt.Target != Entity.Null) evaluateSprite(world, pb, rt, sp, cs, frame);
                 break;
+            case CutsceneVfxTrack vt:   // v5.7
+                if (rt.Target != Entity.Null) evaluateVfx(world, pb, rt, vt, cs, frame, prev, wrapped, preview);
+                break;
             case CutsceneFadeTrack ft:
             {
                 ref var c = ref rt.Cursors;
@@ -870,6 +882,60 @@ internal sealed class CutsceneSystem
         a.Paused = false;
         a.Started = true;
         a.CutsceneStamp = GameEngine.Time.FrameCount;   // SpriteAnimationSystem はこの時間を使う (自分で進めない)
+    }
+
+    // v5.7 VX7 : Vfx : 区間の中の時間 (StartTime + 経過 × Speed) のエフェクトを見せる
+    //   区間に始まりから入った → 最初から (Restart)。途中から入った / 戻った / 飛んだ → その時間へ Seek (1/30 秒の刻みで GPU で進め直す)
+    //   ふつうに進む間はエフェクト自身が進む。区間の外は止める (確認の時は粒も消す)
+    //   確認で止まっている時 (スクラブ) は粒と時間を止め (Hold)、時間が変わるたびに Seek する
+    private void evaluateVfx(World world, CutscenePlayback pb, CutsceneTrackRuntime rt, CutsceneVfxTrack vt, Cutscene cs, float frame, float prev, bool wrapped, bool preview)
+    {
+        var e = rt.Target;
+        if (!world.IsAlive(e) || !world.Has<VisualEffect>(e)) return;
+        if (!rt.Snapshotted)
+        {
+            rt.Snapshotted = true;
+            pb.Restores.Add(new CutsceneRestore { Kind = CutsceneRestoreKind.Vfx, Entity = e, Active = preview });
+        }
+        int index = -1;
+        for (int i = 0; i < vt.Sections.Count; i++)
+        {
+            var s = vt.Sections[i];
+            if (s.Contains(frame) || (frame >= cs.Length && s.End >= cs.Length && s.Start < cs.Length)) { index = i; break; }
+        }
+        var hold = preview && !_previewAudio.Playing;
+        if (index < 0)
+        {
+            if (rt.VfxSection >= 0)
+            {
+                if (preview) VisualEffectSystem.Seek(e, 0.0f);   // 確認 : 粒もすぐ消す
+                VisualEffectSystem.Post(e, VfxRequest.Stop);
+                VisualEffectSystem.SetHold(e, false);
+                VisualEffectSystem.SetSeedOverride(e, 0);
+                rt.VfxSection = -1;
+                ValuesWritten++;
+            }
+            return;
+        }
+        var section = vt.Sections[index];
+        var rate = Math.Max(cs.FrameRate, 0.001f);
+        var time = Math.Max(0.0f, section.StartTime + (Math.Min(frame, section.End) - section.Start) / rate * Math.Max(0.0f, section.Speed));
+        ref var component = ref world.Get<VisualEffect>(e);
+        VisualEffectSystem.SetSeedOverride(e, section.Seed != 0 ? section.Seed : component.Seed != 0 ? component.Seed : 1 + section.Start);
+        VisualEffectSystem.SetHold(e, hold);
+        var entered = index != rt.VfxSection;
+        var fromStart = entered && !wrapped && prev < section.Start && prev >= 0 && time <= section.StartTime + 0.5f / rate;
+        bool seek;
+        if (hold) seek = entered || MathF.Abs(time - rt.VfxTime) > 1e-4f;
+        else seek = entered || wrapped || time < rt.VfxTime - 1e-4f || time - rt.VfxTime > 0.25f;
+        if (seek)
+        {
+            if (fromStart && section.StartTime <= 0.0f && !hold) VisualEffectSystem.Post(e, VfxRequest.Restart);
+            else VisualEffectSystem.Seek(e, time);
+            ValuesWritten++;
+        }
+        rt.VfxSection = index;
+        rt.VfxTime = time;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // 最初から最適化 (Cutscene.cs の CutsceneCurve.Evaluate を参照)

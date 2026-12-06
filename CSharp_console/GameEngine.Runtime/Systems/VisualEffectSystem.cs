@@ -45,6 +45,18 @@ public sealed class VfxSettings
     public int   WorldForceFields { get; internal set; }
     public int   WorldVolumes    { get; internal set; }
     public int   WorldVoxels     { get; internal set; }
+    // v5.7 VX7 : イベント (GPU の値は 2〜3 フレーム前)
+    public int   EventsGpu       { get; internal set; }   // 子のエミッターのイベント (このフレームに表へ書けた数)
+    public int   EventsDropped   { get; internal set; }   // 表 (1 フレーム 16384) が一杯で捨てた数
+    public int   EventsCpu       { get; internal set; }   // CPU へのイベントが起きた数 (1024 を越えた分は届かない)
+    public int   ChildSpawned    { get; internal set; }   // 子の粒を出した数
+    public int   EventsReceived  { get; internal set; }   // 読み戻したイベントの数 (このフレーム)
+    public int   EventSounds     { get; internal set; }   // 鳴らした音 (このフレーム)
+    public int   EventsNotified  { get; internal set; }   // OnVfxEvent へ送った数 (このフレーム)
+    public long  EventSoundsTotal    { get; internal set; }
+    public long  EventsNotifiedTotal { get; internal set; }
+    public int   SeekSteps       { get; internal set; }   // 最後に送った Seek の刻みの数
+    public long  SeekCount       { get; internal set; }   // Seek した数 (エフェクト)
     public bool  StatsValid      { get; internal set; }
     // CPU の時間 (ms。出す数を決めて送るまで)
     public double CpuMilliseconds { get; internal set; }
@@ -79,7 +91,7 @@ public readonly record struct VfxEffectInfo
 //              RenderExtra の 16〜20bit = スロット + 1 / 21〜31bit = 値の場所 (= エミッターのスロット。2048 まで)。
 //              値 (float4 × 8) はグラフの今のカーネルの並び (RunningLayout) で毎フレーム送る。点の表は使うグラフ / カーネルが変わった時だけ送る
 // ==========================================================================
-internal sealed unsafe class VisualEffectSystem : ISystem
+internal sealed unsafe partial class VisualEffectSystem : ISystem
 {
     private const float RetireMargin = 0.25f;   // 止めたスロットを使い回すまでの余裕 (秒。GPU は 2〜3 フレーム遅れ)
     private const float AliveLatency = 0.15f;   // 止めてからこの秒の間は GPU の数が古いので、生きている扱い
@@ -95,6 +107,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         public uint    Spawned;            // これまでに出した数 (GPU の乱数の SpawnBase)
         public bool    Finished;           // 出し終えた (Duration を過ぎた / Bursts だけで全部出した)
         public uint    Seed;
+        public uint    EventId;            // v5.7 VX7 : CPU のイベントの持ち主の番号 (0 = まだ)
     }
 
     private sealed class Instance
@@ -126,6 +139,10 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         public bool       PreviewPaused;
         public int        PreviewSteps;      // 一時停止中に進める 1 フレームの数
         public float      ParticleScale = 1.0f;   // 粒の時間の速さ (GPU。プレビューだけ)
+        // v5.7 VX7 : カットシーン (Seek の時間 / 粒と時間を止める)
+        public float      SeekTime;
+        public bool       Hold;
+        public int        SeedOverride;      // 0 = VisualEffect.Seed
     }
 
     private static VisualEffectSystem? s_current;
@@ -416,7 +433,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
             instance.Position    = hasTransform ? transform.WorldPosition : Vector3.Zero;
             instance.Rotation    = hasTransform ? transform.WorldRotation : Quaternion.Identity;
             instance.TimeScale   = float.IsFinite(component.TimeScale) ? Math.Max(0.0f, component.TimeScale) : 1.0f;
-            instance.SeedSetting = component.Seed;
+            instance.SeedSetting = instance.SeedOverride != 0 ? instance.SeedOverride : component.Seed;
             if (!ReferenceEquals(instance.Asset, component.Asset))
             {
                 // アセットを差し替えた : 前のスロットは粒が消えるまで残して、新しく出し直す
@@ -512,11 +529,14 @@ internal sealed unsafe class VisualEffectSystem : ISystem
                 DrawFlags          = drawFlags,
                 Time               = _drawTime,
             };
+            sendSeek();   // v5.7 VX7 : Seek の刻み (このフレームの更新の前に C++ が回す)
             fixed (NativeMethods.VfxEmitterData* data = _data)
             {
                 NativeMethods.Renderer_SetVfxEmitters(data, (uint)_slotCount, ref frame);
             }
         }
+        else { _seekJobs.Clear(); _seekEntries = 0; }
+        readEvents();   // v5.7 VX7 : 読み戻したイベント → 音 / OnVfxEvent
 
         // 計測値 / エフェクトごとの生きている数
         NativeMethods.Renderer_GetVfxStats(out var stats);
@@ -834,15 +854,18 @@ internal sealed unsafe class VisualEffectSystem : ISystem
                 case VfxRequest.Stop:   instance.Playing = false; break;
                 case VfxRequest.Pause:  instance.Paused = true; break;
                 case VfxRequest.Resume: instance.Paused = false; break;
+                case VfxRequest.Seek:   if (asset != null) beginSeek(instance); break;   // v5.7 VX7
             }
         }
         instance.Requests.Clear();
         if (asset == null) return;
 
-        var effectDt = instance.Paused ? 0.0f : dt * instance.TimeScale;
+        // v5.7 VX7 : Hold (カットシーンの確認の一時停止) は時間も出すのも止める (粒も fillData で止める)
+        var held = instance.Hold;
+        var effectDt = instance.Paused || held ? 0.0f : dt * instance.TimeScale;
         var t0 = instance.Time;
-        var spawning = instance.Playing && !instance.Paused && active;
-        if (instance.Playing && !instance.Paused) instance.Time += effectDt;
+        var spawning = instance.Playing && !instance.Paused && !held && active;
+        if (instance.Playing && !instance.Paused && !held) instance.Time += effectDt;
         var t1 = instance.Time;
         var previous = instance.HasLastPosition ? instance.LastPosition : instance.Position;
         var moved = Vector3.Distance(previous, instance.Position);
@@ -874,7 +897,8 @@ internal sealed unsafe class VisualEffectSystem : ISystem
 
             uint spawn = 0;
             var enabled = emitter.Enabled && (emitter.EnabledParam.Length == 0 || !values.TryGet(emitter.EnabledParam, out var flag) || flag.X != 0.0f);
-            if (spawning && enabled && !state.Finished) spawn = spawnCount(emitter, state, instance.PlaySeed, i, t0, t1, moved, values);
+            if (emitter.Spawn.FromEvent) state.Finished = true;   // v5.7 VX7 : 親のイベントからだけ出す (自分では出さない)
+            else if (spawning && enabled && !state.Finished) spawn = spawnCount(emitter, state, instance.PlaySeed, i, t0, t1, moved, values);
             // v5.3 VX3 : ビームは 1 本 = 分割の数 + 1 個 (Rate / Bursts は本の数)
             if (emitter.Initialize.Shape == VfxShape.Beam && spawn > 0)
                 spawn = (uint)Math.Min((ulong)spawn * (ulong)(emitter.Initialize.BeamSegments + 1), (ulong)NativeMethods.MaxVfxCapacity);
@@ -883,6 +907,9 @@ internal sealed unsafe class VisualEffectSystem : ISystem
 
             fillData(ref _data[state.Slot], emitter, i, state, instance, values, spawn, previous, velocity, t1);   // SpawnBase = 出す前の数
         }
+        // v5.7 VX7 : イベント (子のスロットが決まってから)
+        for (int i = 0; i < instance.Emitters.Length; i++)
+            if (instance.Emitters[i].Slot >= 0) fillEvents(ref _data[instance.Emitters[i].Slot], asset, i, instance);
         if (instance.Playing && allFinished && instance.Emitters.Length > 0) instance.Playing = false;   // 出し終えた
         if (asset.Emitters.Count == 0) instance.Playing = false;
         instance.IdleTime = instance.Playing && !instance.Paused ? 0.0f : instance.IdleTime + dt;
@@ -991,9 +1018,10 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         if (instance.PreviewView != 0)
         {
             // v5.2 : プレビューの粒 (その窓だけ / 床で当たる) と、粒の時間の速さ (上 16bit の half)
-            var scale = (Half)Math.Clamp(instance.ParticleScale, 0.0f, 60000.0f);
+            var scale = (Half)Math.Clamp(instance.Hold ? 0.0f : instance.ParticleScale, 0.0f, 60000.0f);
             flags |= NativeMethods.VfxEmitterPreview | NativeMethods.VfxEmitterTimeScale | ((uint)BitConverter.HalfToUInt16Bits(scale) << 16);
         }
+        else if (instance.Hold) flags |= NativeMethods.VfxEmitterTimeScale;   // v5.7 VX7 : 粒も止める (速さ 0 = 上 16bit が 0)
 
         var (size, gradient) = _lutMap.TryGetValue((instance.Asset!, emitterIndex), out var lut) ? lut : (NativeMethods.VfxLutNone, NativeMethods.VfxLutNone);
         var frames = (uint)Math.Max(1, emitter.FrameCount);
@@ -1605,6 +1633,8 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         _states[slot] = SlotState.Retiring;
         _retireTimers[slot] = MathF.Max(0.001f, _data[slot].LifeMax) + RetireMargin;
         _data[slot].SpawnCount = 0;   // 新しく出さない (動かし方はそのまま = 出た物はそのまま動く)
+        // v5.7 VX7 : 子のエミッターへのイベントは止める (子のスロットは別のエフェクトに使い回されるかもしれない)。CPU へのイベントは残す
+        _data[slot].EventLink0 = _data[slot].EventLink1 = _data[slot].EventLink2 = _data[slot].EventLink3 = 0;
         if ((_data[slot].Flags & NativeMethods.VfxEmitterPreview) != 0)
         {
             // v5.2 : プレビューの粒はすぐ消す (一時停止のまま残ると、スロットを使い回した時にシーンに出てしまう)。時間を 1000 倍に
@@ -1615,6 +1645,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
 
     private void releaseEmitters(Instance instance)
     {
+        forgetEvents(instance);   // v5.7 VX7
         foreach (var e in instance.Emitters) retireSlot(e, instance.Asset);
         instance.Emitters = Array.Empty<EmitterState>();
     }

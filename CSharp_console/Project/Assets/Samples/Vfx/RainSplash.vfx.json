@@ -1,0 +1,256 @@
+{
+  "Version": 1,
+  "Parameters": [],
+  "Emitters": [
+    {
+      "FrameCount": 1,
+      "Name": "Drops",
+      "Enabled": true,
+      "EnabledParam": "",
+      "Spawn": {
+        "Rate": 700,
+        "PerDistance": 0,
+        "Duration": 0,
+        "Loop": true,
+        "Delay": 0,
+        "Bursts": []
+      },
+      "Initialize": {
+        "Shape": "Box",
+        "Radius": 0.1,
+        "Angle": 25,
+        "Thickness": 1,
+        "BoxSize": [
+          2.5,
+          0.1,
+          1.5
+        ],
+        "Length": 1,
+        "Direction": [
+          -0,
+          -1,
+          -0
+        ],
+        "Spread": 2,
+        "VelocityMode": "Direction",
+        "Speed": [
+          5,
+          6
+        ],
+        "Lifetime": 1.5,
+        "Size": [
+          0.012,
+          0.016
+        ],
+        "AspectRatio": 1,
+        "Color": [
+          0.6,
+          0.75,
+          1,
+          0.6
+        ],
+        "Color2": null,
+        "Rotation": 0,
+        "AngularVelocity": 0,
+        "InheritVelocity": 0,
+        "BeamEnd": [
+          0,
+          0,
+          2
+        ],
+        "BeamSpace": "Local",
+        "BeamSegments": 12,
+        "BeamJitter": 0.1
+      },
+      "Update": {
+        "Gravity": [
+          0,
+          -9.8,
+          0
+        ],
+        "Drag": 0,
+        "Turbulence": 0,
+        "NoiseStrength": 0,
+        "NoiseFrequency": 1,
+        "NoiseScroll": 0,
+        "SizeOverLife": null,
+        "ColorOverLife": null,
+        "Collision": "Kill",
+        "Restitution": 0.4,
+        "Collide": {
+          "With": "Depth, Colliders",
+          "Friction": 0.1,
+          "Radius": 0.01
+        }
+      },
+      "Render": {
+        "Texture": "",
+        "Shape": "Spark",
+        "Blend": "Additive",
+        "Facing": "Velocity",
+        "Columns": 1,
+        "Rows": 1,
+        "Frames": 0,
+        "FlipbookMode": "None",
+        "FlipbookRate": 1,
+        "RandomStartFrame": false,
+        "FrameBlend": false,
+        "SoftDistance": 0.3,
+        "StretchScale": 0.03,
+        "Type": "Sprite",
+        "RibbonFacing": "Camera",
+        "RibbonUV": "Stretch",
+        "RibbonTilePoints": 8,
+        "RibbonMaxPoints": 0,
+        "Mesh": "builtin:Cube",
+        "SubMesh": 0,
+        "MeshOrientation": "Random",
+        "Unlit": false,
+        "Lighting": "Unlit",
+        "NormalMap": "",
+        "LightWrap": 0.33,
+        "Intensity": 1,
+        "DistortionStrength": 0.5,
+        "Shader": ""
+      },
+      "Events": [
+        {
+          "On": "Collision",
+          "Emitter": "Splash",
+          "Count": 4,
+          "InheritVelocity": -0.08,
+          "Sound": "",
+          "Notify": false
+        }
+      ]
+    },
+    {
+      "FrameCount": 1,
+      "Name": "Splash",
+      "Enabled": true,
+      "EnabledParam": "",
+      "Spawn": {
+        "FromEvent": true,
+        "Rate": 10,
+        "PerDistance": 0,
+        "Duration": 0,
+        "Loop": true,
+        "Delay": 0,
+        "Bursts": []
+      },
+      "Initialize": {
+        "Shape": "Sphere",
+        "Radius": 0,
+        "Angle": 25,
+        "Thickness": 1,
+        "BoxSize": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "Length": 1,
+        "Direction": [
+          0,
+          1,
+          0
+        ],
+        "Spread": 55,
+        "VelocityMode": "Direction",
+        "Speed": [
+          0.9,
+          1.6
+        ],
+        "Lifetime": [
+          0.25,
+          0.4
+        ],
+        "Size": [
+          0.008,
+          0.014
+        ],
+        "AspectRatio": 1,
+        "Color": [
+          0.7,
+          0.85,
+          1,
+          0.8
+        ],
+        "Color2": null,
+        "Rotation": 0,
+        "AngularVelocity": 0,
+        "InheritVelocity": 0,
+        "BeamEnd": [
+          0,
+          0,
+          2
+        ],
+        "BeamSpace": "Local",
+        "BeamSegments": 12,
+        "BeamJitter": 0.1
+      },
+      "Update": {
+        "Gravity": [
+          0,
+          -9.8,
+          0
+        ],
+        "Drag": 0,
+        "Turbulence": 0,
+        "NoiseStrength": 0,
+        "NoiseFrequency": 1,
+        "NoiseScroll": 0,
+        "SizeOverLife": null,
+        "ColorOverLife": {
+          "Keys": [
+            [
+              0,
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              1,
+              1,
+              1,
+              0
+            ]
+          ]
+        },
+        "Collision": "None",
+        "Restitution": 0.4
+      },
+      "Render": {
+        "Texture": "",
+        "Shape": "SoftCircle",
+        "Blend": "Additive",
+        "Facing": "Camera",
+        "Columns": 1,
+        "Rows": 1,
+        "Frames": 0,
+        "FlipbookMode": "None",
+        "FlipbookRate": 1,
+        "RandomStartFrame": false,
+        "FrameBlend": false,
+        "SoftDistance": 0.3,
+        "StretchScale": 0.05,
+        "Type": "Sprite",
+        "RibbonFacing": "Camera",
+        "RibbonUV": "Stretch",
+        "RibbonTilePoints": 8,
+        "RibbonMaxPoints": 0,
+        "Mesh": "builtin:Cube",
+        "SubMesh": 0,
+        "MeshOrientation": "Random",
+        "Unlit": false,
+        "Lighting": "Unlit",
+        "NormalMap": "",
+        "LightWrap": 0.33,
+        "Intensity": 1.5,
+        "DistortionStrength": 0.5,
+        "Shader": ""
+      }
+    }
+  ]
+}

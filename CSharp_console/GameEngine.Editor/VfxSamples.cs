@@ -38,6 +38,13 @@ namespace GameEngine.Editor;
 //     Statue.sdf.json : 像の形 (builtin:Torus の SDF 64^3)
 //     Cling.vfx.json  : 像の面に集まって流れる光の粒 (Conform to SDF + ベクトル場 builtin:Curl + SDF に当たる)
 //     Assets/Scenes/vfx_collision_forces.scene.json : 家と屋根 / 雨 / 風 (VfxForceField) / 輪の像 (VfxCollisionVolume) と光の粒
+//   v5.7 VX7 (イベント) :
+//     Fireworks.vfx.json   : 上がる玉 (Shell) が消える時 (Death) に火花 (Sparks。Spawn from Event) を 150 個出し、破裂の音を鳴らす。
+//                            火花が消える時にきらめき (Glitter) を 1 個ずつ (イベントの連鎖)
+//     FireworkBoom.wav / FireworkBoom.soundevent.json : 破裂の音 (コードで作る)
+//     RainSplash.vfx.json  : 雨 (地面に当たると消える) が当たった時 (Collision) にしぶき (Splash) を 4 個
+//     FireworksShow.cutscene.json : VFX トラックの見本 (16 秒。花火を 0〜8 秒 / 9〜15 秒 (エフェクトの 1.5 秒から) で見せる。Seek で同じ見た目)
+//     Assets/Scenes/vfx_events.scene.json : 夜の地面 / 花火 / 雨のしぶき / カットシーンで出す花火 (Show Fireworks + Director)
 // ==========================================================================
 internal static class VfxSamples
 {
@@ -71,6 +78,13 @@ internal static class VfxSamples
     public const string StatueSdfPath  = Folder + "/Statue.sdf.json";
     public const string ClingPath      = Folder + "/Cling.vfx.json";
     public const string ForcesScenePath = "Assets/Scenes/vfx_collision_forces.scene.json";
+    // v5.7 VX7
+    public const string FireworksPath    = Folder + "/Fireworks.vfx.json";
+    public const string BoomSoundPath    = Folder + "/FireworkBoom.wav";
+    public const string BoomEventPath    = Folder + "/FireworkBoom.soundevent.json";
+    public const string RainSplashPath   = Folder + "/RainSplash.vfx.json";
+    public const string ShowCutscenePath = Folder + "/FireworksShow.cutscene.json";
+    public const string EventsScenePath  = "Assets/Scenes/vfx_events.scene.json";
 
     /// <summary>見本を書く (ある物も書き直す)。戻り値 = 書いたファイルのアセットのパス</summary>
     public static List<string> Write(AssetDatabase database, AssetManager assets)
@@ -156,7 +170,164 @@ internal static class VfxSamples
         writeLitDistortion(database, assets, text, written);
         writeGatherLetters(database, assets, text, written);
         writeCollisionForces(database, assets, text, written);
+        writeEvents(database, assets, text, written);
         return written;
+    }
+
+    // ---------------------------------------------------------------------
+    // v5.7 VX7 : イベント : 花火 (Death → 子の火花 + 音) / 雨のしぶき (Collision → 子) / カットシーンの VFX トラック
+    // ---------------------------------------------------------------------
+    private static void writeEvents(AssetDatabase database, AssetManager assets, Action<string, string> text, List<string> written)
+    {
+        var boomFile = database.FullPath(BoomSoundPath);
+        assets.NoteOwnWrite(boomFile);
+        File.WriteAllBytes(boomFile, SampleSounds.Wav(SampleSounds.Boom(), 1, SampleSounds.Rate));
+        written.Add(BoomSoundPath);
+        var boom = new SoundEvent { Mode = SoundEventMode.Single, VolumeMin = 0.7f, VolumeMax = 1.0f, PitchMin = 0.85f, PitchMax = 1.15f, MaxInstances = 6, MinDistance = 5, MaxDistance = 120 };
+        boom.Entries.Add(new SoundEventEntry { Sound = BoomSoundPath });
+        text(BoomEventPath, boom.ToJson());
+        text(FireworksPath, CreateFireworks().ToJson());
+        text(RainSplashPath, CreateRainSplash().ToJson());
+        database.Refresh();
+        foreach (var path in new[] { FireworksPath, RainSplashPath }) assets.ReloadVisualEffect(path);
+
+        var world = new World();
+        var plane = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Plane));
+        var cube = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Cube));
+        var entities = new List<Entity>();
+        Entity make(string name, Transform transform)
+        {
+            var e = world.CreateEntity(name);
+            world.Add(e, transform);
+            entities.Add(e);
+            return e;
+        }
+        var camera = make("Main Camera", Transform.LookingAt(new Vector3(0, 2.2f, -13.0f), new Vector3(0, 5.0f, 0)));
+        world.Add(camera, new Camera { FieldOfView = 60, ClearFlags = CameraClearFlags.SolidColor, BackgroundColor = new Vector3(0.01f, 0.012f, 0.03f), Exposure = 1.0f });
+        var moon = make("Moon", Transform.LookingAt(new Vector3(-4, 8, -5), Vector3.Zero));
+        world.Add(moon, new DirectionalLight { Color = new Vector3(0.5f, 0.6f, 0.9f), Intensity = 0.1f });
+        var ground = make("Ground", new Transform(Vector3.Zero) { Scale = new Vector3(40, 1, 40) });
+        world.Add(ground, new MeshRenderer(plane));
+        // 花火 (左) : いつも上がる
+        var fireworks = make("Fireworks", new Transform(new Vector3(-3.5f, 0, 4)));
+        world.Add(fireworks, new VisualEffect(assets.LoadVisualEffect(FireworksPath)) { Seed = 41 });
+        // 雨のしぶき (手前の右) : 地面に当たった所から跳ねる
+        var rain = make("Rain Splash", new Transform(new Vector3(2.5f, 4.0f, -6.0f)));
+        world.Add(rain, new VisualEffect(assets.LoadVisualEffect(RainSplashPath)) { Seed = 43 });
+        var bench = make("Bench", new Transform(new Vector3(2.5f, 0.25f, -6.0f)) { Scale = new Vector3(1.6f, 0.5f, 0.6f) });
+        world.Add(bench, new MeshRenderer(cube));
+        // カットシーンで出す花火 (右奥。Play On Start を切り、VFX トラックの区間の間だけ出す)
+        var show = make("Show Fireworks", new Transform(new Vector3(4.0f, 0, 6)));
+        world.Add(show, new VisualEffect(assets.LoadVisualEffect(FireworksPath)) { PlayOnStart = false, Seed = 47 });
+
+        var cs = new Cutscene(ShowCutscenePath) { FrameRate = 30, Length = 480, Wrap = CutsceneWrapMode.Loop };
+        // 役は名前で結ぶ (物の Id は書くたびに変わるので、書いたファイルを毎回同じバイト列にする)
+        var showBinding = cs.AddBinding("Show", CutsceneBindingKind.Scene);
+        showBinding.ObjectName = "Show Fireworks";
+        showBinding.AddVfxTrack().AddSection(0, 240, seed: 5).AddSection(270, 450, startTime: 1.5f, seed: 6);
+        text(ShowCutscenePath, cs.ToJson());
+        var director = make("Director", new Transform(Vector3.Zero));
+        world.Add(director, new CutscenePlayer(new Cutscene(ShowCutscenePath)));
+
+        text(EventsScenePath, SceneSerializer.Save(world, entities));
+        database.Refresh();
+    }
+
+    /// <summary>花火 : 玉が上がって消える時 (Death) に火花を 150 個 (子のエミッター) と破裂の音。火花が消える時にきらめきを 1 個ずつ</summary>
+    public static VisualEffectAsset CreateFireworks()
+    {
+        var asset = new VisualEffectAsset();
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Shell",
+            Spawn = new VfxSpawn { Rate = 0, Loop = true, Duration = 1.6f, Bursts = { new VfxBurst { Time = 0.05f, Count = new VfxFloat(1, 2) } } },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Sphere, Radius = 0.4f, Direction = Vector3.UnitY, Spread = 10, Speed = new VfxFloat(12.0f, 15.0f),
+                Lifetime = new VfxFloat(1.0f, 1.35f), Size = new VfxFloat(0.09f, 0.11f), Color = new Vector4(1.0f, 0.75f, 0.4f, 1.0f),
+            },
+            Update = new VfxUpdate { Gravity = new Vector3(0, -9.8f, 0), Drag = 0.3f },
+            Render = new VfxRender { Shape = VfxSpriteShape.Spark, Blend = VfxBlend.Additive, Facing = VfxFacing.Velocity, StretchScale = 0.06f, Intensity = 2.0f },
+            Events = new List<VfxEventTrigger>
+            {
+                new() { On = VfxEventKind.Death, Emitter = "Sparks", Count = 150, InheritVelocity = 0.25f, Sound = BoomEventPath },
+            },
+        });
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Sparks",
+            Spawn = new VfxSpawn { FromEvent = true },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Sphere, Radius = 0.05f, VelocityMode = VfxVelocityMode.Outward, Speed = new VfxFloat(4.5f, 6.0f),
+                Lifetime = new VfxFloat(1.1f, 1.7f), Size = new VfxFloat(0.04f, 0.06f),
+                Color = new Vector4(1.0f, 0.35f, 0.25f, 1.0f), Color2 = new VfxColor(new Vector4(0.35f, 0.7f, 1.0f, 1.0f)),
+            },
+            Update = new VfxUpdate
+            {
+                Gravity = new Vector3(0, -3.0f, 0), Drag = 1.3f,
+                ColorOverLife = new VfxGradient((0.0f, Vector4.One), (0.7f, Vector4.One), (1.0f, new Vector4(1, 1, 1, 0))),
+            },
+            Render = new VfxRender { Shape = VfxSpriteShape.Spark, Blend = VfxBlend.Additive, Facing = VfxFacing.Velocity, StretchScale = 0.05f, Intensity = 3.0f },
+            Events = new List<VfxEventTrigger> { new() { On = VfxEventKind.Death, Emitter = "Glitter", Count = 1 } },
+        });
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Glitter",
+            Spawn = new VfxSpawn { FromEvent = true },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Sphere, Radius = 0.0f, Speed = new VfxFloat(0.0f, 0.3f), Spread = 180,
+                Lifetime = new VfxFloat(0.15f, 0.4f), Size = new VfxFloat(0.05f, 0.08f), Color = new Vector4(1.0f, 0.95f, 0.8f, 1.0f),
+            },
+            Update = new VfxUpdate { Gravity = new Vector3(0, -1.0f, 0), SizeOverLife = new VfxCurve(VfxCurveMode.Smooth, (0, 1), (1, 0)) },
+            Render = new VfxRender { Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Additive, Intensity = 2.5f },
+        });
+        asset.Changed();
+        return asset;
+    }
+
+    /// <summary>雨のしぶき : 雨は地面 (深度) / Collider に当たると消え、当たった所 (Collision) からしぶきを 4 個</summary>
+    public static VisualEffectAsset CreateRainSplash()
+    {
+        var asset = new VisualEffectAsset();
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Drops",
+            Spawn = new VfxSpawn { Rate = 700.0f },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Box, BoxSize = new Vector3(2.5f, 0.1f, 1.5f), Direction = -Vector3.UnitY, Spread = 2,
+                Speed = new VfxFloat(5.0f, 6.0f), Lifetime = new VfxFloat(1.5f, 1.5f), Size = new VfxFloat(0.012f, 0.016f),
+                Color = new Vector4(0.6f, 0.75f, 1.0f, 0.6f),
+            },
+            Update = new VfxUpdate
+            {
+                Gravity = new Vector3(0, -9.8f, 0),
+                Collision = VfxCollisionMode.Kill,
+                Collide = new VfxCollide { With = VfxCollideWith.Depth | VfxCollideWith.Colliders, Radius = 0.01f },
+            },
+            Render = new VfxRender { Shape = VfxSpriteShape.Spark, Blend = VfxBlend.Additive, Facing = VfxFacing.Velocity, StretchScale = 0.03f },
+            Events = new List<VfxEventTrigger> { new() { On = VfxEventKind.Collision, Emitter = "Splash", Count = 4, InheritVelocity = -0.08f } },
+        });
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Splash",
+            Spawn = new VfxSpawn { FromEvent = true },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Sphere, Radius = 0.0f, Direction = Vector3.UnitY, Spread = 55, Speed = new VfxFloat(0.9f, 1.6f),
+                Lifetime = new VfxFloat(0.25f, 0.4f), Size = new VfxFloat(0.008f, 0.014f), Color = new Vector4(0.7f, 0.85f, 1.0f, 0.8f),
+            },
+            Update = new VfxUpdate
+            {
+                Gravity = new Vector3(0, -9.8f, 0),
+                ColorOverLife = new VfxGradient((0.0f, Vector4.One), (1.0f, new Vector4(1, 1, 1, 0))),
+            },
+            Render = new VfxRender { Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Additive, Intensity = 1.5f },
+        });
+        asset.Changed();
+        return asset;
     }
 
     // ---------------------------------------------------------------------

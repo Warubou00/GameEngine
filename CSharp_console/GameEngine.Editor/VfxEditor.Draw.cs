@@ -277,6 +277,7 @@ public sealed partial class VfxEditor
         "Spawn"      => new Vector4(0.45f, 0.8f, 1.0f, 1.0f),
         "Initialize" => new Vector4(0.55f, 1.0f, 0.55f, 1.0f),
         "Update"     => new Vector4(1.0f, 0.8f, 0.4f, 1.0f),
+        "Events"     => new Vector4(1.0f, 0.5f, 0.45f, 1.0f),   // v5.7
         _            => new Vector4(1.0f, 0.55f, 0.85f, 1.0f),
     };
 
@@ -305,6 +306,8 @@ public sealed partial class VfxEditor
                 changed |= VfxFields.Float("Rate (per second)", ref spawn.Rate, asset, 0.5f, 0.0f);
                 changed |= VfxFields.Float("Per Distance (per meter)", ref spawn.PerDistance, asset, 0.5f, 0.0f);
                 changed |= stringCombo("Enabled Param (Bool)", ref e.EnabledParam, asset.Parameters.Where(p => p.Type == VfxParameterType.Bool).Select(p => p.Name));
+                changed |= ImGui.Checkbox("Spawn from Event", ref spawn.FromEvent);   // v5.7 VX7
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Spawn only from another emitter's Events (Rate / Per Distance / Bursts are not used).");
                 break;
             case VfxModule.SpawnBursts:
             {
@@ -442,6 +445,37 @@ public sealed partial class VfxEditor
                 changed |= drag("Conform to SDF", ref forces.ConformToSdf, 0.1f, 0.0f, 10000.0f);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Pull particles onto the surface of the nearest VFX Collision Volume (spring strength, 1/s^2). 0 = off.");
                 ImGui.TextDisabled("Preview : not applied (scene only).");
+                break;
+            }
+            case VfxModule.Events:   // v5.7 VX7
+            {
+                var events = e.Events!;
+                var remove = -1;
+                var children = asset.Emitters.Where(x => x != e && x.Render.Type != VfxRenderType.Ribbon).Select(x => x.Name);
+                var sounds = _database.Entries.Where(x => x.Kind == AssetKind.SoundEvent).Select(x => x.Path).OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < events.Count; i++)
+                {
+                    var t = events[i];
+                    ImGui.PushID($"event{i}");
+                    ImGui.SeparatorText($"Event {i + 1}");
+                    changed |= enumCombo("On", ref t.On);
+                    changed |= stringCombo("Spawn Emitter", ref t.Emitter, children, allowEmpty: "(none)");
+                    if (t.HasChild)
+                    {
+                        var count = t.Count;
+                        ImGui.SetNextItemWidth(220);
+                        if (ImGui.DragInt("Count", ref count, 0.2f, 1, VfxEventTrigger.MaxCount)) { t.Count = Math.Clamp(count, 1, VfxEventTrigger.MaxCount); changed = true; }
+                        changed |= drag("Inherit Velocity", ref t.InheritVelocity, 0.01f, -10.0f, 10.0f);
+                    }
+                    changed |= stringCombo("Sound", ref t.Sound, sounds, allowEmpty: "(none)");
+                    changed |= ImGui.Checkbox("Notify (OnVfxEvent)", ref t.Notify);
+                    if (ImGui.IsItemHovered()) ImGui.SetTooltip("Call OnVfxEvent on the Behaviours of the object with this VisualEffect (2-3 frames later, up to 1024 per frame).");
+                    if (ImGui.SmallButton("Remove")) remove = i;
+                    ImGui.PopID();
+                }
+                if (remove >= 0) { events.RemoveAt(remove); changed = true; if (events.Count == 0) { e.Events = null; SelectedModule = VfxModule.SpawnRate; } }
+                if (ImGui.Button("+ Event")) { (e.Events ??= new List<VfxEventTrigger>()).Add(new VfxEventTrigger()); changed = true; }
+                ImGui.TextDisabled("Children are spawned on the GPU in the same frame. Sounds play in the game only.");
                 break;
             }
             case VfxModule.Sprite:

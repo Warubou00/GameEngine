@@ -285,6 +285,9 @@ namespace RHI
 		// v5.6 VX6 : 当たりと力の世界 (毎フレーム。float4 × count) / 体積の中身 (uint2 × count。変わった時だけ)
 		virtual void     SetVfxWorld(const float* data, uint32_t count) = 0;
 		virtual void     SetVfxVolumes(const uint32_t* data, uint32_t count) = 0;
+		// v5.7 VX7 : Seek の刻み (次の UpdateVfx の前に回す。steps = [刻み][slotCount]) / CPU へのイベント (FRAME_COUNT フレーム前。写した数を返す)
+		virtual void     SetVfxSeek(const uint32_t* slots, uint32_t slotCount, const VfxEmitterData* steps, uint32_t stepCount, float stepDeltaTime) = 0;
+		virtual uint32_t GetVfxEvents(VfxEventRecord* outEvents, uint32_t capacity, VfxEventStats* outStats)const = 0;
 
 		// ======================================================================
 		// プロファイラー (ImGui のウィンドウ。F1 キーでも表示 / 非表示を切り替えられる)

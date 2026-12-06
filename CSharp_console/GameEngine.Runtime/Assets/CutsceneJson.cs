@@ -171,6 +171,19 @@ public sealed partial class Cutscene
                 }
                 w.WriteEndArray();
                 break;
+            case CutsceneVfxTrack vt:   // v5.7
+                w.WriteStartArray("sections");
+                foreach (var s in vt.Sections)
+                {
+                    w.WriteStartObject();
+                    w.WriteNumber("start", s.Start); w.WriteNumber("end", s.End);
+                    if (s.StartTime != 0) w.WriteNumber("startTime", s.StartTime);
+                    if (s.Speed != 1) w.WriteNumber("speed", s.Speed);
+                    if (s.Seed != 0) w.WriteNumber("seed", s.Seed);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                break;
             case CutsceneFadeTrack ft:
                 writeCurves(w, "color", ft.Color);
                 break;
@@ -282,6 +295,7 @@ public sealed partial class Cutscene
                 CutsceneTrackKind.SpriteAnimation => readSpriteAnimation(e),
                 CutsceneTrackKind.Fade => readFade(e),
                 CutsceneTrackKind.Subtitle => readSubtitle(e),
+                CutsceneTrackKind.Vfx => readVfx(e),
                 _ => null,
             } : null;
             if (track == null) { Console.WriteLine($"[Cutscene] Unknown track type '{str(e, "type")}' was skipped"); continue; }
@@ -376,6 +390,13 @@ public sealed partial class Cutscene
     {
         var t = new CutsceneSpriteAnimationTrack();
         foreach (var s in sections(e)) t.AddSection(integer(s, "start"), integer(s, "end"), str(s, "animation"), number(s, "startTime", 0), number(s, "speed", 1));
+        return t;
+    }
+
+    private static CutsceneTrack readVfx(JsonElement e)
+    {
+        var t = new CutsceneVfxTrack();
+        foreach (var s in sections(e)) t.AddSection(integer(s, "start"), integer(s, "end"), number(s, "startTime", 0), number(s, "speed", 1), integer(s, "seed", 0));
         return t;
     }
 

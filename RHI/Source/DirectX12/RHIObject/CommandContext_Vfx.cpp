@@ -107,8 +107,17 @@ namespace RHI
 			constexpr UINT64 VFX_WORLD_BYTES     = static_cast<UINT64>(RHI::MAX_VFX_WORLD_VECTORS) * 16;
 			constexpr uint32_t VFX_VOLUMES_MIN   = 1024;
 			constexpr uint32_t VFX_SORT_K_CONSTANT = 8;    // VfxConstants の SortK の場所 (CSVfxCustom ではカーネルのスロット)
-			// 読み戻し : 数 6 個 (24byte) を先頭 64byte に、その後ろにエミッターごとの数
-			constexpr UINT64 VFX_READBACK_COUNTERS = 24;
+			// v5.7 VX7 : イベント
+			constexpr UINT64 VFX_EVENT_STRIDE      = 32;
+			constexpr UINT64 VFX_EVENTS_BYTES      = static_cast<UINT64>(RHI::MAX_VFX_EVENTS + RHI::MAX_VFX_CPU_EVENTS) * VFX_EVENT_STRIDE;
+			constexpr UINT64 VFX_CPU_EVENTS_OFFSET = static_cast<UINT64>(RHI::MAX_VFX_EVENTS) * VFX_EVENT_STRIDE;
+			constexpr UINT64 VFX_CPU_EVENTS_BYTES  = static_cast<UINT64>(RHI::MAX_VFX_CPU_EVENTS) * VFX_EVENT_STRIDE;
+			constexpr UINT64 VFX_SEEK_BYTES        = static_cast<UINT64>(RHI::MAX_VFX_SEEK_ENTRIES) * sizeof(RHI::VfxEmitterData);
+			constexpr uint32_t VFX_SORT_LEVELS_CONSTANT = 10;   // VfxConstants の SortLevels の場所 (Seek の刻みの CSVfxEmit ではエミッター + 1)
+			constexpr uint32_t VFX_SIM_STEP   = 4;   // vfxSim.shader の FRAME_STEP
+			constexpr uint32_t VFX_SIM_EVENTS = 8;   // vfxSim.shader の FRAME_EVENTS
+			// 読み戻し : 数 (v5.7 から 11 個 44byte。以前は 6 個 24byte) を先頭 64byte に、その後ろにエミッターごとの数
+			constexpr UINT64 VFX_READBACK_COUNTERS = 44;
 			constexpr UINT64 VFX_READBACK_ALIVE    = 64;
 			constexpr UINT64 VFX_READBACK_STRIDE   = VFX_READBACK_ALIVE + sizeof(uint32_t) * RHI::MAX_VFX_EMITTERS;
 
@@ -168,6 +177,9 @@ namespace RHI
 			if (!make(_vfxAlive,     sizeof(uint32_t) * RHI::MAX_VFX_EMITTERS, uav, L"VfxEmitterAlive")) return false;
 			if (!make(_vfxRibbon,    RHI::MAX_VFX_RIBBON_SLOTS * VFX_RIBBON_STRIDE, uav, L"VfxRibbon")) return false;        // v5.3 VX3
 			if (!make(_vfxMeshList,  RHI::MAX_VFX_MESH_PARTICLES * sizeof(uint32_t) * 2, uav, L"VfxMeshList")) return false;
+			if (!make(_vfxEvents,    VFX_EVENTS_BYTES, uav, L"VfxEvents")) return false;   // v5.7 VX7
+			_vfxEventReadback = std::make_unique<DirectX12::ResourceBuffer>();
+			if (FAILED(_vfxEventReadback->Create(device, VFX_CPU_EVENTS_BYTES * FRAME_COUNT, D3D12_HEAP_TYPE_READBACK))) return false;
 			_vfxMeshArgsUpload = std::make_unique<DirectX12::ResourceBuffer>();
 			if (FAILED(_vfxMeshArgsUpload->Create(device, VFX_MESH_ARGS_UPLOAD * FRAME_COUNT, D3D12_HEAP_TYPE_UPLOAD)) || FAILED(_vfxMeshArgsUpload->Map())) return false;
 
@@ -213,7 +225,10 @@ namespace RHI
 			{
 				_vfxReadbackRecorded[i] = false;
 				_vfxSpawnHistory[i]     = 0;
+				_vfxEventReadbackRecorded[i] = false;
 			}
+			_vfxEventStats     = RHI::VfxEventStats();
+			_vfxEventsRead.clear();
 			_vfxStats          = RHI::VfxStats();
 			_vfxStats.Capacity = capacity;
 
@@ -312,11 +327,14 @@ namespace RHI
 		{
 			for (ParticleBuffer* target : { &_vfxData[0], &_vfxData[1], &_vfxKeys, &_vfxSorted, &_vfxDrawData, &_vfxCounters, &_vfxArgs,
 			                                &_vfxEmitters, &_vfxSortBins, &_vfxAlive, &_vfxLut, &_vfxRibbon, &_vfxMeshList,
-			                                &_vfxAttr[0], &_vfxAttr[1], &_vfxPoints, &_vfxVolumes })
+			                                &_vfxAttr[0], &_vfxAttr[1], &_vfxPoints, &_vfxVolumes, &_vfxEvents })
 			{
 				target->Resource.reset();
 				target->State = D3D12_RESOURCE_STATE_COMMON;
 			}
+			_vfxEventReadback.reset();   // v5.7 VX7
+			if (_vfxSeekUpload) _vfxSeekUpload->Unmap();
+			_vfxSeekUpload.reset();
 			if (_vfxPointsUpload) _vfxPointsUpload->Unmap();
 			_vfxPointsUpload.reset();
 			if (_vfxCustomUpload) _vfxCustomUpload->Unmap();
@@ -371,8 +389,13 @@ namespace RHI
 			uint64_t total = 0;
 			_vfxHasAlpha = false;
 			_vfxHasMesh  = false;
+			_vfxHasEvents = false;
+			_vfxHasNotify = false;
 			for (auto& emitter : _vfxEmitterData)
 			{
+				// v5.7 VX7 : イベント (子のエミッターのリンク / CPU へ)
+				for (uint32_t link : emitter.EventLinks) if ((link & 0xFFFFu) != 0) _vfxHasEvents = true;
+				if (emitter.EventNotify != 0) _vfxHasNotify = true;
 				if ((emitter.Flags & RHI::VFX_EMITTER_ALPHA) != 0) _vfxHasAlpha = true;
 				if (emitter.RenderType == RHI::VFX_RENDER_MESH) _vfxHasMesh = true;   // v5.3 VX3
 				emitter.SpawnOffset = static_cast<uint32_t>((std::min)(total, static_cast<uint64_t>(0xFFFFFFFFu)));
@@ -410,6 +433,41 @@ namespace RHI
 		}
 
 		// v5.6 VX6 : 当たりと力の世界 (毎フレーム。C# の VisualEffectSystem)
+		// v5.7 VX7 : Seek の刻み (steps = [刻み][slotCount]。SpawnOffset はここで刻みの中の場所にする)
+		void CommandContext::SetVfxSeek(const uint32_t* slots, uint32_t slotCount, const RHI::VfxEmitterData* steps, uint32_t stepCount, float stepDeltaTime)
+		{
+			_vfxSeekSlots.clear();
+			_vfxSeekData.clear();
+			_vfxSeekSteps = 0;
+			if (!slots || !steps || slotCount == 0 || stepCount == 0 || stepDeltaTime <= 0.0f) return;
+			stepCount = (std::min)(stepCount, RHI::MAX_VFX_SEEK_STEPS);
+			if (static_cast<uint64_t>(stepCount) * slotCount > RHI::MAX_VFX_SEEK_ENTRIES) stepCount = RHI::MAX_VFX_SEEK_ENTRIES / slotCount;
+			if (stepCount == 0) return;
+			_vfxSeekSlots.assign(slots, slots + slotCount);
+			_vfxSeekData.assign(steps, steps + static_cast<size_t>(stepCount) * slotCount);
+			for (uint32_t s = 0; s < stepCount; ++s)
+			{
+				uint32_t offset = 0;
+				for (uint32_t k = 0; k < slotCount; ++k)
+				{
+					auto& data = _vfxSeekData[static_cast<size_t>(s) * slotCount + k];
+					data.SpawnOffset = offset;
+					offset += data.SpawnCount;
+				}
+			}
+			_vfxSeekSteps     = stepCount;
+			_vfxSeekDeltaTime = stepDeltaTime;
+		}
+
+		uint32_t CommandContext::GetVfxEvents(RHI::VfxEventRecord* outEvents, uint32_t capacity, RHI::VfxEventStats* outStats)const
+		{
+			if (outStats) *outStats = _vfxEventStats;
+			if (!outEvents) return 0;
+			const uint32_t n = (std::min)(capacity, static_cast<uint32_t>(_vfxEventsRead.size()));
+			if (n > 0) std::memcpy(outEvents, _vfxEventsRead.data(), n * sizeof(RHI::VfxEventRecord));
+			return n;
+		}
+
 		void CommandContext::SetVfxWorld(const float* data, uint32_t count)
 		{
 			count = (std::min)(data ? count : 0u, RHI::MAX_VFX_WORLD_VECTORS);
@@ -453,7 +511,7 @@ namespace RHI
 		{
 			for (ParticleBuffer* target : { &_vfxData[0], &_vfxData[1], &_vfxKeys, &_vfxSorted, &_vfxDrawData, &_vfxCounters, &_vfxArgs,
 			                                &_vfxEmitters, &_vfxSortBins, &_vfxAlive, &_vfxLut, &_vfxRibbon, &_vfxMeshList,
-			                                &_vfxAttr[0], &_vfxAttr[1], &_vfxPoints, &_vfxVolumes })
+			                                &_vfxAttr[0], &_vfxAttr[1], &_vfxPoints, &_vfxVolumes, &_vfxEvents })
 			{
 				target->State = D3D12_RESOURCE_STATE_COMMON;
 			}
@@ -478,11 +536,34 @@ namespace RHI
 					_vfxStats.Frame    = _vfxReadbackFrame[_frameIndex];
 					_vfxAliveRead.resize(emitters);
 					if (emitters > 0) std::memcpy(_vfxAliveRead.data(), base + VFX_READBACK_ALIVE, sizeof(uint32_t) * emitters);
+					// v5.7 VX7 : イベントの数 (COUNTER_EVENTS 28 / DROPPED 32 / CPU_EVENTS 36 / EVENT_SPAWNED 40)
+					_vfxEventStats.Events       = (std::min)(counters[7], RHI::MAX_VFX_EVENTS);
+					_vfxEventStats.Dropped      = counters[8];
+					_vfxEventStats.CpuEvents    = counters[9];
+					_vfxEventStats.ChildSpawned = counters[10];
+					_vfxEventStats.Frame        = _vfxReadbackFrame[_frameIndex];
+					_vfxEventStats.Valid        = 1;
 					const D3D12_RANGE noWrite = { 0, 0 };
 					_vfxReadback->Get()->Unmap(0, &noWrite);
 				}
 			}
 			_vfxReadbackRecorded[_frameIndex] = false;
+			// v5.7 VX7 : CPU へのイベント (このフレームの FrameContext の物。読んだ数は上の CpuEvents)
+			_vfxEventsRead.clear();
+			if (_vfxEventReadbackRecorded[_frameIndex] && _vfxEventReadback)
+			{
+				const uint32_t count = (std::min)(_vfxEventStats.CpuEvents, RHI::MAX_VFX_CPU_EVENTS);
+				void* mapped = nullptr;
+				const D3D12_RANGE readRange = { VFX_CPU_EVENTS_BYTES * _frameIndex, VFX_CPU_EVENTS_BYTES * _frameIndex + VFX_EVENT_STRIDE * count };
+				if (count > 0 && SUCCEEDED(_vfxEventReadback->Get()->Map(0, &readRange, &mapped)))
+				{
+					const auto* records = reinterpret_cast<const RHI::VfxEventRecord*>(static_cast<const uint8_t*>(mapped) + readRange.Begin);
+					_vfxEventsRead.assign(records, records + count);
+					const D3D12_RANGE noWrite = { 0, 0 };
+					_vfxEventReadback->Get()->Unmap(0, &noWrite);
+				}
+			}
+			_vfxEventReadbackRecorded[_frameIndex] = false;
 			_vfxStats.Emitters = static_cast<uint32_t>(_vfxEmitterData.size());
 			_vfxStats.LutRows  = _vfxLutRows;
 		}
@@ -609,6 +690,7 @@ namespace RHI
 			transitionParticle(_vfxMeshList, uavState, barriers, barrierCount);
 			transitionParticle(_vfxPoints,   D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);   // v5.5 VX5
 			transitionParticle(_vfxVolumes,  D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);   // v5.6 VX6
+			transitionParticle(_vfxEvents,   uavState, barriers, barrierCount);   // v5.7 VX7
 			if (barrierCount > 0) cmdList->ResourceBarrier(barrierCount, barriers);
 			barrierCount = 0;
 			if (attributes)
@@ -657,6 +739,7 @@ namespace RHI
 			cmdList->SetComputeRootShaderResourceView(Pipeline::VFX_PARAM_POINTS, _vfxPoints.Resource->GetGPUVirtualAddress());
 			cmdList->SetComputeRootShaderResourceView(Pipeline::VFX_PARAM_WORLD, _vfxWorldUpload->GetGPUVirtualAddress() + worldOffset);   // v5.6 VX6
 			cmdList->SetComputeRootShaderResourceView(Pipeline::VFX_PARAM_VOLUMES, _vfxVolumes.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootUnorderedAccessView(Pipeline::VFX_PARAM_EVENTS, _vfxEvents.Resource->GetGPUVirtualAddress());   // v5.7 VX7
 
 			// 4. 作り直した直後 : 数を 0 に
 			if (_vfxNeedInit)
@@ -667,55 +750,155 @@ namespace RHI
 				_vfxNeedInit = false;
 			}
 
-			// 5. エミッターごとの数を 0 に → Begin (出す数を決める)
-			if (emitterCount > 0)
+			// 5〜8. 1 回分の計算 (Seek の刻みでも同じ物を回す)
+			//   ClearCounts → Begin → Emit → (グラフ) → Simulate → (v5.7 子のエミッター) → Finish。終わったら入力 / 出力を入れ替える
+			ID3D12PipelineState* eventEmit = _currentPipeline->GetVfxPipeline(Pipeline::VFX_KERNEL_EVENT_EMIT);
+			const bool events = (_vfxHasEvents || _vfxHasNotify) && eventEmit != nullptr;
+			auto runPass = [&](const VfxConstants& passConstants, const uint32_t* seekSlots, uint32_t seekCount, const RHI::VfxEmitterData* seekData)
 			{
-				cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::VFX_KERNEL_CLEAR_COUNTS));
-				cmdList->Dispatch((emitterCount + Pipeline::PARTICLE_THREAD_GROUP - 1) / Pipeline::PARTICLE_THREAD_GROUP, 1, 1);
-			}
-			cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_BEGIN));
-			cmdList->Dispatch(1, 1, 1);
-			vfxUavBarrier(cmdList);
+				ParticleBuffer& passIn  = _vfxData[_vfxInput];
+				ParticleBuffer& passOut = _vfxData[_vfxInput ^ 1];
+				cmdList->SetComputeRoot32BitConstants(Pipeline::PARTICLE_PARAM_CONSTANTS, Pipeline::PARTICLE_CONSTANT_COUNT, &passConstants, 0);
+				cmdList->SetComputeRootUnorderedAccessView(Pipeline::PARTICLE_PARAM_PARTICLES_IN,  passIn.Resource->GetGPUVirtualAddress());
+				cmdList->SetComputeRootUnorderedAccessView(Pipeline::PARTICLE_PARAM_PARTICLES_OUT, passOut.Resource->GetGPUVirtualAddress());
+				cmdList->SetComputeRootUnorderedAccessView(Pipeline::VFX_PARAM_ATTR_IN,
+					(attributes ? _vfxAttr[_vfxInput] : passIn).Resource->GetGPUVirtualAddress());
+				cmdList->SetComputeRootUnorderedAccessView(Pipeline::VFX_PARAM_ATTR_OUT,
+					(attributes ? _vfxAttr[_vfxInput ^ 1] : passOut).Resource->GetGPUVirtualAddress());
 
-			// 6. Emit
-			if (spawn > 0 && emitterCount > 0)
-			{
-				cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_EMIT));
-				cmdList->Dispatch((spawn + Pipeline::PARTICLE_EMIT_GROUP - 1) / Pipeline::PARTICLE_EMIT_GROUP, 1, 1);
+				// 5. エミッターごとの数を 0 に → Begin (出す数を決める)
+				if (emitterCount > 0)
+				{
+					cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::VFX_KERNEL_CLEAR_COUNTS));
+					cmdList->Dispatch((emitterCount + Pipeline::PARTICLE_THREAD_GROUP - 1) / Pipeline::PARTICLE_THREAD_GROUP, 1, 1);
+				}
+				cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_BEGIN));
+				cmdList->Dispatch(1, 1, 1);
 				vfxUavBarrier(cmdList);
-			}
 
-			// 7. Simulate (Begin が書いた引数で Dispatch)
-			transitionParticle(_vfxArgs, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, barriers, barrierCount);
-			cmdList->ResourceBarrier(barrierCount, barriers);
-			barrierCount = 0;
-			// v5.5 VX5 : 自分のモジュール : グラフごとに 1 回 (Simulate と同じ数。そのスロットのエミッターの粒だけ書く → 間の壁は要らない)
-			bool customRan = false;
-			for (uint32_t slot = 0; slot < RHI::MAX_VFX_KERNELS; ++slot)
-			{
-				ID3D12PipelineState* kernel = _vfxKernelIds[slot] != 0 ? _currentPipeline->GetVfxKernel(_vfxKernelIds[slot]) : nullptr;
-				if (!kernel) continue;
-				cmdList->SetComputeRoot32BitConstant(Pipeline::PARTICLE_PARAM_CONSTANTS, slot, VFX_SORT_K_CONSTANT);
-				cmdList->SetPipelineState(kernel);
+				// 6. Emit (Seek の刻みはエミッターごと : g_SortLevels = エミッター + 1)
+				if (passConstants.SpawnRequested > 0 && emitterCount > 0)
+				{
+					cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_EMIT));
+					if (seekSlots)
+					{
+						for (uint32_t k = 0; k < seekCount; ++k)
+						{
+							if (seekData[k].SpawnCount == 0 || seekSlots[k] >= emitterCount) continue;
+							cmdList->SetComputeRoot32BitConstant(Pipeline::PARTICLE_PARAM_CONSTANTS, seekSlots[k] + 1, VFX_SORT_LEVELS_CONSTANT);
+							cmdList->Dispatch((seekData[k].SpawnCount + Pipeline::PARTICLE_EMIT_GROUP - 1) / Pipeline::PARTICLE_EMIT_GROUP, 1, 1);
+						}
+						cmdList->SetComputeRoot32BitConstant(Pipeline::PARTICLE_PARAM_CONSTANTS, 0, VFX_SORT_LEVELS_CONSTANT);
+					}
+					else cmdList->Dispatch((passConstants.SpawnRequested + Pipeline::PARTICLE_EMIT_GROUP - 1) / Pipeline::PARTICLE_EMIT_GROUP, 1, 1);
+					vfxUavBarrier(cmdList);
+				}
+
+				// 7. Simulate (Begin が書いた引数で Dispatch)
+				transitionParticle(_vfxArgs, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, barriers, barrierCount);
+				cmdList->ResourceBarrier(barrierCount, barriers);
+				barrierCount = 0;
+				// v5.5 VX5 : 自分のモジュール : グラフごとに 1 回 (Simulate と同じ数。そのスロットのエミッターの粒だけ書く → 間の壁は要らない)
+				bool customRan = false;
+				for (uint32_t slot = 0; slot < RHI::MAX_VFX_KERNELS; ++slot)
+				{
+					ID3D12PipelineState* kernel = _vfxKernelIds[slot] != 0 ? _currentPipeline->GetVfxKernel(_vfxKernelIds[slot]) : nullptr;
+					if (!kernel) continue;
+					cmdList->SetComputeRoot32BitConstant(Pipeline::PARTICLE_PARAM_CONSTANTS, slot, VFX_SORT_K_CONSTANT);
+					cmdList->SetPipelineState(kernel);
+					cmdList->ExecuteIndirect(_currentPipeline->GetParticleDispatchSignature(), 1, _vfxArgs.Resource->Get(), 0, nullptr, 0);
+					customRan = true;
+				}
+				if (customRan)
+				{
+					cmdList->SetComputeRoot32BitConstant(Pipeline::PARTICLE_PARAM_CONSTANTS, 0, VFX_SORT_K_CONSTANT);
+					vfxUavBarrier(cmdList);
+				}
+				cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_SIMULATE));
 				cmdList->ExecuteIndirect(_currentPipeline->GetParticleDispatchSignature(), 1, _vfxArgs.Resource->Get(), 0, nullptr, 0);
-				customRan = true;
-			}
-			if (customRan)
-			{
-				cmdList->SetComputeRoot32BitConstant(Pipeline::PARTICLE_PARAM_CONSTANTS, 0, VFX_SORT_K_CONSTANT);
+				transitionParticle(_vfxArgs, uavState, barriers, barrierCount);
+				cmdList->ResourceBarrier(barrierCount, barriers);
+				barrierCount = 0;
 				vfxUavBarrier(cmdList);
-			}
-			cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_SIMULATE));
-			cmdList->ExecuteIndirect(_currentPipeline->GetParticleDispatchSignature(), 1, _vfxArgs.Resource->Get(), 0, nullptr, 0);
-			transitionParticle(_vfxArgs, uavState, barriers, barrierCount);
-			cmdList->ResourceBarrier(barrierCount, barriers);
-			barrierCount = 0;
-			vfxUavBarrier(cmdList);
 
-			// 8. Finish
-			cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_FINISH));
-			cmdList->Dispatch(1, 1, 1);
-			vfxUavBarrier(cmdList);
+				// v5.7 VX7 : 子のエミッター (イベント 1 つ = 1 スレッド。数は GPU にしか無いので一番多い数で Dispatch し、シェーダーが外を返す)
+				if (events && _vfxHasEvents)
+				{
+					cmdList->SetPipelineState(eventEmit);
+					cmdList->Dispatch(RHI::MAX_VFX_EVENTS / 64, 1, 1);
+					vfxUavBarrier(cmdList);
+				}
+
+				// 8. Finish
+				cmdList->SetPipelineState(_currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_FINISH));
+				cmdList->Dispatch(1, 1, 1);
+				vfxUavBarrier(cmdList);
+			};
+
+			// v5.7 VX7 : Seek の刻み (SEEK の印の付いたエミッターだけ動く。刻みごとにそのエミッターのデータを差し替える)
+			const uint32_t seekSteps = _vfxSeekSteps;
+			_vfxEventStats.SeekSteps = seekSteps;
+			if (seekSteps > 0 && emitterCount > 0)
+			{
+				ID3D12Device* device = _device->GetDevice()->GetDevice();
+				if (!_vfxSeekUpload)
+				{
+					_vfxSeekUpload = std::make_unique<DirectX12::ResourceBuffer>();
+					if (FAILED(_vfxSeekUpload->Create(device, VFX_SEEK_BYTES * FRAME_COUNT, D3D12_HEAP_TYPE_UPLOAD)) || FAILED(_vfxSeekUpload->Map()))
+					{
+						_vfxSeekUpload.reset();
+						Core::Logger::Log("[CommandContext] Failed create VFX seek buffer.");
+					}
+				}
+			}
+			if (seekSteps > 0 && emitterCount > 0 && _vfxSeekUpload)
+			{
+				const uint32_t seekCount = static_cast<uint32_t>(_vfxSeekSlots.size());
+				const UINT64 seekOffset = static_cast<UINT64>(_frameIndex) * VFX_SEEK_BYTES;
+				std::memcpy(static_cast<uint8_t*>(_vfxSeekUpload->GetMappedData()) + seekOffset, _vfxSeekData.data(), _vfxSeekData.size() * sizeof(RHI::VfxEmitterData));
+				VfxConstants stepConstants = constants;
+				stepConstants.DeltaTime = _vfxSeekDeltaTime;
+				stepConstants.SimFlags  = (constants.SimFlags & ~VFX_SIM_EVENTS) | VFX_SIM_STEP | (_vfxHasEvents ? VFX_SIM_EVENTS : 0u);
+				for (uint32_t s = 0; s < seekSteps; ++s)
+				{
+					const RHI::VfxEmitterData* stepData = &_vfxSeekData[static_cast<size_t>(s) * seekCount];
+					// 刻みのデータへ差し替える
+					transitionParticle(_vfxEmitters, D3D12_RESOURCE_STATE_COPY_DEST, barriers, barrierCount);
+					cmdList->ResourceBarrier(barrierCount, barriers);
+					barrierCount = 0;
+					uint64_t spawnTotal = 0;
+					for (uint32_t k = 0; k < seekCount; ++k)
+					{
+						if (_vfxSeekSlots[k] >= emitterCount) continue;
+						cmdList->CopyBufferRegion(_vfxEmitters.Resource->Get(), static_cast<UINT64>(_vfxSeekSlots[k]) * sizeof(RHI::VfxEmitterData), _vfxSeekUpload->Get(),
+							seekOffset + (static_cast<UINT64>(s) * seekCount + k) * sizeof(RHI::VfxEmitterData), sizeof(RHI::VfxEmitterData));
+						spawnTotal += stepData[k].SpawnCount;
+					}
+					transitionParticle(_vfxEmitters, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);
+					cmdList->ResourceBarrier(barrierCount, barriers);
+					barrierCount = 0;
+					stepConstants.SpawnRequested = static_cast<uint32_t>((std::min)(spawnTotal, static_cast<uint64_t>(_vfxCapacity)));
+					stepConstants.RibbonStamp    = ++_vfxRibbonStamp;
+					runPass(stepConstants, _vfxSeekSlots.data(), seekCount, stepData);
+					_vfxInput ^= 1;
+				}
+				// このフレームのデータに戻す
+				transitionParticle(_vfxEmitters, D3D12_RESOURCE_STATE_COPY_DEST, barriers, barrierCount);
+				cmdList->ResourceBarrier(barrierCount, barriers);
+				barrierCount = 0;
+				cmdList->CopyBufferRegion(_vfxEmitters.Resource->Get(), 0, _vfxEmitterUpload->Get(), uploadOffset, emitterCount * sizeof(RHI::VfxEmitterData));
+				transitionParticle(_vfxEmitters, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);
+				cmdList->ResourceBarrier(barrierCount, barriers);
+				barrierCount = 0;
+				constants.RibbonStamp = ++_vfxRibbonStamp;
+			}
+			_vfxSeekSteps = 0;
+			_vfxSeekSlots.clear();
+			_vfxSeekData.clear();
+
+			// このフレームの分
+			if (events) constants.SimFlags |= VFX_SIM_EVENTS;
+			runPass(constants, nullptr, 0, nullptr);
 
 			// 9. ソート (半透明のエミッターがある時だけ)
 			const bool sortAvailable = _currentPipeline->GetVfxPipeline(Pipeline::PARTICLE_KERNEL_SORT_LOCAL) &&
@@ -729,6 +912,9 @@ namespace RHI
 				{
 					bound = _vfxAliveCountRead;
 					for (uint32_t i = 0; i < FRAME_COUNT; ++i) bound += _vfxSpawnHistory[i];
+					// v5.7 VX7 : 子の粒 (GPU が出すので CPU は知らない。読んだ数 × フレーム + 余裕) / Seek の刻み (多く出る) は容量まで
+					if (_vfxHasEvents) bound += static_cast<uint64_t>(_vfxEventStats.ChildSpawned) * (FRAME_COUNT + 1) + 4096;
+					if (seekSteps > 0) bound = _vfxCapacity;
 				}
 				recordParticleSort(true, _vfxCapacity, static_cast<uint32_t>((std::min)(bound, static_cast<uint64_t>(_vfxCapacity))));
 			}
@@ -743,6 +929,15 @@ namespace RHI
 			{
 				cmdList->CopyBufferRegion(_vfxReadback->Get(), VFX_READBACK_STRIDE * _frameIndex + VFX_READBACK_ALIVE, _vfxAlive.Resource->Get(), 0,
 					sizeof(uint32_t) * emitterCount);
+			}
+			// v5.7 VX7 : CPU へのイベント
+			if (events && _vfxHasNotify && _vfxEventReadback)
+			{
+				transitionParticle(_vfxEvents, D3D12_RESOURCE_STATE_COPY_SOURCE, barriers, barrierCount);
+				cmdList->ResourceBarrier(barrierCount, barriers);
+				barrierCount = 0;
+				cmdList->CopyBufferRegion(_vfxEventReadback->Get(), VFX_CPU_EVENTS_BYTES * _frameIndex, _vfxEvents.Resource->Get(), VFX_CPU_EVENTS_OFFSET, VFX_CPU_EVENTS_BYTES);
+				_vfxEventReadbackRecorded[_frameIndex] = true;
 			}
 			_vfxReadbackRecorded[_frameIndex] = true;
 			_vfxReadbackFrame[_frameIndex]    = _vfxFrameNumber;

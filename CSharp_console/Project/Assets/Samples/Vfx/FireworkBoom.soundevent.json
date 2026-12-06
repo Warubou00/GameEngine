@@ -1,0 +1,30 @@
+{
+  "Mode": "Single",
+  "Entries": [
+    {
+      "Sound": "Assets/Samples/Vfx/FireworkBoom.wav",
+      "Weight": 1,
+      "Volume": 1,
+      "Pitch": 1,
+      "Delay": 0,
+      "SwitchValue": 0
+    }
+  ],
+  "AvoidRepeat": 1,
+  "Parameter": "",
+  "VolumeMin": 0.7,
+  "VolumeMax": 1,
+  "PitchMin": 0.85,
+  "PitchMax": 1.15,
+  "Output": "",
+  "Loop": false,
+  "Priority": -1,
+  "MaxInstances": 6,
+  "Steal": "Oldest",
+  "Cooldown": 0,
+  "FadeIn": 0,
+  "FadeOut": 0,
+  "MinDistance": 5,
+  "MaxDistance": 120,
+  "Rolloff": "Inverse"
+}

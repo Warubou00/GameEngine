@@ -1,0 +1,336 @@
+{
+  "format": "GameEngineScene",
+  "version": 1,
+  "entities": [
+    {
+      "id": "d55cd76a-e183-41f9-8420-d40da5f256d7",
+      "name": "Main Camera",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Camera",
+          "FieldOfView": 60,
+          "NearClip": 1,
+          "FarClip": 10000,
+          "Orthographic": false,
+          "Depth": 0,
+          "ViewportRect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "ClearFlags": "SolidColor",
+          "BackgroundColor": [
+            0.01,
+            0.012,
+            0.03
+          ],
+          "CullingMask": 4294967295,
+          "RenderPath": "Forward",
+          "AntiAliasing": "Fxaa",
+          "Ssao": {
+            "Enabled": true,
+            "Radius": 0.6,
+            "Intensity": 1.5,
+            "Bias": 0.02,
+            "SampleCount": 12,
+            "ResolutionScale": 0.5
+          },
+          "Fxaa": {
+            "Subpixel": 0.75,
+            "EdgeThreshold": 0.166,
+            "EdgeThresholdMin": 0.0833
+          },
+          "Exposure": 1,
+          "Tonemapper": "ACES",
+          "Gamma": 2.2,
+          "PostProcessing": true,
+          "PostProcessProfile": "",
+          "VolumeMask": 4294967295
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            2.2,
+            -13
+          ],
+          "Rotation": [
+            -0.10587307,
+            0,
+            0,
+            0.99437964
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "9ead9fe6-ed8a-4ed5-ba5d-93d27c7d897b",
+      "name": "Moon",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.DirectionalLight",
+          "Color": [
+            0.5,
+            0.6,
+            0.9
+          ],
+          "Intensity": 0.1,
+          "CastShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -4,
+            8,
+            -5
+          ],
+          "Rotation": [
+            0.4086679,
+            0.2983547,
+            -0.14335296,
+            0.8505439
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "3e884f05-8b07-4ff3-81df-b8f7156a04ef",
+      "name": "Ground",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Plane"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            0,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            40,
+            1,
+            40
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "348969b9-6360-448f-a53c-de61b59d3ee6",
+      "name": "Fireworks",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -3.5,
+            0,
+            4
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        },
+        {
+          "type": "GameEngine.VisualEffect",
+          "Asset": {
+            "guid": "e3114cbd-38c2-4540-bae0-c82962192e0b",
+            "path": "Assets/Samples/Vfx/Fireworks.vfx.json"
+          },
+          "PlayOnStart": true,
+          "Seed": 41,
+          "TimeScale": 1
+        }
+      ]
+    },
+    {
+      "id": "bc6ac7ef-2b3a-4174-b4e1-43c4ad44f4c2",
+      "name": "Rain Splash",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            2.5,
+            4,
+            -6
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        },
+        {
+          "type": "GameEngine.VisualEffect",
+          "Asset": {
+            "guid": "f1913385-1af3-4cfc-aa34-e60411476738",
+            "path": "Assets/Samples/Vfx/RainSplash.vfx.json"
+          },
+          "PlayOnStart": true,
+          "Seed": 43,
+          "TimeScale": 1
+        }
+      ]
+    },
+    {
+      "id": "74aef0ff-a0cd-4d1d-aa7b-36b88f1a1aa8",
+      "name": "Bench",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            2.5,
+            0.25,
+            -6
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1.6,
+            0.5,
+            0.6
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "425930dc-f0b5-45d0-a1a1-45b3bf6011ee",
+      "name": "Show Fireworks",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            4,
+            0,
+            6
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        },
+        {
+          "type": "GameEngine.VisualEffect",
+          "Asset": {
+            "guid": "e3114cbd-38c2-4540-bae0-c82962192e0b",
+            "path": "Assets/Samples/Vfx/Fireworks.vfx.json"
+          },
+          "PlayOnStart": false,
+          "Seed": 47,
+          "TimeScale": 1
+        }
+      ]
+    },
+    {
+      "id": "8a39d5f4-7409-4231-add0-01faf765c24f",
+      "name": "Director",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.CutscenePlayer",
+          "Cutscene": {
+            "guid": "1452fb42-4cb2-4b9e-8d07-a1ba6c1f24bd",
+            "path": "Assets/Samples/Vfx/FireworksShow.cutscene.json"
+          },
+          "PlayOnStart": true,
+          "Speed": 1,
+          "Wrap": "Asset",
+          "RestoreOnStop": false,
+          "Bindings": []
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            0,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    }
+  ]
+}

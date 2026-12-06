@@ -285,6 +285,7 @@ public sealed partial class CutsceneEditor
                 CutsceneTrackKind.Animation => b.AddAnimationTrack(),
                 CutsceneTrackKind.Audio => b.AddAudioTrack(),
                 CutsceneTrackKind.SpriteAnimation => b.AddSpriteAnimationTrack(),   // v3.4
+                CutsceneTrackKind.Vfx => b.AddVfxTrack(),   // v5.7
                 _ => null,
             };
         }
@@ -469,6 +470,7 @@ public sealed partial class CutsceneEditor
         // v3.4
         case CutsceneSubCutsceneTrack st: st.AddSection(start, start + length, ""); index = st.Sections.Count - 1; break;
         case CutsceneSpriteAnimationTrack sp: sp.AddSection(start, start + length, ""); index = sp.Sections.Count - 1; break;
+        case CutsceneVfxTrack vt: vt.AddSection(start, start + length); index = vt.Sections.Count - 1; break;   // v5.7
         case CutsceneSubtitleTrack su: su.AddSection(start, start + length, "Subtitle"); index = su.Sections.Count - 1; break;
         default: return -1;
         }
@@ -488,6 +490,7 @@ public sealed partial class CutsceneEditor
         CutsceneCameraCutTrack c => c.Sections.Cast<CutsceneSection>().ToList(),
         CutsceneSubCutsceneTrack st => st.Sections.Cast<CutsceneSection>().ToList(),        // v3.4
         CutsceneSpriteAnimationTrack sp => sp.Sections.Cast<CutsceneSection>().ToList(),
+        CutsceneVfxTrack vt => vt.Sections.Cast<CutsceneSection>().ToList(),   // v5.7
         CutsceneSubtitleTrack su => su.Sections.Cast<CutsceneSection>().ToList(),
         _ => null,
     };
@@ -514,6 +517,7 @@ public sealed partial class CutsceneEditor
         case CutsceneCameraCutTrack c when index < c.Sections.Count: c.Sections.RemoveAt(index); break;
         case CutsceneSubCutsceneTrack st when index < st.Sections.Count: st.Sections.RemoveAt(index); break;   // v3.4
         case CutsceneSpriteAnimationTrack sp when index < sp.Sections.Count: sp.Sections.RemoveAt(index); break;
+        case CutsceneVfxTrack vt when index < vt.Sections.Count: vt.Sections.RemoveAt(index); break;   // v5.7
         case CutsceneSubtitleTrack su when index < su.Sections.Count: su.Sections.RemoveAt(index); break;
         default: return;
         }
