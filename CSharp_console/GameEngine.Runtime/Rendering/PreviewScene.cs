@@ -93,7 +93,10 @@ public sealed class PreviewScene : IDisposable
     }
 
     /// <summary>ビュー × プロジェクション (行ベクトル。左手系 / 深度 0〜1)</summary>
-    public Matrix4x4 ViewProjection
+    public Matrix4x4 ViewProjection => ViewMatrix * ProjectionMatrix;
+
+    /// <summary>ビュー (行ベクトル。左手系)。v5.2 : ViewProjection から分けた (VFX のプレビューが別々に要る)</summary>
+    public Matrix4x4 ViewMatrix
     {
         get
         {
@@ -102,14 +105,52 @@ public sealed class PreviewScene : IDisposable
             var x = Vector3.Cross(Vector3.UnitY, z);
             x = x.LengthSquared() < 1e-8f ? Vector3.UnitX : Vector3.Normalize(x);
             var y = Vector3.Cross(z, x);
-            var view = new Matrix4x4(x.X, y.X, z.X, 0, x.Y, y.Y, z.Y, 0, x.Z, y.Z, z.Z, 0, -Vector3.Dot(x, eye), -Vector3.Dot(y, eye), -Vector3.Dot(z, eye), 1);
+            return new Matrix4x4(x.X, y.X, z.X, 0, x.Y, y.Y, z.Y, 0, x.Z, y.Z, z.Z, 0, -Vector3.Dot(x, eye), -Vector3.Dot(y, eye), -Vector3.Dot(z, eye), 1);
+        }
+    }
+
+    /// <summary>プロジェクション (深度 0〜1)</summary>
+    public Matrix4x4 ProjectionMatrix
+    {
+        get
+        {
             var near = Math.Max(0.01f, Distance * 0.01f);
             var far = Math.Max(100.0f, Distance * 20.0f);
             var yScale = 1.0f / MathF.Tan(FieldOfView * MathF.PI / 360);
             var xScale = yScale / Math.Max(1e-3f, (float)Width / Math.Max(1, Height));
-            var projection = new Matrix4x4(xScale, 0, 0, 0, 0, yScale, 0, 0, 0, 0, far / (far - near), 1, 0, 0, -near * far / (far - near), 0);
-            return view * projection;
+            return new Matrix4x4(xScale, 0, 0, 0, 0, yScale, 0, 0, 0, 0, far / (far - near), 1, 0, 0, -near * far / (far - near), 0);
         }
+    }
+
+    // ---------- v5.2 VX2 : VFX のプレビュー (VFX Editor) ----------
+    /// <summary>この窓に Vfx.PlayPreview(…, View) の粒を描く (同時に 1 つの窓だけ。最後に Submit した物)</summary>
+    public bool ShowVfx;
+    /// <summary>0 = ふつう / 1 = 重なりの熱の色</summary>
+    public int VfxDebugMode;
+    /// <summary>プレビューの粒が当たる床の高さ (Collision の物)</summary>
+    public float VfxFloorY;
+    private static PreviewScene? s_vfxOwner;
+
+    private unsafe void submitVfx()
+    {
+        if (ShowVfx)
+        {
+            s_vfxOwner = this;
+            var preview = new NativeMethods.VfxPreviewView
+            {
+                View = ViewMatrix, Projection = ProjectionMatrix, CameraPosition = CameraPosition, PreviewView = (uint)View,
+                FloorY = VfxFloorY, DebugMode = (uint)Math.Max(0, VfxDebugMode), Width = (uint)Math.Max(1, Width), Height = (uint)Math.Max(1, Height),
+            };
+            NativeMethods.Renderer_SetVfxPreview(&preview);
+        }
+        else if (s_vfxOwner == this) clearVfx();
+    }
+
+    private void clearVfx()
+    {
+        if (s_vfxOwner != this) return;
+        s_vfxOwner = null;
+        unsafe { NativeMethods.Renderer_SetVfxPreview(null); }
     }
 
     /// <summary>ワールドの点 → 窓の中のピクセル (画面の外 / 後ろなら null)</summary>
@@ -181,6 +222,7 @@ public sealed class PreviewScene : IDisposable
         {
             NativeMethods.Renderer_SetPreviewFrame((uint)View, &frame, lines, (uint)total, (uint)depthCount);
         }
+        submitVfx();
         commands.SetRenderTarget(Color, Depth);
         commands.ClearColor(Background);
         commands.ClearDepth();
@@ -192,6 +234,7 @@ public sealed class PreviewScene : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        clearVfx();
         World.Clear();
         _renderSync.Update(World);   // 消した描画オブジェクトを C++ からも消す
         _engine.Graphics.RetireTexture(Color);   // このフレームの UI がまだ読むかもしれない (描いた後で消す)

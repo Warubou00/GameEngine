@@ -16,6 +16,8 @@ internal sealed partial class Inspector
 {
     /// <summary>▶ で出す位置 (エディターがシーンビューの注視点を渡す)</summary>
     public Func<Vector3>? VfxPreviewPosition;
+    /// <summary>v5.2 VX2 : Open in VFX Editor</summary>
+    public Action<string>? OpenVisualEffect;
 
     private string? _vfxPath;
     private int     _vfxInstance;
@@ -40,6 +42,7 @@ internal sealed partial class Inspector
         if (ImGui.Button("■ Stop")) effect.Stop();
         ImGui.SameLine();
         if (ImGui.Button("Restart")) effect.Restart();
+        if (OpenVisualEffect != null && effect.Asset.Path is { Length: > 0 } vfxPath) { ImGui.SameLine(); if (ImGui.Button("Edit")) OpenVisualEffect(vfxPath); }   // v5.2 VX2
         ImGui.SameLine();
         if (ImGui.Button(effect.IsPlaying || !effect.IsAlive ? "Pause" : "Resume"))
         {
@@ -175,6 +178,7 @@ internal sealed partial class Inspector
         ImGui.Text(Path.GetFileName(path));
         ImGui.TextDisabled(path);
         ImGui.TextDisabled("Visual Effect : put it on a VisualEffect component, or Vfx.PlayAt(asset, position)");
+        if (OpenVisualEffect != null && ImGui.Button("Open in VFX Editor")) OpenVisualEffect(path);   // v5.2 VX2
         if (playing) ImGui.TextColored(new Vector4(1.0f, 0.75f, 0.3f, 1.0f), "Playing : changes are not saved (the file values come back on Stop).");
         ImGui.Separator();
 

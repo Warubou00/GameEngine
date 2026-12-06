@@ -70,12 +70,15 @@
          5.1.0.0 : VFX VX1 (VisualEffect のコンポーネントと .vfx.json (固定のモジュール : Spawn / Initialize / Update / Render)、
                    GPU の共有の粒の池 (VFX Update の計算 / 描画)、曲線とグラデーションの LUT、パラメーター、決まった種、Vfx.PlayAt、
                    Create > Visual Effect / Inspector の ▶ / Convert to Visual Effect、見本 Assets > Create VFX Samples (焚き火))
+         5.2.0.0 : VFX VX2 (VFX Editor の窓 : エミッターの列 / モジュールのスタック / 値 / パラメーター / 自動保存 / 窓の中の元に戻す、
+                   曲線とグラデーションの部品、プレビューの窓 (▶ / ‖ / 1 フレーム / 速さ / ループ / 種 / 熱の色 / 形の線)、
+                   シーンビューの形の線と ▶ / ■ / ↺、VFX Profiler (View > Analysis))
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>5.1.0.0</EngineVersion>
+    <EngineVersion>5.2.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

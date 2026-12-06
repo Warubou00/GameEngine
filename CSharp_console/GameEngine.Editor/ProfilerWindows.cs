@@ -89,12 +89,15 @@ internal sealed class ProfilerWindows
     // ---------------------------------------------------------------------
     // 毎フレーム (EditorApp.update の中、窓を描く前)
     // ---------------------------------------------------------------------
+    /// <summary>v5.2 : ほかの窓 (VFX Profiler) も描画パスの GPU の時間を使う</summary>
+    public bool ExtraPassTiming;
+
     public void Update()
     {
         // CPU の区間は CPU Usage の窓が開いている間だけ測る (閉じている間は BeginSample が bool を見るだけ)
         Profiler.Enabled = ShowCpu && !_paused;
         // v1.10 P2 : 描画パスの GPU の時間 (タイムスタンプ) は GPU Usage の窓が開いている間だけ計る
-        Profiler.PassTimingEnabled = ShowGpu && !_paused;
+        Profiler.PassTimingEnabled = (ShowGpu || ExtraPassTiming) && !_paused;
         if (!AnyOpen || _paused) return;
 
         if (!Profiler.GetFrame(out var data)) return;

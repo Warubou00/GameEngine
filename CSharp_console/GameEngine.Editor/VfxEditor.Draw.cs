@@ -1,0 +1,466 @@
+﻿using System.Numerics;
+using ImGuiNET;
+
+namespace GameEngine.Editor;
+
+// ==========================================================================
+// v5.2 VX2 : VFX Editor の窓の描き方
+//   上   : 保存 / 元に戻す / やり直す、パラメーターの一覧 (名前 / 型 / 既定値。変えるとプレビューにすぐ出る)
+//   左   : エミッターの列 (入 / 切、名前、右クリックで 名前を変える / 複製 / 消す、ドラッグで順を替える、「+ Emitter」で見本の形から足す)
+//          選んだエミッターのモジュールのスタック (Spawn / Initialize / Update / Render。チェックで切る、問題のある物は赤、「+ Module」で足す)
+//   右   : 選んだモジュールの値 (数 / 範囲 / パラメーター (▼) / 曲線 / グラデーション)
+//   下   : プレビュー (VfxEditor.Preview.cs)
+// ==========================================================================
+public sealed partial class VfxEditor
+{
+    private const float LeftWidth = 270f;
+    private string _renameBuffer = "";
+    private int _renaming = -1;
+    private int _curveKey = -1, _gradientKey = -1;
+    private float _previewHeight = 300f;
+
+    public void Draw()
+    {
+        HasFocus = false;
+        if (!IsOpen) return;
+        var viewport = ImGui.GetMainViewport();
+        ImGui.SetNextWindowSize(new Vector2(Math.Min(1200, viewport.WorkSize.X * 0.8f), Math.Min(860, viewport.WorkSize.Y * 0.85f)), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowPos(viewport.WorkPos + viewport.WorkSize * 0.5f, ImGuiCond.FirstUseEver, new Vector2(0.5f, 0.5f));
+        ImGui.SetNextWindowBgAlpha(1.0f);
+        var open = true;
+        var title = Path != null ? $"VFX Editor - {System.IO.Path.GetFileName(Path)}{(Dirty ? " *" : "")}###VfxEditor" : "VFX Editor###VfxEditor";
+        var visible = ImGui.Begin(title, ref open, ImGuiWindowFlags.MenuBar);
+        if (!open) { ImGui.End(); Close(); return; }
+        if (!visible) { ImGui.End(); trackChanges(); autoSave(); return; }
+        HasFocus = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
+        if (Asset == null)
+        {
+            ImGui.TextWrapped(Error ?? "Double-click a .vfx.json in Project.");
+            ImGui.End();
+            return;
+        }
+        if (HasFocus) handleKeys();
+        drawMenuBar();
+        if (_app.IsPlaying) ImGui.TextColored(new Vector4(1.0f, 0.75f, 0.3f, 1.0f), "Playing : changes are not saved (the file values come back on Stop).");
+        drawParameters();
+
+        var avail = ImGui.GetContentRegionAvail();
+        _previewHeight = Math.Clamp(_previewHeight, 120f, Math.Max(120f, avail.Y - 160f));
+        var topHeight = Math.Max(80f, avail.Y - _previewHeight - 6f);
+        if (ImGui.BeginChild("##left", new Vector2(LeftWidth, topHeight), ImGuiChildFlags.Borders)) drawEmitters();
+        ImGui.EndChild();
+        ImGui.SameLine();
+        if (ImGui.BeginChild("##right", new Vector2(0, topHeight), ImGuiChildFlags.Borders)) drawModule();
+        ImGui.EndChild();
+        // 区切り (ドラッグでプレビューの高さを変える)
+        ImGui.InvisibleButton("##split", new Vector2(-1, 6));
+        if (ImGui.IsItemActive()) _previewHeight -= ImGui.GetIO().MouseDelta.Y;
+        if (ImGui.IsItemHovered() || ImGui.IsItemActive()) ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeNS);
+        drawPreview(new Vector2(ImGui.GetContentRegionAvail().X, Math.Max(80f, ImGui.GetContentRegionAvail().Y)));
+        ImGui.End();
+
+        trackChanges();
+        autoSave();
+    }
+
+    private void handleKeys()
+    {
+        var io = ImGui.GetIO();
+        if (io.WantTextInput || !io.KeyCtrl) return;
+        if (ImGui.IsKeyPressed(ImGuiKey.Z)) { if (io.KeyShift) Redo(); else Undo(); }
+        if (ImGui.IsKeyPressed(ImGuiKey.Y)) Redo();
+        if (ImGui.IsKeyPressed(ImGuiKey.S)) { trackChanges(); SaveNow(); }
+    }
+
+    private void drawMenuBar()
+    {
+        if (!ImGui.BeginMenuBar()) return;
+        if (ImGui.MenuItem("Save", "Ctrl+S", false, Dirty && !_app.IsPlaying)) { trackChanges(); SaveNow(); }
+        if (ImGui.MenuItem("Undo", "Ctrl+Z", false, CanUndo || (Asset != null && Asset.ChangeCount != _committedChange))) Undo();
+        if (ImGui.MenuItem("Redo", "Ctrl+Y", false, CanRedo)) Redo();
+        ImGui.Separator();
+        ImGui.TextDisabled(Path ?? "");
+        ImGui.TextDisabled(Dirty ? "(auto-save soon)" : "(saved)");
+        ImGui.EndMenuBar();
+    }
+
+    // ---------- パラメーター ----------
+
+    private void drawParameters()
+    {
+        var asset = Asset!;
+        if (!ImGui.CollapsingHeader($"Parameters ({asset.Parameters.Count})###vfxParams", ImGuiTreeNodeFlags.DefaultOpen)) return;
+        var remove = -1;
+        for (int i = 0; i < asset.Parameters.Count; i++)
+        {
+            var p = asset.Parameters[i];
+            ImGui.PushID($"param{i}");
+            var name = p.Name;
+            ImGui.SetNextItemWidth(140);
+            if (ImGui.InputText("##name", ref name, 64)) { p.Name = name; Touch(); }
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(90);
+            var type = (int)p.Type;
+            if (ImGui.Combo("##type", ref type, "Float\0Vector3\0Color\0Bool\0")) { p.Type = (VfxParameterType)type; Touch(); }
+            ImGui.SameLine();
+            var value = p.Value;
+            ImGui.SetNextItemWidth(260);
+            var changed = p.Type switch
+            {
+                VfxParameterType.Float   => ImGui.DragFloat("##value", ref value.X, 0.05f),
+                VfxParameterType.Vector3 => dragVector3(ref value),
+                VfxParameterType.Color   => GradientEditorWidget.ColorWithIntensity("##value", ref value),
+                _                        => checkbox(ref value),
+            };
+            if (changed) { p.Value = value; Touch(); }
+            ImGui.SameLine();
+            if (ImGui.SmallButton("x")) remove = i;
+            ImGui.PopID();
+        }
+        if (remove >= 0) RemoveParameter(remove);
+        if (ImGui.SmallButton("+ Parameter")) ImGui.OpenPopup("##addParam");
+        if (ImGui.BeginPopup("##addParam"))
+        {
+            foreach (var t in Enum.GetValues<VfxParameterType>()) if (ImGui.MenuItem(t.ToString())) AddParameter(t);
+            ImGui.EndPopup();
+        }
+        ImGui.SameLine();
+        ImGui.TextDisabled("Bind a value to a parameter with its ▼. Games change them with VisualEffect.SetFloat / SetColor ...");
+
+        static bool dragVector3(ref Vector4 v)
+        {
+            var xyz = new Vector3(v.X, v.Y, v.Z);
+            if (!ImGui.DragFloat3("##value", ref xyz, 0.05f)) return false;
+            v = new Vector4(xyz, v.W);
+            return true;
+        }
+        static bool checkbox(ref Vector4 v)
+        {
+            var b = v.X != 0.0f;
+            if (!ImGui.Checkbox("##value", ref b)) return false;
+            v.X = b ? 1.0f : 0.0f;
+            return true;
+        }
+    }
+
+    // ---------- エミッターとモジュールのスタック ----------
+
+    private void drawEmitters()
+    {
+        var asset = Asset!;
+        ImGui.TextDisabled($"Emitters ({asset.Emitters.Count})");
+        ImGui.SameLine();
+        if (ImGui.SmallButton("+ Emitter")) ImGui.OpenPopup("##addEmitter");
+        if (ImGui.BeginPopup("##addEmitter"))
+        {
+            foreach (var t in Templates) if (ImGui.MenuItem(t)) AddEmitter(t);
+            ImGui.EndPopup();
+        }
+        int moveFrom = -1, moveTo = -1, duplicate = -1, delete = -1;
+        for (int i = 0; i < asset.Emitters.Count; i++)
+        {
+            var e = asset.Emitters[i];
+            ImGui.PushID($"emitter{i}");
+            var enabled = e.Enabled;
+            if (ImGui.Checkbox("##on", ref enabled)) { e.Enabled = enabled; Touch(); }
+            ImGui.SameLine();
+            if (_renaming == i)
+            {
+                ImGui.SetNextItemWidth(-1);
+                if (ImGui.InputText("##rename", ref _renameBuffer, 64, ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll))
+                {
+                    if (_renameBuffer.Trim().Length > 0) { e.Name = _renameBuffer.Trim(); Touch(); }
+                    _renaming = -1;
+                }
+                if (!ImGui.IsItemActive() && ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !ImGui.IsItemHovered()) _renaming = -1;
+            }
+            else
+            {
+                var problem = HasProblem(e);
+                if (problem) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1.0f, 0.45f, 0.4f, 1.0f));
+                if (ImGui.Selectable($"{e.Name}##sel", i == SelectedEmitter, ImGuiSelectableFlags.AllowDoubleClick))
+                {
+                    SelectedEmitter = i;
+                    if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) { _renaming = i; _renameBuffer = e.Name; }
+                }
+                if (problem) ImGui.PopStyleColor();
+                // ドラッグで順を替える
+                if (ImGui.BeginDragDropSource())
+                {
+                    unsafe { var index = i; ImGui.SetDragDropPayload("VFX_EMITTER", (IntPtr)(&index), sizeof(int)); }
+                    ImGui.Text(e.Name);
+                    ImGui.EndDragDropSource();
+                }
+                if (ImGui.BeginDragDropTarget())
+                {
+                    unsafe
+                    {
+                        var payload = ImGui.AcceptDragDropPayload("VFX_EMITTER");
+                        if (payload.NativePtr != null) { moveFrom = *(int*)payload.Data; moveTo = i; }
+                    }
+                    ImGui.EndDragDropTarget();
+                }
+                if (ImGui.BeginPopupContextItem("##ctx"))
+                {
+                    if (ImGui.MenuItem("Rename")) { _renaming = i; _renameBuffer = e.Name; }
+                    if (ImGui.MenuItem("Duplicate")) duplicate = i;
+                    if (ImGui.MenuItem("Move Up", "", false, i > 0)) { moveFrom = i; moveTo = i - 1; }
+                    if (ImGui.MenuItem("Move Down", "", false, i < asset.Emitters.Count - 1)) { moveFrom = i; moveTo = i + 1; }
+                    ImGui.Separator();
+                    if (ImGui.MenuItem("Delete")) delete = i;
+                    ImGui.EndPopup();
+                }
+            }
+            ImGui.PopID();
+        }
+        if (moveFrom >= 0) MoveEmitter(moveFrom, moveTo);
+        if (duplicate >= 0) DuplicateEmitter(duplicate);
+        if (delete >= 0) RemoveEmitter(delete);
+
+        // モジュールのスタック
+        var emitter = Emitter;
+        if (emitter == null) return;
+        ImGui.Separator();
+        ImGui.TextDisabled($"{emitter.Name} : modules");
+        ImGui.SameLine();
+        if (ImGui.SmallButton("+ Module")) { ImGui.OpenPopup("##addModule"); _moduleSearch = ""; }
+        if (ImGui.BeginPopup("##addModule"))
+        {
+            ImGui.SetNextItemWidth(180);
+            if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+            ImGui.InputTextWithHint("##search", "search", ref _moduleSearch, 32);
+            var any = false;
+            foreach (var m in Enum.GetValues<VfxModule>())
+            {
+                if (!IsOptional(m) || IsEnabled(emitter, m)) continue;
+                var label = $"{StageOf(m)} / {NameOf(m)}";
+                if (_moduleSearch.Length > 0 && !label.Contains(_moduleSearch, StringComparison.OrdinalIgnoreCase)) continue;
+                any = true;
+                if (ImGui.MenuItem(label)) { SetModuleEnabled(emitter, m, true); SelectedModule = m; }
+            }
+            if (!any) ImGui.TextDisabled("(all modules are in)");
+            ImGui.EndPopup();
+        }
+        string? stage = null;
+        foreach (var m in Enum.GetValues<VfxModule>())
+        {
+            var optional = IsOptional(m);
+            var on = IsEnabled(emitter, m);
+            if (optional && !on) continue;   // 切った物は「+ Module」から
+            if (StageOf(m) != stage)
+            {
+                stage = StageOf(m);
+                ImGui.Spacing();
+                ImGui.TextColored(stageColor(stage), stage);
+            }
+            ImGui.PushID((int)m);
+            ImGui.Indent(8);
+            if (optional)
+            {
+                if (ImGui.Checkbox("##on", ref on)) SetModuleEnabled(emitter, m, on);
+            }
+            else ImGui.Dummy(new Vector2(ImGui.GetFrameHeight(), ImGui.GetFrameHeight()));
+            ImGui.SameLine();
+            var problem = ProblemOf(emitter, m);
+            if (problem != null) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1.0f, 0.45f, 0.4f, 1.0f));
+            if (ImGui.Selectable(NameOf(m), SelectedModule == m)) { SelectedModule = m; _curveKey = _gradientKey = -1; }
+            if (problem != null) { ImGui.PopStyleColor(); if (ImGui.IsItemHovered()) ImGui.SetTooltip(problem); }
+            ImGui.Unindent(8);
+            ImGui.PopID();
+        }
+    }
+
+    private string _moduleSearch = "";
+
+    private static Vector4 stageColor(string stage) => stage switch
+    {
+        "Spawn"      => new Vector4(0.45f, 0.8f, 1.0f, 1.0f),
+        "Initialize" => new Vector4(0.55f, 1.0f, 0.55f, 1.0f),
+        "Update"     => new Vector4(1.0f, 0.8f, 0.4f, 1.0f),
+        _            => new Vector4(1.0f, 0.55f, 0.85f, 1.0f),
+    };
+
+    // ---------- 選んだモジュールの値 ----------
+
+    private void drawModule()
+    {
+        var asset = Asset!;
+        var e = Emitter;
+        if (e == null) { ImGui.TextDisabled("Add an emitter (+ Emitter)."); return; }
+        var m = SelectedModule;
+        if (IsOptional(m) && !IsEnabled(e, m)) { m = SelectedModule = VfxModule.SpawnRate; }
+        ImGui.TextColored(stageColor(StageOf(m)), $"{StageOf(m)} / {NameOf(m)}");
+        ImGui.SameLine();
+        ImGui.TextDisabled($"({e.Name})");
+        if (ProblemOf(e, m) is { } problem) ImGui.TextColored(new Vector4(1.0f, 0.45f, 0.4f, 1.0f), problem);
+        ImGui.Separator();
+        var changed = false;
+        var spawn = e.Spawn;
+        var init = e.Initialize;
+        var update = e.Update;
+        var render = e.Render;
+        switch (m)
+        {
+            case VfxModule.SpawnRate:
+                changed |= VfxFields.Float("Rate (per second)", ref spawn.Rate, asset, 0.5f, 0.0f);
+                changed |= VfxFields.Float("Per Distance (per meter)", ref spawn.PerDistance, asset, 0.5f, 0.0f);
+                changed |= stringCombo("Enabled Param (Bool)", ref e.EnabledParam, asset.Parameters.Where(p => p.Type == VfxParameterType.Bool).Select(p => p.Name));
+                break;
+            case VfxModule.SpawnBursts:
+            {
+                var remove = -1;
+                for (int i = 0; i < spawn.Bursts.Count; i++)
+                {
+                    var b = spawn.Bursts[i];
+                    ImGui.PushID($"burst{i}");
+                    ImGui.SeparatorText($"Burst {i + 1}");
+                    changed |= drag("Time (s)", ref b.Time, 0.01f, 0.0f);
+                    changed |= VfxFields.Float("Count", ref b.Count, asset, 0.5f, 0.0f);
+                    var cycles = b.Cycles;
+                    ImGui.SetNextItemWidth(220);
+                    if (ImGui.DragInt("Cycles", ref cycles, 0.1f, 1, 1000)) { b.Cycles = Math.Max(1, cycles); changed = true; }
+                    changed |= drag("Interval (s)", ref b.Interval, 0.01f, 0.01f);
+                    if (ImGui.SmallButton("Remove")) remove = i;
+                    ImGui.PopID();
+                }
+                if (remove >= 0) { spawn.Bursts.RemoveAt(remove); changed = true; }
+                if (ImGui.Button("+ Burst")) { spawn.Bursts.Add(new VfxBurst { Time = spawn.Bursts.Count > 0 ? spawn.Bursts[^1].Time + 0.5f : 0.0f, Count = 20.0f }); changed = true; }
+                break;
+            }
+            case VfxModule.SpawnTiming:
+                changed |= drag("Duration (s, 0 = forever)", ref spawn.Duration, 0.05f, 0.0f);
+                changed |= ImGui.Checkbox("Loop", ref spawn.Loop);
+                changed |= drag("Delay (s)", ref spawn.Delay, 0.05f, 0.0f);
+                break;
+            case VfxModule.Shape:
+                changed |= enumCombo("Shape", ref init.Shape);
+                if (init.Shape is VfxShape.Sphere or VfxShape.Shell or VfxShape.Disc or VfxShape.Cone or VfxShape.Ring) changed |= drag("Radius", ref init.Radius, 0.01f, 0.0f);
+                if (init.Shape == VfxShape.Cone) changed |= drag("Angle (deg)", ref init.Angle, 0.5f, 0.0f, 89.0f);
+                if (init.Shape is VfxShape.Sphere or VfxShape.Ring) changed |= drag("Thickness (0 = surface)", ref init.Thickness, 0.01f, 0.0f, 1.0f);
+                if (init.Shape == VfxShape.Box) { ImGui.SetNextItemWidth(220); changed |= ImGui.DragFloat3("Box Half Size", ref init.BoxSize, 0.01f, 0.0f, 1000.0f); }
+                if (init.Shape == VfxShape.Line) changed |= drag("Length", ref init.Length, 0.01f, 0.0f);
+                break;
+            case VfxModule.Velocity:
+                changed |= enumCombo("Mode", ref init.VelocityMode);
+                if (init.VelocityMode == VfxVelocityMode.Direction && init.Shape != VfxShape.Cone)
+                {
+                    ImGui.SetNextItemWidth(220);
+                    changed |= ImGui.DragFloat3("Direction", ref init.Direction, 0.01f);
+                    changed |= drag("Spread (deg)", ref init.Spread, 0.5f, 0.0f, 180.0f);
+                }
+                changed |= VfxFields.Float("Speed (m/s)", ref init.Speed, asset, 0.02f);
+                changed |= drag("Inherit Velocity", ref init.InheritVelocity, 0.01f, 0.0f, 2.0f);
+                break;
+            case VfxModule.Lifetime:
+                changed |= VfxFields.Float("Lifetime (s)", ref init.Lifetime, asset, 0.02f, 0.001f);
+                break;
+            case VfxModule.Size:
+                changed |= VfxFields.Float("Size (half width, m)", ref init.Size, asset, 0.005f, 0.0f);
+                changed |= drag("Aspect Ratio (height / width)", ref init.AspectRatio, 0.01f, 0.001f);
+                break;
+            case VfxModule.Color:
+            {
+                changed |= VfxFields.Color("Color", ref init.Color, asset);
+                var two = init.Color2 != null;
+                if (ImGui.Checkbox("Random between two colors", ref two)) { init.Color2 = two ? init.Color : null; changed = true; }
+                if (init.Color2 is { } c2)
+                {
+                    var color2 = c2;
+                    if (VfxFields.Color("Color 2", ref color2, asset)) { init.Color2 = color2; changed = true; }
+                }
+                break;
+            }
+            case VfxModule.Rotation:
+                changed |= VfxFields.Float("Rotation (deg)", ref init.Rotation, asset, 1.0f);
+                changed |= VfxFields.Float("Angular Velocity (deg/s)", ref init.AngularVelocity, asset, 1.0f);
+                break;
+            case VfxModule.Forces:
+                changed |= VfxFields.Vector3("Gravity (m/s^2)", ref update.Gravity, asset);
+                changed |= drag("Drag", ref update.Drag, 0.01f, 0.0f);
+                break;
+            case VfxModule.Turbulence:
+                changed |= drag("Turbulence (m/s^2)", ref update.Turbulence, 0.05f, 0.0f);
+                break;
+            case VfxModule.Noise:
+                changed |= drag("Strength (m/s^2)", ref update.NoiseStrength, 0.05f);
+                changed |= drag("Frequency (1/m)", ref update.NoiseFrequency, 0.02f, 0.0f);
+                changed |= drag("Scroll (up, m/s)", ref update.NoiseScroll, 0.02f);
+                break;
+            case VfxModule.SizeOverLife:
+                ImGui.TextDisabled("Size × this curve over the lifetime (0 = born, 1 = dies)");
+                changed |= CurveEditorWidget.Edit("sizeOverLife", update.SizeOverLife!, new Vector2(Math.Max(240, ImGui.GetContentRegionAvail().X - 8), 200), ref _curveKey);
+                break;
+            case VfxModule.ColorOverLife:
+                ImGui.TextDisabled("Color × this gradient over the lifetime (0 = born, 1 = dies)");
+                changed |= GradientEditorWidget.Edit("colorOverLife", update.ColorOverLife!, Math.Max(240, ImGui.GetContentRegionAvail().X - 8), ref _gradientKey);
+                break;
+            case VfxModule.Collision:
+                changed |= enumCombo("Mode", ref update.Collision);
+                if (update.Collision == VfxCollisionMode.Bounce) changed |= drag("Restitution", ref update.Restitution, 0.01f, 0.0f, 1.0f);
+                ImGui.TextDisabled("Scene : the depth buffer (Graphics.Vfx.Collision). Preview : the floor.");
+                break;
+            case VfxModule.Sprite:
+                changed |= stringCombo("Texture", ref render.Texture,
+                    _database.Entries.Where(x => x.Kind == AssetKind.Texture).Select(x => x.Path).OrderBy(x => x, StringComparer.OrdinalIgnoreCase), allowEmpty: "(shape)");
+                if (render.Texture.Length == 0) changed |= enumCombo("Shape", ref render.Shape);
+                changed |= enumCombo("Blend", ref render.Blend);
+                changed |= enumCombo("Facing", ref render.Facing);
+                if (render.Facing == VfxFacing.Velocity) changed |= drag("Stretch (s)", ref render.StretchScale, 0.002f, 0.0f);
+                changed |= drag("Soft Distance (m)", ref render.SoftDistance, 0.01f, 0.0f, 1.5f);
+                break;
+            case VfxModule.Flipbook:
+            {
+                var columns = render.Columns;
+                var rows = render.Rows;
+                ImGui.SetNextItemWidth(220);
+                if (ImGui.DragInt("Columns", ref columns, 0.1f, 1, 32)) { render.Columns = columns; changed = true; }
+                ImGui.SetNextItemWidth(220);
+                if (ImGui.DragInt("Rows", ref rows, 0.1f, 1, 32)) { render.Rows = rows; changed = true; }
+                var frames = render.Frames;
+                ImGui.SetNextItemWidth(220);
+                if (ImGui.DragInt("Frames (0 = columns x rows)", ref frames, 0.1f, 0, render.Columns * render.Rows)) { render.Frames = frames; changed = true; }
+                changed |= enumCombo("Mode", ref render.FlipbookMode);
+                changed |= drag(render.FlipbookMode == VfxFlipbookMode.Fps ? "Frames per Second" : "Cycles over Life", ref render.FlipbookRate, 0.05f, 0.0f);
+                changed |= ImGui.Checkbox("Random Start Frame", ref render.RandomStartFrame);
+                changed |= ImGui.Checkbox("Frame Blend", ref render.FrameBlend);
+                break;
+            }
+        }
+        if (changed) Touch();
+
+        static bool drag(string label, ref float value, float speed, float min = float.MinValue, float max = float.MaxValue)
+        {
+            ImGui.SetNextItemWidth(220);
+            if (!ImGui.DragFloat(label, ref value, speed, min, max, "%.3f")) return false;
+            value = Math.Clamp(value, min, max);
+            return true;
+        }
+    }
+
+    private static bool enumCombo<T>(string label, ref T value) where T : struct, Enum
+    {
+        var changed = false;
+        ImGui.SetNextItemWidth(220);
+        if (ImGui.BeginCombo(label, value.ToString()))
+        {
+            foreach (var v in Enum.GetValues<T>())
+                if (ImGui.Selectable(v.ToString(), v.Equals(value))) { value = v; changed = true; }
+            ImGui.EndCombo();
+        }
+        return changed;
+    }
+
+    private static bool stringCombo(string label, ref string value, IEnumerable<string> items, string allowEmpty = "(none)")
+    {
+        var changed = false;
+        ImGui.SetNextItemWidth(220);
+        if (ImGui.BeginCombo(label, value.Length > 0 ? value : allowEmpty))
+        {
+            if (ImGui.Selectable(allowEmpty, value.Length == 0)) { value = ""; changed = true; }
+            foreach (var item in items)
+                if (ImGui.Selectable(item, item == value)) { value = item; changed = true; }
+            ImGui.EndCombo();
+        }
+        return changed;
+    }
+}

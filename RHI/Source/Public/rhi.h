@@ -269,6 +269,8 @@ namespace RHI
 		virtual VfxStats GetVfxStats()const = 0;
 		// エミッターごとの生きている数 (GetVfxStats().Frame のフレーム。FRAME_COUNT フレーム前)。写した数を返す
 		virtual uint32_t GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const = 0;
+		// v5.2 VX2 : VFX Editor のプレビューの窓のカメラ (毎フレーム。PreviewView = 0 で無し)
+		virtual void SetVfxPreview(const VfxPreviewView& preview) = 0;
 
 		// ======================================================================
 		// プロファイラー (ImGui のウィンドウ。F1 キーでも表示 / 非表示を切り替えられる)

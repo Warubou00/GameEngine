@@ -63,6 +63,11 @@ struct Particle
 static const uint VFX_EMITTER_COLLIDE   = 1;   // 深度で当たる (CollisionMode が 0 以外)
 static const uint VFX_EMITTER_NOISE     = 2;   // カールノイズ
 static const uint VFX_EMITTER_TURBULENCE = 4;  // 揺れ (G の Turbulence と同じ式)
+// v5.2 VX2 : VFX Editor のプレビュー (PreviewScene の窓だけに描く)。シーンのカメラで落とさず、床 (g_PreviewFloorY) で当たる
+static const uint VFX_EMITTER_PREVIEW   = 16;
+// v5.2 VX2 : この粒の時間の速さ (Flags の上 16bit に half。プレビューの一時停止 / 1 フレーム / 速さ)
+static const uint VFX_EMITTER_TIME_SCALE = 32;
+static const uint PREVIEW_SLOT_BIT       = 0x80000000u;   // 描く一覧 (g_KeyList.y) の印 : プレビューの粒
 
 static const uint SHAPE_POINT  = 0;
 static const uint SHAPE_SPHERE = 1;
@@ -139,7 +144,8 @@ cbuffer VfxConstants : register(b1)
     uint  g_SortJ;
     uint  g_SortLevels;
     uint  g_ConstantsPadding0;
-    float4 g_ConstantsPadding1;
+    float3 g_PreviewCamera;     // v5.2 : プレビューのカメラの位置 (半透明の並べ替えの鍵)
+    float  g_PreviewFloorY;     // v5.2 : プレビューの床の高さ (当たる)
 };
 
 StructuredBuffer<Emitter>      g_Emitters     : register(t0);
@@ -547,6 +553,21 @@ void storeDrawData(uint slot, Particle p, float2 size, float4 color, float frame
     g_DrawData[slot * 3 + 2] = uint4(f32tof16(p.Velocity.x) | (f32tof16(p.Velocity.y) << 16), f32tof16(p.Velocity.z), asuint(frame), renderBits);
 }
 
+// v5.2 : プレビューの床 (平面 y = g_PreviewFloorY) で当たる
+bool collideWithFloor(inout Particle p, float restitution)
+{
+    if (p.Position.y >= g_PreviewFloorY || p.Velocity.y >= 0.0f) return false;
+    p.Position.y = g_PreviewFloorY + 0.005f;
+    p.Velocity   = float3(p.Velocity.x * 0.9f, -p.Velocity.y * restitution, p.Velocity.z * 0.9f);
+    return true;
+}
+
+// この粒のエミッターの時間の刻み (v5.2 : プレビューは窓の速さ / 一時停止)
+float emitterDeltaTime(Emitter e)
+{
+    return (e.Flags & VFX_EMITTER_TIME_SCALE) != 0 ? g_DeltaTime * max(f16tof32(e.Flags >> 16), 0.0f) : g_DeltaTime;
+}
+
 bool isVisible(float4 viewPos, float radius)
 {
     const float4 clip = mul(viewPos, g_ProjectionMatrix);
@@ -572,16 +593,19 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
     float  drawFrame = 0.0f;
     uint   renderBits = 0;
     Particle p = (Particle)0;
+    bool preview = false;
 
     if (valid)
     {
         VFX_LOAD(g_ParticlesIn, id.x, g_Capacity, p);
-        p.Age += g_DeltaTime;
+        // 以前は g_DeltaTime だけだった (v5.2 : エミッターごとの時間の速さ)
+        const Emitter e = g_Emitters[p.Emitter];
+        const float dt = emitterDeltaTime(e);
+        preview = (e.Flags & VFX_EMITTER_PREVIEW) != 0;
+        p.Age += dt;
         alive = p.Age < p.Life;
         if (alive)
         {
-            const Emitter e = g_Emitters[p.Emitter];
-            const float dt = g_DeltaTime;
             const bool stuck = (p.State & 1u) != 0;
 
             if (!stuck)
@@ -606,9 +630,10 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
                 p.Position += p.Velocity * dt;
                 p.Rotation += p.AngularVelocity * dt;
 
-                if ((g_SimFlags & FRAME_COLLISION) != 0 && (e.Flags & VFX_EMITTER_COLLIDE) != 0)
+                // プレビューの粒は床で、シーンの粒は深度で当たる
+                if ((e.Flags & VFX_EMITTER_COLLIDE) != 0 && (preview || (g_SimFlags & FRAME_COLLISION) != 0))
                 {
-                    if (collideWithDepth(p, e.Restitution))
+                    if (preview ? collideWithFloor(p, e.Restitution) : collideWithDepth(p, e.Restitution))
                     {
                         if (e.CollisionMode == COLLISION_KILL) alive = false;
                         else if (e.CollisionMode == COLLISION_STICK) { p.Velocity = 0.0f.xxx; p.State |= 1u; }
@@ -634,9 +659,18 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
                 // 速度の向きの四角 : 長さに 速さ × StretchScale を足す
                 if (((renderBits >> 22) & 3u) == FACING_VELOCITY) drawSize.y += length(p.Velocity) * e.StretchScale;
 
-                const float4 viewPos = mul(float4(p.Position, 1.0f), g_ViewMatrix);
-                key = max(viewPos.z, 1e-6f);
-                visible = drawColor.a > 0.0f && isVisible(viewPos, max(drawSize.x, drawSize.y));
+                if (preview)
+                {
+                    // プレビュー : 窓のカメラは別なので落とさない (数は少ない)。並べ替えの鍵は窓のカメラからの距離
+                    key = max(distance(p.Position, g_PreviewCamera), 1e-6f);
+                    visible = drawColor.a > 0.0f;
+                }
+                else
+                {
+                    const float4 viewPos = mul(float4(p.Position, 1.0f), g_ViewMatrix);
+                    key = max(viewPos.z, 1e-6f);
+                    visible = drawColor.a > 0.0f && isVisible(viewPos, max(drawSize.x, drawSize.y));
+                }
             }
         }
     }
@@ -648,7 +682,7 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
     if (visible)
     {
         storeDrawData(slot, p, drawSize, drawColor, drawFrame, renderBits);
-        g_KeyList[visibleSlot] = uint2(asuint(key), slot);
+        g_KeyList[visibleSlot] = uint2(asuint(key), slot | (preview ? PREVIEW_SLOT_BIT : 0u));
     }
 }
 

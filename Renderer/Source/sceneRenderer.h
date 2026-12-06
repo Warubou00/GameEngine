@@ -275,6 +275,7 @@ namespace Renderer
 		void SetVfxEmitters(const RHI::VfxEmitterData* emitters, uint32_t count, const RHI::VfxFrameSettings& settings);
 		RHI::VfxStats GetVfxStats() const;
 		uint32_t GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count) const;
+		void SetVfxPreview(const RHI::VfxPreviewView& preview);   // v5.2 VX2
 		void SetProfilerInfo(const char* name, const char* text);
 
 		// GPU の処理が全て終わるまで待つ (計測用)

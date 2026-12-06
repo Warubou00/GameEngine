@@ -1104,9 +1104,17 @@ campfire.SetFloat("Intensity", 0.3f);</code></pre>
 <ul>
   <li>値を足す : <code>VfxEmitterData</code> (C# の NativeMethods と C++ の rhiTypes.h、256 バイトのまま) の空きに足し、<code>fillData</code> と両方のシェーダーを直す。並びを変えたら RHI と Renderer を作り直す</li>
   <li>出す形を足す : <code>VfxShape</code> と <code>spawnOffset</code> (vfxSim.shader) に同じ番号で足す</li>
-  <li>この先 (VX2 以降) : モジュールの積み重ね / グラフ / メッシュの粒 / リボン / 事前の再生 (Prewarm) / シーク</li>
+  <li>この先 (VX3 以降) : グラフ / メッシュの粒 / リボン / 事前の再生 (Prewarm) / シーク</li>
 </ul>
-<p>確認 : <code>--editor-test --editor-test-section vfx</code> (読み書き / 決まった種 / パラメーター / 止める / PlayAt / 変換 / 見本)、重さは <code>vfx-bench</code> (焚き火 100 / 1000 個、20 万粒。全体のテストに入らない)、撮影 <code>vfx-view</code></p>
+<h3>VFX Editor (v5.2 VX2)</h3>
+<ul>
+  <li>エディター : <code>VfxEditor.cs</code> (状態と操作。元に戻すは JSON の写し、何も触っていないフレームで積む。自動保存 0.75 秒) / <code>VfxEditor.Draw.cs</code> (窓) / <code>VfxEditor.Preview.cs</code> / <code>VfxWidgets.cs</code> (<code>CurveEditorWidget</code> / <code>GradientEditorWidget</code> / <code>VfxFields</code> / <code>VfxShapeGizmo</code>) / <code>VfxProfiler.cs</code> / <code>EditorApp.VfxScene.cs</code> (シーンビュー)</li>
+  <li>プレビュー : <a href="#/t/GameEngine.Vfx">Vfx</a>.PlayPreview(asset, view, position, seed) は PreviewScene の窓 (<code>ShowVfx = true</code>) にだけ描く持ち主の無いインスタンス (<code>Vfx.PlayingCount</code> / StopAll / 再生の始まり・終わりの対象外。使い終わったら <code>handle.RemovePreview()</code>)。<code>VfxHandle.SetPreviewTime(speed, paused)</code> / <code>StepPreview</code> / <code>Restart</code> / <code>Time</code> / <code>GetEmitterAliveCounts</code></li>
+  <li>GPU : エミッターの Flags に <code>VFX_EMITTER_PREVIEW</code> (16) と <code>VFX_EMITTER_TIME_SCALE</code> (32、上 16 bit に half の時間の倍率)。プレビューの粒は画面の外でも消さない / キー = プレビューのカメラからの距離 / 床 (<code>FloorY</code>) で当たる / 並べる列のスロットの bit 31 に印。<code>vfxDraw.shader</code> は <code>g_Inputs[0].y</code> (0 シーン / 1 プレビュー) で違う方の四角を潰し、<code>g_Inputs[0].z = 1</code> で重なりの熱の色</li>
+  <li>C++ : <code>Renderer_SetVfxPreview(VfxPreviewView*)</code> (160 バイト。窓のカメラ / 番号 / 床 / 表示の形)。DrawPreview の中で窓のカメラの FrameData を作り、深度を外して描く (ソフト無し)。窓は同時に 1 つ (最後に Submit した物)</li>
+  <li><a href="#/t/GameEngine.Vfx">Vfx</a>.GetEffects(list) : 動いているエフェクトの <a href="#/t/GameEngine.VfxEffectInfo">VfxEffectInfo</a> (持ち主 / アセット / 位置 / 時間 / 粒 / プレビューか) の一覧 (VFX Profiler)</li>
+</ul>
+<p>確認 : <code>--editor-test --editor-test-section vfx</code> (読み書き / 決まった種 / パラメーター / 止める / PlayAt / 変換 / 見本)、<code>vfx-editor</code> (開く / エミッターとモジュールの操作 / 元に戻す / 自動保存 / プレビューの止める・1 フレーム・速さ・種 / 熱の色 / Profiler / シーンビュー / 閉じる)、重さは <code>vfx-bench</code> (焚き火 100 / 1000 個、20 万粒。全体のテストに入らない)、撮影 <code>vfx-view</code> / <code>vfx-editor-view</code></p>
 </article>
 
 <article data-id="test" data-title="テストを書く">

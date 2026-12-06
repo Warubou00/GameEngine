@@ -19,6 +19,7 @@ internal sealed partial class EditorTest
         var database = _app.Database;
         var assets = _app.Engine.Assets;
         var settings = _app.Engine.Graphics.Vfx;
+        var exceptions = _app.GameCodeExceptionCount;   // v5.2 : 前の区画の (わざと出す) 例外は数えない
         _app.CloseToolWindowsForTest();
         _app.RequestNewScene();
         for (int i = 0; i < 3; i++) yield return 0;
@@ -221,7 +222,7 @@ internal sealed partial class EditorTest
         var played = System.Diagnostics.Stopwatch.StartNew();
         while (played.Elapsed.TotalSeconds < 3.0) yield return 0;
         var fireFx = World.IsAlive(fire) ? World.Get<VisualEffect>(fire) : default;
-        check(fireFx.IsPlaying && fireFx.AliveCount > 40 && settings.EmitterCount >= 4 && _app.GameCodeExceptionCount == 0,
+        check(fireFx.IsPlaying && fireFx.AliveCount > 40 && settings.EmitterCount >= 4 && _app.GameCodeExceptionCount == exceptions,
               $"[vfx] the campfire plays ({fireFx.AliveCount} particles, {settings.EmitterCount} emitters, {settings.LutRows} LUT rows)");
         fireFx.SetFloat("Intensity", 0.0f);
         for (int i = 0; i < 360; i++) yield return 0;

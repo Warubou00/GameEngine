@@ -273,6 +273,8 @@ internal sealed partial class EditorApp
         _images.CloseAll();   // v2.3
         if (_spriteEditor.IsOpen) _spriteEditor.Close();   // v2.4
         if (_cutsceneEditor.IsOpen) _cutsceneEditor.Close();   // v3.3
+        if (_vfxEditor.IsOpen) _vfxEditor.Close();   // v5.2
+        _vfxProfiler.Show = false;
     }   // v1.10 (確認用 : シーンビューの絵の位置と大きさ)
 
     /// <summary>画像エディターで開く (v2.3。アセットのパスかフルパス)。読めなければ null</summary>

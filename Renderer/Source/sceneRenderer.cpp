@@ -1184,6 +1184,11 @@ namespace Renderer
 		return IsInitialized() ? _rhi->GetVfxEmitterAlive(outCounts, count) : 0u;
 	}
 
+	void SceneRenderer::SetVfxPreview(const RHI::VfxPreviewView& preview)
+	{
+		if (IsInitialized()) _rhi->SetVfxPreview(preview);
+	}
+
 	uint32_t SceneRenderer::GetMaxSampleCount() const
 	{
 		return IsInitialized() ? _rhi->GetMaxSampleCount() : 1;

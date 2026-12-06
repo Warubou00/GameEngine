@@ -128,6 +128,7 @@ namespace RHI
         void                   SetVfxEmitters(const VfxEmitterData* emitters, uint32_t count, const VfxFrameSettings& settings)override;
         VfxStats               GetVfxStats()const override;
         uint32_t               GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const override;
+        void                   SetVfxPreview(const VfxPreviewView& preview)override;
         void WaitForGpu()override;
 
         void SetIndirectDrawEnabled(bool enabled)override;

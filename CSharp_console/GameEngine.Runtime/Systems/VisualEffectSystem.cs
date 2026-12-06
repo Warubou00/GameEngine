@@ -35,6 +35,21 @@ public sealed class VfxSettings
     public double CpuMilliseconds { get; internal set; }
 }
 
+/// <summary>v5.2 : 動いているエフェクト 1 つの様子 (VFX Profiler / Vfx.GetEffects)</summary>
+public readonly record struct VfxEffectInfo
+{
+    public Entity Owner { get; init; }              // Null = Vfx.PlayAt / プレビュー
+    public int    Handle { get; init; }
+    public VisualEffectAsset? Asset { get; init; }
+    public Vector3 Position { get; init; }
+    public bool   Playing { get; init; }
+    public bool   Paused { get; init; }
+    public float  Time { get; init; }
+    public int    AliveCount { get; init; }
+    public int    Emitters { get; init; }           // スロットを持っているエミッターの数
+    public int    PreviewView { get; init; }        // 0 以外 = VFX Editor のプレビュー
+}
+
 // ==========================================================================
 // v5.1 VX1 : VisualEffect / Vfx.PlayAt を集めて C++ へ送る (エンジン組み込み。ParticleSystem の後に動く)
 //   1 つのエフェクト = アセットのエミッターの数だけ「エミッターの番号 (スロット)」を使う。粒は生まれたスロットで動かし方を読むので、
@@ -85,6 +100,12 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         public bool       Removed;
         public int        Handle;            // Vfx.PlayAt の番号
         public int        AliveCount;
+        // v5.2 VX2 : VFX Editor のプレビュー (PreviewScene の窓だけに描く。シーンの再生 / 停止 / StopAll に左右されない)
+        public int        PreviewView;       // 0 = ふつう
+        public float      PreviewSpeed = 1.0f;
+        public bool       PreviewPaused;
+        public int        PreviewSteps;      // 一時停止中に進める 1 フレームの数
+        public float      ParticleScale = 1.0f;   // 粒の時間の速さ (GPU。プレビューだけ)
     }
 
     private static VisualEffectSystem? s_current;
@@ -209,14 +230,86 @@ internal sealed unsafe class VisualEffectSystem : ISystem
     }
     internal static bool IsFreeAlive(int handle) => freeInstance(handle) is { } i && isAlive(i);
     internal static int  FreeAliveCount(int handle) => freeInstance(handle)?.AliveCount ?? 0;
-    internal static int  FreeCount => s_current?._free.Count ?? 0;
+    // v5.2 : プレビューの物は数えない (以前は _free の数)
+    internal static int  FreeCount => s_current is { } s ? s._free.Count(i => i.PreviewView == 0) : 0;
 
-    /// <summary>Vfx.PlayAt の物を全部止めて消す (再生を終えた / シーンを消した)。出た粒は寿命まで残る</summary>
+    /// <summary>Vfx.PlayAt の物を全部止めて消す (再生を終えた / シーンを消した)。出た粒は寿命まで残る。v5.2 : プレビューの物は残す</summary>
     internal void StopFree()
     {
-        foreach (var instance in _free) retireInstance(instance);
-        _free.Clear();
+        for (int i = _free.Count - 1; i >= 0; i--)
+        {
+            if (_free[i].PreviewView != 0) continue;
+            retireInstance(_free[i]);
+            _free.RemoveAt(i);
+        }
     }
+
+    // ---------------------------------------------------------------------
+    // v5.2 VX2 : VFX Editor のプレビュー (Vfx.PlayPreview)。粒は PreviewScene の窓 (view) だけに描く
+    // ---------------------------------------------------------------------
+    internal static int PlayPreview(VisualEffectAsset asset, int view, Vector3 position, int seed)
+    {
+        if (asset == null || view <= 0 || s_current is not { } system) return 0;
+        var instance = new Instance
+        {
+            Owner = Entity.Null, Asset = asset, Position = position, SeedSetting = seed, Seen = true, PreviewView = view,
+            Handle = ++system._nextHandle,
+        };
+        instance.Requests.Add(VfxRequest.Play);
+        system._free.Add(instance);
+        return instance.Handle;
+    }
+
+    /// <summary>プレビューを消す (出た粒も、スロットを返す時に消える)</summary>
+    internal static void RemovePreview(int handle)
+    {
+        if (s_current is not { } system || freeInstance(handle) is not { } instance) return;
+        system.retireInstance(instance);
+        system._free.Remove(instance);
+    }
+
+    internal static void SetPreviewTime(int handle, float speed, bool paused)
+    {
+        if (freeInstance(handle) is not { } i) return;
+        i.PreviewSpeed  = float.IsFinite(speed) ? Math.Clamp(speed, 0.0f, 16.0f) : 1.0f;
+        i.PreviewPaused = paused;
+    }
+
+    internal static void StepPreview(int handle, int frames)
+    {
+        if (freeInstance(handle) is { } i) i.PreviewSteps += Math.Max(0, frames);
+    }
+
+    internal static float FreeTime(int handle) => freeInstance(handle)?.Time ?? 0.0f;
+    internal static bool  IsFreePlaying(int handle) => freeInstance(handle) is { } i && i.Playing;
+
+    /// <summary>エミッターごとの生きている数 (GPU の値。2〜3 フレーム前)。写した数</summary>
+    internal static int FreeEmitterAlive(int handle, Span<int> counts)
+    {
+        if (s_current is not { } system || freeInstance(handle) is not { } i) return 0;
+        var n = Math.Min(counts.Length, i.Emitters.Length);
+        for (int k = 0; k < n; k++)
+        {
+            var slot = i.Emitters[k].Slot;
+            counts[k] = slot >= 0 && slot < system._slotCount ? (int)Math.Min(system._alive[slot], int.MaxValue) : 0;
+        }
+        return n;
+    }
+
+    /// <summary>動いているエフェクトの一覧 (VFX Profiler)</summary>
+    internal static void CollectEffects(List<VfxEffectInfo> list)
+    {
+        list.Clear();
+        if (s_current is not { } system) return;
+        foreach (var i in system._byOwner.Values) list.Add(system.infoOf(i));
+        foreach (var i in system._free) list.Add(system.infoOf(i));
+    }
+
+    private VfxEffectInfo infoOf(Instance i) => new()
+    {
+        Owner = i.Owner, Handle = i.Handle, Asset = i.Asset, Position = i.Position, Playing = i.Playing, Paused = i.Paused || (i.PreviewView != 0 && i.PreviewPaused),
+        Time = i.Time, AliveCount = i.AliveCount, Emitters = i.Emitters.Count(e => e.Slot >= 0), PreviewView = i.PreviewView,
+    };
 
     internal static void StopAllFree() => s_current?.StopFree();
 
@@ -283,7 +376,19 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         for (int i = _free.Count - 1; i >= 0; i--)
         {
             var instance = _free[i];
-            step(instance, dt, true);
+            var instanceDt = dt;
+            if (instance.PreviewView != 0)
+            {
+                // プレビュー : 窓の速さ / 一時停止 / 1 フレーム (1/60 秒)。粒の時間もエミッターごとの倍率で合わせる
+                if (instance.PreviewPaused)
+                {
+                    instanceDt = instance.PreviewSteps > 0 && dt > 1e-6f ? 1.0f / 60.0f : 0.0f;
+                    if (instance.PreviewSteps > 0) instance.PreviewSteps--;
+                }
+                else instanceDt = dt * instance.PreviewSpeed;
+                instance.ParticleScale = dt > 1e-6f ? instanceDt / dt : 0.0f;
+            }
+            step(instance, instanceDt, true);
             // 出し終えて、粒も消えた (GPU の数 / 寿命の最大) → 消す
             var maxLife = instance.Asset?.MaxLifetime(instance.Overrides) ?? 0.0f;
             if (!instance.Playing && ((instance.IdleTime > AliveLatency && instance.AliveCount == 0) || instance.IdleTime > maxLife + RetireMargin))
@@ -534,6 +639,12 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         if (update.NoiseStrength != 0.0f) flags |= 2u;
         if (update.Turbulence > 0.0f) flags |= 4u;
         if (render.Blend == VfxBlend.Alpha) flags |= 8u;
+        if (instance.PreviewView != 0)
+        {
+            // v5.2 : プレビューの粒 (その窓だけ / 床で当たる) と、粒の時間の速さ (上 16bit の half)
+            var scale = (Half)Math.Clamp(instance.ParticleScale, 0.0f, 60000.0f);
+            flags |= NativeMethods.VfxEmitterPreview | NativeMethods.VfxEmitterTimeScale | ((uint)BitConverter.HalfToUInt16Bits(scale) << 16);
+        }
 
         var (size, gradient) = _lutMap.TryGetValue((instance.Asset!, emitterIndex), out var lut) ? lut : (NativeMethods.VfxLutNone, NativeMethods.VfxLutNone);
         var frames = (uint)Math.Max(1, emitter.FrameCount);
@@ -728,6 +839,11 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         _states[slot] = SlotState.Retiring;
         _retireTimers[slot] = MathF.Max(0.001f, _data[slot].LifeMax) + RetireMargin;
         _data[slot].SpawnCount = 0;   // 新しく出さない (動かし方はそのまま = 出た物はそのまま動く)
+        if ((_data[slot].Flags & NativeMethods.VfxEmitterPreview) != 0)
+        {
+            // v5.2 : プレビューの粒はすぐ消す (一時停止のまま残ると、スロットを使い回した時にシーンに出てしまう)。時間を 1000 倍に
+            _data[slot].Flags = (_data[slot].Flags & 0xFFFFu) | NativeMethods.VfxEmitterTimeScale | ((uint)BitConverter.HalfToUInt16Bits((Half)1000.0f) << 16);
+        }
         _activeSlots--;
     }
 
