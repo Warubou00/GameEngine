@@ -32,6 +32,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <mutex>
 
 #include "../DirectX12/dx12_header.h"
 
@@ -105,6 +106,7 @@ namespace RHI
 			IDxcCompiler3*      _compiler  = nullptr;
 			IDxcIncludeHandler* _include   = nullptr;
 			std::string         _shaderModel = "5_1";
+			std::mutex          _mutex;   // v5.5 VX5 : VFX のカーネルを別のスレッドでコンパイルする (DXC / FXC は 1 つずつ)
 		};
 	}
 }

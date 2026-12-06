@@ -12,6 +12,8 @@ namespace GameEngine.Editor;
 //   Delete : 消す / Ctrl+Z / Ctrl+Y : 元に戻す / やり直す / Ctrl+D : 複製 / F : 全部 (選んだ物) を見る / Ctrl+S : すぐ保存
 //   変えると少し後に自動で保存してコンパイルする (マテリアルの見た目がすぐ変わる)。エラーのあるノードは赤い
 //   元に戻すのはグラフの中だけ (シーンの UndoStack とは別。グラフの JSON を積む)
+//   v5.5 VX5 : 同じ窓で VFX のグラフ (.vfxgraph.json) も作る (IsVfx。ノードの表は VfxGraph.Library)。
+//              保存すると VfxGraphAsset が HLSL を作り、別のスレッドでコンパイルする (待たない。出来たら動いている粒の計算が替わる)
 // ==========================================================================
 public sealed class ShaderGraphWindow
 {
@@ -69,11 +71,21 @@ public sealed class ShaderGraphWindow
     // 見た目 (グラフの単位。画面には Zoom を掛ける)
     private const float HeaderHeight = 24.0f, RowHeight = 20.0f, PinRadius = 5.0f;
 
-    public ShaderGraphWindow(Engine engine, AssetDatabase database)
+    public ShaderGraphWindow(Engine engine, AssetDatabase database, bool vfx = false)
     {
         _engine = engine;
         _database = database;
+        IsVfx = vfx;
     }
+
+    /// <summary>v5.5 VX5 : VFX のグラフの窓</summary>
+    public bool IsVfx { get; }
+    /// <summary>v5.5 VX5 : 開いている VFX のグラフのアセット (動いている物と同じインスタンス)</summary>
+    public VfxGraphAsset? VfxGraph => _vfxGraph;
+    private VfxGraphAsset? _vfxGraph;
+    private int _vfxCompileSeen;
+    private IReadOnlyDictionary<string, NodeDef> library => Graph?.Defs ?? (IsVfx ? GameEngine.VfxGraph.Library : ShaderGraph.Library);
+    private ShaderGraph parse(string json) => IsVfx ? GameEngine.VfxGraph.FromJson(json) : ShaderGraph.FromJson(json);
 
     // ---------------------------------------------------------------------
     // 開く / 保存 / コンパイル
@@ -84,7 +96,7 @@ public sealed class ShaderGraphWindow
         Flush();
         try
         {
-            Graph = ShaderGraph.Load(_database.FullPath(path));
+            Graph = parse(File.ReadAllText(_database.FullPath(path), System.Text.Encoding.UTF8));
         }
         catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException)
         {
@@ -98,7 +110,12 @@ public sealed class ShaderGraphWindow
         _committed = Graph.ToJson();
         _dirty = false;
         _frameRequest = true;
-        _shader = loadShader();
+        if (IsVfx)
+        {
+            _vfxGraph = _engine.Assets.TryLoadVfxGraph(path);
+            _vfxCompileSeen = _vfxGraph?.CompileCount ?? 0;
+        }
+        else _shader = loadShader();
         refresh();
         return true;
     }
@@ -122,6 +139,14 @@ public sealed class ShaderGraphWindow
             return;
         }
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (IsVfx)
+        {
+            // v5.5 VX5 : HLSL を作ってコンパイルを始める (別のスレッド。時間は終わった時の LastCompileMs)
+            _vfxGraph ??= _engine.Assets.TryLoadVfxGraph(Path);
+            _vfxGraph?.SetJson(File.ReadAllText(file, System.Text.Encoding.UTF8));
+            refresh();
+            return;
+        }
         _shader = loadShader();
         if (_shader != null) _engine.Assets.ReloadShader(Path);   // 中身が変わった時だけコンパイルし、使っているマテリアルが送り直す
         LastCompileMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
@@ -139,6 +164,19 @@ public sealed class ShaderGraphWindow
     private void refresh()
     {
         if (Graph == null) return;
+        if (IsVfx)
+        {
+            // v5.5 VX5 : ノードの型とエラー (コンパイルのエラーは保存した物と同じ中身の時だけ)
+            _result = GameEngine.VfxGraph.Generate(Graph).Result;
+            _errors = new Dictionary<int, string>(_result.Errors);
+            var saved = _vfxGraph != null && !_dirty && _vfxGraph.SourceText == Graph.ToJson();
+            if (saved && _vfxGraph!.Error != null && _result.Error == null)
+                foreach (var (id, message) in _vfxGraph.NodeErrors) _errors[id] = message;
+            if (_vfxGraph != null && _vfxGraph.CompileCount > 0) LastCompileMs = _vfxGraph.LastCompileMs;
+            _status = _vfxGraph == null ? "" : _vfxGraph.IsCompiling ? "Compiling..." : _result.Error != null ? "Graph error" :
+                      _vfxGraph.Error != null ? "Compile error" : _vfxGraph.Kernel != 0 ? $"Compiled ({LastCompileMs:F0} ms, background)" : "";
+            return;
+        }
         _result = Graph.Generate();
         _errors = new Dictionary<int, string>(_result.Errors);
         if (_shader?.Error is { } error && _result.Error == null)
@@ -190,7 +228,7 @@ public sealed class ShaderGraphWindow
 
     private void restore()
     {
-        Graph = ShaderGraph.FromJson(_committed);
+        Graph = parse(_committed);
         Selected.RemoveWhere(id => Graph.Find(id) == null);
         changed();
     }
@@ -201,7 +239,7 @@ public sealed class ShaderGraphWindow
 
     public ShaderGraphNode? AddNode(string type, Vector2 position)
     {
-        if (Graph == null || !ShaderGraph.Library.ContainsKey(type)) return null;
+        if (Graph == null || !library.ContainsKey(type)) return null;
         var node = Graph.Add(type, position);
         Selected.Clear();
         Selected.Add(node.Id);
@@ -279,7 +317,8 @@ public sealed class ShaderGraphWindow
         var viewport = ImGui.GetMainViewport();
         ImGui.SetNextWindowSize(viewport.WorkSize * 0.9f, ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowPos(viewport.WorkPos + viewport.WorkSize * 0.5f, ImGuiCond.FirstUseEver, new Vector2(0.5f, 0.5f));
-        if (!ImGui.Begin(Path != null ? $"Shader Graph - {System.IO.Path.GetFileName(Path)}###ShaderGraph" : "Shader Graph###ShaderGraph", ref open))
+        var kind = IsVfx ? "VFX Graph" : "Shader Graph";
+        if (!ImGui.Begin(Path != null ? $"{kind} - {System.IO.Path.GetFileName(Path)}###{kind.Replace(" ", "")}" : $"{kind}###{kind.Replace(" ", "")}", ref open))
         {
             ImGui.End();
             return;
@@ -287,11 +326,17 @@ public sealed class ShaderGraphWindow
         HasFocus = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
         if (Graph == null)
         {
-            ImGui.TextWrapped("Double-click a .shadergraph.json in Project, or press Create Shader Graph there.");
+            ImGui.TextWrapped(IsVfx ? "Double-click a .vfxgraph.json in Project (or right-click > Create > VFX Graph)." : "Double-click a .shadergraph.json in Project, or press Create Shader Graph there.");
             ImGui.End();
             return;
         }
         if (_dirty && ImGui.GetTime() - _changedAt > CompileDelay && _drag == DragMode.None) Flush();
+        // v5.5 VX5 : 別のスレッドのコンパイルが終わった (エラーをノードに出す)
+        if (IsVfx && _vfxGraph != null && (_vfxGraph.CompileCount != _vfxCompileSeen || (_vfxGraph.IsCompiling != (_status == "Compiling..."))))
+        {
+            _vfxCompileSeen = _vfxGraph.CompileCount;
+            refresh();
+        }
 
         drawToolbar();
         var avail = ImGui.GetContentRegionAvail();
@@ -323,7 +368,7 @@ public sealed class ShaderGraphWindow
         ImGui.SameLine();
         ImGui.TextDisabled($"zoom {Zoom * 100:F0}%");
         ImGui.SameLine();
-        var ok = _shader != null && _shader.Error == null && _result?.Error == null;
+        var ok = IsVfx ? _vfxGraph is { Error: null, Kernel: not 0 } && _result?.Error == null : _shader != null && _shader.Error == null && _result?.Error == null;
         ImGui.TextColored(ok ? new Vector4(0.5f, 1.0f, 0.5f, 1.0f) : new Vector4(1.0f, 0.45f, 0.4f, 1.0f), _dirty ? "(editing)" : _status);
     }
 
@@ -337,7 +382,7 @@ public sealed class ShaderGraphWindow
             ImGui.InputTextMultiline("##hlsl", ref source, (uint)source.Length + 1, ImGui.GetContentRegionAvail(), ImGuiInputTextFlags.ReadOnly);
             return;
         }
-        if (Selected.Count == 1 && Graph!.Find(Selected.First()) is { } node && ShaderGraph.Library.TryGetValue(node.Type, out var def))
+        if (Selected.Count == 1 && Graph!.Find(Selected.First()) is { } node && library.TryGetValue(node.Type, out var def))
         {
             drawNodeSettings(node, def);
             return;
@@ -345,6 +390,7 @@ public sealed class ShaderGraphWindow
         ImGui.Text(System.IO.Path.GetFileName(Path));
         ImGui.TextDisabled($"{Graph!.Nodes.Count} nodes / {Graph.Links.Count} links");
         ImGui.Separator();
+        if (IsVfx) { drawVfxSide(); return; }
         if (_shader?.Error is { } error)
         {
             ImGui.TextColored(new Vector4(1.0f, 0.45f, 0.4f, 1.0f), _shader.IsValid ? "Error (the last good version is used) :" : "Error :");
@@ -357,7 +403,7 @@ public sealed class ShaderGraphWindow
             ImGui.SeparatorText("Nodes with errors");
             foreach (var (id, message) in _errors)
             {
-                var title = Graph.Find(id) is { } n && ShaderGraph.Library.TryGetValue(n.Type, out var d) ? d.Title : $"node {id}";
+                var title = Graph.Find(id) is { } n && library.TryGetValue(n.Type, out var d) ? d.Title : $"node {id}";
                 if (ImGui.Selectable($"{title} #{id}##err{id}")) { Selected.Clear(); Selected.Add(id); _frameRequest = true; }
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(message);
             }
@@ -371,6 +417,50 @@ public sealed class ShaderGraphWindow
         ImGui.PushTextWrapPos();
         ImGui.TextDisabled("Right click : add a node. Drag from a pin to connect. Drag an input's link away to remove it. Delete / Ctrl+D / Ctrl+Z. " +
                            "Put this file in a material's Shader slot to use it.");
+        ImGui.PopTextWrapPos();
+    }
+
+    // v5.5 VX5 : VFX のグラフの情報 (エラー / 値 / 自分の値 / 使い方)
+    private void drawVfxSide()
+    {
+        if (_vfxGraph?.Error is { } error)
+        {
+            ImGui.TextColored(new Vector4(1.0f, 0.45f, 0.4f, 1.0f), _vfxGraph.Kernel != 0 ? "Error (the last good version runs) :" : "Error :");
+            ImGui.PushTextWrapPos();
+            ImGui.TextUnformatted(Inspector.firstErrors(error));
+            ImGui.PopTextWrapPos();
+        }
+        if (_errors.Count > 0)
+        {
+            ImGui.SeparatorText("Nodes with errors");
+            foreach (var (id, message) in _errors)
+            {
+                var title = Graph!.Find(id) is { } n && library.TryGetValue(n.Type, out var d) ? d.Title : $"node {id}";
+                if (ImGui.Selectable($"{title} #{id}##err{id}")) { Selected.Clear(); Selected.Add(id); _frameRequest = true; }
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip(message);
+            }
+        }
+        var layout = GameEngine.VfxGraph.Generate(Graph!).Layout;
+        if (layout.Parameters.Count > 0)
+        {
+            ImGui.SeparatorText("Parameters (Visual Effect)");
+            foreach (var p in layout.Parameters) ImGui.BulletText($"{p.Name} ({(p.Size == 1 ? "Float" : p.Size == 3 ? "Vector3" : "Color")})");
+        }
+        if (layout.Attributes.Count > 0)
+        {
+            ImGui.SeparatorText($"Attributes ({layout.AttributeFloats} / {GameEngine.VfxGraph.MaxAttributeFloats} floats)");
+            foreach (var (name, a) in layout.Attributes) ImGui.BulletText($"{name} (float{(a.Size > 1 ? a.Size.ToString(CultureInfo.InvariantCulture) : "")})");
+        }
+        if (_vfxGraph?.Points is { Count: > 0 } points)
+        {
+            ImGui.SeparatorText("Point caches");
+            for (int i = 0; i < points.Count; i++) ImGui.BulletText($"{System.IO.Path.GetFileName(_vfxGraph.RunningLayout.PointCaches[i].Texture)} : {points[i].Length} points");
+        }
+        ImGui.SeparatorText("How to use");
+        ImGui.PushTextWrapPos();
+        ImGui.TextDisabled("Initialize runs when a particle is born, Update every frame (before gravity / drag / noise). " +
+                           "Set Attribute keeps a value per particle. Parameters read the Visual Effect's parameters with the same name. " +
+                           "Put this file in an emitter's Custom module (VFX Editor). Saving compiles in the background; running effects switch when it is ready.");
         ImGui.PopTextWrapPos();
     }
 
@@ -603,7 +693,7 @@ public sealed class ShaderGraphWindow
         var bestDistance = radius;
         foreach (var node in Graph!.Nodes)
         {
-            if (!ShaderGraph.Library.TryGetValue(node.Type, out var def)) continue;
+            if (!library.TryGetValue(node.Type, out var def)) continue;
             for (int i = 0; i < def.Inputs.Length; i++)
             {
                 var d = Vector2.Distance(inputPin(node, i), graphPoint);
@@ -623,7 +713,7 @@ public sealed class ShaderGraphWindow
         for (int n = Graph!.Nodes.Count - 1; n >= 0; n--)
         {
             var node = Graph.Nodes[n];
-            var size = ShaderGraph.Library.TryGetValue(node.Type, out var def) ? new Vector2(widthOf(def), heightOf(def)) : new Vector2(140, 50);
+            var size = library.TryGetValue(node.Type, out var def) ? new Vector2(widthOf(def), heightOf(def)) : new Vector2(140, 50);
             if (graphPoint.X >= node.Position.X && graphPoint.Y >= node.Position.Y && graphPoint.X <= node.Position.X + size.X && graphPoint.Y <= node.Position.Y + size.Y) return node;
         }
         return null;
@@ -662,7 +752,7 @@ public sealed class ShaderGraphWindow
         {
             var from = graph.Find(link.FromNode);
             var to = graph.Find(link.ToNode);
-            if (from == null || to == null || !ShaderGraph.Library.TryGetValue(from.Type, out var fromDef) || !ShaderGraph.Library.TryGetValue(to.Type, out var toDef)) continue;
+            if (from == null || to == null || !library.TryGetValue(from.Type, out var fromDef) || !library.TryGetValue(to.Type, out var toDef)) continue;
             var o = Array.FindIndex(fromDef.Outputs, p => p.Name == link.FromPort);
             var i = Array.FindIndex(toDef.Inputs, p => p.Name == link.ToPort);
             if (o < 0 || i < 0) continue;
@@ -671,7 +761,7 @@ public sealed class ShaderGraphWindow
             bezier(draw, toScreen(outputPin(from, fromDef, o)), toScreen(inputPin(to, i)), color, thick * MathF.Max(Zoom, 0.5f));
         }
         // 引いている線
-        if (_drag == DragMode.Link && graph.Find(_linkFrom.Node) is { } linkNode && ShaderGraph.Library.TryGetValue(linkNode.Type, out var linkDef))
+        if (_drag == DragMode.Link && graph.Find(_linkFrom.Node) is { } linkNode && library.TryGetValue(linkNode.Type, out var linkDef))
         {
             if (_linkFrom.IsOutput)
             {
@@ -689,7 +779,7 @@ public sealed class ShaderGraphWindow
         string? tooltip = null;
         foreach (var node in graph.Nodes)
         {
-            if (!ShaderGraph.Library.TryGetValue(node.Type, out var def))
+            if (!library.TryGetValue(node.Type, out var def))
             {
                 var bad = toScreen(node.Position);
                 draw.AddRectFilled(bad, bad + new Vector2(140, 40) * Zoom, 0xFF2020A0u, 4.0f * Zoom);
@@ -772,7 +862,7 @@ public sealed class ShaderGraphWindow
         var max = new Vector2(float.MinValue);
         foreach (var node in nodes)
         {
-            var extent = ShaderGraph.Library.TryGetValue(node.Type, out var def) ? new Vector2(widthOf(def), heightOf(def)) : new Vector2(140, 50);
+            var extent = library.TryGetValue(node.Type, out var def) ? new Vector2(widthOf(def), heightOf(def)) : new Vector2(140, 50);
             min = Vector2.Min(min, node.Position);
             max = Vector2.Max(max, node.Position + extent);
         }
@@ -898,7 +988,7 @@ public sealed class ShaderGraphWindow
                 var b = toGraph(Vector2.Max(_dragStart, mouse));
                 foreach (var node in graph.Nodes)
                 {
-                    var extent = ShaderGraph.Library.TryGetValue(node.Type, out var def) ? new Vector2(widthOf(def), heightOf(def)) : new Vector2(140, 50);
+                    var extent = library.TryGetValue(node.Type, out var def) ? new Vector2(widthOf(def), heightOf(def)) : new Vector2(140, 50);
                     if (node.Position.X <= b.X && node.Position.Y <= b.Y && node.Position.X + extent.X >= a.X && node.Position.Y + extent.Y >= a.Y) Selected.Add(node.Id);
                 }
             }
@@ -911,7 +1001,7 @@ public sealed class ShaderGraphWindow
     {
         var graph = Graph!;
         if (graph.Find(fromNode) is not { } from || graph.Find(toNode) is not { } to ||
-            !ShaderGraph.Library.TryGetValue(from.Type, out var fromDef) || !ShaderGraph.Library.TryGetValue(to.Type, out var toDef)) return false;
+            !library.TryGetValue(from.Type, out var fromDef) || !library.TryGetValue(to.Type, out var toDef)) return false;
         var o = Array.FindIndex(fromDef.Outputs, p => p.Name == fromPort);
         var i = Array.FindIndex(toDef.Inputs, p => p.Name == toPort);
         if (o < 0 || i < 0) return false;
@@ -960,7 +1050,7 @@ public sealed class ShaderGraphWindow
             }
             else
             {
-                foreach (var category in ShaderGraph.Categories)
+                foreach (var category in Graph?.DefCategories ?? ShaderGraph.Categories)
                 {
                     var defs = candidates().Where(d => d.Category == category).ToList();
                     if (defs.Count == 0 || !ImGui.BeginMenu(category)) continue;
@@ -983,10 +1073,10 @@ public sealed class ShaderGraphWindow
     }
 
     // 線を引いている時は、その線を繋げられるノードだけ
-    private IEnumerable<NodeDef> candidates() => ShaderGraph.Library.Values.Where(def =>
+    private IEnumerable<NodeDef> candidates() => library.Values.Where(def =>
     {
         if (_pendingLink is not { } pending) return true;
-        if (Graph!.Find(pending.Node) is not { } node || !ShaderGraph.Library.TryGetValue(node.Type, out var pendingDef)) return true;
+        if (Graph!.Find(pending.Node) is not { } node || !library.TryGetValue(node.Type, out var pendingDef)) return true;
         if (pending.IsOutput)
         {
             var o = Array.FindIndex(pendingDef.Outputs, p => p.Name == pending.Port);
@@ -1001,13 +1091,13 @@ public sealed class ShaderGraphWindow
     private void addFromMenu(string type)
     {
         var graph = Graph!;
-        var def = ShaderGraph.Library[type];
+        var def = library[type];
         var position = _popupPosition;
         if (_pendingLink is { IsOutput: false }) position -= new Vector2(widthOf(def), 0);   // 入力から引いた : 新しいノードは左
         var node = graph.Add(type, new Vector2(MathF.Round(position.X), MathF.Round(position.Y - HeaderHeight)));
         Selected.Clear();
         Selected.Add(node.Id);
-        if (_pendingLink is { } pending && graph.Find(pending.Node) is { } other && ShaderGraph.Library.TryGetValue(other.Type, out var otherDef))
+        if (_pendingLink is { } pending && graph.Find(pending.Node) is { } other && library.TryGetValue(other.Type, out var otherDef))
         {
             if (pending.IsOutput)
             {

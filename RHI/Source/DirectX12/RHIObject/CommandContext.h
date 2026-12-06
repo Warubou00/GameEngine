@@ -205,6 +205,10 @@ namespace RHI
             void SetVfxPreview(const RHI::VfxPreviewView& preview) { _vfxPreview = preview; }   // v5.2 VX2
             void SetVfxMeshes(const RHI::VfxMeshRange* meshes, uint32_t count);                    // v5.3 VX3 : Mesh の粒のメッシュ (毎フレーム)
             void SetVfxShader(uint32_t slot, uint32_t customShader, const float* params, uint32_t paramCount);   // v5.4 VX4 : 自分のシェーダーの粒
+            // v5.5 VX5 : 自分のモジュール (毎フレーム)。kernels = スロットごとの Pipeline::CreateVfxKernel の番号 (0 = 無し)、
+            //            params = エミッターごとの値 (float4 × paramCount)、flags = VfxCustomFlags
+            void SetVfxCustom(const uint32_t* kernels, uint32_t kernelCount, const float* params, uint32_t paramCount, uint32_t flags);
+            void SetVfxPoints(const float* points, uint32_t count);   // v5.5 VX5 : 点の表 (float4 × count。変わった時だけ)
 
             /***********************************************************************************
              * @brief ExecuteIndirect で描くか (false なら 1 個ずつ DrawIndexedInstanced)
@@ -741,6 +745,21 @@ namespace RHI
             std::vector<float>                                   _vfxShaderParams;     // [スロット][float4 × 64]
             std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxShaderUpload;
             std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxEmitterUpload;    // [FRAME_COUNT][MAX_VFX_EMITTERS] (UPLOAD。Map したまま)
+            // v5.5 VX5 : 自分のモジュール
+            //   _vfxAttr   : 粒ごとの自分の値 [容量 × 32byte] × 2 (粒と同じく入力 / 出力を入れ替える。初めて使う時に作る)
+            //   _vfxPoints : 点の表 (float4。変わった時だけ UPLOAD → DEFAULT)
+            //   _vfxCustomUpload : エミッターごとの値 [FRAME_COUNT][MAX_VFX_CUSTOM_EMITTERS × 8 × float4] (UPLOAD のまま t3 に付ける)
+            ParticleBuffer                                       _vfxAttr[2];
+            ParticleBuffer                                       _vfxPoints;
+            std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxPointsUpload;
+            std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxCustomUpload;
+            std::vector<float>                                   _vfxPointsData;
+            std::vector<float>                                   _vfxCustomParams;
+            uint32_t                                             _vfxPointsCapacity  = 0;      // float4 の数
+            uint32_t                                             _vfxPointsPending   = 0;
+            uint32_t                                             _vfxKernelIds[RHI::MAX_VFX_KERNELS] = {};
+            uint32_t                                             _vfxCustomFlags     = 0;
+            uint32_t                                             _vfxCustomParamCount = 0;     // float4
             std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxLutUpload;        // [FRAME_COUNT][LUT の容量の行] (UPLOAD。Map したまま)
             std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxReadback;         // [FRAME_COUNT][数 + エミッターごとの数] (READBACK)
             std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxQuadIndices;
@@ -771,6 +790,8 @@ namespace RHI
             bool createVfxBuffers(uint32_t capacity);
             void releaseVfxBuffers();
             bool ensureVfxLutCapacity(uint32_t rows);
+            bool ensureVfxPointsCapacity(uint32_t count);   // v5.5 VX5
+            bool ensureVfxAttributes();                     // v5.5 VX5
             void readVfxResults();                      // RenderStart : FRAME_COUNT フレーム前の数を読む
             void updateVfx(Buffer* buffer);             // 命令 UpdateVfx
             void drawVfx(Buffer* buffer);               // 命令 DrawVfx

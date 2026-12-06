@@ -55,6 +55,8 @@ internal sealed partial class EditorApp
     private bool    _showBuild;
     private bool    _showReference;
     private readonly ShaderGraphWindow _graph;   // SH4
+    private readonly ShaderGraphWindow _vfxGraph;   // v5.5 VX5 : VFX のグラフ (同じ窓の作り)
+    private bool _showVfxGraph;
     private readonly PreviewWindow _preview;     // AN5
     private bool    _showGraph;
     private readonly WidgetDesigner _widgetDesigner;   // v1.7 : UI
@@ -114,6 +116,8 @@ internal sealed partial class EditorApp
         _reference = new ScriptReference(this, Path.Combine(database.ProjectRoot, "Scripts"));
         _graph = new ShaderGraphWindow(engine, database);   // SH4
         _project.OpenShaderGraph = path => OpenShaderGraph(path);
+        _vfxGraph = new ShaderGraphWindow(engine, database, vfx: true);   // v5.5 VX5
+        _project.OpenVfxGraph = path => OpenVfxGraph(path);
         _widgetDesigner = new WidgetDesigner(engine, database);   // v1.7
         _project.OpenWidget = path => OpenWidget(path);
         _preview = new PreviewWindow(engine, database);     // AN5
@@ -335,6 +339,7 @@ internal sealed partial class EditorApp
         drawUnsavedPrompt();   // ED10
         _reference.Draw(ref _showReference);
         _graph.Draw(ref _showGraph);   // SH4
+        _vfxGraph.Draw(ref _showVfxGraph);   // v5.5 VX5
         _widgetDesigner.Draw(ref _showWidgetDesigner);   // v1.7
         _preview.Draw();               // AN5
         _collisionEditor.Draw();       // v1.9
@@ -466,6 +471,7 @@ internal sealed partial class EditorApp
             ImGui.MenuItem("Console",   null, ref _showConsole);
             ImGui.MenuItem("Project",   null, ref _showProject);
             ImGui.MenuItem("Shader Graph", null, ref _showGraph);   // SH4
+            ImGui.MenuItem("VFX Graph", null, ref _showVfxGraph);   // v5.5 VX5
             ImGui.MenuItem("Widget Designer", null, ref _showWidgetDesigner);   // v1.7
             if (ImGui.MenuItem("Collision Editor", null, _collisionEditor.IsOpen))   // v1.9 : 選んだ物の CompoundCollider の最初のアセット
             {
@@ -573,6 +579,7 @@ internal sealed partial class EditorApp
             else _profiler.ShowOverview = !_profiler.ShowOverview;   // v1.10 (以前は C++ の窓が F1 を使っていた)
         }
         if (_graph.HasFocus) return;   // シェーダーグラフの窓が自分で使う (元に戻す / 消す / 複製。SH4)
+        if (_vfxGraph.HasFocus) return;   // v5.5 VX5 : VFX のグラフの窓も
         if (_widgetDesigner.HasFocus) return;   // v1.7 : Widget Designer が使う (元に戻す / 消す / 複製)
         if (_preview.HasFocus) return; // AN5 : プレビューの窓 (F で全体を見る。シーンの道具を切り替えない)
         if (_collisionEditor.HasFocus) return;   // v1.9 : コリジョンの窓 (元に戻す / 消す / W E R)

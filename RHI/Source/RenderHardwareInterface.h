@@ -131,6 +131,10 @@ namespace RHI
         void                   SetVfxPreview(const VfxPreviewView& preview)override;
         void                   SetVfxMeshes(const VfxMeshRange* meshes, uint32_t count)override;   // v5.3 VX3
         void                   SetVfxShader(uint32_t slot, uint32_t customShader, const float* params, uint32_t paramCount)override;   // v5.4 VX4
+        uint32_t               CreateVfxKernel(const char* source, char* error, uint32_t errorCapacity)override;   // v5.5 VX5
+        void                   DestroyVfxKernel(uint32_t kernel)override;
+        void                   SetVfxCustom(const uint32_t* kernels, uint32_t kernelCount, const float* params, uint32_t paramCount, uint32_t flags)override;
+        void                   SetVfxPoints(const float* points, uint32_t count)override;
         void WaitForGpu()override;
 
         void SetIndirectDrawEnabled(bool enabled)override;

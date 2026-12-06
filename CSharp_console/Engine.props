@@ -79,12 +79,15 @@
          5.4.0.0 : VFX VX4 (Render の Lighting = Lit (シーンのライト / 主の平行光源の影 / 法線マップ / 裏の光)、Intensity (HDR)、
                    Blend = Distortion (画面の写しをずらす。パス "VFX Distortion")、Shader (ShaderGraph の Particle ノード)、
                    見本 光る煙 / 衝撃波 / 光の玉 (vfx_lit_distortion のシーン)、テスト vfx-look)
+         5.5.0.0 : VFX VX5 (自分のモジュール : VFX のグラフ .vfxgraph.json (式のグラフ → HLSL → 別のスレッドでコンパイルする計算のカーネル)、
+                   粒ごとの自分の値 (8 float)、Point Cache (画像の明るい所の点)、エミッターの Custom のモジュール、VFX Graph の窓、
+                   見本 字に集まる粒 (vfx_gather_letters のシーン)、テスト vfx-graph)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>5.4.0.0</EngineVersion>
+    <EngineVersion>5.5.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

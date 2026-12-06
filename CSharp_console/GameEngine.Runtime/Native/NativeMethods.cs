@@ -333,6 +333,28 @@ internal static unsafe class NativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_SetVfxShader(uint slot, uint customShader, float* parameters, uint paramCount);
 
+    // v5.5 VX5 : 自分のモジュール (VFX Graph)。C++ の RHI::MAX_VFX_KERNELS / VFX_CUSTOM_PARAMS_PER_EMITTER / MAX_VFX_CUSTOM_EMITTERS / MAX_VFX_POINTS
+    public const int  MaxVfxKernels            = 16;
+    public const int  VfxCustomParamsPerEmitter = 8;      // float4
+    public const int  MaxVfxCustomEmitters     = 2048;
+    public const int  MaxVfxPoints             = 1 << 18;
+    public const uint VfxCustomAttributes      = 1;
+
+    /// <summary>v5.5 VX5 : グラフの関数 (UTF-8 の 0 終わり) から計算のカーネルを作る。別のスレッドから呼んでよい。戻り値 = 番号 (0 = 失敗。error に文)</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_CreateVfxKernel(byte* source, byte* error, uint errorCapacity);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_DestroyVfxKernel(uint kernel);
+
+    /// <summary>v5.5 VX5 : 毎フレーム。kernels = スロットごとのカーネルの番号 / parameters = エミッターごとの値 (float4 × paramCount) / flags = VfxCustomAttributes</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetVfxCustom(uint* kernels, uint kernelCount, float* parameters, uint paramCount, uint flags);
+
+    /// <summary>v5.5 VX5 : 点の表 (float4 × count。変わった時だけ)</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetVfxPoints(float* points, uint count);
+
     // 32byte
     [StructLayout(LayoutKind.Sequential)]
     public struct VfxStats

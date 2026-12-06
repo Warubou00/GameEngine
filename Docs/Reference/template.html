@@ -1104,7 +1104,7 @@ campfire.SetFloat("Intensity", 0.3f);</code></pre>
 <ul>
   <li>値を足す : <code>VfxEmitterData</code> (C# の NativeMethods と C++ の rhiTypes.h、272 バイト。<code>static_assert</code> で確かめる) の空きに足し、<code>fillData</code> と両方のシェーダーを直す。並びを変えたら RHI と Renderer を作り直す</li>
   <li>出す形を足す : <code>VfxShape</code> と <code>spawnOffset</code> (vfxSim.shader) に同じ番号で足す</li>
-  <li>この先 (VX4 以降) : 光を受ける粒 / ゆがみ / グラフ / 事前の再生 (Prewarm) / シーク</li>
+  <li>この先 (VX6 以降) : イベント (粒が死んだ時 / 当たった時に別のエミッター) / 事前の再生 (Prewarm) / シーク</li>
 </ul>
 <h3>VFX Editor (v5.2 VX2)</h3>
 <ul>
@@ -1133,7 +1133,17 @@ campfire.SetFloat("Intensity", 0.3f);</code></pre>
   <li>VFX Editor のプレビュー : 窓のフレームの定数を全部 (<code>Buffer::FrameConstants</code>、ライト 0 個・影なし) 書き、光の粒は決まった光で描く。線は 1024 バイト目から</li>
   <li>C# : <a href="#/t/GameEngine.VfxRender">VfxRender</a>.Lighting / NormalMap / LightWrap / Intensity / DistortionStrength / Shader、<code>VfxLighting</code>、<code>VfxBlend.Distortion</code>。<code>Graphics.Vfx.LitActive</code> / <code>DistortionActive</code> / <code>ShaderSlots</code>。.vfx.json の形の版は 1 のまま</li>
 </ul>
-<p>確認 : <code>--editor-test --editor-test-section vfx</code> (読み書き / 決まった種 / パラメーター / 止める / PlayAt / 変換 / 見本)、<code>vfx-render</code> (読み書き / 動く軌跡と止まった軌跡 / 輪を返す / ビームの数 / メッシュ / 見本とシーン / 形 / 赤の印)、<code>vfx-look</code> (読み書き / 光の印 / 歪みのパスが足されて消える / Particle ノード / シェーダーのスロット / 見本とシーン / プレビュー / 赤の印)、<code>vfx-editor</code> (開く / エミッターとモジュールの操作 / 元に戻す / 自動保存 / プレビューの止める・1 フレーム・速さ・種 / 熱の色 / Profiler / シーンビュー / 閉じる)、重さは <code>vfx-bench</code> (焚き火 100 / 1000 個、20 万粒、稲妻 200 個、メッシュの粒 4 万個。全体のテストに入らない)、撮影 <code>vfx-view</code> / <code>vfx-editor-view</code> / <code>vfx-render-view</code> / <code>vfx-look-view</code></p>
+<h3>自分のモジュール : VFX のグラフ (v5.5 VX5)</h3>
+<ul>
+  <li>アセット : <code>.vfxgraph.json</code> (<code>AssetKind.VfxGraph</code>)。中身はシェーダーグラフと同じ形 (<code>ShaderGraph</code>) で、ノードの表だけ <a href="#/t/GameEngine.VfxGraph">VfxGraph</a>.Library (<code>graph.Defs</code> / <code>DefCategories</code>)。シェーダーグラフの Constant / Math / Vector / Noise / Channel のノードは同じ <code>Emit</code> を使う (既定の <code>@uv</code> などは粒の位置に読み替え)。<code>ShaderGraph.BuildCode(roots, result, specials, userData)</code> が両方のコードを作る</li>
+  <li>コード : <code>VfxGraph.Generate(graph)</code> → (ShaderGraphResult, Layout)。<code>void VfxGraphInit(inout VfxGraphState s)</code> / <code>VfxGraphUpdate</code> (<code>IN</code> = 始めの値、ノードごとに <code>#line 1 "node_N"</code>)。Layout = 自分の値 (名前 → 場所、8 float まで) / 値 (float は 4 個ずつ詰め、Vector3 / Color は float4 1 個) / 点の表 (1 つで float4 1 個 = asuint の始め・数)、合わせて float4 8 個まで</li>
+  <li>カーネル : <code>Renderer_CreateVfxKernel(source, error, cap)</code> (別のスレッドから呼べる。<code>#define VFX_CUSTOM 1</code> + vfxSim.shader + グラフの関数を <code>CSVfxCustom</code> としてコンパイルし、PSO をデバイスから直接作る。DXC は ShaderCompiler の mutex で 1 つずつ) / <code>Renderer_DestroyVfxKernel</code> (FRAME_COUNT + 1 フレーム後に消す)。<a href="#/t/GameEngine.VfxGraphAsset">VfxGraphAsset</a> が Task.Run で呼び、メインのスレッドの <code>Poll</code> (<code>AssetManager.PollVfxGraphs</code>。VisualEffectSystem が毎フレーム) で <code>Kernel</code> / <code>KernelVersion</code> / <code>RunningLayout</code> / <code>Points</code> を差し替える。<code>Error</code> / <code>NodeErrors</code> (コンパイラーの文を <code>ShaderGraph.ErrorsByNode</code> でノードへ)、<code>LastCompileMs</code> / <code>WaitForCompile</code> / <code>IsRunning</code></li>
+  <li>GPU : Emit の後・Simulate の前に、使っているグラフごとに <code>CSVfxCustom</code> を ExecuteIndirect (Simulate と同じ数)。ルート定数 8 (<code>g_SortK</code>) = カーネルのスロット。粒のエミッターの <code>RenderExtra</code> の 16〜20 bit = スロット + 1 の粒だけ書く (21〜31 bit = エミッターの値の場所)。このフレームに生まれた粒は Init、それ以外は Update。Kill で Age = Life</li>
+  <li>自分の値 : 粒ごとに uint4 × 2 枚 (<code>g_AttrIn</code> u11 / <code>g_AttrOut</code> u12、容量 × 32 バイト × 2。使う時に作る)。Simulate が詰める時に一緒に写す (<code>SimFlags</code> の 2)。値 : <code>g_CustomParams</code> t3 (エミッターごとに float4 × 8、UPLOAD のまま)。点の表 : <code>g_Points</code> t4 (xyz = 点、w = 画素の大きさ)</li>
+  <li>C# : <code>Renderer_SetVfxCustom(kernels[16], params, count, flags)</code> / <code>Renderer_SetVfxPoints(points, count)</code> を VisualEffectSystem が送る。<a href="#/t/GameEngine.VfxEmitter">VfxEmitter</a>.Custom (<a href="#/t/GameEngine.VfxCustom">VfxCustom</a> : Enabled / Graph。無い時は書かない)。<code>Graphics.Vfx.GraphKernels</code> / <code>GraphPoints</code> / <code>GraphAttributes</code></li>
+  <li>エディター : <code>ShaderGraphWindow(engine, database, vfx: true)</code> が VFX Graph の窓 (<code>EditorApp.OpenVfxGraph</code>)。VFX Editor の <code>VfxModule.Custom</code></li>
+</ul>
+<p>確認 : <code>--editor-test --editor-test-section vfx</code> (読み書き / 決まった種 / パラメーター / 止める / PlayAt / 変換 / 見本)、<code>vfx-render</code> (読み書き / 動く軌跡と止まった軌跡 / 輪を返す / ビームの数 / メッシュ / 見本とシーン / 形 / 赤の印)、<code>vfx-graph</code> (HLSL / 自分の値の場所 / グラフとコンパイルのエラーがノードへ / 既定値だけの変更 / 別のスレッドのコンパイル 300 ms 以下 / 自分の値が残る / SetFloat / 保存で差し替わる / 見本とシーン / 窓 / Custom の読み書き)、<code>vfx-look</code> (読み書き / 光の印 / 歪みのパスが足されて消える / Particle ノード / シェーダーのスロット / 見本とシーン / プレビュー / 赤の印)、<code>vfx-editor</code> (開く / エミッターとモジュールの操作 / 元に戻す / 自動保存 / プレビューの止める・1 フレーム・速さ・種 / 熱の色 / Profiler / シーンビュー / 閉じる)、重さは <code>vfx-bench</code> (焚き火 100 / 1000 個、20 万粒、稲妻 200 個、メッシュの粒 4 万個。全体のテストに入らない)、撮影 <code>vfx-view</code> / <code>vfx-editor-view</code> / <code>vfx-render-view</code> / <code>vfx-look-view</code> / <code>vfx-graph-view</code></p>
 </article>
 
 <article data-id="test" data-title="テストを書く">

@@ -241,6 +241,7 @@ namespace RHI
 		bool ShaderCompiler::compileWithDxc(const std::string& source, const std::wstring& path, const std::string& entry, const std::string& target, std::vector<uint8_t>& out,
 		                                    std::string* error)
 		{
+			std::lock_guard<std::mutex> lock(_mutex);   // v5.5 VX5 : 別のスレッドからも呼ばれる
 			const std::wstring wEntry  = toWide(entry);
 			const std::wstring wTarget = toWide(target);
 

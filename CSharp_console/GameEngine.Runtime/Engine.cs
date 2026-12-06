@@ -1400,6 +1400,7 @@ public sealed class Engine : IDisposable
         if (_audioLoaded) AudioNativeMethods.Audio_Shutdown();   // ボイス → XAudio2 → PCM の順に解放される
         if (_physicsLoaded) PhysicsNativeMethods.Physics_Shutdown();
         Graphics.Shutdown();                // レンダーターゲットを先に返す
+        VfxGraphAsset.WaitAll();            // v5.5 VX5 : 別のスレッドの VFX のグラフのコンパイル (C++ を解放する前に終わらせる)
         NativeMethods.Renderer_CleanUp();   // GPU の完了を待ってから解放される
         if (!_window.IsDisposed) _window.Dispose();
     }

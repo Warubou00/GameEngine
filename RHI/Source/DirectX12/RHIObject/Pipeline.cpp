@@ -1677,14 +1677,22 @@ namespace RHI
             const unsigned int uavs[] = { PARTICLE_PARAM_PARTICLES_IN, PARTICLE_PARAM_PARTICLES_OUT, PARTICLE_PARAM_SORTED,
                                           PARTICLE_PARAM_KEYS, PARTICLE_PARAM_COUNTERS, PARTICLE_PARAM_ARGS,
                                           PARTICLE_PARAM_SORT_BINS, PARTICLE_PARAM_DRAW_DATA, VFX_PARAM_ALIVE,
-                                          VFX_PARAM_RIBBON, VFX_PARAM_MESH_LIST };   // v5.3 VX3 : u9 / u10
+                                          VFX_PARAM_RIBBON, VFX_PARAM_MESH_LIST,     // v5.3 VX3 : u9 / u10
+                                          VFX_PARAM_ATTR_IN, VFX_PARAM_ATTR_OUT };   // v5.5 VX5 : u11 / u12
             for (UINT i = 0; i < _countof(uavs); ++i)
             {
                 auto& param = params[uavs[i]];
                 param.ParameterType             = D3D12_ROOT_PARAMETER_TYPE_UAV;
-                param.Descriptor.ShaderRegister = i;   // u0〜u10
+                param.Descriptor.ShaderRegister = i;   // u0〜u12
                 param.Descriptor.Flags          = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
             }
+            // v5.5 VX5 : エミッターごとの値 (t3。毎フレーム UPLOAD に書く) / 点の表 (t4)
+            params[VFX_PARAM_CUSTOM].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_SRV;
+            params[VFX_PARAM_CUSTOM].Descriptor.ShaderRegister = 3;
+            params[VFX_PARAM_CUSTOM].Descriptor.Flags          = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
+            params[VFX_PARAM_POINTS].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_SRV;
+            params[VFX_PARAM_POINTS].Descriptor.ShaderRegister = 4;
+            params[VFX_PARAM_POINTS].Descriptor.Flags          = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
             params[PARTICLE_PARAM_DEPTH].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
             params[PARTICLE_PARAM_DEPTH].DescriptorTable.NumDescriptorRanges = 1;
             params[PARTICLE_PARAM_DEPTH].DescriptorTable.pDescriptorRanges   = &depthRange;
@@ -1730,6 +1738,67 @@ namespace RHI
             }
             _vfxRootSignature = std::move(rootSignature);
             if (!IsVfxAvailable()) Core::Logger::Log("[Pipeline] VFX particles are not available.");
+        }
+
+        // ==============================================================
+        // v5.5 VX5 : 自分のモジュール (VFX Graph) のカーネル
+        // ==============================================================
+
+        uint32_t Pipeline::CreateVfxKernel(const std::string& source, std::string& error)
+        {
+            if (!_shaderCompiler || !_device) { error = "Pipeline is not initialized"; return 0; }
+            ID3D12RootSignature* rootSignature = GetVfxRootSignature();
+            if (!rootSignature) { error = "VFX is not available"; return 0; }
+            // vfxSim.shader (構造体 / 乱数 / CSVfxCustom) + グラフの関数。毎回ファイルから読む (シェーダーを直して読み直した時も合うように)
+            std::ifstream file(VFX_SIM_SHADER_PATH, std::ios::binary);
+            if (!file) { error = "vfxSim.shader not found"; return 0; }
+            std::string full = "#define VFX_CUSTOM 1\n";
+            full.append((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            full += "\n";
+            full += source;
+            Shader::CompiledShader cs;
+            if (!_shaderCompiler->CompileSource(full, L"VfxGraph", "CSVfxCustom", Shader::Stage::Compute, cs, &error)) return 0;
+
+            D3D12_COMPUTE_PIPELINE_STATE_DESC psoDesc = {};
+            psoDesc.pRootSignature = rootSignature;
+            psoDesc.CS             = cs.View();
+            Microsoft::WRL::ComPtr<ID3D12PipelineState> pso;
+            // PSO はデバイスから直接作る (PipelineCache は 1 つのスレッドから使う前提のため)。ID3D12Device はスレッドをまたいで使える
+            if (FAILED(_device->GetDevice()->GetDevice()->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&pso))))
+            {
+                error = "Failed to create the VFX kernel (PSO)";
+                return 0;
+            }
+            pso->SetName(L"VfxCustomKernel");
+            std::lock_guard<std::mutex> lock(_vfxKernelMutex);
+            const uint32_t id = _nextVfxKernel++;
+            _vfxKernels[id] = std::move(pso);
+            return id;
+        }
+
+        void Pipeline::DestroyVfxKernel(uint32_t kernel)
+        {
+            std::lock_guard<std::mutex> lock(_vfxKernelMutex);
+            auto found = _vfxKernels.find(kernel);
+            if (found == _vfxKernels.end()) return;
+            _vfxKernelsRetired.emplace_back(CommandContext::FRAME_COUNT + 1, std::move(found->second));
+            _vfxKernels.erase(found);
+        }
+
+        ID3D12PipelineState* Pipeline::GetVfxKernel(uint32_t kernel)
+        {
+            if (kernel == 0) return nullptr;
+            std::lock_guard<std::mutex> lock(_vfxKernelMutex);
+            auto found = _vfxKernels.find(kernel);
+            return found != _vfxKernels.end() ? found->second.Get() : nullptr;
+        }
+
+        void Pipeline::TickVfxKernels()
+        {
+            std::lock_guard<std::mutex> lock(_vfxKernelMutex);
+            for (auto& retired : _vfxKernelsRetired) if (retired.first > 0) --retired.first;
+            _vfxKernelsRetired.erase(std::remove_if(_vfxKernelsRetired.begin(), _vfxKernelsRetired.end(),
+                [](const auto& retired) { return retired.first == 0; }), _vfxKernelsRetired.end());
         }
 
         bool Pipeline::IsVfxAvailable()const

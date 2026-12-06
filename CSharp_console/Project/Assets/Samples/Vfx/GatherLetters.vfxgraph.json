@@ -1,0 +1,312 @@
+{
+  "version": 1,
+  "nextId": 23,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "GetParticle",
+      "x": 40,
+      "y": 40
+    },
+    {
+      "id": 2,
+      "type": "Emitter",
+      "x": 40,
+      "y": 330
+    },
+    {
+      "id": 3,
+      "type": "PointCache",
+      "x": 40,
+      "y": 560,
+      "values": {
+        "Texture": "Assets/Samples/Vfx/Letters.png",
+        "Width": "4.8"
+      }
+    },
+    {
+      "id": 4,
+      "type": "SetAttribute",
+      "x": 320,
+      "y": 560,
+      "values": {
+        "Name": "Target",
+        "Stage": "Initialize",
+        "Type": "Float3"
+      }
+    },
+    {
+      "id": 5,
+      "type": "ColorParameter",
+      "x": 320,
+      "y": 700,
+      "values": {
+        "Default": "(0.45, 0.8, 1, 1)",
+        "Name": "Tint"
+      }
+    },
+    {
+      "id": 6,
+      "type": "Initialize",
+      "x": 560,
+      "y": 680
+    },
+    {
+      "id": 7,
+      "type": "GetAttribute",
+      "x": 320,
+      "y": 40,
+      "values": {
+        "Name": "Target",
+        "Type": "Float3"
+      }
+    },
+    {
+      "id": 8,
+      "type": "Subtract",
+      "x": 560,
+      "y": 60
+    },
+    {
+      "id": 9,
+      "type": "FloatParameter",
+      "x": 560,
+      "y": 200,
+      "values": {
+        "Default": "9",
+        "Max": "30",
+        "Name": "Pull"
+      }
+    },
+    {
+      "id": 10,
+      "type": "Multiply",
+      "x": 780,
+      "y": 80
+    },
+    {
+      "id": 11,
+      "type": "Cross",
+      "x": 560,
+      "y": 320
+    },
+    {
+      "id": 12,
+      "type": "FloatParameter",
+      "x": 560,
+      "y": 450,
+      "values": {
+        "Default": "5",
+        "Max": "20",
+        "Name": "Swirl"
+      }
+    },
+    {
+      "id": 13,
+      "type": "Smoothstep",
+      "x": 320,
+      "y": 250,
+      "values": {
+        "Edge0": "0.05",
+        "Edge1": "0.5"
+      }
+    },
+    {
+      "id": 14,
+      "type": "Subtract",
+      "x": 560,
+      "y": 250,
+      "values": {
+        "A": "1"
+      }
+    },
+    {
+      "id": 15,
+      "type": "Multiply",
+      "x": 780,
+      "y": 400
+    },
+    {
+      "id": 16,
+      "type": "Multiply",
+      "x": 980,
+      "y": 330
+    },
+    {
+      "id": 17,
+      "type": "Curl",
+      "x": 780,
+      "y": 520,
+      "values": {
+        "Frequency": "0.8"
+      }
+    },
+    {
+      "id": 18,
+      "type": "Multiply",
+      "x": 980,
+      "y": 500,
+      "values": {
+        "B": "0.4"
+      }
+    },
+    {
+      "id": 19,
+      "type": "Multiply",
+      "x": 1160,
+      "y": 470
+    },
+    {
+      "id": 20,
+      "type": "Add",
+      "x": 1160,
+      "y": 200
+    },
+    {
+      "id": 21,
+      "type": "Add",
+      "x": 1340,
+      "y": 260
+    },
+    {
+      "id": 22,
+      "type": "Update",
+      "x": 1520,
+      "y": 120
+    }
+  ],
+  "links": [
+    {
+      "from": 3,
+      "out": "Position",
+      "to": 4,
+      "in": "Value"
+    },
+    {
+      "from": 5,
+      "out": "RGBA",
+      "to": 6,
+      "in": "Color"
+    },
+    {
+      "from": 7,
+      "out": "XYZ",
+      "to": 8,
+      "in": "A"
+    },
+    {
+      "from": 1,
+      "out": "Position",
+      "to": 8,
+      "in": "B"
+    },
+    {
+      "from": 8,
+      "out": "Out",
+      "to": 10,
+      "in": "A"
+    },
+    {
+      "from": 9,
+      "out": "Value",
+      "to": 10,
+      "in": "B"
+    },
+    {
+      "from": 2,
+      "out": "Forward",
+      "to": 11,
+      "in": "A"
+    },
+    {
+      "from": 8,
+      "out": "Out",
+      "to": 11,
+      "in": "B"
+    },
+    {
+      "from": 1,
+      "out": "AgeRatio",
+      "to": 13,
+      "in": "In"
+    },
+    {
+      "from": 13,
+      "out": "Out",
+      "to": 14,
+      "in": "B"
+    },
+    {
+      "from": 12,
+      "out": "Value",
+      "to": 15,
+      "in": "A"
+    },
+    {
+      "from": 14,
+      "out": "Out",
+      "to": 15,
+      "in": "B"
+    },
+    {
+      "from": 11,
+      "out": "Out",
+      "to": 16,
+      "in": "A"
+    },
+    {
+      "from": 15,
+      "out": "Out",
+      "to": 16,
+      "in": "B"
+    },
+    {
+      "from": 14,
+      "out": "Out",
+      "to": 18,
+      "in": "A"
+    },
+    {
+      "from": 17,
+      "out": "Out",
+      "to": 19,
+      "in": "A"
+    },
+    {
+      "from": 18,
+      "out": "Out",
+      "to": 19,
+      "in": "B"
+    },
+    {
+      "from": 10,
+      "out": "Out",
+      "to": 20,
+      "in": "A"
+    },
+    {
+      "from": 16,
+      "out": "Out",
+      "to": 20,
+      "in": "B"
+    },
+    {
+      "from": 20,
+      "out": "Out",
+      "to": 21,
+      "in": "A"
+    },
+    {
+      "from": 19,
+      "out": "Out",
+      "to": 21,
+      "in": "B"
+    },
+    {
+      "from": 21,
+      "out": "Out",
+      "to": 22,
+      "in": "Force"
+    }
+  ]
+}

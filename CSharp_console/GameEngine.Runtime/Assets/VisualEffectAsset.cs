@@ -15,6 +15,7 @@ namespace GameEngine;
 //     Render     : テクスチャ (無ければ形をシェーダーで描く) / フリップブック / 向き (カメラ / 速度 / 水平 / 縦) / 加算・半透明 / ソフト
 //                  v5.3 VX3 : 描き方 (Type) : Sprite (四角) / Ribbon (生まれた順につなぐ帯。軌跡 = PerDistance + Ribbon、ビーム = Shape Beam + Ribbon) /
 //                  Mesh (メッシュの粒。不透明は深度で前後を決める)
+//     v5.5 VX5 : Custom : 自分のモジュール (.vfxgraph.json。式のグラフ。Initialize の後 / Update の前に GPU で計算する)
 //   粒の発生 / 動き / 描画はすべて GPU (vfxSim.shader / vfxDraw.shader)。CPU は毎フレーム、エミッターの位置と出す数を送るだけ
 //   値の書き方 (VfxFloat) : 数 / [最小, 最大] (粒ごとにこの間で選ぶ) / {"Param": "名前"} (パラメーターの値)
 //   色は線形 (1 を超えると光る)。角度は度
@@ -214,6 +215,9 @@ public sealed class VfxEmitter
     public VfxInitialize Initialize = new();
     public VfxUpdate     Update     = new();
     public VfxRender     Render     = new();
+    /// <summary>v5.5 VX5 : 自分のモジュール (VFX のグラフ)。null = 使わない (JSON にも書かない。v5.4 までのファイルと同じ中身のまま)</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VfxCustom?    Custom;
 
     internal void Normalize()
     {
@@ -223,6 +227,7 @@ public sealed class VfxEmitter
         Initialize ??= new();
         Update ??= new();
         Render ??= new();
+        if (Custom != null) Custom.Graph = (Custom.Graph ?? "").Trim();
         Spawn.Bursts ??= new();
         Spawn.Bursts.RemoveAll(b => b == null);
         Spawn.Duration = MathF.Max(0.0f, finite(Spawn.Duration));
@@ -262,6 +267,14 @@ public sealed class VfxEmitter
 
     /// <summary>フリップブックのコマの数 (Frames が 0 なら 列 × 行)</summary>
     public int FrameCount => Render.Frames > 0 ? Render.Frames : Render.Columns * Render.Rows;
+}
+
+// v5.5 VX5 : 自分のモジュール。Graph = .vfxgraph.json (空 = 使わない)。グラフの値 (Parameter) はこのアセットのパラメーター (同じ名前) か、ノードの既定値
+public sealed class VfxCustom
+{
+    public bool Enabled = true;
+    public string Graph = "";
+    [JsonIgnore] public bool IsUsed => Enabled && !string.IsNullOrWhiteSpace(Graph);
 }
 
 public sealed class VfxSpawn

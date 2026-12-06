@@ -717,6 +717,16 @@ namespace RHI
 	};
 	static constexpr uint32_t MAX_VFX_SHADERS        = 16;   // v5.4 VX4 : 自分のシェーダーの粒の種類 (同じフレーム)
 	static constexpr uint32_t MAX_VFX_SHADER_PARAMS  = 64;   // 1 つの自分のシェーダーのパラメーター (float4)
+	// v5.5 VX5 : 自分のモジュール (VFX Graph)。グラフ 1 つ = 計算のカーネル 1 つ (CreateVfxKernel)
+	//   エミッターの RenderExtra : 16〜20bit = カーネルのスロット + 1 / 21〜31bit = 値の場所 (VFX_CUSTOM_PARAMS_PER_EMITTER 個ずつ)
+	static constexpr uint32_t MAX_VFX_KERNELS               = 16;        // 1 フレームに動かせるグラフの数 (スロット)
+	static constexpr uint32_t VFX_CUSTOM_PARAMS_PER_EMITTER = 8;         // float4
+	static constexpr uint32_t MAX_VFX_CUSTOM_EMITTERS       = 2048;      // 値を持てるエミッターの数
+	static constexpr uint32_t MAX_VFX_POINTS                = 1u << 18;  // 点の表 (Point Cache) の合計 (float4)
+	enum VfxCustomFlags : uint32_t
+	{
+		VFX_CUSTOM_ATTRIBUTES = 1,   // 粒ごとの自分の値を使う (バッファを作り、Simulate が一緒に詰める)
+	};
 
 	// フレームごとの設定 (C# の Native.VfxFrameSettings と同じ並び : 32byte)
 	struct VfxFrameSettings

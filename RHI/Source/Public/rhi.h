@@ -276,6 +276,12 @@ namespace RHI
 		// v5.4 VX4 : 自分のシェーダーの粒 (毎フレーム。slot = Extra の番号 0〜MAX_VFX_SHADERS-1。customShader = CreateCustomShader の番号 (0 = 無し)、
 		//            params = float4 × paramCount (MAX_VFX_SHADER_PARAMS まで。テクスチャは番号を asfloat で))
 		virtual void SetVfxShader(uint32_t slot, uint32_t customShader, const float* params, uint32_t paramCount) = 0;
+		// v5.5 VX5 : 自分のモジュール (VFX Graph)。CreateVfxKernel は別のスレッドから呼んでよい (戻り値 = 番号。0 = 失敗、error にコンパイラーの文)
+		//   SetVfxCustom は毎フレーム (kernels = スロットごとの番号、params = エミッターごとの値 float4 × paramCount、flags = VfxCustomFlags)
+		virtual uint32_t CreateVfxKernel(const char* source, char* error, uint32_t errorCapacity) = 0;
+		virtual void     DestroyVfxKernel(uint32_t kernel) = 0;
+		virtual void     SetVfxCustom(const uint32_t* kernels, uint32_t kernelCount, const float* params, uint32_t paramCount, uint32_t flags) = 0;
+		virtual void     SetVfxPoints(const float* points, uint32_t count) = 0;
 
 		// ======================================================================
 		// プロファイラー (ImGui のウィンドウ。F1 キーでも表示 / 非表示を切り替えられる)

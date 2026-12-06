@@ -57,6 +57,7 @@ internal sealed class ProjectPanel : IDisposable
     public Action<string>? OpenAudioMixer;        // v4.4 : Audio Mixer の窓
     public Action<string>? OpenAudioImport;       // v4.6 : 音の取り込みの設定をまとめて変える窓 (フォルダー)
     public Action<string>? OpenVisualEffect;   // v5.2 VX2 : VFX Editor
+    public Action<string>? OpenVfxGraph;       // v5.5 VX5 : VFX のグラフの窓
     public Action<string>? OpenPreview;   // AN5 : FBX をダブルクリック
     // Project の窓にフォーカスがあるか (前のフレーム。Delete キーをシーンの物ではなくアセットに使う。v1.1)
     public bool HasFocus { get; private set; }
@@ -159,6 +160,7 @@ internal sealed class ProjectPanel : IDisposable
                     AssetKind.AudioMixer => _engine.Assets.ReloadAudioMixer(path) ? 1 : 0,   // v4.4 : 同じインスタンスの中身を差し替える
                     AssetKind.SoundEvent => _engine.Assets.ReloadSoundEvent(path) ? 1 : 0,   // v4.5 : 同じインスタンスの中身を差し替える
                     AssetKind.VisualEffect => _engine.Assets.ReloadVisualEffect(path) ? 1 : 0,   // v5.1 : 同じインスタンスの中身を差し替える
+                    AssetKind.VfxGraph => _engine.Assets.ReloadVfxGraph(path) ? 1 : 0,   // v5.5 : 同じインスタンス (別のスレッドでコンパイルし直す)
                     AssetKind.Cutscene => _engine.Assets.ReloadCutscene(path) ? 1 : 0,   // v3.1 : 同じインスタンスの中身を差し替える (再生中の物は結び直す)
                     AssetKind.PostEffectShader => _engine.Assets.ReloadPostEffectShader(path) ? 1 : 0,       // v2.5 : コンパイルし直す (失敗したら前の物のまま)
                     AssetKind.Sound    => reloadSound(path),   // v4.3 (SD3) : 同じ Sound のまま読み直す (鳴っていた物は止まる)
@@ -488,6 +490,7 @@ internal sealed class ProjectPanel : IDisposable
             else if (entry.Kind == AssetKind.Cutscene && entry.Path.EndsWith(Cutscene.Extension, StringComparison.OrdinalIgnoreCase)) OpenCutscene?.Invoke(entry.Path);   // v3.3
             else if (entry.Kind == AssetKind.AudioMixer) OpenAudioMixer?.Invoke(entry.Path);   // v4.4
             else if (entry.Kind == AssetKind.VisualEffect) OpenVisualEffect?.Invoke(entry.Path);   // v5.2 VX2
+            else if (entry.Kind == AssetKind.VfxGraph) OpenVfxGraph?.Invoke(entry.Path);   // v5.5 VX5
             else if (entry.Kind is AssetKind.FbxModel or AssetKind.FbxSkeleton or AssetKind.FbxAnimation) OpenPreview?.Invoke(entry.Path);   // AN5
             else if (entry.Kind == AssetKind.Script) OpenScript(entry.Path);   // v1.1 : Visual Studio で sln と .cs を開く
             else if (entry.Kind == AssetKind.Texture && ImageEditorManager.CanOpen(entry.Path)) OpenImage?.Invoke(entry.Path);   // v2.3 : 画像エディター (.dds は開かない)
@@ -572,6 +575,7 @@ internal sealed class ProjectPanel : IDisposable
         AssetKind.AudioMixer => ("Mixer", 0xFFC09030u),   // v4.4
         AssetKind.SoundEvent => ("SndEvt", 0xFF50A040u),   // v4.5
         AssetKind.VisualEffect => ("VFX", 0xFF2080E0u),   // v5.1
+        AssetKind.VfxGraph => ("VfxGr", 0xFF2060C0u),     // v5.5
         AssetKind.PostEffectShader => ("FX HLSL", 0xFF5050C0u),    // v2.5
         AssetKind.Cutscene => ("Cutscene", 0xFF2060D0u),   // v3.1
         AssetKind.UserData => ("Data", 0xFF9060C0u),   // v2.0 : UserData
@@ -855,6 +859,26 @@ internal sealed class ProjectPanel : IDisposable
         _folder = FbxSamples.Folder;
         Console.WriteLine($"[Assets] Wrote {written.Count} FBX samples to {FbxSamples.Folder}");
         return written;
+    }
+
+    // v5.5 VX5 : 今のフォルダに VFX のグラフ (.vfxgraph.json) を作って選ぶ。Update の Force に「エミッターへ引く力」
+    public string? CreateVfxGraph(string name = "New VFX Graph")
+    {
+        try
+        {
+            var path = $"{_folder}/{name}{VfxGraph.Extension}";
+            for (int i = 1; File.Exists(_database.FullPath(path)); i++) path = $"{_folder}/{name} {i}{VfxGraph.Extension}";
+            File.WriteAllText(_database.FullPath(path), VfxGraph.CreateDefault().ToJson(), new System.Text.UTF8Encoding(false));
+            _database.Refresh();
+            Select(_database.Find(path));
+            Console.WriteLine($"[Assets] Created {path}");
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[Assets] Failed to create a VFX graph : {ex.Message}");
+            return null;
+        }
     }
 
     // 今のフォルダにシェーダーグラフ (.shadergraph.json) を作って選ぶ (SH4)。出力と色 / 粗さのパラメーターが繋がった物
@@ -1275,6 +1299,7 @@ internal sealed class ProjectPanel : IDisposable
             CreateSoundEvent(selectedSound != null ? Path.GetFileNameWithoutExtension(selectedSound[0]) : "New Sound Event", selectedSound);
         }
         if (ImGui.MenuItem("Visual Effect")) { _folder = folder; CreateVisualEffect(); }   // v5.1 VX1
+        if (ImGui.MenuItem("VFX Graph")) { _folder = folder; if (CreateVfxGraph() is { } vfxGraph) OpenVfxGraph?.Invoke(vfxGraph); }   // v5.5 VX5
         ImGui.Separator();
         if (ImGui.MenuItem("Post Process Profile")) { _folder = folder; CreatePostProcessProfile(); }   // v2.5
         if (ImGui.MenuItem("Post Effect Shader"))   { _folder = folder; CreatePostEffectShader(); }     // v2.5
