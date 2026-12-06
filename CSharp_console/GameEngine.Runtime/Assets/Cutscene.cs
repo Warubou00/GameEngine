@@ -50,7 +50,7 @@ public enum CutsceneBindingKind : byte
     Spawn,
 }
 
-public enum CutsceneTrackKind : byte { Transform, Property, Activation, Event, Animation, Audio, CameraCut, SubCutscene, SpriteAnimation, Fade, Subtitle }   // v3.4 : 後ろに足す
+public enum CutsceneTrackKind : byte { Transform, Property, Activation, Event, Animation, Audio, CameraCut, SubCutscene, SpriteAnimation, Fade, Subtitle, Vfx }   // v3.4 : 後ろに足す / v5.7 : Vfx
 
 /// <summary>Property トラックの値の型</summary>
 public enum CutscenePropertyType : byte { Float, Int, Bool, Vector2, Vector3, Vector4 }
@@ -324,6 +324,17 @@ public sealed class CutsceneSpriteSection : CutsceneSection
     public float Speed = 1;
 }
 
+/// <summary>v5.7 VX7 : Vfx トラックの区間 : 役の VisualEffect を区間の間だけ出す。区間の中の時間 (StartTime + 経過 × Speed) に Seek するので、
+/// 途中から始めても / 時間を戻しても同じ見た目になる (Seek は 1/30 秒ごとに GPU で進め直す。20 秒まで)</summary>
+public sealed class CutsceneVfxSection : CutsceneSection
+{
+    /// <summary>区間の始まりでのエフェクトの時間 (秒)</summary>
+    public float StartTime;
+    public float Speed = 1;
+    /// <summary>乱数の種 (0 なら VisualEffect の Seed、それも 0 なら区間の始まりのフレームから決める)</summary>
+    public int Seed;
+}
+
 /// <summary>v3.4 : Subtitle トラックの区間 : 字幕 (画面の下に出す文字)</summary>
 public sealed class CutsceneSubtitleSection : CutsceneSection
 {
@@ -548,6 +559,19 @@ public sealed class CutsceneSpriteAnimationTrack : CutsceneTrack
     }
 }
 
+/// <summary>v5.7 VX7 : 役の VisualEffect を区間の間だけ出す (区間の外は止める。確認の時は止めた時間の見た目のまま)</summary>
+public sealed class CutsceneVfxTrack : CutsceneTrack
+{
+    public readonly List<CutsceneVfxSection> Sections = new();
+    public override CutsceneTrackKind Kind => CutsceneTrackKind.Vfx;
+    public override int LastFrame => lastOf(Sections);
+    public CutsceneVfxTrack AddSection(int start, int end, float startTime = 0, float speed = 1, int seed = 0)
+    {
+        Sections.Add(new CutsceneVfxSection { Start = start, End = end, StartTime = startTime, Speed = speed, Seed = seed });
+        return this;
+    }
+}
+
 /// <summary>v3.4 : (全体) 画面の色のフェード (R / G / B / A の曲線。A = 0 で見えない)。UI の一番手前に全画面の色を出す</summary>
 public sealed class CutsceneFadeTrack : CutsceneTrack
 {
@@ -611,6 +635,7 @@ public sealed class CutsceneBinding
     public CutsceneAnimationTrack AddAnimationTrack(string name = "Animation") => add(new CutsceneAnimationTrack { Name = name });
     public CutsceneAudioTrack AddAudioTrack(string name = "Audio") => add(new CutsceneAudioTrack { Name = name });
     public CutsceneSpriteAnimationTrack AddSpriteAnimationTrack(string name = "Sprite Animation") => add(new CutsceneSpriteAnimationTrack { Name = name });   // v3.4
+    public CutsceneVfxTrack AddVfxTrack(string name = "VFX") => add(new CutsceneVfxTrack { Name = name });   // v5.7
 
     public T FindTrack<T>(string? name = null) where T : CutsceneTrack => (T)Tracks.FirstOrDefault(t => t is T && (name == null || t.Name == name))!;
 

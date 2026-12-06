@@ -68,9 +68,10 @@ public static class CutsceneBinary
 {
     public const string Extension = ".cutscene.bin";
     private static readonly byte[] Magic = "TSMGCUT\0"u8.ToArray();
-    private const ushort FormatVersion = 4;   // v3.4 : 2 = 役にプレハブのパス (Spawn) / トラックの種類が増えた。1 (v3.2 / v3.3) も読む
+    private const ushort FormatVersion = 5;   // v3.4 : 2 = 役にプレハブのパス (Spawn) / トラックの種類が増えた。1 (v3.2 / v3.3) も読む
                                               // v4.2 : 3 = Audio の区間に 3D (Spatial / MinDistance / MaxDistance)。1 / 2 も読む
                                               // v4.6 : 4 = Audio の区間に Offset / Fade / 音量の曲線 / Output / Event (フラグの bit 1)。1〜3 も読む
+                                              // v5.7 : 5 = Vfx トラック (区間 + StartTime / Speed / Seed)。Vfx トラックが無ければ 4 で書く (前のエンジンでも読める)。1〜4 も読む
     // v4.6 : 書く形の番号 (テストが 3 にして、前の形のファイルを作って読めるか確かめる。区間に SD6 の値がある時は 4 のまま)
     private static ushort s_writeVersion = FormatVersion;
     private const ushort FlagBrotli = 1;
@@ -106,6 +107,13 @@ public static class CutsceneBinary
     public static byte[] Encode(Cutscene cutscene, CutsceneEncodeOptions? options = null) => Encode(cutscene, options, out _);
 
     // v4.6 : SD6 の値 (Offset / Fade / 曲線 / Output / Event) を持つ Audio の区間があるか (あれば形 4 でしか書けない)
+    // v5.7 : Vfx トラックがある時だけ 5 で書く
+    private static bool hasVfx(Cutscene cutscene) =>
+        cutscene.Tracks.Concat(cutscene.Bindings.SelectMany(b => b.Tracks)).OfType<CutsceneVfxTrack>().Any();
+
+    private static ushort writeVersionOf(Cutscene cutscene) =>
+        hasVfx(cutscene) ? FormatVersion : s_writeVersion < 4 && !hasSd6Audio(cutscene) ? s_writeVersion : (ushort)4;
+
     private static bool hasSd6Audio(Cutscene cutscene) =>
         cutscene.Tracks.Concat(cutscene.Bindings.SelectMany(b => b.Tracks)).OfType<CutsceneAudioTrack>().Any(t => t.Sections.Any(s => !s.IsBasic));
 
@@ -206,7 +214,7 @@ public static class CutsceneBinary
         var salt = RandomNumberGenerator.GetBytes(16);
         var result = new byte[HeaderSize + payloadBytes.Length];
         Magic.CopyTo(result, 0);
-        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(8), s_writeVersion < FormatVersion && !hasSd6Audio(cutscene) ? s_writeVersion : FormatVersion);
+        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(8), writeVersionOf(cutscene));
         BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(10), flags);
         salt.CopyTo(result, 12);
         BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(28), rawTotal);
@@ -333,6 +341,15 @@ public static class CutsceneBinary
                     writeZigZag(s, sec.Start); writeZigZag(s, sec.End - sec.Start);
                     writeString(s, sec.Animation, strings, indices);
                     writeF32(s, sec.StartTime); writeF32(s, sec.Speed);
+                }
+                break;
+            case CutsceneVfxTrack vt:   // v5.7 (形 5)
+                writeVarint(s, (ulong)vt.Sections.Count);
+                foreach (var sec in vt.Sections)
+                {
+                    writeZigZag(s, sec.Start); writeZigZag(s, sec.End - sec.Start);
+                    writeF32(s, sec.StartTime); writeF32(s, sec.Speed);
+                    writeZigZag(s, sec.Seed);
                 }
                 break;
             case CutsceneFadeTrack ft:
@@ -654,6 +671,21 @@ public static class CutsceneBinary
                     var start = s.ZigZag();
                     var end = start + s.ZigZag();
                     t.AddSection(start, end, stringAt(strings, s.Varint()), s.F32(), s.F32());
+                }
+                track = t;
+                break;
+            }
+            case CutsceneTrackKind.Vfx:
+            {
+                var t = new CutsceneVfxTrack();
+                var n = checked((int)s.Varint());
+                for (int j = 0; j < n; j++)
+                {
+                    var start = s.ZigZag();
+                    var end = start + s.ZigZag();
+                    var startTime = s.F32();
+                    var speed = s.F32();
+                    t.AddSection(start, end, startTime, speed, s.ZigZag());
                 }
                 track = t;
                 break;

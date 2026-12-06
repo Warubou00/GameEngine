@@ -235,12 +235,14 @@ namespace RHI
                 VFX_PARAM_POINTS    = PARTICLE_PARAM_COUNT + 7,// t4  : v5.5 VX5 : 点の表 (Point Cache。Root SRV)
                 VFX_PARAM_WORLD     = PARTICLE_PARAM_COUNT + 8,// t5  : v5.6 VX6 : Collider / 力の場 / 体積の見出し (Root SRV。UPLOAD のまま)
                 VFX_PARAM_VOLUMES   = PARTICLE_PARAM_COUNT + 9,// t6  : v5.6 VX6 : 体積の中身 (SDF / ベクトル場。Root SRV)
+                VFX_PARAM_EVENTS    = PARTICLE_PARAM_COUNT + 10,// u13 : v5.7 VX7 : イベント (子のエミッター / CPU へ。Root UAV)
                 VFX_PARAM_COUNT
             };
             // VFX のカーネル : 0〜11 は ParticleKernel と同じ並び (CSVfx*)、その後ろに足した物
             enum VfxKernel : unsigned int
             {
                 VFX_KERNEL_CLEAR_COUNTS = PARTICLE_KERNEL_COUNT,   // CSVfxClearCounts : エミッターごとの数を 0 に
+                VFX_KERNEL_EVENT_EMIT,                             // v5.7 VX7 : CSVfxEventEmit : 子のエミッターの粒を出す
                 VFX_KERNEL_COUNT
             };
 

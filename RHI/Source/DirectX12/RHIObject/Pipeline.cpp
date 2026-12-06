@@ -1649,6 +1649,7 @@ namespace RHI
         //   ルートシグネチャは GPU パーティクルの物に 2 つ足した形 (t2 = LUT / u8 = エミッターごとの数)。
         //   0〜11 の番号を同じにしてあるので、ソートの段の定数の場所 (CommandContext のソート) も同じ
         //   ルートの大きさ : 定数 16 + ルート CBV / SRV / UAV 12 個 × 2 + テーブル 1 = 41 DWORD (上限 64)
+        //   (v5.7 : CBV 1 + SRV 6 + UAV 14 = 21 個 × 2 + 定数 16 + テーブル 1 = 59 DWORD)
         // ==============================================================
         void Pipeline::makeVfxPipeline(Device* device)
         {
@@ -1678,12 +1679,13 @@ namespace RHI
                                           PARTICLE_PARAM_KEYS, PARTICLE_PARAM_COUNTERS, PARTICLE_PARAM_ARGS,
                                           PARTICLE_PARAM_SORT_BINS, PARTICLE_PARAM_DRAW_DATA, VFX_PARAM_ALIVE,
                                           VFX_PARAM_RIBBON, VFX_PARAM_MESH_LIST,     // v5.3 VX3 : u9 / u10
-                                          VFX_PARAM_ATTR_IN, VFX_PARAM_ATTR_OUT };   // v5.5 VX5 : u11 / u12
+                                          VFX_PARAM_ATTR_IN, VFX_PARAM_ATTR_OUT,     // v5.5 VX5 : u11 / u12
+                                          VFX_PARAM_EVENTS };                        // v5.7 VX7 : u13
             for (UINT i = 0; i < _countof(uavs); ++i)
             {
                 auto& param = params[uavs[i]];
                 param.ParameterType             = D3D12_ROOT_PARAMETER_TYPE_UAV;
-                param.Descriptor.ShaderRegister = i;   // u0〜u12
+                param.Descriptor.ShaderRegister = i;   // u0〜u13
                 param.Descriptor.Flags          = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
             }
             // v5.5 VX5 : エミッターごとの値 (t3。毎フレーム UPLOAD に書く) / 点の表 (t4)
@@ -1721,7 +1723,7 @@ namespace RHI
                 "CSVfxInit", "CSVfxBegin", "CSVfxEmit", "CSVfxSimulate", "CSVfxFinish",
                 "CSVfxSortLocal", "CSVfxSortStep", "CSVfxSortMerge",
                 "CSVfxBinClear", "CSVfxBinCount", "CSVfxBinScan", "CSVfxBinScatter",
-                "CSVfxClearCounts" };
+                "CSVfxClearCounts", "CSVfxEventEmit" };
             for (uint32_t i = 0; i < VFX_KERNEL_COUNT; ++i)
             {
                 Shader::CompiledShader cs;

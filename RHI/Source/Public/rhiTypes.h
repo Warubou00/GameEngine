@@ -635,6 +635,8 @@ namespace RHI
 		VFX_EMITTER_ALPHA      = 8,   // 半透明 (並べ替えが要る)。無ければ加算だけ
 		VFX_EMITTER_PREVIEW    = 16,  // v5.2 : VFX Editor のプレビューの粒 (VfxPreviewView の窓だけに描く。床で当たる)
 		VFX_EMITTER_TIME_SCALE = 32,  // v5.2 : 粒の時間の速さ (Flags の上 16bit に half)
+		VFX_EMITTER_SEEK       = 64,  // v5.7 VX7 : Seek の刻み (SetVfxSeek) で動かすエミッター (刻みの間、他のエミッターの粒は止まる)
+		VFX_EMITTER_KILL       = 128, // v5.7 VX7 : 粒をすぐ消す (Seek の前の粒。イベントは起きない)
 	};
 
 	// エミッター 1 個分 (C# の Native.VfxEmitterData / vfxSim.shader の struct Emitter と同じ並び : 256byte)
@@ -700,8 +702,56 @@ namespace RHI
 		float    VectorFieldStrength = 0.0f;  // m/s^2
 		float    VectorFieldScale = 1.0f;     // ベクトル場 1 つ分の大きさ (m。繰り返す)
 		float    ConformStrength = 0.0f;      // SDF の面へ引き寄せる強さ (0 = 無し)
+		// v5.7 VX7 : イベント (以前は 304byte)
+		uint32_t EventLinks[4]  = {};         // 子のエミッター : 0〜15bit = 子のスロット + 1 (0 = 無し) / 16〜17bit = VfxEventKind / 24〜31bit = 出す数 - 1
+		float    EventInherit[4] = {};        // 子の粒が受け継ぐ親の粒の速さの割合
+		uint32_t EventNotify    = 0;          // CPU へ送るイベント (1 << VfxEventKind)
+		uint32_t EventId        = 0;          // CPU のイベントの持ち主 (C# が決める番号。VfxEventRecord.EventId)
+		uint32_t EventPadding[2] = {};
 	};
-	static_assert(sizeof(VfxEmitterData) == 304, "VfxEmitterData must be 304 bytes (same as HLSL / C#)");
+	static_assert(sizeof(VfxEmitterData) == 352, "VfxEmitterData must be 352 bytes (same as HLSL / C#)");
+
+	// v5.7 VX7 : 粒のイベント (生まれた / 死んだ / 当たった)
+	//   子のエミッター : Simulate (と Emit) が GPU のイベントの表に書き、同じフレームの CSVfxEventEmit が子の粒を出す (CPU を通らない)
+	//   CPU へ : 印の付いたイベントだけ別の表に書き、FRAME_COUNT フレーム後に GetVfxEvents で読む (音 / スクリプト)
+	enum VfxEventKind : uint32_t
+	{
+		VFX_EVENT_BIRTH     = 0,
+		VFX_EVENT_DEATH     = 1,
+		VFX_EVENT_COLLISION = 2,
+	};
+	static constexpr uint32_t MAX_VFX_EVENTS     = 16384;   // 1 フレームの子のエミッターのイベント (溢れた分は数えて捨てる)
+	static constexpr uint32_t MAX_VFX_CPU_EVENTS = 1024;    // 1 フレームの CPU へのイベント
+	static constexpr uint32_t MAX_VFX_EVENT_SPAWN = 256;    // 1 つのイベントで出す子の粒の数の上限
+
+	// CPU へのイベント (C# の Native.VfxEventRecord と同じ並び : 32byte)
+	struct VfxEventRecord
+	{
+		float    Position[3] = {};
+		uint32_t Kind        = 0;      // VfxEventKind
+		float    Velocity[3] = {};
+		uint32_t EventId     = 0;      // VfxEmitterData.EventId
+	};
+	static_assert(sizeof(VfxEventRecord) == 32, "VfxEventRecord must be 32 bytes (same as C#)");
+
+	// イベントの数 (C# の Native.VfxEventStats と同じ並び : 32byte)。FRAME_COUNT フレーム前の物
+	struct VfxEventStats
+	{
+		uint32_t Events      = 0;      // 子のエミッターのイベント (表に書けた数)
+		uint32_t Dropped     = 0;      // 表が一杯で捨てた数
+		uint32_t CpuEvents   = 0;      // CPU へのイベント (起きた数。MAX_VFX_CPU_EVENTS を越えた分は届かない)
+		uint32_t ChildSpawned = 0;     // 子の粒を出した数
+		uint32_t Frame       = 0;      // 読んだフレームの番号 (VfxStats.Frame と同じ数え方)
+		uint32_t Valid       = 0;
+		uint32_t SeekSteps   = 0;      // 最後の Seek の刻みの数 (このフレームに送った物)
+		uint32_t Padding     = 0;
+	};
+	static_assert(sizeof(VfxEventStats) == 32, "VfxEventStats must be 32 bytes (same as C#)");
+
+	// v5.7 VX7 : Seek (カットシーンのスクラブ / 途中からの再生)。決まった刻みで「始め → その時間」を GPU で計算し直す
+	//   刻みごとに、SEEK の印の付いたエミッター (Slots) のデータを差し替えて Begin → Emit → Simulate → 子 → Finish を回す (他の粒は止まる)
+	static constexpr uint32_t MAX_VFX_SEEK_STEPS   = 600;    // 1 フレームの刻みの数 (1/30 秒で 20 秒分)
+	static constexpr uint32_t MAX_VFX_SEEK_ENTRIES = 9600;   // 刻み × エミッターの合計
 
 	// v5.6 VX6 : 何と当たるか (VfxEmitterData.CollideFlags)
 	enum VfxCollideFlags : uint32_t

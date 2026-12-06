@@ -1296,7 +1296,10 @@ public sealed class Engine : IDisposable
             Profiler.BeginSample("Lights + particles + audio");
             _lightSystem.Update(World, Graphics, _cameraSystem.Position);   // v2.2 : 影はカメラに近いライトから
             _particleSystem.Update(World);   // GPU パーティクルのエミッター (出す数) を C++ へ
+            _visualEffectSystem.GameRunning = IsPlaying;   // v5.7 VX7 : イベントの音 / OnVfxEvent はゲームの再生中だけ
             _visualEffectSystem.Update(World);   // v5.1 VX1 : VFX のエミッター (出す数 / LUT) を C++ へ
+            try { if (IsPlaying) _visualEffectSystem.Dispatch(World, _systems); }   // v5.7 VX7 : 粒のイベント → Behaviour の OnVfxEvent
+            catch (Exception ex) when (GameCodeException != null) { GameCodeException(ex); }
             if (IsPlaying) _audioSystem.Update(World, _cameraSystem.Position, _cameraSystem.Forward, _cameraSystem.Up);   // 編集中は鳴らさない (ED3)。聞く位置が無ければカメラ (ED6。v4.2 : 向きも)
             else           _audioSystem.UpdateStopped();   // v1.6 : 外された AudioSource のボイスは編集中も消す (以前は Stop 後も鳴り続けた)
                                                            // v4.1 : 一時停止中は鳴っている音 (カットシーンの音も) を一時停止する (以前は鳴り続けた)

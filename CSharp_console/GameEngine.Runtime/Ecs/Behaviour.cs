@@ -38,7 +38,7 @@ namespace GameEngine;
 //     Update の途中で World.DestroyEntity を呼ぶと、回している配列が変わるので、こちらを使う
 //   - 注意 : Update / OnCollision の中で、同じ T を別のエンティティに足す / 外すと、ref の data が古い場所を指すことがある
 // ==========================================================================
-public abstract class Behaviour<T> : ISystem, IFixedSystem, ILateSystem, ICollisionReceiver, ISpriteEventReceiver, ICutsceneEventReceiver where T : struct
+public abstract class Behaviour<T> : ISystem, IFixedSystem, ILateSystem, ICollisionReceiver, ISpriteEventReceiver, ICutsceneEventReceiver, IVfxEventReceiver where T : struct
 {
     /// <summary>今動いている World</summary>
     protected World World { get; private set; } = null!;
@@ -81,7 +81,11 @@ public abstract class Behaviour<T> : ISystem, IFixedSystem, ILateSystem, ICollis
         // v3.1 : カットシーンのイベント
         _hasCutsceneEvent = overrides(nameof(OnCutsceneEvent), dataType, typeof(CutsceneEvent).MakeByRefType());
         _hasCutsceneFinished = overrides(nameof(OnCutsceneFinished), dataType, typeof(Cutscene));
+        // v5.7 VX7 : VFX のイベント
+        _hasVfxEvent = overrides(nameof(OnVfxEvent), dataType, typeof(VfxEvent).MakeByRefType());
     }
+
+    private readonly bool _hasVfxEvent;
 
     private readonly bool _hasCutsceneEvent, _hasCutsceneFinished;
 
@@ -130,6 +134,12 @@ public abstract class Behaviour<T> : ISystem, IFixedSystem, ILateSystem, ICollis
 
     /// <summary>v3.1 : この物の CutscenePlayer のカットシーンが最後まで行って終わった (Skip した時も。Loop / Stop では呼ばれない)</summary>
     protected virtual void OnCutsceneFinished(ref T data, Cutscene cutscene) { }
+
+    /// <summary>
+    /// v5.7 VX7 : この物の VisualEffect の粒のイベント (エミッターの Events で Notify を付けた物)。
+    /// 呼ばれる時 : VFX の更新の後 (描画の前)。GPU から読み戻すので、起きてから 2〜3 フレーム後。1 フレームで何個も起きた時は起きた数だけ
+    /// </summary>
+    protected virtual void OnVfxEvent(ref T data, in VfxEvent e) { }
 
     // ---------------------------------------------------------------------
     // GetComponent
@@ -343,6 +353,20 @@ public abstract class Behaviour<T> : ISystem, IFixedSystem, ILateSystem, ICollis
     }
 
     void ICutsceneEventReceiver.AfterCutsceneEvents(World world) => flushDestroy(world);
+
+    bool IVfxEventReceiver.WantsVfxEvents => _hasVfxEvent;
+
+    void IVfxEventReceiver.ReceiveVfx(World world, Entity entity, in VfxEvent e)
+    {
+        var pool = world.GetPool<T>();
+        if (!pool.Has(entity.Id) || !world.IsActive(entity)) return;
+        World = world;
+        Entity = entity;
+        OnVfxEvent(ref pool.Get(entity.Id), e);
+        Entity = default;
+    }
+
+    void IVfxEventReceiver.AfterVfxEvents(World world) => flushDestroy(world);
 
     private void flushDestroy(World world)
     {

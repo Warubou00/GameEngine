@@ -24,6 +24,8 @@ public enum VfxModule
     Custom,   // v5.5 VX5 : 自分のモジュール (VFX のグラフ。Update の段に出す。Initialize の出力も同じグラフ)
     // Render
     Sprite, Flipbook,
+    // Events (v5.7 VX7 : 粒の生まれた / 死んだ / 当たった時に、子のエミッター / 音 / OnVfxEvent)
+    Events,
 }
 
 public sealed partial class VfxEditor
@@ -376,6 +378,7 @@ public sealed partial class VfxEditor
 
     public static string StageOf(VfxModule m) => m switch
     {
+        VfxModule.Events         => "Events",   // v5.7
         <= VfxModule.SpawnTiming => "Spawn",
         <= VfxModule.Rotation    => "Initialize",
         <= VfxModule.Custom      => "Update",
@@ -401,13 +404,14 @@ public sealed partial class VfxEditor
         VfxModule.Collision     => "Collision",
         VfxModule.External      => "External Forces",   // v5.6
         VfxModule.Custom        => "Custom (VFX Graph)",   // v5.5
+        VfxModule.Events        => "Events",   // v5.7
         VfxModule.Sprite        => "Renderer",   // v5.3 : Sprite / Ribbon / Mesh (以前は "Sprite")
         _                       => "Flipbook",
     };
 
     /// <summary>切れるモジュール (チェックで入 / 切。「+ Module」で足す)</summary>
     public static bool IsOptional(VfxModule m) => m is VfxModule.SpawnBursts or VfxModule.Turbulence or VfxModule.Noise or VfxModule.SizeOverLife
-        or VfxModule.ColorOverLife or VfxModule.Collision or VfxModule.Flipbook or VfxModule.Custom or VfxModule.External;
+        or VfxModule.ColorOverLife or VfxModule.Collision or VfxModule.Flipbook or VfxModule.Custom or VfxModule.External or VfxModule.Events;
 
     /// <summary>入っているか (切れない物はいつも true)</summary>
     public static bool IsEnabled(VfxEmitter e, VfxModule m) => m switch
@@ -420,6 +424,7 @@ public sealed partial class VfxEditor
         VfxModule.Collision     => e.Update.Collision != VfxCollisionMode.None,
         VfxModule.Custom        => e.Custom != null,   // v5.5
         VfxModule.External      => e.Update.Forces != null,   // v5.6
+        VfxModule.Events        => e.Events is { Count: > 0 },   // v5.7
         VfxModule.Flipbook      => e.Render.Columns * e.Render.Rows > 1 || e.Render.FlipbookMode != VfxFlipbookMode.None,
         _                       => true,
     };
@@ -441,6 +446,7 @@ public sealed partial class VfxEditor
                 case VfxModule.Collision:     _stash[key] = e.Update.Collision; e.Update.Collision = VfxCollisionMode.None; break;
                 case VfxModule.Custom:        _stash[key] = e.Custom!; e.Custom = null; break;   // v5.5
                 case VfxModule.External:      _stash[key] = e.Update.Forces!; e.Update.Forces = null; break;   // v5.6
+                case VfxModule.Events:        _stash[key] = e.Events!; e.Events = null; break;   // v5.7
                 case VfxModule.Flipbook:      _stash[key] = (e.Render.Columns, e.Render.Rows, e.Render.Frames, e.Render.FlipbookMode); e.Render.Columns = e.Render.Rows = 1; e.Render.Frames = 0; e.Render.FlipbookMode = VfxFlipbookMode.None; break;
             }
         }
@@ -457,6 +463,7 @@ public sealed partial class VfxEditor
                 case VfxModule.Collision:     e.Update.Collision = old is VfxCollisionMode c && c != VfxCollisionMode.None ? c : VfxCollisionMode.Bounce; break;
                 case VfxModule.Custom:        e.Custom = old as VfxCustom ?? new VfxCustom(); break;   // v5.5
                 case VfxModule.External:      e.Update.Forces = old as VfxForces ?? new VfxForces(); break;   // v5.6
+                case VfxModule.Events:        e.Events = old as List<VfxEventTrigger> ?? new List<VfxEventTrigger> { new() }; break;   // v5.7
                 case VfxModule.Flipbook:
                     if (old is ValueTuple<int, int, int, VfxFlipbookMode> f) { (e.Render.Columns, e.Render.Rows, e.Render.Frames, e.Render.FlipbookMode) = f; }
                     else { e.Render.Columns = e.Render.Rows = 2; e.Render.FlipbookMode = VfxFlipbookMode.OverLife; }
@@ -477,6 +484,8 @@ public sealed partial class VfxEditor
             case VfxModule.SpawnRate:
                 if (param(e.Spawn.Rate.Param, VfxParameterType.Float) is { } a) return a;
                 if (param(e.Spawn.PerDistance.Param, VfxParameterType.Float) is { } b) return b;
+                if (e.Spawn.FromEvent)   // v5.7 : 親のイベントからだけ出す
+                    return Asset.Emitters.Any(x => x.Events?.Any(t => t.Emitter == e.Name) == true) ? null : "Spawn from Event : no emitter's Events spawn this emitter.";
                 if (e.Spawn.Rate.Param == null && e.Spawn.Rate.Max <= 0 && e.Spawn.PerDistance.Param == null && e.Spawn.PerDistance.Max <= 0 && e.Spawn.Bursts.Count == 0)
                     return "Nothing is spawned (Rate, Per Distance and Bursts are all 0).";
                 if (e.EnabledParam.Length > 0 && param(e.EnabledParam, VfxParameterType.Bool) is { } c) return c;
@@ -516,6 +525,23 @@ public sealed partial class VfxEditor
                 if (e.Update.Forces is { VectorField.Length: > 0 } forces && VfxVectorFields.KindOf(forces.VectorField) == null)
                     return $"Unknown vector field \"{forces.VectorField}\" (builtin:{string.Join(" / builtin:", VfxVectorFields.Kinds)}).";
                 return null;
+            case VfxModule.Events:   // v5.7 VX7
+            {
+                if (e.Events is not { } events) return null;
+                var links = 0;
+                foreach (var t in events)
+                {
+                    if (t.On == VfxEventKind.Collision && e.Update.Collision == VfxCollisionMode.None) return "Collision events need the Collision module.";
+                    if (!t.HasChild && !t.IsCpu) return $"{t.On} : nothing happens (choose a child emitter, a sound or Notify).";
+                    if (t.Sound.Length > 0 && _database.Find(t.Sound) == null) return $"Sound event \"{t.Sound}\" is not in the project.";
+                    if (!t.HasChild) continue;
+                    links++;
+                    var child = Asset.Emitters.FirstOrDefault(x => x.Name == t.Emitter);
+                    if (child == null) return $"Child emitter \"{t.Emitter}\" is not in this effect.";
+                    if (child.Render.Type == VfxRenderType.Ribbon) return $"Child emitter \"{t.Emitter}\" is a Ribbon (ribbons are not spawned by events).";
+                }
+                return links > VfxEventTrigger.MaxChildEmitters ? $"Only {VfxEventTrigger.MaxChildEmitters} child emitters per emitter (the rest are ignored)." : null;
+            }
             case VfxModule.Custom:   // v5.5 VX5
             {
                 if (e.Custom is not { } custom) return null;

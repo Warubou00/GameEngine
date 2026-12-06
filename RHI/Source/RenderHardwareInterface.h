@@ -137,6 +137,8 @@ namespace RHI
         void                   SetVfxPoints(const float* points, uint32_t count)override;
         void                   SetVfxWorld(const float* data, uint32_t count)override;          // v5.6 VX6
         void                   SetVfxVolumes(const uint32_t* data, uint32_t count)override;
+        void                   SetVfxSeek(const uint32_t* slots, uint32_t slotCount, const VfxEmitterData* steps, uint32_t stepCount, float stepDeltaTime)override;   // v5.7 VX7
+        uint32_t               GetVfxEvents(VfxEventRecord* outEvents, uint32_t capacity, VfxEventStats* outStats)const override;
         void WaitForGpu()override;
 
         void SetIndirectDrawEnabled(bool enabled)override;

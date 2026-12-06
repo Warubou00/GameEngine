@@ -18,12 +18,18 @@
 //
 //   毎フレームの流れ (CommandContext::updateVfx)
 //     CSVfxClearCounts (エミッターごとの数を 0) → CSVfxBegin (1 スレッド) → CSVfxEmit → CSVfxSimulate (DispatchIndirect)
-//     → CSVfxFinish (1 スレッド) → (ソートあり) バイトニックソート / 計数ソート
+//     → (v5.7 イベントあり) CSVfxEventEmit → CSVfxFinish (1 スレッド) → (ソートあり) バイトニックソート / 計数ソート
+//
+//   v5.7 VX7 : イベント : Emit (生まれた) / Simulate (死んだ / 当たった) が g_Events に書く
+//              [0, MAX_EVENTS)                 : 子のエミッターのイベント (同じフレームの CSVfxEventEmit が子の粒を出す)
+//              [MAX_EVENTS, + MAX_CPU_EVENTS)  : CPU へのイベント (読み戻して C# の OnVfxEvent / 音)
+//              Seek : 刻みごとに同じ流れを回す (g_SimFlags の FRAME_STEP。SEEK の印の無いエミッターの粒は止める)
 //
 // ※この文字コードは UTF-8 (BOMなし)。FXC は BOM を読めないため BOM を付けないこと
 // ==============================================================
 
-// RHI::VfxEmitterData と同じ並び (304byte。v5.3 で 256 → 272 : 描き方の 16byte、v5.6 で 272 → 304 : 当たりと力の 32byte を足した)
+// RHI::VfxEmitterData と同じ並び (352byte。v5.3 で 256 → 272 : 描き方の 16byte、v5.6 で 272 → 304 : 当たりと力の 32byte、
+//   v5.7 で 304 → 352 : イベントの 48byte を足した)
 struct Emitter
 {
     float3 Position;        uint   SpawnCount;      // このフレームに出す数
@@ -46,6 +52,9 @@ struct Emitter
     uint   RenderType;      uint   RibbonBase;      uint   RibbonShift;    uint  RenderExtra;   // v5.3 VX3 : 描き方 / Ribbon のリング
     float  Friction;        uint   CollideFlags;    float  CollideRadius;  float ForceFieldScale;   // v5.6 VX6 : 当たり / 力の場
     uint   VectorField;     float  VectorFieldStrength; float VectorFieldScale; float ConformStrength;   // v5.6 VX6 : ベクトル場 / SDF へ引き寄せる
+    uint4  EventLinks;      // v5.7 VX7 : 子のエミッター (0〜15bit = 子 + 1 / 16〜17bit = イベントの種類 / 24〜31bit = 数 - 1)
+    float4 EventInherit;    // v5.7 VX7 : 子の粒が受け継ぐ速さの割合
+    uint   EventNotify;     uint   EventId;         uint   EventPadding0;  uint  EventPadding1;   // v5.7 VX7 : CPU へ送るイベント (1 << 種類) / 持ち主の番号
 };
 
 // 粒 1 個 (80byte。バッファの並びは下の VFX_LOAD / VFX_STORE)
@@ -78,6 +87,15 @@ static const uint VFX_EMITTER_PREVIEW   = 16;
 // v5.2 VX2 : この粒の時間の速さ (Flags の上 16bit に half。プレビューの一時停止 / 1 フレーム / 速さ)
 static const uint VFX_EMITTER_TIME_SCALE = 32;
 static const uint PREVIEW_SLOT_BIT       = 0x80000000u;   // 描く一覧 (g_KeyList.y) の印 : プレビューの粒
+static const uint VFX_EMITTER_SEEK       = 64;    // v5.7 VX7 : Seek の刻みで動かすエミッター (RHI::VFX_EMITTER_SEEK)
+static const uint VFX_EMITTER_KILL       = 128;   // v5.7 VX7 : 粒をすぐ消す (イベントは起きない)
+
+// v5.7 VX7 : イベント (RHI::VfxEventKind / MAX_VFX_EVENTS / MAX_VFX_CPU_EVENTS)
+static const uint EVENT_BIRTH     = 0;
+static const uint EVENT_DEATH     = 1;
+static const uint EVENT_COLLISION = 2;
+static const uint MAX_EVENTS      = 16384;
+static const uint MAX_CPU_EVENTS  = 1024;
 
 static const uint SHAPE_POINT  = 0;
 static const uint SHAPE_SPHERE = 1;
@@ -118,6 +136,8 @@ static const uint LUT_SAMPLES = 128;       // VfxLut の 1 行の点の数 (C# �
 
 static const uint FRAME_COLLISION  = 1;
 static const uint FRAME_ATTRIBUTES = 2;    // v5.5 VX5 : 自分の値のバッファがある (Simulate が一緒に詰める)
+static const uint FRAME_STEP       = 4;    // v5.7 VX7 : Seek の刻み (SEEK の印の無いエミッターの粒は止める / CPU へのイベントは送らない)
+static const uint FRAME_EVENTS     = 8;    // v5.7 VX7 : イベントのあるエミッターがある
 
 // g_Counters の場所 (byte。particleSim.shader と同じ)
 static const uint COUNTER_IN        = 0;
@@ -127,6 +147,10 @@ static const uint COUNTER_SPAWNED   = 12;
 static const uint COUNTER_EMIT_BASE = 16;
 static const uint COUNTER_VISIBLE   = 20;
 static const uint COUNTER_MESH      = 24;   // v5.3 VX3 : 描く Mesh の粒の数
+static const uint COUNTER_EVENTS        = 28;   // v5.7 VX7 : 子のエミッターのイベント (書いた数。MAX_EVENTS を越えた分は捨てた)
+static const uint COUNTER_EVENTS_DROPPED = 32;
+static const uint COUNTER_CPU_EVENTS    = 36;   // CPU へのイベント (起きた数)
+static const uint COUNTER_EVENT_SPAWNED = 40;   // 子の粒を出した数
 static const uint ARGS_DISPATCH = 0;
 static const uint ARGS_DRAW     = 16;
 static const uint ARGS_MESH     = 64;       // v5.3 VX3 : Mesh の描画の引数 (20byte × 4。IndexCount / FirstIndex は CPU が写す)
@@ -192,6 +216,7 @@ StructuredBuffer<float4>       g_CustomParams : register(t3);   // エミッタ�
 StructuredBuffer<float4>       g_Points       : register(t4);   // 点の表 (Point Cache。xyz = 点 / w = 点の間の長さ)
 StructuredBuffer<float4>       g_World        : register(t5);   // v5.6 VX6 : Collider / 力の場 / 体積の見出し (下の説明)
 StructuredBuffer<uint2>        g_Volumes      : register(t6);   // v5.6 VX6 : 体積の中身 (half4。SDF = 面の向き xyz + 距離 (マス) / ベクトル場 = 向き xyz)
+RWStructuredBuffer<uint4>      g_Events       : register(u13);  // v5.7 VX7 : イベント (uint4 × 2 = 32byte。上の説明)
 
 // ==============================================================
 // 粒の並び : 16byte × 5 枚 (SoA)。i 番目の物の k 枚目 = [k × 容量 + i]
@@ -437,6 +462,41 @@ void countAlive(bool alive, uint emitter)
 }
 
 // ==============================================================
+// v5.7 VX7 : イベントを書く (子のエミッター : リンクごとに 1 つ / CPU : 印があれば 1 つ)
+//   子のイベント : [0] = 位置 xyz / 子のエミッター、[1] = 受け継ぐ速さ xyz / (種 の上 24bit | 数 - 1)
+//   CPU のイベント : [0] = 位置 xyz / 種類、[1] = 速さ xyz / 持ち主の番号 (RHI::VfxEventRecord)
+// ==============================================================
+void raiseEvent(Emitter e, uint kind, float3 position, float3 velocity, uint seed)
+{
+    [unroll]
+    for (uint k = 0; k < 4; ++k)
+    {
+        const uint link = e.EventLinks[k];
+        if ((link & 0xFFFFu) == 0u || ((link >> 16) & 3u) != kind) continue;
+        uint index = 0;
+        g_Counters.InterlockedAdd(COUNTER_EVENTS, 1, index);
+        if (index >= MAX_EVENTS)
+        {
+            g_Counters.InterlockedAdd(COUNTER_EVENTS_DROPPED, 1);
+            continue;
+        }
+        const uint eventSeed = pcgHash(seed ^ (kind * 0x68E31DA4u) ^ (k * 0xB5297A4Du));
+        g_Events[index * 2]     = uint4(asuint(position), (link & 0xFFFFu) - 1u);
+        g_Events[index * 2 + 1] = uint4(asuint(velocity * e.EventInherit[k]), (eventSeed & 0xFFFFFF00u) | (link >> 24));
+    }
+    if ((e.EventNotify & (1u << kind)) != 0 && (g_SimFlags & FRAME_STEP) == 0)
+    {
+        uint index = 0;
+        g_Counters.InterlockedAdd(COUNTER_CPU_EVENTS, 1, index);
+        if (index < MAX_CPU_EVENTS)
+        {
+            g_Events[(MAX_EVENTS + index) * 2]     = uint4(asuint(position), kind);
+            g_Events[(MAX_EVENTS + index) * 2 + 1] = uint4(asuint(velocity), e.EventId);
+        }
+    }
+}
+
+// ==============================================================
 // CSVfxInit : 数を 0 にする (バッファを作った時だけ)
 // ==============================================================
 [numthreads(1, 1, 1)]
@@ -468,6 +528,7 @@ void CSVfxBegin()
     g_Counters.Store(COUNTER_OUT,       0);
     g_Counters.Store(COUNTER_VISIBLE,   0);
     g_Counters.Store(COUNTER_MESH,      0);
+    g_Counters.Store4(COUNTER_EVENTS,   uint4(0, 0, 0, 0));   // v5.7 VX7 : EVENTS / DROPPED / CPU_EVENTS / EVENT_SPAWNED
     g_Counters.Store(COUNTER_SPAWNED,   spawn);
     g_Counters.Store(COUNTER_EMIT_BASE, aliveIn);
     g_Args.Store3(ARGS_DISPATCH, uint3((aliveIn + spawn + SIMULATE_GROUP - 1) / SIMULATE_GROUP, 1, 1));
@@ -482,16 +543,27 @@ void CSVfxBegin()
 void CSVfxEmit(uint3 id : SV_DispatchThreadID)
 {
     const uint spawned = g_Counters.Load(COUNTER_SPAWNED);
-    if (id.x >= spawned) return;
-
     uint lo = 0, hi = g_EmitterCount;
-    while (hi - lo > 1)
+    uint index = id.x;
+    if (g_SortLevels != 0)
     {
-        const uint mid = (lo + hi) / 2;
-        if (g_Emitters[mid].SpawnOffset <= id.x) lo = mid; else hi = mid;
+        // v5.7 VX7 : Seek の刻み : 1 つのエミッターだけ (g_SortLevels = エミッター + 1。SpawnOffset は刻みの中の場所)
+        lo = g_SortLevels - 1u;
+        if (id.x >= g_Emitters[lo].SpawnCount) return;
+        index = g_Emitters[lo].SpawnOffset + id.x;
+        if (index >= spawned) return;
+    }
+    else
+    {
+        if (id.x >= spawned) return;
+        while (hi - lo > 1)
+        {
+            const uint mid = (lo + hi) / 2;
+            if (g_Emitters[mid].SpawnOffset <= id.x) lo = mid; else hi = mid;
+        }
     }
     const Emitter e = g_Emitters[lo];
-    const uint local = id.x - e.SpawnOffset;
+    const uint local = index - e.SpawnOffset;
     const uint birth = e.SpawnBase + local;   // v5.3 : エミッターの中の生まれた番号 (Ribbon の順)
     uint seed = pcgHash(e.Seed ^ pcgHash(birth));
     const bool ribbon = e.RenderType == RENDER_RIBBON;
@@ -574,7 +646,8 @@ void CSVfxEmit(uint3 id : SV_DispatchThreadID)
     }
     p.Seed     = seed;
 
-    VFX_STORE(g_ParticlesIn, g_Counters.Load(COUNTER_EMIT_BASE) + id.x, g_Capacity, p);
+    VFX_STORE(g_ParticlesIn, g_Counters.Load(COUNTER_EMIT_BASE) + index, g_Capacity, p);
+    if ((g_SimFlags & FRAME_EVENTS) != 0) raiseEvent(e, EVENT_BIRTH, p.Position, p.Velocity, p.Seed);   // v5.7 VX7
 }
 
 // ==============================================================
@@ -889,6 +962,7 @@ bool collideWithFloor(inout Particle p, float restitution, float friction)
 // この粒のエミッターの時間の刻み (v5.2 : プレビューは窓の速さ / 一時停止)
 float emitterDeltaTime(Emitter e)
 {
+    if ((g_SimFlags & FRAME_STEP) != 0 && (e.Flags & VFX_EMITTER_SEEK) == 0) return 0.0f;   // v5.7 VX7 : Seek の刻みでは止める
     return (e.Flags & VFX_EMITTER_TIME_SCALE) != 0 ? g_DeltaTime * max(f16tof32(e.Flags >> 16), 0.0f) : g_DeltaTime;
 }
 
@@ -929,11 +1003,16 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
         preview = (e.Flags & VFX_EMITTER_PREVIEW) != 0;
         p.Age += dt;
         alive = p.Age < p.Life;
+        // v5.7 VX7 : Seek の刻みで止める粒 (他のエフェクト) は動かさない
+        const bool frozen = (g_SimFlags & FRAME_STEP) != 0 && (e.Flags & VFX_EMITTER_SEEK) == 0;
+        const bool killed = (e.Flags & VFX_EMITTER_KILL) != 0;
+        if (killed) alive = false;
+        const bool events = (g_SimFlags & FRAME_EVENTS) != 0 && !frozen && !killed;
         if (alive)
         {
             const bool stuck = (p.State & 1u) != 0;
 
-            if (!stuck)
+            if (!stuck && !frozen)
             {
                 p.Velocity += e.Gravity * dt;
                 if ((e.Flags & VFX_EMITTER_TURBULENCE) != 0)
@@ -975,6 +1054,7 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
                     }
                     if (hit)
                     {
+                        if (events) raiseEvent(e, EVENT_COLLISION, p.Position, p.Velocity, p.Seed);   // v5.7 VX7
                         if (e.CollisionMode == COLLISION_KILL) alive = false;
                         else if (e.CollisionMode == COLLISION_STICK) { p.Velocity = 0.0f.xxx; p.State |= 1u; }
                     }
@@ -1030,6 +1110,7 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
                 }
             }
         }
+        if (!alive && events) raiseEvent(e, EVENT_DEATH, p.Position, p.Velocity, p.Seed);   // v5.7 VX7 : 寿命 / 当たって消えた
     }
 
     // v5.3 VX3 : Ribbon は四角の一覧に入れない (上でリングに書いた)。Mesh は別の一覧 (並べない。深度で前後を決める)
@@ -1064,12 +1145,73 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
 }
 
 // ==============================================================
+// v5.7 VX7 : CSVfxEventEmit : 子のエミッターの粒を出す (1 スレッド = イベント 1 つ。Simulate の後、Finish の前)
+//   出した粒は次のフレームから動いて描かれる (このフレームは出力の池に足すだけ)。生まれた番号 (Ribbon) / グラフの Initialize は無い
+// ==============================================================
+[numthreads(64, 1, 1)]
+void CSVfxEventEmit(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= min(g_Counters.Load(COUNTER_EVENTS), MAX_EVENTS)) return;
+    const uint4 a = g_Events[id.x * 2];
+    const uint4 b = g_Events[id.x * 2 + 1];
+    const uint childIndex = a.w;
+    if (childIndex >= g_EmitterCount) return;
+    const Emitter e = g_Emitters[childIndex];
+    const uint count = (b.w & 0xFFu) + 1u;
+    uint base = 0;
+    g_Counters.InterlockedAdd(COUNTER_OUT, count, base);
+    if (base >= g_Capacity) return;
+    const uint written = min(count, g_Capacity - base);
+    g_Counters.InterlockedAdd(COUNTER_EVENT_SPAWNED, written);
+    InterlockedAdd(g_EmitterAlive[childIndex], written);
+    const float3 origin  = asfloat(a.xyz);
+    const float3 inherit = asfloat(b.xyz);
+    const bool attributes = (g_SimFlags & FRAME_ATTRIBUTES) != 0;
+    for (uint i = 0; i < written; ++i)
+    {
+        uint seed = pcgHash((b.w & 0xFFFFFF00u) ^ pcgHash(i + 0x51EDu));
+        float3 coneDirection = float3(0.0f, 1.0f, 0.0f);
+        const float3 offset = rotateByQuaternion(e.Rotation, e.Shape == SHAPE_BEAM ? 0.0f.xxx : spawnOffset(e, seed, coneDirection));
+        float3 direction;
+        if (e.Shape == SHAPE_CONE) direction = randomInCone(rotateByQuaternion(e.Rotation, coneDirection), e.ConeAngle, seed);
+        else if (e.VelocityMode == VELOCITY_OUTWARD)
+        {
+            const float lengthSq = dot(offset, offset);
+            direction = lengthSq > 1e-12f ? offset * rsqrt(lengthSq) : randomUnitVector(seed);
+        }
+        else direction = randomInCone(e.Direction, e.ConeAngle, seed);
+        Particle p;
+        p.Position = origin + offset;
+        p.Velocity = direction * lerp(e.SpeedMin, e.SpeedMax, random01(seed)) + inherit;
+        p.Life     = max(lerp(e.LifeMin, e.LifeMax, random01(seed)), 1e-3f);
+        p.Age      = 0.0f;
+        p.Emitter  = childIndex;
+        p.Size     = lerp(e.SizeMin, e.SizeMax, random01(seed));
+        p.Color    = packColor(lerp(unpackColor(e.ColorA), unpackColor(e.ColorB), random01(seed)));
+        p.Rotation = lerp(e.RotationMin, e.RotationMax, random01(seed));
+        p.AngularVelocity = lerp(e.AngularMin, e.AngularMax, random01(seed));
+        const float frameRandom = random01(seed);
+        p.Frame    = (e.FlipbookMode & FLIPBOOK_RANDOM_START) != 0 ? floor(frameRandom * max(e.FlipbookFrames, 1u)) : 0.0f;
+        p.Random   = random01(seed);
+        p.State    = 0;
+        p.Reserved = 0;
+        p.Seed     = seed;
+        VFX_STORE(g_ParticlesOut, base + i, g_Capacity, p);
+        if (attributes)
+        {
+            g_AttrOut[base + i]              = 0u.xxxx;
+            g_AttrOut[g_Capacity + base + i] = 0u.xxxx;
+        }
+    }
+}
+
+// ==============================================================
 // CSVfxFinish : 描画の引数 (particleSim.shader と同じ)
 // ==============================================================
 [numthreads(1, 1, 1)]
 void CSVfxFinish()
 {
-    const uint alive = g_Counters.Load(COUNTER_OUT);
+    const uint alive = min(g_Counters.Load(COUNTER_OUT), g_Capacity);   // v5.7 : 子の粒は容量を越えて数えることがある (書いていない)
     g_Counters.Store(COUNTER_IN,   alive);
     g_Counters.Store(COUNTER_OUT,  0);
     g_Counters.Store(COUNTER_FREE, g_Capacity - alive);
@@ -1313,6 +1455,7 @@ void CSVfxCustom(uint3 id : SV_DispatchThreadID)
     const uint emitterIndex = g_ParticlesIn[g_Capacity * 2 + id.x].x;
     const Emitter e = g_Emitters[emitterIndex];
     if (((e.RenderExtra >> 16) & 31u) != g_CustomSlot + 1u) return;
+    if ((g_SimFlags & FRAME_STEP) != 0 && (e.Flags & VFX_EMITTER_SEEK) == 0) return;   // v5.7 VX7 : Seek の刻みで止める粒
 
     Particle p;
     VFX_LOAD(g_ParticlesIn, id.x, g_Capacity, p);

@@ -422,6 +422,63 @@ internal sealed partial class EditorTest
             foreach (var s in measure("10 cling statues (SDF)", 120)) yield return s;
             foreach (var e in list) World.DestroyEntity(e);
         }
+        // v5.7 VX7 : 子のイベント (1 秒に 60 万個死んで、子を 1 個ずつ) と、無い時 / 花火 20 個 / Seek (5 秒 = 150 刻み)
+        foreach (var linked in new[] { false, true })
+        {
+            var asset = new VisualEffectAsset();
+            var parent = vfxTestEmitter("Parent", 60000.0f, 0.1f, 1.0f);
+            if (linked) parent.Events = new List<VfxEventTrigger> { new() { On = VfxEventKind.Death, Emitter = "Child", Count = 1 } };
+            asset.Emitters.Add(parent);
+            asset.Emitters.Add(vfxTestEmitter("Child", 0, 0.2f, 0.5f, fromEvent: true));
+            asset.Changed();
+            var list = new List<Entity>();
+            for (int i = 0; i < 10; i++)
+            {
+                var e = World.CreateEntity("_VfxBenchEvents");
+                World.Add(e, new Transform(new Vector3(i * 3.0f - 15, 2, 10)));
+                World.Add(e, new VisualEffect(asset) { Seed = i + 1 });
+                list.Add(e);
+            }
+            var events = new List<int>();
+            foreach (var s in measure(linked ? "600k/s deaths + child events" : "600k/s deaths (no events)", 120)) { events.Add(settings.EventsGpu); yield return s; }
+            events.Sort();
+            if (linked) Console.WriteLine($"[Bench] vfx child events per frame median {events[events.Count / 2]}, dropped {settings.EventsDropped}");
+            foreach (var e in list) World.DestroyEntity(e);
+        }
+        {
+            var fireworks = assets.LoadVisualEffect(VfxSamples.FireworksPath);
+            var list = new List<Entity>();
+            for (int i = 0; i < 20; i++)
+            {
+                var e = World.CreateEntity("_VfxBenchFireworks");
+                World.Add(e, new Transform(new Vector3(i % 5 * 8.0f - 16, 0, i / 5 * 8.0f)));
+                World.Add(e, new VisualEffect(fireworks) { Seed = i + 1 });
+                list.Add(e);
+            }
+            foreach (var s in measure("20 fireworks (events)", 120)) yield return s;
+            // Seek : 5 秒 (150 刻み) を 1 つ。Seek したフレームの GPU 更新 (の一番大きい物) と CPU
+            var seekUpdate = new List<double>();
+            var seekCpu = new List<double>();
+            for (int k = 0; k < 8; k++)
+            {
+                World.Get<VisualEffect>(list[k]).Seek(5.0f);
+                double maxUpdate = 0;
+                for (int f = 0; f < 6; f++)
+                {
+                    yield return 0;
+                    if (f == 0) seekCpu.Add(settings.CpuMilliseconds);
+                    Profiler.ReadPassTimings(passes);
+                    var u = passes.FirstOrDefault(p => p.Name == "VFX Update");
+                    if (u.HasGpu) maxUpdate = Math.Max(maxUpdate, u.GpuMilliseconds);
+                }
+                seekUpdate.Add(maxUpdate);
+            }
+            seekUpdate.Sort();
+            seekCpu.Sort();
+            Console.WriteLine($"[Bench] vfx seek 5 s ({settings.SeekSteps} steps, fireworks) GPU update median {seekUpdate[seekUpdate.Count / 2]:F3} ms (max {seekUpdate[^1]:F3}), CPU median {seekCpu[seekCpu.Count / 2]:F3} ms");
+            check(settings.SeekSteps == 150 && seekUpdate[seekUpdate.Count / 2] < 16.0, $"[vfx-bench] Seek(5 s) re-simulates in {settings.SeekSteps} steps under 16 ms of GPU ({seekUpdate[seekUpdate.Count / 2]:F2} ms)");
+            foreach (var e in list) World.DestroyEntity(e);
+        }
         _app.ProfilerWindows.ShowGpu = showGpu;
         _app.RequestNewScene();
         for (int i = 0; i < 3; i++) yield return 0;

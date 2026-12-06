@@ -497,6 +497,22 @@ namespace RHI
         if (_isInitialized) _commandContext->SetVfxVolumes(data, count);
     }
 
+    // v5.7 VX7 : Seek / イベント
+    void RenderHardwareInterface::SetVfxSeek(const uint32_t* slots, uint32_t slotCount, const VfxEmitterData* steps, uint32_t stepCount, float stepDeltaTime)
+    {
+        if (_isInitialized) _commandContext->SetVfxSeek(slots, slotCount, steps, stepCount, stepDeltaTime);
+    }
+
+    uint32_t RenderHardwareInterface::GetVfxEvents(VfxEventRecord* outEvents, uint32_t capacity, VfxEventStats* outStats) const
+    {
+        if (!_isInitialized)
+        {
+            if (outStats) *outStats = VfxEventStats();
+            return 0;
+        }
+        return _commandContext->GetVfxEvents(outEvents, capacity, outStats);
+    }
+
     uint32_t RenderHardwareInterface::GetMaxSampleCount() const
     {
         return _isInitialized ? _commandContext->GetMaxSampleCount() : 1;

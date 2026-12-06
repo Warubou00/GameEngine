@@ -212,6 +212,9 @@ namespace RHI
             // v5.6 VX6 : 当たりと力の世界 (毎フレーム。float4 × count。並びは vfxSim.shader の g_World) / 体積の中身 (uint2 × count。変わった時だけ)
             void SetVfxWorld(const float* data, uint32_t count);
             void SetVfxVolumes(const uint32_t* data, uint32_t count);
+            // v5.7 VX7 : Seek の刻み (次の UpdateVfx の前に回す。steps = [刻み][slotCount] のエミッター) / CPU へのイベント (FRAME_COUNT フレーム前)
+            void SetVfxSeek(const uint32_t* slots, uint32_t slotCount, const RHI::VfxEmitterData* steps, uint32_t stepCount, float stepDeltaTime);
+            uint32_t GetVfxEvents(RHI::VfxEventRecord* outEvents, uint32_t capacity, RHI::VfxEventStats* outStats)const;
 
             /***********************************************************************************
              * @brief ExecuteIndirect で描くか (false なら 1 個ずつ DrawIndexedInstanced)
@@ -771,6 +774,22 @@ namespace RHI
             std::vector<uint32_t>                                _vfxVolumesData;
             uint32_t                                             _vfxVolumesCapacity = 0;      // uint2 の数
             uint32_t                                             _vfxVolumesPending  = 0;
+            // v5.7 VX7 : イベント
+            //   _vfxEvents          : [MAX_VFX_EVENTS + MAX_VFX_CPU_EVENTS] × 32byte (u13)
+            //   _vfxEventReadback   : [FRAME_COUNT][MAX_VFX_CPU_EVENTS × 32byte] (READBACK)
+            //   _vfxSeekUpload      : [FRAME_COUNT][MAX_VFX_SEEK_ENTRIES] (UPLOAD。初めて Seek する時に作る)
+            ParticleBuffer                                       _vfxEvents;
+            std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxEventReadback;
+            std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxSeekUpload;
+            std::vector<RHI::VfxEventRecord>                     _vfxEventsRead;
+            RHI::VfxEventStats                                   _vfxEventStats;
+            std::vector<uint32_t>                                _vfxSeekSlots;
+            std::vector<RHI::VfxEmitterData>                     _vfxSeekData;
+            uint32_t                                             _vfxSeekSteps       = 0;
+            float                                                _vfxSeekDeltaTime   = 0.0f;
+            bool                                                 _vfxHasEvents       = false;  // 子のエミッターのリンクがある
+            bool                                                 _vfxHasNotify       = false;  // CPU へ送るイベントがある
+            bool                                                 _vfxEventReadbackRecorded[FRAME_COUNT] = {};
             uint32_t                                             _vfxCustomFlags     = 0;
             uint32_t                                             _vfxCustomParamCount = 0;     // float4
             std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxLutUpload;        // [FRAME_COUNT][LUT の容量の行] (UPLOAD。Map したまま)

@@ -1,0 +1,55 @@
+v5.7.0.0 VFX VX7 (イベント / 子のエミッター / Seek / カットシーンの VFX トラック) 2026-12-06
+ブランチ : feature/v56-vfx-vx6 の作業ツリーの上 (develop 580a648 = v5.6.0.0 の後)
+設計 : .claud/log/v6.0.0.0_vfx_design_2026-12-05.txt の VX7
+
+■ やったこと
+C++ (RHI / Renderer)
+  - VfxEmitterData 304 → 352 バイト : EventLinks (uint4 : 子 + 1 / 種類 / 数 - 1) / EventInherit (float4) / EventNotify / EventId。
+  - g_Events (u13、32 バイト × (16384 + 1024))。Emit (生まれた) / Simulate (死んだ / 当たった) が raiseEvent で書く。
+    [0, 16384) = 子のエミッターのイベント、[16384, +1024) = CPU へのイベント (読み戻し、FRAME_COUNT 分のリングの READBACK)。
+  - CSVfxEventEmit : Simulate の後、Finish の前。イベント 1 つ = 1 スレッドで子の粒を出力の池に足す (子の Initialize の値。次のフレームから動いて描かれる)。
+    イベントのあるエミッターが無いフレームは回さない (FRAME_EVENTS の印、_vfxHasEvents / _vfxHasNotify)。
+  - 数 : COUNTER_EVENTS / DROPPED / CPU_EVENTS / EVENT_SPAWNED (読み戻しの数を 6 → 11 個)。Renderer_GetVfxEvents (記録と VfxEventStats)。
+  - Seek : Renderer_SetVfxSeek (スロット × 刻み のデータ、1/30 秒の刻み、600 刻み / 9600 まで)。1 回分の流れ (ClearCounts → Begin → Emit → グラフ → Simulate →
+    子 → Finish) を runPass にまとめ、刻みごとに回す。SEEK の印 (64) の無いエミッターの粒は止める、KILL の印 (128) で前の粒をすぐ消す (イベントは起きない)。
+C# ランタイム
+  - VfxEmitter.Events (VfxEventTrigger : On Birth / Death / Collision、Emitter (子)、Count 1〜256、InheritVelocity、Sound、Notify)、Spawn.FromEvent。
+    子は 4 つまで (MaxChildEmitters)。.vfx.json の "Events" / "FromEvent" (無い時は書かない = 今までのファイルはそのまま)。
+  - VisualEffectSystem.Events.cs : fillEvents (子のスロットが決まってから)、readEvents (読み戻し → 音 (ゲームの再生中だけ、3D) / Behaviour.OnVfxEvent)、
+    持ち主の番号 (EventId) は消えてから 10 フレーム残す、スロットを返す時に子へのリンクを消す (使い回しのため)。
+  - VfxEvent / VfxEventKind、Behaviour<T>.OnVfxEvent (Notify の付いたエミッターだけ、VisualEffect を付けた物へ。1 フレーム 1024 個まで)。
+  - VisualEffect.Seek(t) : 0 → t を 1/30 秒の刻みで GPU で進め直す (同じ種なら同じ見た目)。VfxSettings に EventsGpu / Dropped / Cpu / ChildSpawned / SeekSteps など。
+  - カットシーン : CutsceneTrackKind.Vfx、CutsceneVfxTrack / CutsceneVfxSection (StartTime / Speed / Seed)、JSON と bin (Vfx のトラックがある時だけ形式 5、無ければ 4 のまま)。
+    CutsceneSystem.evaluateVfx : τ = StartTime + 経過 × Speed。区間の始めから入れば Restart、跳んだ / 戻った / 0.25 秒より先へ跳んだ時は Seek、
+    編集中の確認で止めている間は Hold (時間も粒も止める) + τ が変われば Seek。区間の外では止める (確認中は Seek(0))。種 = 区間 > コンポーネント > 1 + 始め。
+エディター
+  - VFX Editor : 新しいモジュール Events (段の色、On / Spawn Emitter / Count / Inherit Velocity / Sound / Notify / + Event)、Spawn の Spawn from Event、
+    赤の印 (Collision の無い Collision のイベント、何も起きない、音 / 子が無い、Ribbon の子、子 5 つ以上、FromEvent なのに誰も出さない)。
+  - Cutscene Editor : トラックの追加に VFX、区間の色、Start time / Speed / Seed。
+  - 見本 : Fireworks.vfx.json (玉 → 火花 150 個 + 破裂の音 → きらめき)、FireworkBoom.wav / .soundevent.json (SampleSounds.Boom 1.4 秒)、
+    RainSplash.vfx.json (地面に当たって消える雨 → しぶき 4 個)、FireworksShow.cutscene.json (16 秒、2 つの区間、2 つ目は 1.5 秒から)、シーン vfx_events。
+  - テスト vfx-events (13) / vfx-cutscene (7) / vfx-events-view、vfx-all と全体に入れた。vfx-bench に 60 万/秒の死 (イベント無し / 子あり) / 花火 20 個 / Seek 5 秒。
+  - マニュアル「イベント (v5.7)」とカットシーンの VFX トラック、リファレンス「イベント / 子のエミッター / Seek / カットシーンの VFX トラック (v5.7 VX7)」。Engine.props 5.7.0.0。
+
+■ 設計から変えた所
+  - 子の粒はその場で出力の池に足す (別のパスで次のフレームに出すのでなく)。動き始めと描くのは次のフレームから。子の粒は Ribbon (生まれた順) とグラフの Initialize を使わない。
+  - Seek は CPU で刻みのデータを作り、1 フレームの中で GPU が刻みを回す (粒を読み戻さない)。カットシーンの 1 フレームで 20 秒 (600 刻み) まで。
+  - 音とスクリプトは CPU の読み戻し (2〜3 フレーム遅れ。設計どおり)。Vfx.PlayAt / プレビューの物はスクリプトへ送らない。
+
+■ 途中で分かったこと
+  - エディターの dotnet build に -p:Platform=x64 を付けないと bin/Release に出て、bin/x64 の古い exe が走る (知らない区画 = 全部のテストが走る)。
+  - テストの途中で Engine.props の版を上げると、スクリプトの作り直しが新しい版の Runtime を探して読めない。版を上げるのはテストの無い時。
+  - 全部のエミッターが出し終えたエフェクトは時間が進まない。時間を見るテスト (Seek / カットシーン) は出し続けるエミッターを足した。
+  - 見本のカットシーンをエンティティの GUID で結ぶと、書くたびに中身が変わる (同じバイト列の確認が落ちた)。名前 ("Show Fireworks") で結ぶ様にした。
+  - fillData がデータを new で作り直すので、イベントの無いエミッターでは fillEvents は何も書かない (CPU を少し減らす)。
+■ 結果
+  - 建て方 : sln Release、Core / RHI / Renderer / Audio / Physics の vcxproj を Release / Debug、GameEngine_console、エディター : 全部 0 エラー。
+  - vfx-events : pass 13 / fail 0、vfx-cutscene : pass 7 / fail 0、vfx : 22 / 0。全体 (--editor-test) : pass 1306 / fail 2
+    (sprites の ray : 前からの物 / vfx の見本の同じバイト列 : カットシーンを GUID で結んでいた → 名前で結んで vfx 22 / 0)。
+  - 数 : 死ぬ時に子 4 個 → 2184 粒 (無い時 184)、Notify 173 個、受け継ぐ速さ 2.88 / 1.96 m/s、Seek 491 粒 (そのまま進めた物 504)、見本のシーンで破裂の音 63 回、
+    確認の一時停止 (Hold) で 526 粒のまま止まる。
+  - 計測 (v5.6.0.0 の Package と交互。温めの 1 回の後に 4 回、焚き火はさらに 2 回) : 今までの VFX の GPU 更新 +2〜6 % (20 万粒 0.18 → 0.19 ms)、
+    焚き火 1000 個 (エミッター 3000) は GPU 0.30〜0.33 → 0.33〜0.35 ms / CPU 1.44〜1.59 → 1.63〜1.96 ms (エミッターのデータ 304 → 352 バイト)。
+    60 万/秒の死 + 子 : GPU 0.19 ms (イベント無し 0.086 ms。1 フレーム約 1000 イベント)、花火 20 個 GPU 0.037 ms、Seek 5 秒 (150 刻み) GPU 3.1〜3.3 ms。
+  - 撮影 (vfx-events-view) : PC がロック画面で撮れなかった (区画は再生まで動いた)。
+  - 既存のプロジェクト (PazzleGame / AssetCheck) は確認スクリプトで該当なし。

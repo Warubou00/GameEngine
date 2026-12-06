@@ -86,12 +86,15 @@
                    SDF のアセット .sdf.json (別のスレッドで作る、Library/Sdf のキャッシュ) と VFX Collision Volume、
                    VFX Force Field (風 / 引き寄せ / 渦)、ベクトル場 builtin:Flow / Curl、Conform to SDF、
                    見本 屋根で跳ねる雨 / 像にまとわりつく粒 (vfx_collision_forces のシーン)、テスト vfx-collision)
+         5.7.0.0 : VFX VX7 (イベント : 粒の生まれた / 死んだ / 当たった時に子のエミッター (GPU で同じフレーム、Spawn from Event)、
+                   音のイベント、Behaviour の OnVfxEvent (2〜3 フレーム後)、VisualEffect.Seek (1/30 秒の刻みで GPU で進め直す)、
+                   カットシーンの VFX トラック (bin 形 5)、見本 花火 / 雨のしぶき / 花火のカットシーン (vfx_events のシーン)、テスト vfx-events / vfx-cutscene)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>5.6.0.0</EngineVersion>
+    <EngineVersion>5.7.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

@@ -247,7 +247,7 @@ internal static unsafe class NativeMethods
     public const int  VfxLutSamples  = 128;       // C++ の RHI::VFX_LUT_SAMPLES (LUT の 1 行の点の数)
     public const uint VfxLutNone     = 0xFFFFFFFFu;
 
-    // 304byte (vfxSim.shader の struct Emitter。v5.3 で 256 → 272、v5.6 で 272 → 304)
+    // 352byte (vfxSim.shader の struct Emitter。v5.3 で 256 → 272、v5.6 で 272 → 304、v5.7 で 304 → 352)
     [StructLayout(LayoutKind.Sequential)]
     public struct VfxEmitterData
     {
@@ -310,7 +310,55 @@ internal static unsafe class NativeMethods
         public float      VectorFieldStrength;
         public float      VectorFieldScale; // 1 つ分の大きさ (m)
         public float      ConformStrength;  // SDF の面へ引き寄せる強さ (0 = しない)
+        // v5.7 VX7 : イベント (子のエミッター 4 つまで / CPU へ送る物)
+        public uint       EventLink0, EventLink1, EventLink2, EventLink3;   // 0〜15bit = 子のスロット + 1 / 16〜17bit = 種類 / 24〜31bit = 数 - 1
+        public Vector4    EventInherit;     // 子の粒が受け継ぐ親の粒の速さの割合 (リングごと)
+        public uint       EventNotify;      // CPU へ送るイベント (1 << 種類)
+        public uint       EventId;          // CPU のイベントの持ち主 (VisualEffectSystem が決める)
+        public uint       EventPadding0, EventPadding1;
     }
+
+    // v5.7 VX7 : 粒のイベント (C++ の RHI::VfxEventKind / MAX_VFX_*)
+    public const uint VfxEmitterSeek      = 64;      // Seek の刻みで動かすエミッター
+    public const uint VfxEmitterKill      = 128;     // 粒をすぐ消す (Seek で前の粒を消す。イベントは起きない)
+    public const int  MaxVfxEvents        = 16384;
+    public const int  MaxVfxCpuEvents     = 1024;
+    public const int  MaxVfxEventSpawn    = 256;
+    public const int  MaxVfxEventLinks    = 4;     // 1 つのエミッターの子のエミッター (EventLink0〜3)
+    public const int  MaxVfxSeekSteps     = 600;
+    public const int  MaxVfxSeekEntries   = 9600;
+
+    // 32byte (C++ の RHI::VfxEventRecord)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct VfxEventRecord
+    {
+        public Vector3 Position;
+        public uint    Kind;        // 0 生まれた / 1 死んだ / 2 当たった
+        public Vector3 Velocity;
+        public uint    EventId;
+    }
+
+    // 32byte (C++ の RHI::VfxEventStats)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct VfxEventStats
+    {
+        public uint Events;
+        public uint Dropped;
+        public uint CpuEvents;
+        public uint ChildSpawned;
+        public uint Frame;
+        public uint Valid;
+        public uint SeekSteps;
+        public uint Padding;
+    }
+
+    /// <summary>v5.7 VX7 : Seek の刻み (次のフレームの更新の前に回す。steps = [刻み][slotCount]、SEEK の印の物だけ動く)</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetVfxSeek(uint* slots, uint slotCount, VfxEmitterData* steps, uint stepCount, float stepDeltaTime);
+
+    /// <summary>v5.7 VX7 : CPU へのイベント (FRAME_COUNT フレーム前)。写した数を返す</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_GetVfxEvents(VfxEventRecord* events, uint capacity, out VfxEventStats stats);
 
     // v5.6 VX6 : 当たりの相手 (C++ の RHI::VFX_COLLIDE_*) / 世界の表の上限 (RHI::MAX_VFX_*)
     public const uint VfxCollideDepth     = 1;

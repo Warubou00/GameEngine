@@ -348,6 +348,7 @@ public sealed partial class CutsceneEditor
         if (ImGui.MenuItem("Events")) AddTrack(binding, CutsceneTrackKind.Event);
         if (ImGui.MenuItem("Audio")) AddTrack(binding, CutsceneTrackKind.Audio);
         if (ImGui.MenuItem("Sprite Animation")) AddTrack(binding, CutsceneTrackKind.SpriteAnimation);   // v3.4
+        if (ImGui.MenuItem("VFX")) AddTrack(binding, CutsceneTrackKind.Vfx);   // v5.7
     }
 
     private unsafe void acceptEntityDrop()
@@ -456,7 +457,8 @@ public sealed partial class CutsceneEditor
                 var fill = track switch
                 {
                     CutsceneAnimationTrack => 0x3C8040u, CutsceneAudioTrack => 0x8C6030u, CutsceneCameraCutTrack => 0x305AA0u,
-                    CutsceneSubCutsceneTrack => 0x7040A0u, CutsceneSpriteAnimationTrack => 0x4C9090u, CutsceneSubtitleTrack => 0x505050u, _ => 0x607080u,   // v3.4
+                    CutsceneSubCutsceneTrack => 0x7040A0u, CutsceneSpriteAnimationTrack => 0x4C9090u, CutsceneSubtitleTrack => 0x505050u,   // v3.4
+                    CutsceneVfxTrack => 0xA05030u, _ => 0x607080u,   // v5.7
                 };
                 draw.AddRectFilled(new Vector2(x0, y + 2), new Vector2(x1, y + RowHeight - 3), color(fill), 3f);
                 draw.AddRect(new Vector2(x0, y + 2), new Vector2(x1, y + RowHeight - 3), selected ? 0xFF40D0FFu : color(0x101010), 3f, ImDrawFlags.None, selected ? 2f : 1f);
@@ -468,6 +470,7 @@ public sealed partial class CutsceneEditor
                     CutsceneSubSection sub => string.IsNullOrEmpty(sub.Cutscene) ? "(no cutscene)" : System.IO.Path.GetFileName(sub.Cutscene).Replace(Cutscene.Extension, ""),   // v3.4
                     CutsceneSpriteSection sp => string.IsNullOrEmpty(sp.Animation) ? "(no sprite animation)" : System.IO.Path.GetFileName(sp.Animation),
                     CutsceneSubtitleSection su => string.IsNullOrEmpty(su.Text) ? "(empty)" : su.Text,
+                    CutsceneVfxSection v => vfxSectionLabel(row.Binding, v),   // v5.7
                     _ => "active",
                 };
                 if (s is CutsceneAudioSection audioSection) drawAudioSectionContents(draw, audioSection, x0, x1, y + 3, y + RowHeight - 4, left, max.X);   // v4.6 : 波形 / 音量の線
@@ -541,6 +544,16 @@ public sealed partial class CutsceneEditor
             if (ImGui.MenuItem("Remove track")) RemoveTrack(pb, pt);
             ImGui.EndPopup();
         }
+    }
+
+    // v5.7 : VFX の区間の名前 (役の VisualEffect のアセット)
+    private string vfxSectionLabel(int binding, CutsceneVfxSection v)
+    {
+        var e = EntityOf(binding);
+        var world = _engine.World;
+        var name = !e.IsNull && world.IsAlive(e) && world.Has<VisualEffect>(e) ? world.Get<VisualEffect>(e).Asset?.Path : null;
+        var label = name == null ? "(no VisualEffect)" : System.IO.Path.GetFileName(name).Replace(".vfx.json", "");
+        return v.StartTime != 0 || v.Speed != 1 ? $"{label} ({v.StartTime:0.##}s x{v.Speed:0.##})" : label;
     }
 
     private void beginDrag(DragKind kind, Row row, int index, int frame)
@@ -767,6 +780,14 @@ public sealed partial class CutsceneEditor
             if (ImGui.DragFloat("Speed", ref sub.Speed, 0.01f, 0, 10)) Changed();
             if (!string.IsNullOrEmpty(sub.Cutscene) && ImGui.Button("Open this shot")) { var shot = sub.Cutscene; Flush(); Open(shot); return; }
             ImGui.TextWrapped("The shot's bindings are found by name (this Cutscene Player's bindings) or in the scene. Its camera cuts win over this cutscene's.");
+            break;
+        case CutsceneVfxSection v:   // v5.7 VX7
+            if (ImGui.DragFloat("Start time (s)", ref v.StartTime, 0.01f, 0, 3600)) Changed();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("The effect's time at the start of the section");
+            if (ImGui.DragFloat("Speed", ref v.Speed, 0.01f, 0, 10)) Changed();
+            if (ImGui.DragInt("Seed", ref v.Seed, 0.2f)) Changed();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Random seed (0 = the VisualEffect's Seed, or the section's start frame)");
+            ImGui.TextWrapped("Shows the binding's VisualEffect during the section. Jumping / scrubbing seeks the effect (re-simulated in 1/30 s steps), so the look is the same from any frame. Turn off Play On Start on the VisualEffect.");
             break;
         case CutsceneSpriteSection sp:
             assetPathField("Animation", ref sp.Animation, AssetKind.SpriteAnimation);

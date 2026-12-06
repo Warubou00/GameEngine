@@ -60,6 +60,12 @@ public struct VisualEffect : IComponent
     public readonly int AliveCount => VisualEffectSystem.AliveCountOf(Owner);
     /// <summary>エフェクトの時間 (秒。Play からの経過 × TimeScale)</summary>
     public readonly float Time => VisualEffectSystem.TimeOf(Owner);
+
+    /// <summary>
+    /// v5.7 VX7 : 最初から time 秒まで進めた様子にする (出ている粒は消し、同じ種で決まった刻み (1/30 秒) で GPU が計算し直す)。
+    /// Seed が 0 の時は今の再生の種のまま (初めてなら新しい種)。20 秒を越える分は刻みを粗くする。カットシーンのスクラブにも使う
+    /// </summary>
+    public readonly void Seek(float time) => VisualEffectSystem.Seek(Owner, time);
 }
 
-internal enum VfxRequest : byte { None, Play, Stop, Pause, Resume, Restart }
+internal enum VfxRequest : byte { None, Play, Stop, Pause, Resume, Restart, Seek }   // v5.7 VX7 : Seek
