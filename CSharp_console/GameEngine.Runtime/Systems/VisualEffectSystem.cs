@@ -36,6 +36,10 @@ public sealed class VfxSettings
     public bool  DistortionActive { get; internal set; }
     public bool  LitActive        { get; internal set; }
     public int   ShaderSlots      { get; internal set; }
+    // v5.5 : 動いている自分のモジュール (グラフのカーネル) の数 / 点の表の数 / 粒ごとの自分の値を使っているか
+    public int   GraphKernels     { get; internal set; }
+    public int   GraphPoints      { get; internal set; }
+    public bool  GraphAttributes  { get; internal set; }
     public bool  StatsValid      { get; internal set; }
     // CPU の時間 (ms。出す数を決めて送るまで)
     public double CpuMilliseconds { get; internal set; }
@@ -66,6 +70,9 @@ public readonly record struct VfxEffectInfo
 //   曲線 / グラデーションは LUT (1 行 128 点) に焼いて、使うアセットが変わった時だけ送る
 //   v5.3 VX3 : Ribbon のエミッターはスロットごとに点のリング (2 の累乗 16〜4096 点。容量の倍数の場所) を持つ (スロットを返す時に返す)
 //              Mesh のメッシュは 4 種類までの表 (使っているスロットが無くなるまで番号を変えない)。Beam は 1 本 = 分割の数 + 1 個で出す
+//   v5.5 VX5 : 自分のモジュール (Custom.Graph) : グラフ → カーネルのスロット (0〜15。使われなくなったら空ける)。
+//              RenderExtra の 16〜20bit = スロット + 1 / 21〜31bit = 値の場所 (= エミッターのスロット。2048 まで)。
+//              値 (float4 × 8) はグラフの今のカーネルの並び (RunningLayout) で毎フレーム送る。点の表は使うグラフ / カーネルが変わった時だけ送る
 // ==========================================================================
 internal sealed unsafe class VisualEffectSystem : ISystem
 {
@@ -169,6 +176,19 @@ internal sealed unsafe class VisualEffectSystem : ISystem
     private readonly HashSet<string> _shaderFailed = new(StringComparer.OrdinalIgnoreCase);
     private bool _shaderWarned;
     private float _drawTime;
+    // v5.5 VX5 : 自分のモジュール
+    private readonly VfxGraphAsset?[] _graphSlots = new VfxGraphAsset?[NativeMethods.MaxVfxKernels];
+    private readonly bool[] _graphUsed = new bool[NativeMethods.MaxVfxKernels];
+    private readonly uint[] _kernelIds = new uint[NativeMethods.MaxVfxKernels];
+    private readonly VfxGraphAsset?[] _slotGraph = new VfxGraphAsset?[NativeMethods.MaxVfxEmitters];
+    private readonly VfxParameterValues?[] _slotValues = new VfxParameterValues?[NativeMethods.MaxVfxEmitters];
+    private readonly HashSet<string> _graphFailed = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(VfxGraphAsset Graph, int Cache), (int Offset, int Count)> _pointRanges = new();
+    private readonly List<(VfxGraphAsset Graph, int Version)> _pointKey = new();
+    private readonly List<(VfxGraphAsset Graph, int Version)> _pointKeyScratch = new();
+    private float[] _customParams = Array.Empty<float>();
+    private bool _customSent;
+    private bool _graphWarned;
 
 
     public VisualEffectSystem(World world, VfxSettings settings, AssetManager assets)
@@ -356,6 +376,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         if (pool.Count == 0 && _free.Count == 0 && _slotCount == 0 && !_everUsed) { _settings.Active = false; return; }
         _everUsed = true;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        _assets.PollVfxGraphs();   // v5.5 VX5 : 別のスレッドで出来たグラフのカーネルに替える
 
         var capacity = _settings.Enabled ? Math.Clamp(_settings.Capacity, 0, NativeMethods.MaxVfxCapacity) : 0;
         if (capacity != _appliedCapacity)
@@ -443,6 +464,8 @@ internal sealed unsafe class VisualEffectSystem : ISystem
             _data[slot] = default;
             freeRing(slot);          // v5.3 VX3
             _slotMesh[slot] = -1;
+            _slotGraph[slot] = null; // v5.5 VX5
+            _slotValues[slot] = null;
             _freeSlots.Add(slot);
         }
         while (_slotCount > 0 && _states[_slotCount - 1] == SlotState.Free) _freeSlots.Remove(--_slotCount);
@@ -459,6 +482,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
                 if (_ringShift[slot] != 0) _ribbonExtent = Math.Max(_ribbonExtent, _ringBase[slot] + (1 << _ringShift[slot]));
             sendMeshes();
             var drawFlags = sendShaders();   // v5.4 VX4
+            sendCustom();                    // v5.5 VX5
             _drawTime += dt;
             if (_drawTime > 3600.0f) _drawTime -= 3600.0f;
             var frame = new NativeMethods.VfxFrameSettings
@@ -485,7 +509,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         _settings.AppliedCapacity = (int)stats.Capacity;
         _settings.LutRows         = (int)stats.LutRows;
         _settings.RibbonSlots     = active ? _ribbonExtent : 0;
-        if (!active) { _settings.DistortionActive = false; _settings.LitActive = false; _settings.ShaderSlots = 0; }
+        if (!active) { _settings.DistortionActive = false; _settings.LitActive = false; _settings.ShaderSlots = 0; _settings.GraphKernels = 0; _settings.GraphPoints = 0; _settings.GraphAttributes = false; }
         var meshTypes = 0;
         if (_meshesSent) for (int i = 0; i < _meshPaths.Length; i++) if (_meshPaths[i] != null && meshUsedByOther(i, -1)) meshTypes++;
         _settings.MeshTypes       = meshTypes;
@@ -756,7 +780,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
             CollisionMode  = (uint)update.Collision,
             StretchScale   = render.Facing == VfxFacing.Velocity ? MathF.Max(0.0f, render.StretchScale) : 0.0f,
             RenderType     = (uint)render.Type,
-            RenderExtra    = renderExtra(render),   // v5.4 VX4
+            RenderExtra    = renderExtra(render) | customExtra(emitter, state.Slot, values),   // v5.4 VX4 / v5.5 VX5
         };
 
         // v5.3 VX3 : ビーム : ShapeSize = 終わりの点 (エミッターの回転の前のずれ)、ShapeAngle = 分割の数、ShapeRadius = 揺れ
@@ -1058,6 +1082,133 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         _settings.LitActive        = (flags & NativeMethods.VfxDrawLit) != 0;
         _settings.DistortionActive = (flags & NativeMethods.VfxDrawDistortion) != 0;
         return flags;
+    }
+
+    // ---------------------------------------------------------------------
+    // v5.5 VX5 : 自分のモジュール (VFX のグラフ)
+    // ---------------------------------------------------------------------
+    private uint customExtra(VfxEmitter emitter, int slot, VfxParameterValues values)
+    {
+        _slotGraph[slot] = null;
+        _slotValues[slot] = null;
+        if (emitter.Custom is not { IsUsed: true } custom || _graphFailed.Contains(custom.Graph)) return 0u;
+        var graph = _assets.TryLoadVfxGraph(custom.Graph);
+        if (graph == null) { _graphFailed.Add(custom.Graph); return 0u; }
+        if (slot >= NativeMethods.MaxVfxCustomEmitters)
+        {
+            if (!_graphWarned) Console.WriteLine($"[VFX] Custom modules work on the first {NativeMethods.MaxVfxCustomEmitters} emitters only.");
+            _graphWarned = true;
+            return 0u;
+        }
+        var kernel = graphSlot(graph);
+        if (kernel < 0) return 0u;
+        _slotGraph[slot] = graph;
+        _slotValues[slot] = values;
+        return ((uint)(kernel + 1) << 16) | ((uint)slot << 21);
+    }
+
+    // グラフ → カーネルのスロット (同じグラフは同じスロット)
+    private int graphSlot(VfxGraphAsset graph)
+    {
+        for (int i = 0; i < _graphSlots.Length; i++) if (ReferenceEquals(_graphSlots[i], graph)) return i;
+        for (int i = 0; i < _graphSlots.Length; i++)
+        {
+            if (_graphSlots[i] != null) continue;
+            _graphSlots[i] = graph;
+            return i;
+        }
+        if (!_graphWarned) Console.WriteLine($"[VFX] Too many VFX graphs. Only {NativeMethods.MaxVfxKernels} are used at the same time.");
+        _graphWarned = true;
+        return -1;
+    }
+
+    /// <summary>グラフが今のカーネルを持っているか (テスト / VFX Editor の表示)</summary>
+    internal static bool IsGraphRunning(VfxGraphAsset graph) =>
+        s_current is { } s && Array.IndexOf(s._graphSlots, graph) is var i && i >= 0 && s._kernelIds[i] != 0 && s._kernelIds[i] == graph.Kernel;
+
+    // カーネル / エミッターごとの値 / 点の表を C++ へ
+    private unsafe void sendCustom()
+    {
+        Array.Clear(_graphUsed);
+        var maxSlot = -1;
+        for (int s = 0; s < _slotCount; s++)
+        {
+            if (_states[s] == SlotState.Free || _slotGraph[s] == null) continue;
+            var k = (int)((_data[s].RenderExtra >> 16) & 31u) - 1;
+            if (k < 0 || k >= _graphUsed.Length || !ReferenceEquals(_graphSlots[k], _slotGraph[s])) continue;
+            _graphUsed[k] = true;
+            maxSlot = s;
+        }
+        var attributes = false;
+        var kernels = 0;
+        for (int k = 0; k < _graphSlots.Length; k++)
+        {
+            if (!_graphUsed[k]) { _graphSlots[k] = null; _kernelIds[k] = 0; continue; }   // 空ける
+            var graph = _graphSlots[k]!;
+            _kernelIds[k] = graph.Kernel;
+            if (graph.Kernel == 0) continue;
+            kernels++;
+            if (graph.RunningLayout.AttributeFloats > 0) attributes = true;
+        }
+        if (maxSlot < 0 && !_customSent)
+        {
+            _settings.GraphKernels = 0; _settings.GraphAttributes = false;
+            return;
+        }
+
+        // 点の表 (使うグラフ / そのカーネルの版が変わった時だけ)
+        _pointKeyScratch.Clear();
+        for (int k = 0; k < _graphSlots.Length; k++)
+            if (_graphUsed[k] && _graphSlots[k] is { Kernel: not 0 } g && g.Points.Count > 0) _pointKeyScratch.Add((g, g.KernelVersion));
+        if (!_pointKeyScratch.SequenceEqual(_pointKey))
+        {
+            _pointKey.Clear();
+            _pointKey.AddRange(_pointKeyScratch);
+            _pointRanges.Clear();
+            var all = new List<Vector4>();
+            foreach (var (g, _) in _pointKey)
+                for (int c = 0; c < g.Points.Count; c++)
+                {
+                    var take = Math.Min(g.Points[c].Length, NativeMethods.MaxVfxPoints - all.Count);
+                    _pointRanges[(g, c)] = (all.Count, take);
+                    for (int i = 0; i < take; i++) all.Add(g.Points[c][i]);
+                }
+            var data = all.ToArray();
+            fixed (Vector4* p = data) NativeMethods.Renderer_SetVfxPoints((float*)p, (uint)data.Length);
+            _settings.GraphPoints = data.Length;
+        }
+
+        // エミッターごとの値 (今のカーネルの並び)。点の表は (場所, 数) を uint のまま入れる
+        var vectors = (maxSlot + 1) * NativeMethods.VfxCustomParamsPerEmitter;
+        if (_customParams.Length < vectors * 4) _customParams = new float[Math.Max(vectors * 4, _customParams.Length * 2)];
+        for (int s = 0; s <= maxSlot; s++)
+        {
+            if (_states[s] == SlotState.Free || _slotGraph[s] is not { } graph) continue;
+            var block = s * NativeMethods.VfxCustomParamsPerEmitter * 4;
+            Array.Clear(_customParams, block, NativeMethods.VfxCustomParamsPerEmitter * 4);
+            var layout = graph.RunningLayout;
+            var values = _slotValues[s];
+            foreach (var p in layout.Parameters)
+            {
+                var v = values != null && values.TryGet(p.Name, out var given) ? given : p.Default;
+                _customParams[block + p.Component] = v.X;
+                if (p.Size >= 3) { _customParams[block + p.Component + 1] = v.Y; _customParams[block + p.Component + 2] = v.Z; }
+                if (p.Size >= 4) _customParams[block + p.Component + 3] = v.W;
+            }
+            for (int c = 0; c < layout.PointCaches.Count; c++)
+            {
+                var range = _pointRanges.TryGetValue((graph, c), out var r) ? r : (0, 0);
+                var at = block + layout.PointCaches[c].Vector * 4;
+                _customParams[at]     = BitConverter.Int32BitsToSingle(range.Item1);
+                _customParams[at + 1] = BitConverter.Int32BitsToSingle(range.Item2);
+            }
+        }
+        fixed (uint* k = _kernelIds)
+        fixed (float* p = _customParams)
+            NativeMethods.Renderer_SetVfxCustom(k, (uint)_kernelIds.Length, p, (uint)Math.Max(0, vectors), attributes ? NativeMethods.VfxCustomAttributes : 0u);
+        _customSent = maxSlot >= 0;
+        _settings.GraphKernels = kernels;
+        _settings.GraphAttributes = attributes;
     }
 
     private uint textureIndexOrWhite(string path)

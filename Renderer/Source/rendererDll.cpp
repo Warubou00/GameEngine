@@ -470,6 +470,31 @@ extern "C"
 		if (g_renderer) g_renderer->SetVfxShader(slot, customShader, params, paramCount);
 	}
 
+	// v5.5 VX5 : 自分のモジュール (VFX Graph) のカーネルを作る。別のスレッドから呼んでよい。戻り値 = 番号 (0 = 失敗。error にコンパイラーの文)
+	RENDERER_API uint32_t Renderer_CreateVfxKernel(const char* source, char* error, uint32_t errorCapacity)
+	{
+		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
+		if (!rhi || !source) return 0;
+		return rhi->CreateVfxKernel(source, error, errorCapacity);
+	}
+
+	RENDERER_API void Renderer_DestroyVfxKernel(uint32_t kernel)
+	{
+		if (auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr) rhi->DestroyVfxKernel(kernel);
+	}
+
+	// 毎フレーム : kernels = スロット (0〜15) ごとのカーネルの番号 (0 = 無し)、params = エミッターごとの値 (float4 × paramCount)、flags = 1 : 粒ごとの自分の値
+	RENDERER_API void Renderer_SetVfxCustom(const uint32_t* kernels, uint32_t kernelCount, const float* params, uint32_t paramCount, uint32_t flags)
+	{
+		if (auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr) rhi->SetVfxCustom(kernels, kernelCount, params, paramCount, flags);
+	}
+
+	// 点の表 (Point Cache。float4 × count。変わった時だけ)
+	RENDERER_API void Renderer_SetVfxPoints(const float* points, uint32_t count)
+	{
+		if (auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr) rhi->SetVfxPoints(points, count);
+	}
+
 	RENDERER_API void Renderer_SetVfxPreview(const RHI::VfxPreviewView* preview)
 	{
 		if (g_renderer) g_renderer->SetVfxPreview(preview ? *preview : RHI::VfxPreviewView());

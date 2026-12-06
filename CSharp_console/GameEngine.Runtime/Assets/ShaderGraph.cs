@@ -15,6 +15,8 @@ namespace GameEngine;
 //     違う大きさを繋ぐと自動で変える (float → 全部同じ値 / 大きい → 前から切る / 小さい → 足りない所は 0、w は 1)
 //   繋いでいない入力はノードに書いた値 (Values[入力の名前]) か既定の値 ("@uv" のような物は IN.UV など)
 //   エラー : ノードごと (Errors)。コンパイルのエラーも「node_番号」でノードに戻せる (各ノードのコードの前に #line を書く)
+//   v5.5 VX5 : ノードの表 (Defs) を替えられる (VfxGraph : VFX の自分のモジュール。計算 / ベクトル / ノイズのノードは同じ物を使う)
+//              コードを作る所 (BuildCode) を分けた (出力が 2 つ (Initialize / Update) のグラフも作れるように)。シェーダーグラフの結果は同じ
 // ==========================================================================
 public enum PortType { Float = 1, Float2 = 2, Float3 = 3, Float4 = 4, Dynamic = 8, Texture2D = 16, Texture3D = 17 }
 public enum NodePropertyKind { Float, Vector, Color, Text, Enum, Bool, Texture2D, Texture3D }
@@ -68,10 +70,12 @@ public sealed class ShaderGraphResult
 
 public sealed class NodeContext
 {
-    internal NodeContext(ShaderGraphNode node, NodeDef def, StringBuilder code, List<string> parameters, int dynamic)
+    internal NodeContext(ShaderGraphNode node, NodeDef def, StringBuilder code, List<string> parameters, int dynamic, object? userData = null)
     {
-        Node = node; Def = def; _code = code; _parameters = parameters; Dynamic = dynamic;
+        Node = node; Def = def; _code = code; _parameters = parameters; Dynamic = dynamic; UserData = userData;
     }
+    /// <summary>v5.5 VX5 : グラフの種類ごとの物 (VfxGraph : 値 / 自分の値の場所)</summary>
+    public object? UserData { get; }
     private readonly StringBuilder _code;
     private readonly List<string> _parameters;
     private int _temp;
@@ -113,6 +117,10 @@ public sealed class ShaderGraph
     public List<ShaderGraphNode> Nodes { get; } = new();
     public List<ShaderGraphLink> Links { get; } = new();
     public int NextId = 1;
+    /// <summary>v5.5 VX5 : ノードの表 (既定 = シェーダーグラフの Library。VFX のグラフは VfxGraph.Library)</summary>
+    public IReadOnlyDictionary<string, NodeDef> Defs { get; set; } = Library;
+    /// <summary>v5.5 VX5 : 足すメニューの分類 (Defs と組)</summary>
+    public string[] DefCategories { get; set; } = Categories;
 
     public static bool IsGraph(string? path) => path != null && path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase);
 
@@ -120,7 +128,7 @@ public sealed class ShaderGraph
 
     public ShaderGraphNode Add(string type, Vector2 position)
     {
-        if (!Library.TryGetValue(type, out var def)) throw new ArgumentException($"Unknown node type {type}");
+        if (!Defs.TryGetValue(type, out var def)) throw new ArgumentException($"Unknown node type {type}");
         var node = new ShaderGraphNode { Id = NextId++, Type = type, Position = position };
         // パラメーターの名前は重ならない物にする
         if (def.IsParameter)
@@ -167,7 +175,7 @@ public sealed class ShaderGraph
 
     public ShaderGraph Clone()
     {
-        var copy = new ShaderGraph { NextId = NextId };
+        var copy = new ShaderGraph { NextId = NextId, Defs = Defs, DefCategories = DefCategories };
         copy.Nodes.AddRange(Nodes.Select(n => n.Clone()));
         copy.Links.AddRange(Links);
         return copy;
@@ -280,136 +288,16 @@ public sealed class ShaderGraph
     public ShaderGraphResult Generate()
     {
         var result = new ShaderGraphResult();
-        var outputs = Nodes.Where(n => Library.TryGetValue(n.Type, out var d) && d.IsOutput).ToList();
+        var outputs = Nodes.Where(n => Defs.TryGetValue(n.Type, out var d) && d.IsOutput).ToList();
         foreach (var extra in outputs.Skip(1)) result.Errors[extra.Id] = "Only one Output node is used (this one is ignored)";
         var output = outputs.FirstOrDefault();
 
-        var parameters = new List<string>();
-        var bodies = new Dictionary<int, string>();
-        var exprs = new Dictionary<int, string[]>();
-        var state = new Dictionary<int, int>();   // 1 = 作っている (輪) / 2 = 出来た
-        var order = new List<int>();
-        var withParameters = new HashSet<int>();   // @param を書いたノード (繋いでいなくてもエラーはコンパイルを止める)
-
-        // パラメーターの名前を先に調べる (重なり / 使えない名前)
-        var names = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var node in Nodes)
-        {
-            if (!Library.TryGetValue(node.Type, out var def) || !def.IsParameter) continue;
-            var name = node.Values.TryGetValue("Name", out var v) ? v.Trim() : "";
-            if (!Identifier.IsMatch(name) || Keywords.Contains(name) || name.StartsWith("_")) result.Errors[node.Id] = $"'{name}' cannot be a parameter name (letters, digits and _, starting with a letter)";
-            else if (names.TryGetValue(name, out var other)) { result.Errors[node.Id] = $"The parameter name '{name}' is used twice"; result.Errors.TryAdd(other, $"The parameter name '{name}' is used twice"); }
-            else names[name] = node.Id;
-        }
-
-        string[] visit(ShaderGraphNode node)
-        {
-            if (exprs.TryGetValue(node.Id, out var done)) return done;
-            if (state.TryGetValue(node.Id, out var s) && s == 1) { result.Errors[node.Id] = "The links make a loop"; return Array.Empty<string>(); }
-            state[node.Id] = 1;
-            if (!Library.TryGetValue(node.Type, out var def))
-            {
-                result.Errors[node.Id] = $"Unknown node type '{node.Type}'";
-                state[node.Id] = 2;
-                return exprs[node.Id] = Array.Empty<string>();
-            }
-            var inputs = new string[def.Inputs.Length];
-            var sizes = new int[def.Inputs.Length];
-            var connected = new bool[def.Inputs.Length];
-            string? error = result.Errors.GetValueOrDefault(node.Id);
-            for (int i = 0; i < def.Inputs.Length; i++)
-            {
-                var port = def.Inputs[i];
-                var link = Links.FirstOrDefault(l => l.ToNode == node.Id && l.ToPort == port.Name);
-                var source = link != null ? Find(link.FromNode) : null;
-                if (source != null && Library.TryGetValue(source.Type, out var sourceDef))
-                {
-                    var outIndex = Array.FindIndex(sourceDef.Outputs, o => o.Name == link!.FromPort);
-                    var sourceExprs = visit(source);
-                    if (outIndex < 0) { error ??= $"{port.Name} : the link's output '{link!.FromPort}' does not exist"; }
-                    else
-                    {
-                        var sourceType = result.OutputTypes.TryGetValue(source.Id, out var sourceTypes) && outIndex < sourceTypes.Length ? sourceTypes[outIndex] : (int)sourceDef.Outputs[outIndex].Type;
-                        var isTexture = port.Type is PortType.Texture2D or PortType.Texture3D;
-                        if (isTexture || sourceType >= 16)
-                        {
-                            if (sourceType != (int)port.Type) error ??= $"{port.Name} : needs {(isTexture ? port.Type.ToString() : "a number")}, but {(sourceType >= 16 ? ((PortType)sourceType).ToString() : TypeName(sourceType))} is connected";
-                            else { inputs[i] = outIndex < sourceExprs.Length ? sourceExprs[outIndex] : ""; sizes[i] = sourceType; connected[i] = true; }
-                        }
-                        else
-                        {
-                            inputs[i] = outIndex < sourceExprs.Length ? sourceExprs[outIndex] : literal(Vector4.Zero, sourceType);
-                            sizes[i] = sourceType;
-                            connected[i] = true;
-                        }
-                    }
-                }
-                if (connected[i]) continue;
-                if (port.Type is PortType.Texture2D or PortType.Texture3D) { error ??= $"Connect a {port.Type} parameter to {port.Name}"; inputs[i] = ""; sizes[i] = (int)port.Type; continue; }
-                var text = node.Values.TryGetValue(port.Name, out var value) ? value : port.Default;
-                if (special(text) is { } sp) { inputs[i] = sp.Expr; sizes[i] = sp.Size; }
-                else if (ShaderAsset.TryParseVector(text, out var vector))
-                {
-                    var count = text.Trim().TrimStart('(').TrimEnd(')').Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).Length;
-                    var size = port.Type == PortType.Dynamic ? count : (int)port.Type;
-                    inputs[i] = literal(vector, size);
-                    sizes[i] = size;
-                }
-                else { error ??= $"{port.Name} : cannot read the value '{text}'"; inputs[i] = "0.0f"; sizes[i] = 1; }
-            }
-            // Dynamic : 入力の一番大きい物 (繋いだ物を優先。どれも繋いでいなければ書いた値の大きさ)
-            var dynamic = 1;
-            var anyConnected = false;
-            for (int i = 0; i < def.Inputs.Length; i++)
-                if (def.Inputs[i].Type == PortType.Dynamic && connected[i]) { dynamic = Math.Max(dynamic, sizes[i]); anyConnected = true; }
-            if (!anyConnected)
-                for (int i = 0; i < def.Inputs.Length; i++)
-                    if (def.Inputs[i].Type == PortType.Dynamic) dynamic = Math.Max(dynamic, sizes[i]);
-            dynamic = Math.Clamp(dynamic, 1, 4);
-            for (int i = 0; i < def.Inputs.Length; i++)
-            {
-                var port = def.Inputs[i];
-                if (port.Type is PortType.Texture2D or PortType.Texture3D) continue;
-                var target = port.Type == PortType.Dynamic ? dynamic : (int)port.Type;
-                inputs[i] = Cast(inputs[i], sizes[i], target);
-            }
-            var code = new StringBuilder();
-            var context = new NodeContext(node, def, code, parameters, dynamic) { In = inputs, Connected = connected };
-            string[] outs;
-            try { outs = def.Emit(context); }
-            catch (Exception ex) when (ex is FormatException or ArgumentException or IndexOutOfRangeException) { outs = Array.Empty<string>(); context.Fail(ex.Message); }
-            error ??= context.Error;
-            if (context.AddedParameter) withParameters.Add(node.Id);
-            // 出力は変数に入れる (使う所が何回あっても 1 回だけ計算する)
-            var types = new int[def.Outputs.Length];
-            var names2 = new string[def.Outputs.Length];
-            for (int o = 0; o < def.Outputs.Length; o++)
-            {
-                var type = def.Outputs[o].Type;
-                types[o] = type == PortType.Dynamic ? dynamic : (int)type;
-                if (type is PortType.Texture2D or PortType.Texture3D) { names2[o] = o < outs.Length ? outs[o] : ""; continue; }
-                var expr = o < outs.Length ? outs[o] : literal(Vector4.Zero, types[o]);
-                names2[o] = $"_n{node.Id}_{def.Outputs[o].Name}";
-                code.AppendLine($"    {TypeName(types[o])} {names2[o]} = {expr};");
-            }
-            result.OutputTypes[node.Id] = types;
-            if (def.Inputs.Any(p => p.Type == PortType.Dynamic)) result.DynamicSizes[node.Id] = dynamic;
-            if (error != null) result.Errors[node.Id] = error;
-            bodies[node.Id] = code.ToString();
-            order.Add(node.Id);
-            state[node.Id] = 2;
-            return exprs[node.Id] = names2;
-        }
-
-        // 出力から辿る (使われる物 = 出力まで繋がっている物)。その後、残りも調べる (エラーと型を出すため)
-        var used = new HashSet<int>();
-        if (output != null)
-        {
-            visit(output);
-            used.UnionWith(order);
-        }
-        foreach (var node in Nodes) visit(node);
-        // パラメーターは繋いでいなくてもマテリアルに出す (値を残す)。作るのは visit の中なので全部辿った後に並べる
+        var built = BuildCode(output != null ? new[] { output } : Array.Empty<ShaderGraphNode>(), result, special, null);
+        var parameters = built.Parameters;
+        var bodies = built.Bodies;
+        var order = built.Order;
+        var used = built.Used;
+        var withParameters = built.WithParameters;
 
         var b = new StringBuilder();
         b.AppendLine("// Generated from a shader graph (SH4). Edit the .shadergraph.json in the Shader Graph window");
@@ -438,10 +326,151 @@ public sealed class ShaderGraph
         result.Source = b.ToString();
 
         // コンパイルを止めるエラー : 使われるノードの物 / 出力が無い
-        var blocking = result.Errors.Where(e => used.Contains(e.Key) || withParameters.Contains(e.Key) || Find(e.Key) is { } n && Library.TryGetValue(n.Type, out var d) && d.IsParameter).ToList();
+        var blocking = result.Errors.Where(e => used.Contains(e.Key) || withParameters.Contains(e.Key) || Find(e.Key) is { } n && Defs.TryGetValue(n.Type, out var d) && d.IsParameter).ToList();
         if (output == null) result.Error = "graph:1:1: error: Add an Output node";
         else if (blocking.Count > 0) result.Error = string.Join("\n", blocking.Select(e => $"node_{e.Key}:1:1: error: {e.Value}"));
         return result;
+    }
+
+    /// <summary>v5.5 VX5 : ノードのコード (Generate の中身を分けた物)</summary>
+    public sealed class BuiltCode
+    {
+        public List<string> Parameters = new();
+        /// <summary>ノード → そのノードのコード (出力を変数に入れる行まで)</summary>
+        public Dictionary<int, string> Bodies = new();
+        /// <summary>作った順 (使う物が先)</summary>
+        public List<int> Order = new();
+        /// <summary>roots から辿れる物 (使う物)</summary>
+        public HashSet<int> Used = new();
+        public HashSet<int> WithParameters = new();
+    }
+
+    /// <summary>roots (出力など) から辿ってノードのコードを作る。その後、残りのノードも調べる (エラーとピンの型のため)
+    ///   specials : 繋いでいない入力の "@uv" などを式にする / userData : NodeContext.UserData</summary>
+    public BuiltCode BuildCode(IEnumerable<ShaderGraphNode> roots, ShaderGraphResult result, Func<string, (string Expr, int Size)?> specials, object? userData)
+    {
+        var parameters = new List<string>();
+        var bodies = new Dictionary<int, string>();
+        var exprs = new Dictionary<int, string[]>();
+        var state = new Dictionary<int, int>();   // 1 = 作っている (輪) / 2 = 出来た
+        var order = new List<int>();
+        var withParameters = new HashSet<int>();   // @param を書いたノード (繋いでいなくてもエラーはコンパイルを止める)
+
+        // パラメーターの名前を先に調べる (重なり / 使えない名前)
+        var names = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var node in Nodes)
+        {
+            if (!Defs.TryGetValue(node.Type, out var def) || !def.IsParameter) continue;
+            var name = node.Values.TryGetValue("Name", out var v) ? v.Trim() : "";
+            if (!Identifier.IsMatch(name) || Keywords.Contains(name) || name.StartsWith("_")) result.Errors[node.Id] = $"'{name}' cannot be a parameter name (letters, digits and _, starting with a letter)";
+            else if (names.TryGetValue(name, out var other)) { result.Errors[node.Id] = $"The parameter name '{name}' is used twice"; result.Errors.TryAdd(other, $"The parameter name '{name}' is used twice"); }
+            else names[name] = node.Id;
+        }
+
+        string[] visit(ShaderGraphNode node)
+        {
+            if (exprs.TryGetValue(node.Id, out var done)) return done;
+            if (state.TryGetValue(node.Id, out var s) && s == 1) { result.Errors[node.Id] = "The links make a loop"; return Array.Empty<string>(); }
+            state[node.Id] = 1;
+            if (!Defs.TryGetValue(node.Type, out var def))
+            {
+                result.Errors[node.Id] = $"Unknown node type '{node.Type}'";
+                state[node.Id] = 2;
+                return exprs[node.Id] = Array.Empty<string>();
+            }
+            var inputs = new string[def.Inputs.Length];
+            var sizes = new int[def.Inputs.Length];
+            var connected = new bool[def.Inputs.Length];
+            string? error = result.Errors.GetValueOrDefault(node.Id);
+            for (int i = 0; i < def.Inputs.Length; i++)
+            {
+                var port = def.Inputs[i];
+                var link = Links.FirstOrDefault(l => l.ToNode == node.Id && l.ToPort == port.Name);
+                var source = link != null ? Find(link.FromNode) : null;
+                if (source != null && Defs.TryGetValue(source.Type, out var sourceDef))
+                {
+                    var outIndex = Array.FindIndex(sourceDef.Outputs, o => o.Name == link!.FromPort);
+                    var sourceExprs = visit(source);
+                    if (outIndex < 0) { error ??= $"{port.Name} : the link's output '{link!.FromPort}' does not exist"; }
+                    else
+                    {
+                        var sourceType = result.OutputTypes.TryGetValue(source.Id, out var sourceTypes) && outIndex < sourceTypes.Length ? sourceTypes[outIndex] : (int)sourceDef.Outputs[outIndex].Type;
+                        var isTexture = port.Type is PortType.Texture2D or PortType.Texture3D;
+                        if (isTexture || sourceType >= 16)
+                        {
+                            if (sourceType != (int)port.Type) error ??= $"{port.Name} : needs {(isTexture ? port.Type.ToString() : "a number")}, but {(sourceType >= 16 ? ((PortType)sourceType).ToString() : TypeName(sourceType))} is connected";
+                            else { inputs[i] = outIndex < sourceExprs.Length ? sourceExprs[outIndex] : ""; sizes[i] = sourceType; connected[i] = true; }
+                        }
+                        else
+                        {
+                            inputs[i] = outIndex < sourceExprs.Length ? sourceExprs[outIndex] : literal(Vector4.Zero, sourceType);
+                            sizes[i] = sourceType;
+                            connected[i] = true;
+                        }
+                    }
+                }
+                if (connected[i]) continue;
+                if (port.Type is PortType.Texture2D or PortType.Texture3D) { error ??= $"Connect a {port.Type} parameter to {port.Name}"; inputs[i] = ""; sizes[i] = (int)port.Type; continue; }
+                var text = node.Values.TryGetValue(port.Name, out var value) ? value : port.Default;
+                if (specials(text) is { } sp) { inputs[i] = sp.Expr; sizes[i] = sp.Size; }
+                else if (ShaderAsset.TryParseVector(text, out var vector))
+                {
+                    var count = text.Trim().TrimStart('(').TrimEnd(')').Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).Length;
+                    var size = port.Type == PortType.Dynamic ? count : (int)port.Type;
+                    inputs[i] = literal(vector, size);
+                    sizes[i] = size;
+                }
+                else { error ??= $"{port.Name} : cannot read the value '{text}'"; inputs[i] = "0.0f"; sizes[i] = 1; }
+            }
+            // Dynamic : 入力の一番大きい物 (繋いだ物を優先。どれも繋いでいなければ書いた値の大きさ)
+            var dynamic = 1;
+            var anyConnected = false;
+            for (int i = 0; i < def.Inputs.Length; i++)
+                if (def.Inputs[i].Type == PortType.Dynamic && connected[i]) { dynamic = Math.Max(dynamic, sizes[i]); anyConnected = true; }
+            if (!anyConnected)
+                for (int i = 0; i < def.Inputs.Length; i++)
+                    if (def.Inputs[i].Type == PortType.Dynamic) dynamic = Math.Max(dynamic, sizes[i]);
+            dynamic = Math.Clamp(dynamic, 1, 4);
+            for (int i = 0; i < def.Inputs.Length; i++)
+            {
+                var port = def.Inputs[i];
+                if (port.Type is PortType.Texture2D or PortType.Texture3D) continue;
+                var target = port.Type == PortType.Dynamic ? dynamic : (int)port.Type;
+                inputs[i] = Cast(inputs[i], sizes[i], target);
+            }
+            var code = new StringBuilder();
+            var context = new NodeContext(node, def, code, parameters, dynamic, userData) { In = inputs, Connected = connected };
+            string[] outs;
+            try { outs = def.Emit(context); }
+            catch (Exception ex) when (ex is FormatException or ArgumentException or IndexOutOfRangeException) { outs = Array.Empty<string>(); context.Fail(ex.Message); }
+            error ??= context.Error;
+            if (context.AddedParameter) withParameters.Add(node.Id);
+            // 出力は変数に入れる (使う所が何回あっても 1 回だけ計算する)
+            var types = new int[def.Outputs.Length];
+            var names2 = new string[def.Outputs.Length];
+            for (int o = 0; o < def.Outputs.Length; o++)
+            {
+                var type = def.Outputs[o].Type;
+                types[o] = type == PortType.Dynamic ? dynamic : (int)type;
+                if (type is PortType.Texture2D or PortType.Texture3D) { names2[o] = o < outs.Length ? outs[o] : ""; continue; }
+                var expr = o < outs.Length ? outs[o] : literal(Vector4.Zero, types[o]);
+                names2[o] = $"_n{node.Id}_{def.Outputs[o].Name}";
+                code.AppendLine($"    {TypeName(types[o])} {names2[o]} = {expr};");
+            }
+            result.OutputTypes[node.Id] = types;
+            if (def.Inputs.Any(p => p.Type == PortType.Dynamic)) result.DynamicSizes[node.Id] = dynamic;
+            if (error != null) result.Errors[node.Id] = error;
+            bodies[node.Id] = code.ToString();
+            order.Add(node.Id);
+            state[node.Id] = 2;
+            return exprs[node.Id] = names2;
+        }
+
+        var built = new BuiltCode { Parameters = parameters, Bodies = bodies, Order = order, WithParameters = withParameters };
+        foreach (var root in roots) visit(root);
+        built.Used.UnionWith(order);
+        foreach (var node in Nodes) visit(node);
+        return built;
     }
 
     // コンパイルのエラー (DXC の「ファイル:行:列: error: ...」) → ノードごと
@@ -505,11 +534,14 @@ public sealed class ShaderGraph
     {
         "@uv" => "UV", "@normal" => "Normal", "@worldpos" => "World Pos", "@localpos" => "Local Pos", "@view" => "View Dir",
         "@time" => "Time", "@color" => "Vertex Color", "@screenuv" => "Screen UV",
+        // v5.5 VX5 : VFX のグラフ
+        "@position" => "Particle Position", "@posxy" => "Particle Position.xy", "@velocity" => "Particle Velocity", "@random" => "Particle Random",
+        "@size" => "Particle Size", "@life" => "Particle Life", "@rotation" => "Particle Rotation", "@agenorm" => "Age / Life",
         var t => t,
     };
 
     // ノイズなどの関数 (Surface の前に入れる)
-    private const string Helpers = """
+    internal const string Helpers = """
         float _sgHash(float2 p) { p = frac(p * float2(123.34f, 456.21f)); p += dot(p, p + 45.32f); return frac(p.x * p.y); }
         float2 _sgHash2(float2 p) { float n = _sgHash(p); return float2(n, _sgHash(p + n + 17.17f)); }
         float _sgValueNoise(float2 uv)

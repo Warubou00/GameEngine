@@ -357,6 +357,24 @@ internal sealed partial class EditorTest
             foreach (var s in measure(label, 120)) yield return s;
             foreach (var e in list) World.DestroyEntity(e);
         }
+
+        // v5.5 VX5 : 自分のモジュール (VFX のグラフ) : 字に集まる粒 20 個 (約 17 万粒。グラフのカーネル + 自分の値 + 点の表)
+        assets.LoadVfxGraph(VfxSamples.LettersGraphPath).WaitForCompile(15000, assets);
+        {
+            var asset = assets.LoadVisualEffect(VfxSamples.GatherLettersPath);
+            var list = new List<Entity>();
+            for (int i = 0; i < 20; i++)
+            {
+                var e = World.CreateEntity("_VfxBenchGraph");
+                World.Add(e, new Transform(new Vector3(i % 5 * 6.0f - 12, 2.0f, i / 5 * 4.0f)));
+                World.Add(e, new VisualEffect(asset) { Seed = i + 1 });
+                list.Add(e);
+            }
+            var warm = System.Diagnostics.Stopwatch.StartNew();
+            while (warm.Elapsed.TotalSeconds < 4.0) yield return 0;   // 寿命いっぱいまで増やす
+            foreach (var s in measure("20 gather letters (graph)", 120)) yield return s;
+            foreach (var e in list) World.DestroyEntity(e);
+        }
         _app.ProfilerWindows.ShowGpu = showGpu;
         _app.RequestNewScene();
         for (int i = 0; i < 3; i++) yield return 0;

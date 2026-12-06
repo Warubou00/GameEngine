@@ -265,7 +265,7 @@ internal sealed partial class EditorApp
     /// <summary>確認用 (v1.10) : シーンの上に浮いているかもしれない道具の窓を閉じる (前の確認が開いたままの物)</summary>
     internal void CloseToolWindowsForTest()
     {
-        _showProjectSettings = _showBuild = _showReference = _showGraph = _showWidgetDesigner = false;
+        _showProjectSettings = _showBuild = _showReference = _showGraph = _showWidgetDesigner = _showVfxGraph = false;
         _renderGraph.Show = false;
         _frameDebugger.Show = false;
         if (_preview.IsOpen) _preview.Close();
@@ -292,6 +292,15 @@ internal sealed partial class EditorApp
         _showGraph = true;
         return _graph.Open(path);
     }
+
+    /// <summary>v5.5 VX5 : VFX のグラフの窓で開く</summary>
+    public bool OpenVfxGraph(string path)
+    {
+        _showVfxGraph = true;
+        return _vfxGraph.Open(path);
+    }
+
+    public ShaderGraphWindow VfxGraphWindow => _vfxGraph;   // v5.5 VX5
 
     /// <summary>FBX のプレビューの窓 (AN5)。null なら空の窓を開く。戻り値 = 作れたか</summary>
     public PreviewWindow Preview => _preview;

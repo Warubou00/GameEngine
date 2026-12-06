@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v5.4.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v5.5.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    5.4.0.0 / 2026-12-06 / 27 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    5.5.0.0 / 2026-12-06 / 27 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v5.4.0.0</div>
+  <div class="ver">エディター マニュアル v5.5.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -177,7 +177,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v5.4.0.0 ・ 2026-12-06 に作成 ・ 組み込みのコンポーネント 27 個</p>
+<p class="lead">Tsumugi Engine v5.5.0.0 ・ 2026-12-06 に作成 ・ 組み込みのコンポーネント 27 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -553,6 +553,7 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <tr><td>Initialize</td><td>Shape (Point / Sphere / Shell / Box / Disc / Cone / Line / Ring / Beam) と大きさ、VelocityMode (Direction / Outward)、Speed / Direction / Spread、Lifetime、Size / AspectRatio、Color (2 色の間の乱数)、Rotation / AngularVelocity、InheritVelocity</td></tr>
 <tr><td>Update</td><td>Gravity / Drag / Turbulence / Noise (強さ・細かさ・流れ)、SizeOverLife (曲線)、ColorOverLife (グラデーション)、Collision (深度で Bounce / Kill / Stick)</td></tr>
 <tr><td>Render</td><td>Type (Sprite / Ribbon / Mesh。<a href="#vfx-render-types">下</a>)、Texture (Columns × Rows のコマ送り。FlipbookMode OverLife / Fps、FrameBlend で間をなめらかに)、画像が無い時の Shape (SoftCircle / Spark / Ring / Square)、Blend (Additive / Alpha (後ろから順に並べて描く) / Opaque (メッシュだけ))、Facing (Camera / Velocity (速さの向きに伸ばす) / Horizontal / Vertical)、SoftDistance (地面との境をぼかす)。v5.4 : Lighting / NormalMap / LightWrap、Intensity、Blend = Distortion、Shader (<a href="#vfx-look">下</a>)</td></tr>
+<tr><td>Custom (v5.5)</td><td>VFX のグラフ (<code>.vfxgraph.json</code>) で、粒の生まれた時と毎フレームの計算を自分で作る (<a href="#vfx-graph">下</a>)</td></tr>
 </table>
 <p>アセットの Parameters (名前 / 型 Float・Vector3・Color・Bool / 既定値) に書いた名前は、値の所に <code>{"Param": "Intensity", "Min": 20, "Max": 30}</code> (数ならパラメーターの値 × Min〜Max) や <code>{"Param": "FlameColor"}</code> と書いて使います。エミッターの <code>EnabledParam</code> に Bool のパラメーターを書くと、そのエミッターを入 / 切できます。</p>
 <p>決まり (v5.1) : 粒は世界の座標で動きます (物を動かしても出た粒はついて来ない)。物の大きさ (Scale) は使いません。全部のエフェクトで粒は合わせて 26 万個まで (<code>engine.Graphics.Vfx.Capacity</code>)、エミッターは 4096 個までです。Particle Emitter の粒とは混ぜて並べないので、半透明同士が重なると VFX が手前に描かれます。</p>
@@ -595,13 +596,28 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <p>コマ送りの <b>FrameBlend</b> (前後のコマを混ぜる) は法線マップにも効きます。光を受ける粒は VFX Editor のプレビューでは窓の決まった光で描きます。</p>
 <p>見本 : <b>Assets &gt; Create VFX Samples</b> で <code>LitSmoke.vfx.json</code> (法線マップの煙。日の光と柱の影、根元の火の色を受ける)、<code>Shockwave.vfx.json</code> (2 秒ごとに歪みの輪が広がる + 光 (Intensity) + 陽炎)、<code>MagicOrbs.vfx.json</code> と <code>ParticleGlow.shadergraph.json</code> (Particle ノードの乱数と時間で脈打つ光の玉) と、シーン <code>Assets/Scenes/vfx_lit_distortion.scene.json</code> もできます。</p>
 
+<h3 id="vfx-graph">自分のモジュール : VFX のグラフ (v5.5)</h3>
+<p>決まったモジュールで足りない動きは、ノードをつないだ<b>式のグラフ</b>で作れます。Project で右クリック &gt; <b>Create &gt; VFX Graph</b> (<code>.vfxgraph.json</code>) で作り、ダブルクリック (または <b>View &gt; VFX Graph</b>) で開きます。窓の使い方はシェーダーグラフと同じです (右クリックでノードを足す、ピンをドラッグでつなぐ、Ctrl+Z / Ctrl+Y)。保存すると (変えてから少し後に自動で) HLSL を作り、<b>別のスレッドで</b>コンパイルします (ふつう 50 ms ほど。エディターは止まりません)。出来ると、そのグラフで動いている粒がそのまま新しい計算に替わります。エラーの時は前のグラフのまま動き、エラーの出たノードが赤くなります。</p>
+<table>
+<tr><th>ノード</th><th>何をするか</th></tr>
+<tr><td>Initialize (出力)</td><td>粒が生まれた時 (エミッターの Initialize のモジュールの後)。つないだ (または値を書いた) 物だけ変えます : Position / Velocity / Color / Size / Life / Rotation</td></tr>
+<tr><td>Update (出力)</td><td>毎フレーム (エミッターの重力 / 抵抗 / ノイズの前)。Velocity / <b>Force</b> (速さに × 時間で足す) / Position / Color / Size / <b>Kill</b> (0.5 より大きいと消える)</td></tr>
+<tr><td>Particle / Emitter / Random</td><td>今の粒 (位置 / 速さ / 歳 / 寿命 / 歳の割合 / 大きさ / 色 / 回転 / 粒の乱数)、エミッター (位置 / 上 / 前 / 時間 / このフレームの時間)、新しい乱数 (0〜1、-1〜1、向き、球の中の点)</td></tr>
+<tr><td>Set Attribute / Get Attribute</td><td>粒ごとの<b>自分の値</b> (名前と型 Float〜Float4。全部で 8 float まで)。Set の Stage = Initialize なら生まれた時、Update なら毎フレーム書き、Get は書いた値を読みます</td></tr>
+<tr><td>Point Cache</td><td>画像 (Texture) の明るい所 (明るさ × a が Threshold より上) の画素の点。幅 Width m の字や絵がエミッターの XY 面の真ん中に置かれ、T (既定は粒の乱数) で点を選びます。Jitter で画素の中に散らします</td></tr>
+<tr><td>Float / Vector3 / Color Parameter</td><td>Visual Effect のパラメーターで同じ名前の物 (<code>SetFloat</code> など)。無ければ Default</td></tr>
+<tr><td>Curl Noise / Rotate Around Axis と、Math / Vector / Noise / Channel</td><td>渦の流れの力、軸の周りの回転。足し算や Lerp / Smoothstep / ノイズはシェーダーグラフと同じノードです</td></tr>
+</table>
+<p>使い方 : VFX Editor でエミッターに <b>+ Module &gt; Custom (VFX Graph)</b> を足し、Graph でファイルを選びます (<b>Open</b> で窓が開く)。グラフのパラメーターが効果に無ければ <b>Add</b> で足せます。同じグラフは何個のエミッターで使っても 1 つの計算です。決まり : 同時に使えるグラフは 16 種類、Custom の付いたエミッターは同時に 2048 個まで、点の表は全部で 26 万点まで。グラフで Life を延ばす時はエミッターの Lifetime の中にしてください。書き出したゲームでも初めの数フレームのうちにコンパイルされ、その後から効きます。</p>
+<p>見本 : <b>Assets &gt; Create VFX Samples</b> で <code>Letters.png</code> (点の字 "TSUMUGI")、<code>GatherLetters.vfxgraph.json</code> (生まれた時に字の点を自分の値 Target に入れ、毎フレーム Target へ引く力 Pull + 周りを回る力 Swirl (歳とともに弱まる) + 渦の流れ)、<code>GatherLetters.vfx.json</code> と、シーン <code>Assets/Scenes/vfx_gather_letters.scene.json</code> (粒が渦を巻いて字に集まる) もできます。</p>
+
 <h3 id="vfx-editor">VFX Editor (v5.2)</h3>
 <p>VFX は窓で作れます。Project で <code>.vfx.json</code> を<b>ダブルクリック</b>するか、Inspector の <b>Open in VFX Editor</b> / <b>Edit</b>、または <b>View &gt; VFX Editor</b> (選んでいる物の Visual Effect のアセット) で開きます。変えた値はすぐプレビューとシーンの同じ VFX に出て、0.75 秒後に自動でファイルへ保存されます (Ctrl+S ですぐ保存。再生中は保存しません)。</p>
 <table>
 <tr><th>場所</th><th>できること</th></tr>
 <tr><td>上 : Parameters</td><td>パラメーターの名前 / 型 (Float / Vector3 / Color / Bool) / 既定値。<b>+ Parameter</b> で足す、x で消す。値の欄の <b>▼</b> からパラメーターに結ぶ (Float なら「パラメーター × 最小〜最大」)</td></tr>
 <tr><td>左上 : エミッター</td><td>チェックで入 / 切。クリックで選ぶ、ダブルクリックで名前を変える、ドラッグで順を替える。右クリックで Rename / Duplicate / Move Up・Down / Delete。<b>+ Emitter</b> で見本の形 (Empty / Fire / Smoke / Sparks / Trail / Beam / Debris) から足す</td></tr>
-<tr><td>左下 : モジュール</td><td>選んだエミッターの Spawn (青) / Initialize (緑) / Update (黄) / Render (桃) の段。切れるモジュール (Bursts / Turbulence / Curl Noise / Size over Life / Color over Life / Collision / Flipbook) はチェックで切り、<b>+ Module</b> で入れる (切って入れ直すと前の値に戻る)。足りないパラメーターを使っている物などは<b>赤</b> (マウスを乗せると理由)</td></tr>
+<tr><td>左下 : モジュール</td><td>選んだエミッターの Spawn (青) / Initialize (緑) / Update (黄) / Render (桃) の段。切れるモジュール (Bursts / Turbulence / Curl Noise / Size over Life / Color over Life / Collision / Flipbook) と Custom (v5.5) はチェックで切り、<b>+ Module</b> で入れる (切って入れ直すと前の値に戻る)。足りないパラメーターを使っている物などは<b>赤</b> (マウスを乗せると理由)</td></tr>
 <tr><td>右 : 値</td><td>選んだモジュールの値。曲線はクリックで点を足す / ドラッグで動かす / 右クリックで消す、▼ で形 (Linear / Grow / Shrink / Hill)。グラデーションは帯の下をクリックで足す、▲ をドラッグ / 右クリックで消す、色は強さ (×) も付けられる</td></tr>
 <tr><td>下 : プレビュー</td><td>この窓だけに出す (シーンには映らない)。<b>‖ / ▶</b> 止める・動かす、<b>|&gt;</b> 1 フレーム (1/60 秒)、<b>↺</b> 最初から、Speed 0.1〜4 倍、Loop (出し終えたら最初から)、Seed (同じ種なら毎回同じ動き)、<b>Heat</b> (重なりの多い所ほど明るい。重さの見当)、Shapes (出す形の線)、Grid。右ドラッグで回す / 中ドラッグで動かす / ホイールで寄る / F で戻す。Collision の粒は床で跳ねる</td></tr>
 </table>
@@ -1310,7 +1326,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v5.4.0.0 ・ Docs/Manual/make_manual.py が 2026-12-06 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v5.5.0.0 ・ Docs/Manual/make_manual.py が 2026-12-06 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

@@ -1,0 +1,186 @@
+{
+  "format": "GameEngineScene",
+  "version": 1,
+  "entities": [
+    {
+      "id": "10c3095d-4bd4-4a11-9256-e293bb0599c3",
+      "name": "Main Camera",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Camera",
+          "FieldOfView": 55,
+          "NearClip": 1,
+          "FarClip": 10000,
+          "Orthographic": false,
+          "Depth": 0,
+          "ViewportRect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "ClearFlags": "SolidColor",
+          "BackgroundColor": [
+            0.01,
+            0.012,
+            0.03
+          ],
+          "CullingMask": 4294967295,
+          "RenderPath": "Forward",
+          "AntiAliasing": "Fxaa",
+          "Ssao": {
+            "Enabled": true,
+            "Radius": 0.6,
+            "Intensity": 1.5,
+            "Bias": 0.02,
+            "SampleCount": 12,
+            "ResolutionScale": 0.5
+          },
+          "Fxaa": {
+            "Subpixel": 0.75,
+            "EdgeThreshold": 0.166,
+            "EdgeThresholdMin": 0.0833
+          },
+          "Exposure": 1,
+          "Tonemapper": "ACES",
+          "Gamma": 2.2,
+          "PostProcessing": true,
+          "PostProcessProfile": "",
+          "VolumeMask": 4294967295
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            1.7,
+            -5.2
+          ],
+          "Rotation": [
+            0.009614054,
+            0,
+            0,
+            0.9999538
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "a5d9a9c2-5d93-4caf-93f3-5f8fbcdb5dd5",
+      "name": "Moon",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.DirectionalLight",
+          "Color": [
+            0.35,
+            0.45,
+            0.75
+          ],
+          "Intensity": 0.2,
+          "CastShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            4,
+            8,
+            -3
+          ],
+          "Rotation": [
+            0.43359017,
+            -0.39115205,
+            0.21679512,
+            0.78230405
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "a945cf11-bfd9-4293-afae-4ea163f74822",
+      "name": "Stage",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            0.1,
+            0.4
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            6,
+            0.2,
+            1.2
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "aa34a3e7-6756-4f61-9054-bfab00ce2e26",
+      "name": "Gather Letters",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            1.6,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        },
+        {
+          "type": "GameEngine.VisualEffect",
+          "Asset": {
+            "guid": "c3063ddf-b6ac-4ddb-ac51-f7019cd5e60b",
+            "path": "Assets/Samples/Vfx/GatherLetters.vfx.json"
+          },
+          "PlayOnStart": true,
+          "Seed": 23,
+          "TimeScale": 1
+        }
+      ]
+    }
+  ]
+}

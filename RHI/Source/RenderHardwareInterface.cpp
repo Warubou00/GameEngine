@@ -461,6 +461,31 @@ namespace RHI
         if (_isInitialized) _commandContext->SetVfxShader(slot, customShader, params, paramCount);
     }
 
+    // v5.5 VX5 : 自分のモジュール (VFX Graph) のカーネル。別のスレッドから呼ばれる (Pipeline が守る)
+    uint32_t RenderHardwareInterface::CreateVfxKernel(const char* source, char* error, uint32_t errorCapacity)
+    {
+        if (!_isInitialized || !source) { copyError("Renderer is not initialized", error, errorCapacity); return 0; }
+        std::string message;
+        const uint32_t kernel = _pipeline->CreateVfxKernel(source, message);
+        copyError(message, error, errorCapacity);
+        return kernel;
+    }
+
+    void RenderHardwareInterface::DestroyVfxKernel(uint32_t kernel)
+    {
+        if (_isInitialized) _pipeline->DestroyVfxKernel(kernel);
+    }
+
+    void RenderHardwareInterface::SetVfxCustom(const uint32_t* kernels, uint32_t kernelCount, const float* params, uint32_t paramCount, uint32_t flags)
+    {
+        if (_isInitialized) _commandContext->SetVfxCustom(kernels, kernelCount, params, paramCount, flags);
+    }
+
+    void RenderHardwareInterface::SetVfxPoints(const float* points, uint32_t count)
+    {
+        if (_isInitialized) _commandContext->SetVfxPoints(points, count);
+    }
+
     uint32_t RenderHardwareInterface::GetMaxSampleCount() const
     {
         return _isInitialized ? _commandContext->GetMaxSampleCount() : 1;

@@ -8,6 +8,10 @@
 //   今の ParticleEmitter (particleSim.shader) の道は変えない (このファイルは別の池を動かす)
 //   設計 : .claud/log/v6.0.0.0_vfx_design_2026-12-05.txt
 //
+//   v5.5 VX5 : 自分のモジュール (VFX Graph) : C# が作った関数 (VfxGraphInit / VfxGraphUpdate) をこのファイルの後ろに足し、
+//              VFX_CUSTOM を付けて CSVfxCustom をコンパイルする (グラフ 1 つ = カーネル 1 つ。Emit の後、Simulate の前に Dispatch)
+//              粒ごとの自分の値 (8 個の float) は別のバッファ (g_AttrIn / g_AttrOut。粒と同じ場所。Simulate が一緒に詰める)
+//
 //   ソートの部分は particleSim.shader と同じ物を写した。
 //   (#include で分けたかったが、シェーダーのキャッシュの鍵は元のファイルの中身だけで作るので、
 //    include の側を直してもキャッシュが古いまま使われる。そのため 1 ファイルに入れた)
@@ -107,7 +111,8 @@ static const uint FACING_VELOCITY = 1;     // RenderBits の向き (22〜23bit)
 static const uint LUT_NONE    = 0xFFFFFFFFu;
 static const uint LUT_SAMPLES = 128;       // VfxLut の 1 行の点の数 (C# の VfxCurve.BakeSamples)
 
-static const uint FRAME_COLLISION = 1;
+static const uint FRAME_COLLISION  = 1;
+static const uint FRAME_ATTRIBUTES = 2;    // v5.5 VX5 : 自分の値のバッファがある (Simulate が一緒に詰める)
 
 // g_Counters の場所 (byte。particleSim.shader と同じ)
 static const uint COUNTER_IN        = 0;
@@ -175,6 +180,11 @@ RWStructuredBuffer<uint4>      g_DrawData     : register(u7);   // 描画用 48b
 RWStructuredBuffer<uint>       g_EmitterAlive : register(u8);   // エミッターごとの生きている数 (C# の VisualEffect.AliveCount)
 RWStructuredBuffer<uint4>      g_Ribbon       : register(u9);   // v5.3 VX3 : Ribbon の点 (48byte。エミッターごとのリング。vfxDraw.shader の VSVfxRibbon)
 RWStructuredBuffer<uint2>      g_MeshList     : register(u10);  // v5.3 VX3 : 描く Mesh の粒 (y = 描画用の場所 | プレビューの印)
+// v5.5 VX5 : 自分のモジュール
+RWStructuredBuffer<uint4>      g_AttrIn       : register(u11);  // 粒ごとの自分の値 (uint4 × 2 枚。i 番目の物の k 枚目 = [k × 容量 + i])
+RWStructuredBuffer<uint4>      g_AttrOut      : register(u12);
+StructuredBuffer<float4>       g_CustomParams : register(t3);   // エミッターごとの値 (float4 × 8。RenderExtra の 21〜31bit が場所)
+StructuredBuffer<float4>       g_Points       : register(t4);   // 点の表 (Point Cache。xyz = 点 / w = 点の間の長さ)
 
 // ==============================================================
 // 粒の並び : 16byte × 5 枚 (SoA)。i 番目の物の k 枚目 = [k × 容量 + i]
@@ -770,6 +780,12 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
     countAlive(alive, p.Emitter);
     const uint slot = appendSlot(COUNTER_OUT, alive);
     if (alive) VFX_STORE(g_ParticlesOut, slot, g_Capacity, p);
+    if (alive && (g_SimFlags & FRAME_ATTRIBUTES) != 0)
+    {
+        // v5.5 VX5 : 自分の値も同じ場所へ詰める
+        g_AttrOut[slot]              = g_AttrIn[id.x];
+        g_AttrOut[g_Capacity + slot] = g_AttrIn[g_Capacity + id.x];
+    }
     const uint visibleSlot = appendSlot(COUNTER_VISIBLE, sprite);
     if (sprite)
     {
@@ -973,3 +989,109 @@ void CSVfxBinScatter(uint3 id : SV_DispatchThreadID)
     InterlockedAdd(g_SortBins[sortBucket(item.x)], 1, slot);
     g_SortedList[slot] = item;
 }
+
+// ==============================================================
+// v5.5 VX5 : 自分のモジュール (VFX Graph)。VFX_CUSTOM を付けた時だけ (C++ が C# の作った関数を後ろに足してコンパイルする)
+//   CSVfxCustom : 1 スレッド 1 個 (Simulate と同じ DispatchIndirect)。このカーネルのスロット (g_SortK) のエミッターの粒だけ
+//     このフレームに生まれた物 (COUNTER_EMIT_BASE 以降) → VfxGraphInit / 前からの物 → VfxGraphUpdate
+//   この後の Simulate がいつもの動き (重力 / 空気抵抗 / ノイズ / 位置 += 速度 × 時間 / 寿命) をする
+//   エミッターの RenderExtra : 16〜20bit = スロット + 1 / 21〜31bit = 値の場所 (g_CustomParams の 8 個ずつ)
+// ==============================================================
+#ifdef VFX_CUSTOM
+#define g_CustomSlot g_SortK
+static const uint VFX_PARAMS_PER_EMITTER = 8;
+
+struct VfxGraphState
+{
+    float3 Position;
+    float  Age;
+    float3 Velocity;
+    float  Life;
+    float2 Size;
+    float4 Color;
+    float  Rotation;
+    float  AngularVelocity;
+    float  Random;
+    uint   Seed;
+    uint   Emitter;
+    uint   ParamBase;
+    bool   Alive;
+    float  DeltaTime;
+    float  Time;            // エフェクトの時間 (秒)
+    float3 EmitterPosition;
+    float4 EmitterRotation;
+    float  Attr[8];         // 自分の値
+};
+
+float vfxRandom(inout VfxGraphState s) { return random01(s.Seed); }
+float3 vfxRandomUnit(inout VfxGraphState s) { return randomUnitVector(s.Seed); }
+float4 vfxParam(VfxGraphState s, uint index) { return g_CustomParams[s.ParamBase + index]; }
+
+// 点の表 : t (0〜1) 番目の点 (xyz)、w = 点の間の長さ。表の場所 / 数は値の float4 (x = 場所 / y = 数)
+float4 vfxPoint(VfxGraphState s, uint index, float t)
+{
+    const uint4 info = asuint(g_CustomParams[s.ParamBase + index]);
+    if (info.y == 0) return 0.0f.xxxx;
+    const uint i = min((uint)(saturate(t) * info.y), info.y - 1u);
+    return g_Points[info.x + i];
+}
+
+float3 vfxToWorld(VfxGraphState s, float3 local) { return s.EmitterPosition + rotateByQuaternion(s.EmitterRotation, local); }
+
+float3 ToLinear(float3 c) { return lerp(pow(max((c + 0.055f) / 1.055f, 0.0f), 2.4f), c / 12.92f, step(c, 0.04045f)); }
+
+// C# の VfxGraph が作る (このファイルの後ろに足される)
+void VfxGraphInit(inout VfxGraphState s);
+void VfxGraphUpdate(inout VfxGraphState s);
+
+[numthreads(SIMULATE_GROUP, 1, 1)]
+void CSVfxCustom(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= g_Counters.Load(COUNTER_IN)) return;
+    const uint emitterIndex = g_ParticlesIn[g_Capacity * 2 + id.x].x;
+    const Emitter e = g_Emitters[emitterIndex];
+    if (((e.RenderExtra >> 16) & 31u) != g_CustomSlot + 1u) return;
+
+    Particle p;
+    VFX_LOAD(g_ParticlesIn, id.x, g_Capacity, p);
+    const bool born = id.x >= g_Counters.Load(COUNTER_EMIT_BASE);
+    const bool attributes = (g_SimFlags & FRAME_ATTRIBUTES) != 0;
+
+    VfxGraphState s;
+    s.Position = p.Position;  s.Age = p.Age;
+    s.Velocity = p.Velocity;  s.Life = p.Life;
+    s.Size     = p.Size;      s.Color = unpackColor(p.Color);
+    s.Rotation = p.Rotation;  s.AngularVelocity = p.AngularVelocity;
+    s.Random   = p.Random;    s.Seed = p.Seed ^ 0x9E3779B9u;
+    s.Emitter  = emitterIndex;
+    s.ParamBase = (e.RenderExtra >> 21) * VFX_PARAMS_PER_EMITTER;
+    s.Alive    = true;
+    s.DeltaTime = emitterDeltaTime(e);
+    s.Time     = e.Time;
+    s.EmitterPosition = e.Position;
+    s.EmitterRotation = e.Rotation;
+    uint4 a0 = 0u.xxxx, a1 = 0u.xxxx;
+    if (attributes && !born)
+    {
+        a0 = g_AttrIn[id.x];
+        a1 = g_AttrIn[g_Capacity + id.x];
+    }
+    s.Attr[0] = asfloat(a0.x); s.Attr[1] = asfloat(a0.y); s.Attr[2] = asfloat(a0.z); s.Attr[3] = asfloat(a0.w);
+    s.Attr[4] = asfloat(a1.x); s.Attr[5] = asfloat(a1.y); s.Attr[6] = asfloat(a1.z); s.Attr[7] = asfloat(a1.w);
+
+    if (born) VfxGraphInit(s); else VfxGraphUpdate(s);
+
+    p.Position = s.Position;  p.Velocity = s.Velocity;
+    p.Life     = max(s.Life, 1e-3f);
+    p.Size     = s.Size;      p.Color = packColor(s.Color);
+    p.Rotation = s.Rotation;  p.AngularVelocity = s.AngularVelocity;
+    p.Seed     = s.Seed ^ 0x9E3779B9u;
+    if (!s.Alive) p.Age = p.Life;   // 消す (Simulate が数えない)
+    VFX_STORE(g_ParticlesIn, id.x, g_Capacity, p);
+    if (attributes)
+    {
+        g_AttrIn[id.x]              = uint4(asuint(s.Attr[0]), asuint(s.Attr[1]), asuint(s.Attr[2]), asuint(s.Attr[3]));
+        g_AttrIn[g_Capacity + id.x] = uint4(asuint(s.Attr[4]), asuint(s.Attr[5]), asuint(s.Attr[6]), asuint(s.Attr[7]));
+    }
+}
+#endif

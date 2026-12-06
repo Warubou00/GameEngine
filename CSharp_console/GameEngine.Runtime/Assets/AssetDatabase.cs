@@ -15,7 +15,7 @@ namespace GameEngine;
 //   - 作られる物 (テクスチャの DDS キャッシュ *.v1.dds) と .meta 自身は一覧に入れない
 //   - 表示名 : .meta の "displayName" (エディターの Project に出す名前だけ。ファイル / フォルダの名前とパスはそのまま)
 // ==========================================================================
-public enum AssetKind { Folder, Model, Texture, Sound, Scene, Material, Text, Other, Prefab, Shader, ShaderGraph, FbxModel, FbxSkeleton, FbxAnimation, Script, Widget, Collision, UserData, SpriteAnimation, PostProcessProfile, PostEffectShader, Cutscene, AudioMixer, SoundEvent, VisualEffect }   // v5.1 : VisualEffect (.vfx.json) / v4.5 : SoundEvent / v4.4 : AudioMixer / v3.1 : Cutscene / v2.5 : 後ろに足す   // v2.0 : UserData は最後に足した (.meta には名前で書くので順番は変えない)
+public enum AssetKind { Folder, Model, Texture, Sound, Scene, Material, Text, Other, Prefab, Shader, ShaderGraph, FbxModel, FbxSkeleton, FbxAnimation, Script, Widget, Collision, UserData, SpriteAnimation, PostProcessProfile, PostEffectShader, Cutscene, AudioMixer, SoundEvent, VisualEffect, VfxGraph }   // v5.5 : VfxGraph (.vfxgraph.json) / v5.1 : VisualEffect (.vfx.json) / v4.5 : SoundEvent / v4.4 : AudioMixer / v3.1 : Cutscene / v2.5 : 後ろに足す   // v2.0 : UserData は最後に足した (.meta には名前で書くので順番は変えない)
 
 public sealed record AssetEntry(Guid Guid, string Path, AssetKind Kind)
 {
@@ -67,6 +67,7 @@ public sealed class AssetDatabase
         if (name.EndsWith(".mixer.json")) return AssetKind.AudioMixer;    // v4.4 (SD4) : オーディオミキサー
         if (name.EndsWith(".soundevent.json")) return AssetKind.SoundEvent;   // v4.5 (SD5) : 音のイベント
         if (name.EndsWith(".vfx.json")) return AssetKind.VisualEffect;   // v5.1 (VX1) : VFX
+        if (name.EndsWith(".vfxgraph.json")) return AssetKind.VfxGraph;  // v5.5 (VX5) : VFX の自分のモジュール (式のグラフ)
         if (name.EndsWith(".cutscene.json")) return AssetKind.Cutscene;   // v3.1 : カットシーン
         if (name.EndsWith(".cutscene.bin")) return AssetKind.Cutscene;    // v3.2 CS2 : 書き出したゲームのカットシーン (CutsceneBinary)
         if (name.EndsWith(".postprocess.json")) return AssetKind.PostProcessProfile;   // v2.5 : ポストプロセスのプロファイル

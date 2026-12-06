@@ -25,6 +25,7 @@
 #include <string>
 #include <memory>
 #include <unordered_map>
+#include <mutex>
 #include <d3d12.h>
 #include <wrl/client.h>
 
@@ -228,6 +229,10 @@ namespace RHI
                 VFX_PARAM_ALIVE  = PARTICLE_PARAM_COUNT + 1,   // u8 : エミッターごとの生きている数 (Root UAV)
                 VFX_PARAM_RIBBON = PARTICLE_PARAM_COUNT + 2,   // u9 : v5.3 VX3 : Ribbon の点 (エミッターごとのリング。Root UAV)
                 VFX_PARAM_MESH_LIST = PARTICLE_PARAM_COUNT + 3,// u10 : v5.3 VX3 : 描く Mesh の粒の一覧 (Root UAV)
+                VFX_PARAM_ATTR_IN   = PARTICLE_PARAM_COUNT + 4,// u11 : v5.5 VX5 : 粒ごとの自分の値 (入力。Root UAV)
+                VFX_PARAM_ATTR_OUT  = PARTICLE_PARAM_COUNT + 5,// u12 : v5.5 VX5 : 粒ごとの自分の値 (詰めた出力)
+                VFX_PARAM_CUSTOM    = PARTICLE_PARAM_COUNT + 6,// t3  : v5.5 VX5 : エミッターごとの値 (Root SRV。UPLOAD のまま)
+                VFX_PARAM_POINTS    = PARTICLE_PARAM_COUNT + 7,// t4  : v5.5 VX5 : 点の表 (Point Cache。Root SRV)
                 VFX_PARAM_COUNT
             };
             // VFX のカーネル : 0〜11 は ParticleKernel と同じ並び (CSVfx*)、その後ろに足した物
@@ -368,6 +373,14 @@ namespace RHI
             ID3D12PipelineState*    GetVfxDistortPso(bool ribbon, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
             ID3D12PipelineState*    GetVfxCustomPso(uint32_t customShader, bool ribbon, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
 
+            // ---------- v5.5 VX5 : 自分のモジュール (VFX Graph) のカーネル ----------
+            // source = C# の VfxGraph が作った関数 (VfxGraphInit / VfxGraphUpdate)。vfxSim.shader の後ろに付け、VFX_CUSTOM で CSVfxCustom をコンパイルする
+            // 別のスレッドから呼んでよい (シェーダーのコンパイラーは 1 つずつ。PSO は直接作る)。番号は 1〜 (0 = 失敗。error にコンパイラーの文)
+            uint32_t             CreateVfxKernel(const std::string& source, std::string& error);
+            void                 DestroyVfxKernel(uint32_t kernel);   // GPU が使い終わるまで残す (TickVfxKernels を FRAME_COUNT 回より後に消す)
+            ID3D12PipelineState* GetVfxKernel(uint32_t kernel);
+            void                 TickVfxKernels();                     // 毎フレーム 1 回 (消すのを待っている物を進める)
+
             // ---------- 自分のシェーダー (SH2) ----------
             // ソースはシーンのシェーダー (hlslTemplate.shader) の後ろに付けてコンパイルする (エントリーは PSCustom)。番号は 1〜 (0 = 無し)
             // 失敗時は 0 / false で、error にコンパイラーの文
@@ -423,6 +436,11 @@ namespace RHI
             std::unique_ptr<ParticleDrawShaders>         _particleDrawShaders;     // particleDraw.shader (初めて描く時にコンパイル)
             bool                                         _particleDrawFailed = false;
             std::unique_ptr<DirectX12::RootSignature>    _vfxRootSignature;        // v5.1 VX1
+            // v5.5 VX5 : 自分のモジュールのカーネル (番号 → PSO)。別のスレッドが足すので _vfxKernelMutex で守る
+            std::mutex                                                              _vfxKernelMutex;
+            std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<ID3D12PipelineState>> _vfxKernels;
+            std::vector<std::pair<uint32_t, Microsoft::WRL::ComPtr<ID3D12PipelineState>>> _vfxKernelsRetired;   // (残りのフレーム, PSO)
+            uint32_t                                                                _nextVfxKernel = 1;
             std::unique_ptr<DirectX12::PipelineState>    _vfxPipelines[VFX_KERNEL_COUNT];
             std::unique_ptr<ParticleDrawShaders>         _vfxDrawShaders;          // vfxDraw.shader (初めて描く時にコンパイル)
             bool                                         _vfxDrawFailed = false;

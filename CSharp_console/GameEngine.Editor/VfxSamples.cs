@@ -28,6 +28,11 @@ namespace GameEngine.Editor;
 //     Shockwave.vfx.json  : 衝撃波 (Blend Distortion の輪が広がる) + 光 (Intensity で HDR) + 陽炎 (歪みの丸)
 //     ParticleGlow.shadergraph.json + MagicOrbs.vfx.json : ShaderGraph の Particle ノード (色 / 乱数 / 四角の位置) で光る玉が脈打つ
 //     Assets/Scenes/vfx_lit_distortion.scene.json : 柱の影を受ける煙 / 衝撃波 / 光の玉
+//   v5.5 VX5 :
+//     Letters.png (点の字 "TSUMUGI" を 6 倍にした白い字) / GatherLetters.vfxgraph.json (VFX のグラフ) / GatherLetters.vfx.json
+//       生まれた時 : 字の明るい画素の点を 1 つ選んで自分の値 Target に入れる (Point Cache → Set Attribute)
+//       毎フレーム : Target へ引く力 (Pull) + Target の周りを回る力 (Swirl。歳とともに弱まる) + 少しのカールノイズ → 渦を巻いて字に集まる
+//     Assets/Scenes/vfx_gather_letters.scene.json
 // ==========================================================================
 internal static class VfxSamples
 {
@@ -51,6 +56,11 @@ internal static class VfxSamples
     public const string GlowGraphPath   = Folder + "/ParticleGlow.shadergraph.json";
     public const string OrbsPath        = Folder + "/MagicOrbs.vfx.json";
     public const string LitScenePath    = "Assets/Scenes/vfx_lit_distortion.scene.json";
+    // v5.5 VX5
+    public const string LettersPath       = Folder + "/Letters.png";
+    public const string LettersGraphPath  = Folder + "/GatherLetters.vfxgraph.json";
+    public const string GatherLettersPath = Folder + "/GatherLetters.vfx.json";
+    public const string LettersScenePath  = "Assets/Scenes/vfx_gather_letters.scene.json";
 
     /// <summary>見本を書く (ある物も書き直す)。戻り値 = 書いたファイルのアセットのパス</summary>
     public static List<string> Write(AssetDatabase database, AssetManager assets)
@@ -134,6 +144,7 @@ internal static class VfxSamples
 
         writeTrailBeam(database, assets, text, written);
         writeLitDistortion(database, assets, text, written);
+        writeGatherLetters(database, assets, text, written);
         return written;
     }
 
@@ -208,6 +219,181 @@ internal static class VfxSamples
 
         text(LitScenePath, SceneSerializer.Save(world, entities));
         database.Refresh();
+    }
+
+    // ---------------------------------------------------------------------
+    // v5.5 VX5 : 自分のモジュール (VFX のグラフ) : 渦を巻いて字に集まる粒
+    // ---------------------------------------------------------------------
+    private static void writeGatherLetters(AssetDatabase database, AssetManager assets, Action<string, string> text, List<string> written)
+    {
+        var file = database.FullPath(LettersPath);
+        assets.NoteOwnWrite(file);
+        ImageCodec.Save(file, DrawLetters("TSUMUGI", 6));
+        written.Add(LettersPath);
+        text(LettersGraphPath, CreateLettersGraph().ToJson());
+        text(GatherLettersPath, CreateGatherLetters().ToJson());
+        database.Refresh();
+        assets.ReloadTexture(LettersPath);
+        assets.ReloadVfxGraph(LettersGraphPath);
+        assets.ReloadVisualEffect(GatherLettersPath);
+
+        var world = new World();
+        var cube = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Cube));
+        var entities = new List<Entity>();
+        Entity make(string name, Transform transform)
+        {
+            var e = world.CreateEntity(name);
+            world.Add(e, transform);
+            entities.Add(e);
+            return e;
+        }
+        var camera = make("Main Camera", Transform.LookingAt(new Vector3(0, 1.7f, -5.2f), new Vector3(0, 1.6f, 0)));
+        world.Add(camera, new Camera { FieldOfView = 55, ClearFlags = CameraClearFlags.SolidColor, BackgroundColor = new Vector3(0.01f, 0.012f, 0.03f), Exposure = 1.0f });   // 夜空
+        var moon = make("Moon", Transform.LookingAt(new Vector3(4, 8, -3), Vector3.Zero));
+        world.Add(moon, new DirectionalLight { Color = new Vector3(0.35f, 0.45f, 0.75f), Intensity = 0.2f });
+        var stage = make("Stage", new Transform(new Vector3(0, 0.1f, 0.4f)) { Scale = new Vector3(6.0f, 0.2f, 1.2f) });
+        world.Add(stage, new MeshRenderer(cube));
+        var letters = make("Gather Letters", new Transform(new Vector3(0, 1.6f, 0)));
+        world.Add(letters, new VisualEffect(assets.LoadVisualEffect(GatherLettersPath)) { Seed = 23 });
+        text(LettersScenePath, SceneSerializer.Save(world, entities));
+        database.Refresh();
+    }
+
+    // 5x7 の点の字 (見本で使う字だけ)
+    private static readonly Dictionary<char, string[]> s_glyphs = new()
+    {
+        ['T'] = new[] { "11111", "00100", "00100", "00100", "00100", "00100", "00100" },
+        ['S'] = new[] { "01111", "10000", "10000", "01110", "00001", "00001", "11110" },
+        ['U'] = new[] { "10001", "10001", "10001", "10001", "10001", "10001", "01110" },
+        ['M'] = new[] { "10001", "11011", "10101", "10101", "10001", "10001", "10001" },
+        ['G'] = new[] { "01110", "10001", "10000", "10111", "10001", "10001", "01111" },
+        ['I'] = new[] { "01110", "00100", "00100", "00100", "00100", "00100", "01110" },
+        ['V'] = new[] { "10001", "10001", "10001", "10001", "10001", "01010", "00100" },
+        ['F'] = new[] { "11111", "10000", "10000", "11110", "10000", "10000", "10000" },
+        ['X'] = new[] { "10001", "10001", "01010", "00100", "01010", "10001", "10001" },
+    };
+
+    /// <summary>点の字の画像 (白 / 透明。1 マス = scale 画素、周りに 1 マスの余白)</summary>
+    public static ImageBuffer DrawLetters(string word, int scale)
+    {
+        var cols = word.Length * 6 + 1;
+        var image = new ImageBuffer(cols * scale, 9 * scale);
+        for (int y = 0; y < image.Height; y++)
+            for (int x = 0; x < image.Width; x++) image.SetPixel(x, y, 0, 0, 0, 0);
+        for (int i = 0; i < word.Length; i++)
+        {
+            if (!s_glyphs.TryGetValue(char.ToUpperInvariant(word[i]), out var rows)) continue;
+            for (int r = 0; r < 7; r++)
+                for (int c = 0; c < 5; c++)
+                {
+                    if (rows[r][c] != '1') continue;
+                    for (int y = 0; y < scale; y++)
+                        for (int x = 0; x < scale; x++) image.SetPixel((1 + i * 6 + c) * scale + x, (1 + r) * scale + y, 1, 1, 1, 1);
+                }
+        }
+        return image;
+    }
+
+    /// <summary>
+    /// 字に集まるグラフ : Initialize = 字の点を Target に、色 = Tint。Update の Force = (Target - 位置) × Pull + 前の軸 × (Target - 位置) × Swirl × (1 - 歳) + カールノイズ × 0.4 × (1 - 歳)
+    /// </summary>
+    public static ShaderGraph CreateLettersGraph()
+    {
+        var g = VfxGraph.Create();
+        var particle = g.Add("GetParticle", new Vector2(40, 40));
+        var emitter  = g.Add("Emitter", new Vector2(40, 330));
+        var points   = g.Add("PointCache", new Vector2(40, 560));
+        points.Values["Texture"] = LettersPath;
+        points.Values["Width"] = "4.8";
+        var target   = g.Add("SetAttribute", new Vector2(320, 560));
+        target.Values["Name"] = "Target";
+        target.Values["Type"] = "Float3";
+        target.Values["Stage"] = "Initialize";
+        var tint     = g.Add("ColorParameter", new Vector2(320, 700));
+        tint.Values["Name"] = "Tint";
+        tint.Values["Default"] = "(0.45, 0.8, 1, 1)";
+        var init     = g.Add("Initialize", new Vector2(560, 680));
+        var get      = g.Add("GetAttribute", new Vector2(320, 40));
+        get.Values["Name"] = "Target";
+        get.Values["Type"] = "Float3";
+        var toTarget = g.Add("Subtract", new Vector2(560, 60));
+        var pull     = g.Add("FloatParameter", new Vector2(560, 200));
+        pull.Values["Name"] = "Pull";
+        pull.Values["Default"] = "9";
+        pull.Values["Max"] = "30";
+        var pullForce = g.Add("Multiply", new Vector2(780, 80));
+        var around   = g.Add("Cross", new Vector2(560, 320));
+        var swirl    = g.Add("FloatParameter", new Vector2(560, 450));
+        swirl.Values["Name"] = "Swirl";
+        swirl.Values["Default"] = "5";
+        swirl.Values["Max"] = "20";
+        var settle   = g.Add("Smoothstep", new Vector2(320, 250));
+        settle.Values["Edge0"] = "0.05";
+        settle.Values["Edge1"] = "0.5";
+        var fade     = g.Add("Subtract", new Vector2(560, 250));
+        fade.Values["A"] = "1";
+        var swirlK   = g.Add("Multiply", new Vector2(780, 400));
+        var swirlForce = g.Add("Multiply", new Vector2(980, 330));
+        var curl     = g.Add("Curl", new Vector2(780, 520));
+        curl.Values["Frequency"] = "0.8";
+        var curlK    = g.Add("Multiply", new Vector2(980, 500));
+        curlK.Values["B"] = "0.4";
+        var curlForce = g.Add("Multiply", new Vector2(1160, 470));
+        var sum1     = g.Add("Add", new Vector2(1160, 200));
+        var sum2     = g.Add("Add", new Vector2(1340, 260));
+        var update   = g.Add("Update", new Vector2(1520, 120));
+
+        g.Connect(points.Id, "Position", target.Id, "Value");
+        g.Connect(tint.Id, "RGBA", init.Id, "Color");
+        g.Connect(get.Id, "XYZ", toTarget.Id, "A");
+        g.Connect(particle.Id, "Position", toTarget.Id, "B");
+        g.Connect(toTarget.Id, "Out", pullForce.Id, "A");
+        g.Connect(pull.Id, "Value", pullForce.Id, "B");
+        g.Connect(emitter.Id, "Forward", around.Id, "A");
+        g.Connect(toTarget.Id, "Out", around.Id, "B");
+        g.Connect(particle.Id, "AgeRatio", settle.Id, "In");
+        g.Connect(settle.Id, "Out", fade.Id, "B");
+        g.Connect(swirl.Id, "Value", swirlK.Id, "A");
+        g.Connect(fade.Id, "Out", swirlK.Id, "B");
+        g.Connect(around.Id, "Out", swirlForce.Id, "A");
+        g.Connect(swirlK.Id, "Out", swirlForce.Id, "B");
+        g.Connect(fade.Id, "Out", curlK.Id, "A");
+        g.Connect(curl.Id, "Out", curlForce.Id, "A");
+        g.Connect(curlK.Id, "Out", curlForce.Id, "B");
+        g.Connect(pullForce.Id, "Out", sum1.Id, "A");
+        g.Connect(swirlForce.Id, "Out", sum1.Id, "B");
+        g.Connect(sum1.Id, "Out", sum2.Id, "A");
+        g.Connect(curlForce.Id, "Out", sum2.Id, "B");
+        g.Connect(sum2.Id, "Out", update.Id, "Force");
+        return g;
+    }
+
+    /// <summary>字に集まる粒 (球の中から生まれ、グラフの力で字へ。抵抗で止まる。加算の丸)</summary>
+    public static VisualEffectAsset CreateGatherLetters()
+    {
+        var asset = new VisualEffectAsset();
+        asset.Parameters.Add(new VfxParameter { Name = "Tint", Type = VfxParameterType.Color, Value = new Vector4(0.45f, 0.8f, 1.0f, 1.0f) });
+        asset.Parameters.Add(new VfxParameter { Name = "Pull", Type = VfxParameterType.Float, Value = new Vector4(9.0f, 0, 0, 0) });
+        asset.Parameters.Add(new VfxParameter { Name = "Swirl", Type = VfxParameterType.Float, Value = new Vector4(5.0f, 0, 0, 0) });
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Gather",
+            Spawn = new VfxSpawn { Rate = 1600.0f },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Sphere, Radius = 3.0f, Direction = Vector3.UnitY, Spread = 180, Speed = new VfxFloat(0.2f, 1.0f),
+                Lifetime = new VfxFloat(4.5f, 6.0f), Size = new VfxFloat(0.025f, 0.045f),
+            },
+            Update = new VfxUpdate
+            {
+                Drag = 2.6f,
+                ColorOverLife = new VfxGradient((0.0f, new Vector4(1, 1, 1, 0)), (0.1f, Vector4.One), (0.85f, Vector4.One), (1.0f, new Vector4(1, 1, 1, 0))),
+            },
+            Render = new VfxRender { Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Additive, Intensity = 1.2f },
+            Custom = new VfxCustom { Graph = LettersGraphPath },
+        });
+        asset.Changed();
+        return asset;
     }
 
     /// <summary>光を受ける煙 (Lit + 法線マップ。半透明で奥から描く)</summary>

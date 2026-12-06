@@ -482,6 +482,44 @@ public sealed partial class VfxEditor
                     }
                 }
                 break;
+            case VfxModule.Custom:   // v5.5 VX5 : 自分のモジュール
+            {
+                var custom = e.Custom ??= new VfxCustom();
+                changed |= stringCombo("Graph", ref custom.Graph,
+                    _database.Entries.Where(x => x.Kind == AssetKind.VfxGraph).Select(x => x.Path).OrderBy(x => x, StringComparer.OrdinalIgnoreCase), allowEmpty: "(none)");
+                if (custom.Graph.Length > 0)
+                {
+                    ImGui.SameLine();
+                    if (ImGui.SmallButton("Open")) _app.OpenVfxGraph(custom.Graph);
+                    if (_engine.Assets.TryLoadVfxGraph(custom.Graph) is { } graph)
+                    {
+                        var state = graph.IsCompiling ? "compiling..." : graph.Error != null ? "error" : graph.Kernel != 0 ? $"running ({graph.LastCompileMs:F0} ms compile)" : "-";
+                        ImGui.TextDisabled($"Kernel : {state}");
+                        var layout = graph.Kernel != 0 ? graph.RunningLayout : graph.Layout;
+                        foreach (var p in layout.Parameters)
+                        {
+                            var type = p.Size == 1 ? VfxParameterType.Float : p.Size == 3 ? VfxParameterType.Vector3 : VfxParameterType.Color;
+                            var has = asset.Parameters.Any(x => x.Name == p.Name && x.Type == type);
+                            ImGui.BulletText($"{p.Name} ({type}) : {(has ? "from this effect's parameter" : "graph default")}");
+                            if (!has)
+                            {
+                                ImGui.SameLine();
+                                if (ImGui.SmallButton($"Add##{p.Name}"))
+                                {
+                                    asset.Parameters.Add(new VfxParameter { Name = p.Name, Type = type, Value = p.Default });
+                                    changed = true;
+                                }
+                            }
+                        }
+                        if (layout.AttributeFloats > 0) ImGui.TextDisabled($"Attributes : {string.Join(", ", layout.Attributes.Keys)} ({layout.AttributeFloats} floats per particle)");
+                    }
+                }
+                ImGui.PushTextWrapPos();
+                ImGui.TextDisabled("The graph's Initialize runs when a particle is born (after the Initialize modules), Update every frame before Gravity / Drag / Noise. " +
+                                   "Keep the graph's Life within this emitter's Lifetime.");
+                ImGui.PopTextWrapPos();
+                break;
+            }
             case VfxModule.Flipbook:
             {
                 if (render.Type != VfxRenderType.Sprite) ImGui.TextColored(new Vector4(1.0f, 0.8f, 0.4f, 1.0f), "Flipbook is used by Sprite only.");

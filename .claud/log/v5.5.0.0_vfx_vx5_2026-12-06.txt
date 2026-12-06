@@ -1,0 +1,62 @@
+v5.5.0.0 VFX VX5 (自分のモジュール : 式のグラフ) 2026-12-06
+ブランチ : feature/v54-vfx-vx4 の作業ツリーの上 (develop ffc33bc = v5.4.0.0 の後)
+設計 : .claud/log/v6.0.0.0_vfx_design_2026-12-05.txt の VX5
+
+■ やったこと
+C++ (RHI / Renderer)
+  - Renderer_CreateVfxKernel(source, error, cap) : "#define VFX_CUSTOM 1" + vfxSim.shader + グラフの関数 (VfxGraphInit / VfxGraphUpdate) を CSVfxCustom として
+    コンパイルし、PSO をデバイスから直接作る (PipelineCache を通さない)。別のスレッドから呼べる : ShaderCompiler の DXC を mutex で 1 つずつ、カーネルの表も mutex。
+    Renderer_DestroyVfxKernel は FRAME_COUNT + 1 フレーム後に消す (readVfxResults の TickVfxKernels)。
+  - Renderer_SetVfxCustom(kernels[16], params, count, flags) / Renderer_SetVfxPoints(points, count)。
+  - updateVfx : Emit の後・Simulate の前に、使っているカーネルごとに ExecuteIndirect (Simulate と同じ数)。ルート定数 8 (g_SortK) = カーネルのスロット。
+    粒のエミッターの RenderExtra の 16〜20 bit = スロット + 1 の粒だけ書く (21〜31 bit = エミッターの値の場所、0〜15 bit は VX4 の Extra のまま)。
+    このフレームに生まれた粒 (id >= COUNTER_EMIT_BASE) は Init、それ以外は Update。Kill で Age = Life。
+  - 粒ごとの自分の値 : uint4 × 2 枚 (u11 g_AttrIn / u12 g_AttrOut、容量 × 32 バイト × 2 = 16 MB。使う時に作る)。Simulate が詰める時に写す (SimFlags の 2)。
+    無い時は粒のバッファを付けておく。エミッターごとの値 t3 (UPLOAD のまま、float4 × 8 × 2048 × フレーム)、点の表 t4 (DEFAULT、変わった時だけ写す)。
+C# ランタイム
+  - VfxGraph (ノードの表 / Generate / Layout)。ShaderGraph.BuildCode を切り出して両方で使う (シェーダーグラフの出力は同じ)。ShaderGraph.Defs / DefCategories。
+    ノード : Particle / Emitter / Random / Curl Noise / Rotate Around Axis / Point Cache / Get・Set Attribute / Float・Vector3・Color Parameter と、
+    シェーダーグラフの Constant / Math / Vector / Noise / Channel (Fresnel / Noise3D を除く)、出力 Initialize / Update。
+  - VfxGraphAsset : SetJson → HLSL → Task.Run でコンパイル → Poll (メインのスレッド) で差し替え。エラーの時は前のカーネル、Error / NodeErrors。
+    同じ HLSL (既定値だけ変わった) ならコンパイルせず値の並びだけ替える。WaitForCompile / WaitAll (Engine を閉じる前) / IsRunning / SourceFilter (テスト)。
+    Point Cache は ImageCodec で画像を読み、明るさ × a > しきい値の画素の真ん中を決まった乱数で混ぜる。
+  - AssetManager.LoadVfxGraph / TryLoadVfxGraph / ReloadVfxGraph / PollVfxGraphs、AssetKind.VfxGraph (.vfxgraph.json)。
+  - VfxEmitter.Custom (VfxCustom : Enabled / Graph。null なら書かない = 今の .vfx.json は同じバイト列)。
+  - VisualEffectSystem : グラフ → カーネルのスロット (同じグラフは 1 つ、使われなくなったら空ける)、エミッターごとの値 (パラメーター / 点の表の場所)、点の表をまとめて送る。
+    Graphics.Vfx.GraphKernels / GraphPoints / GraphAttributes。
+エディター
+  - ShaderGraphWindow(engine, database, vfx: true) を VFX Graph の窓に (View > VFX Graph、.vfxgraph.json をダブルクリック、Create > VFX Graph)。
+    保存で VfxGraphAsset.SetJson (別のスレッド)、終わったらノードにエラー、横の欄にエラー / パラメーター / 自分の値 / 点の表 / 使い方。
+  - VFX Editor のモジュール Custom (VFX Graph) : Graph の選択 / Open / カーネルの状態 / 足りないパラメーターの Add / 赤 (無い・エラー)。
+  - 見本 : Letters.png (5x7 の点の字 "TSUMUGI" × 6)、GatherLetters.vfxgraph.json / GatherLetters.vfx.json、シーン vfx_gather_letters。
+  - テスト vfx-graph (16) / vfx-graph-view、vfx-all と全体に入れた。vfx-bench に字に集まる粒 20 個 (約 17 万粒)。
+  - マニュアル「自分のモジュール : VFX のグラフ (v5.5)」、リファレンス「自分のモジュール : VFX のグラフ (v5.5 VX5)」。Engine.props 5.5.0.0。
+
+■ 設計から変えた所
+  - 「エミッターごとの池 / 属性のレイアウト」は、共有の池のまま、粒ごとの自分の値の 2 枚を足す形にした (8 float まで。容量 × 32 バイト × 2)。
+    池を分けると並べ替え / 描画 / リボンを全部分ける事になるため。
+  - 「カーネルごとの Dispatch」は、グラフごとに 1 回 (Simulate の前の別のパス)。同じグラフのエミッターは何個でも 1 回。同時に 16 種類、Custom の付いたエミッターは 2048 個まで。
+  - 窓は新しく作らず、ShaderGraphWindow を vfx の印で使った (キャンバス / 元に戻す / ノードの追加は同じ)。
+  - 見本の「文字の形に集まる」は、文字の形を Point Cache (画像の明るい所の点) で持つ形にした (ノードで字を作るのは難しいため)。
+  - Initialize の出力はエミッターの Initialize のモジュールの後、Update の出力は重力 / 抵抗 / ノイズの前 (Simulate の前の別のパスのため)。
+
+■ 途中で分かったこと
+  - readVfxResults は最初のフレームで _currentPipeline が無い。TickVfxKernels を無条件に呼んで初めの描画で落ちた (0xC0000005)。null を見る様にした。
+  - HLSL 2021 ではベクトルの三項演算子が使えない (ToLinear は lerp / step にした)。
+  - 生成したコードの改行は CRLF (AppendLine)。テストで行を探す時は "\n" を付けずに探す。
+  - パラメーターの既定値は HLSL に入らない (値のバッファから読む) ので、既定値だけ変えると同じ HLSL になり、コンパイルしない。その時は値の並び (既定値) だけ替える
+    (最初は替えていなかった = 古い既定値のまま動いた)。
+  - 同じ HLSL はシェーダーのキャッシュに当たり 2〜3 ms で返る。コンパイルの時間を測るテストは毎回違うコメントを付けて冷えたコンパイル (33〜46 ms) を見る。
+  - 自分の値が無い効果の時は u11 / u12 に粒のバッファを付けておく (ルートの UAV は空にできない)。
+  - Project/Assets は .gitignore の対象。見本は git add -f で足す。
+  - 見本は最初、地面が明るく字が白く飛んだ。地面を外し、明るさ 2 → 1.2、大きさを小さくした。
+
+■ 結果
+  - 建て方 : sln Release、Core / RHI / Renderer / Audio / Physics の vcxproj を Release / Debug、GameEngine_console、エディター Rebuild : 全部 0 エラー。
+  - vfx-graph : pass 16 / fail 0。全体 (--editor-test) : pass 1273 / fail 2
+    (sprites の ray : 前からの物 / audio の LowPass : 時間の揺れ → audio だけで 26 / 0)。help は版を上げた後に作り直したので fail なし。
+  - 保存 → カーネル : 冷えたコンパイル 33〜46 ms (別のスレッド、メインのスレッドは 0.2 ms 以下)、保存から差し替えまで 150 ms (目標 300 ms 以下)。
+  - 計測 (v5.4.0.0 の Package と交互に 2 回ずつ) : 今までの VFX は差なし。字に集まる粒 20 個 (約 16.8 万粒、グラフ + 自分の値 + 点の表 3708 点)
+    CPU 0.06〜0.07 ms / GPU 更新 0.31 ms / 描画 0.13 ms (グラフの無い 20 万粒の更新は 0.17 ms)。
+  - 撮影 (vfx-graph-view) : 粒が球の中から渦を巻いて "TSUMUGI" に集まり、字の形で止まって消える。
+  - 既存のプロジェクト (PazzleGame / AssetCheck) は確認スクリプトで該当なし。
