@@ -273,6 +273,9 @@ namespace RHI
 		virtual void SetVfxPreview(const VfxPreviewView& preview) = 0;
 		// v5.3 VX3 : Mesh の粒のメッシュ (毎フレーム。RenderBits の番号の順。最大 MAX_VFX_MESHES)
 		virtual void SetVfxMeshes(const VfxMeshRange* meshes, uint32_t count) = 0;
+		// v5.4 VX4 : 自分のシェーダーの粒 (毎フレーム。slot = Extra の番号 0〜MAX_VFX_SHADERS-1。customShader = CreateCustomShader の番号 (0 = 無し)、
+		//            params = float4 × paramCount (MAX_VFX_SHADER_PARAMS まで。テクスチャは番号を asfloat で))
+		virtual void SetVfxShader(uint32_t slot, uint32_t customShader, const float* params, uint32_t paramCount) = 0;
 
 		// ======================================================================
 		// プロファイラー (ImGui のウィンドウ。F1 キーでも表示 / 非表示を切り替えられる)

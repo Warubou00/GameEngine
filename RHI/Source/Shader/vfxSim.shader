@@ -611,13 +611,13 @@ bool collideWithDepth(inout Particle p, float restitution)
 
 // ==============================================================
 // 描画用 48byte (vfxDraw.shader の VSVfx が読む)
-//   [0] 位置 xyz / 大きさ x   [1] 色 (half4) / 大きさ y / 回転   [2] 速度 (half3) / フリップブックのコマ / RenderBits
+//   [0] 位置 xyz / 大きさ x   [1] 色 (half4) / 大きさ y / 回転   [2] 速度 (half3。.y の上 16bit は v5.4 の Extra) / フリップブックのコマ / RenderBits
 // ==============================================================
-void storeDrawData(uint slot, Particle p, float2 size, float4 color, float frame, uint renderBits)
+void storeDrawData(uint slot, Particle p, float2 size, float4 color, float frame, uint renderBits, uint extra)
 {
     g_DrawData[slot * 3]     = uint4(asuint(p.Position), asuint(size.x));
     g_DrawData[slot * 3 + 1] = uint4(packColor(color), asuint(size.y), asuint(p.Rotation));
-    g_DrawData[slot * 3 + 2] = uint4(f32tof16(p.Velocity.x) | (f32tof16(p.Velocity.y) << 16), f32tof16(p.Velocity.z), asuint(frame), renderBits);
+    g_DrawData[slot * 3 + 2] = uint4(f32tof16(p.Velocity.x) | (f32tof16(p.Velocity.y) << 16), f32tof16(p.Velocity.z) | (extra << 16), asuint(frame), renderBits);
 }
 
 // v5.2 : プレビューの床 (平面 y = g_PreviewFloorY) で当たる
@@ -659,6 +659,7 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
     float4 drawColor = 0.0f.xxxx;
     float  drawFrame = 0.0f;
     uint   renderBits = 0;
+    uint   drawExtra  = 0;   // v5.4 VX4 : 光 / 歪み / 自分のシェーダー (RenderExtra の下 16bit。vfxDraw.shader の Extra)
     Particle p = (Particle)0;
     bool preview = false;
 
@@ -723,6 +724,8 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
                 // 寿命の最後のコマ (OverLife で 1 回) は最後で止める (0 に戻らない)
                 if (mode == FLIPBOOK_OVERLIFE && e.FlipbookRate <= 1.0f) drawFrame = min(drawFrame, frames - 1e-3f);
                 drawFrame = drawFrame - floor(drawFrame / frames) * frames;
+                drawExtra = e.RenderExtra & 0xFFFFu;
+                if ((drawExtra & 3u) == 3u) drawFrame = t;   // v5.4 : 自分のシェーダーの粒は [2].z = 寿命の割合 (ParticleAge)
                 // 速度の向きの四角 : 長さに 速さ × StretchScale を足す
                 if (e.RenderType == RENDER_SPRITE && ((renderBits >> 22) & 3u) == FACING_VELOCITY) drawSize.y += length(p.Velocity) * e.StretchScale;
 
@@ -735,7 +738,7 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
                     if (e.RibbonShift > 0 && drawColor.a > 0.0f && next - 1u - birth < capacity)
                     {
                         const uint ribbonSlot = e.RibbonBase + (birth & (capacity - 1u));
-                        const uint flags = ((p.State & 2u) != 0 ? RIBBON_BREAK : 0u) | (preview ? RIBBON_PREVIEW : 0u) | (e.RibbonShift << 4);
+                        const uint flags = ((p.State & 2u) != 0 ? RIBBON_BREAK : 0u) | (preview ? RIBBON_PREVIEW : 0u) | (e.RibbonShift << 4) | (drawExtra << 16);
                         g_Ribbon[ribbonSlot * 3]     = uint4(asuint(p.Position), asuint(drawSize.x));
                         g_Ribbon[ribbonSlot * 3 + 1] = uint4(packColor(drawColor), birth, g_RibbonStamp);
                         g_Ribbon[ribbonSlot * 3 + 2] = uint4(p.Reserved, asuint(t), flags, renderBits);
@@ -770,14 +773,14 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
     const uint visibleSlot = appendSlot(COUNTER_VISIBLE, sprite);
     if (sprite)
     {
-        storeDrawData(slot, p, drawSize, drawColor, drawFrame, renderBits);
+        storeDrawData(slot, p, drawSize, drawColor, drawFrame, renderBits, drawExtra);
         g_KeyList[visibleSlot] = uint2(asuint(key), slot | (preview ? PREVIEW_SLOT_BIT : 0u));
     }
     const uint meshSlot = appendSlot(COUNTER_MESH, mesh);
     if (mesh && meshSlot < MAX_MESH_PARTICLES)
     {
         // Mesh : 描画用の [2].z は粒の種 (回る軸の乱数)
-        storeDrawData(slot, p, drawSize, drawColor, asfloat(p.Seed), renderBits);
+        storeDrawData(slot, p, drawSize, drawColor, asfloat(p.Seed), renderBits, drawExtra);
         g_MeshList[meshSlot] = uint2(asuint(key), slot | (preview ? PREVIEW_SLOT_BIT : 0u));
     }
 }

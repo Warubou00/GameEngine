@@ -464,6 +464,12 @@ extern "C"
 		if (g_renderer) g_renderer->SetVfxMeshes(models, subMeshes, count);
 	}
 
+	// v5.4 VX4 : 自分のシェーダーの粒 (slot 0〜15。customShader = Renderer_CreateCustomShader の番号、0 = 外す。params = float4 × paramCount)
+	RENDERER_API void Renderer_SetVfxShader(uint32_t slot, uint32_t customShader, const float* params, uint32_t paramCount)
+	{
+		if (g_renderer) g_renderer->SetVfxShader(slot, customShader, params, paramCount);
+	}
+
 	RENDERER_API void Renderer_SetVfxPreview(const RHI::VfxPreviewView* preview)
 	{
 		if (g_renderer) g_renderer->SetVfxPreview(preview ? *preview : RHI::VfxPreviewView());

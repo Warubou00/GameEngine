@@ -138,6 +138,13 @@ namespace RHI
             Shader::CompiledShader Ps;   // PSParticle
         };
 
+        // v5.4 VX4 : 自分のシェーダーの VFX の粒 (版ごと。失敗したら Failed)
+        struct Pipeline::VfxCustomShaders
+        {
+            std::unique_ptr<ParticleDrawShaders> Shaders;
+            bool                                 Failed = false;
+        };
+
         Pipeline::Pipeline() = default;
         Pipeline::~Pipeline() = default;
 
@@ -156,6 +163,11 @@ namespace RHI
 			_vfxDrawShaders.reset();
 			_vfxRibbonShaders.reset();   // v5.3 VX3
 			_vfxMeshShaders.reset();
+			_vfxLitShaders.reset();      // v5.4 VX4
+			_vfxRibbonLitShaders.reset();
+			_vfxDistortShaders.reset();
+			_vfxRibbonDistortShaders.reset();
+			_vfxCustomShaders.clear();
 			_skinPipeline.reset();
 			_skinRootSignature.reset();
 			_particleDrawSignature.reset();
@@ -1791,7 +1803,7 @@ namespace RHI
         // ==============================================================
         ID3D12PipelineState* Pipeline::makeVfxExtraPso(std::unique_ptr<ParticleDrawShaders>& shaders, bool& failed, const char* vs, const char* ps,
                                                        uint64_t seed, const wchar_t* name, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount,
-                                                       uint32_t sampleCount, DXGI_FORMAT dsvFormat, bool cullBack)
+                                                       uint32_t sampleCount, DXGI_FORMAT dsvFormat, bool cullBack, const std::string* source)
         {
             if (failed || rtvCount == 0 || rtvCount > RHI::MAX_PASS_COLOR_TARGETS) return nullptr;
             uint64_t key = fnv1a(&sampleCount, sizeof(sampleCount), seed);
@@ -1802,10 +1814,23 @@ namespace RHI
             if (!shaders)
             {
                 auto compiled = std::make_unique<ParticleDrawShaders>();
-                if (!_shaderCompiler->Compile(VFX_DRAW_SHADER_PATH, vs, Shader::Stage::Vertex, compiled->Vs) ||
-                    !_shaderCompiler->Compile(VFX_DRAW_SHADER_PATH, ps, Shader::Stage::Pixel, compiled->Ps))
+                bool ok;
+                std::string error;
+                if (source)
                 {
-                    Core::Logger::Log((std::string("[Pipeline] Failed compile VFX draw shader : ") + vs).c_str());
+                    // v5.4 VX4 : シーンのシェーダーと続けたソース (ライト / 影 / 自分のシェーダー)
+                    ok = !source->empty() &&
+                         _shaderCompiler->CompileSource(*source, L"VfxScene", vs, Shader::Stage::Vertex, compiled->Vs, &error) &&
+                         _shaderCompiler->CompileSource(*source, L"VfxScene", ps, Shader::Stage::Pixel, compiled->Ps, &error);
+                }
+                else
+                {
+                    ok = _shaderCompiler->Compile(VFX_DRAW_SHADER_PATH, vs, Shader::Stage::Vertex, compiled->Vs) &&
+                         _shaderCompiler->Compile(VFX_DRAW_SHADER_PATH, ps, Shader::Stage::Pixel, compiled->Ps);
+                }
+                if (!ok)
+                {
+                    Core::Logger::Log((std::string("[Pipeline] Failed compile VFX draw shader : ") + vs + " / " + ps + (error.empty() ? "" : "\n" + error)).c_str());
                     failed = true;
                     return nullptr;
                 }
@@ -1844,8 +1869,71 @@ namespace RHI
 
         ID3D12PipelineState* Pipeline::GetVfxMeshPso(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount, DXGI_FORMAT dsvFormat)
         {
-            return makeVfxExtraPso(_vfxMeshShaders, _vfxMeshFailed, "VSVfxMesh", "PSVfxMesh", 0x3E5D1C77ull, L"VfxMesh",
+            // v5.4 VX4 : シーンと続けたソース (Lighting = Lit の Mesh はシーンの光。それ以外は v5.3 と同じ上からの光)
+            if (!_vfxMeshShaders && !_vfxMeshFailed)
+            {
+                const std::string source = vfxSceneSource(nullptr);
+                return makeVfxExtraPso(_vfxMeshShaders, _vfxMeshFailed, "VSVfxMesh", "PSVfxMeshLit", 0x3E5D1C78ull, L"VfxMesh",
+                                       rtvFormats, rtvCount, sampleCount, dsvFormat, true, &source);
+            }
+            return makeVfxExtraPso(_vfxMeshShaders, _vfxMeshFailed, "VSVfxMesh", "PSVfxMeshLit", 0x3E5D1C78ull, L"VfxMesh",
                                    rtvFormats, rtvCount, sampleCount, dsvFormat, true);
+        }
+
+        // ==============================================================
+        // v5.4 VX4 : 光 / 歪み / 自分のシェーダーの VFX の粒 (乗算済みアルファ・深度なし)
+        // ==============================================================
+        std::string Pipeline::vfxSceneSource(const std::string* customSource)const
+        {
+            std::ifstream scene(DEFAULT_SHADER_PATH, std::ios::binary);
+            std::ifstream vfx(VFX_DRAW_SHADER_PATH, std::ios::binary);
+            if (!scene || !vfx) return std::string();
+            std::string source((std::istreambuf_iterator<char>(scene)), std::istreambuf_iterator<char>());
+            source += "\n";
+            if (customSource) { source += *customSource; source += "\n#line 1 \"vfxDraw.shader\"\n#define VFX_CUSTOM_SURFACE 1\n"; }
+            source += "#define VFX_WITH_SCENE 1\n";
+            source.append((std::istreambuf_iterator<char>(vfx)), std::istreambuf_iterator<char>());
+            return source;
+        }
+
+        ID3D12PipelineState* Pipeline::GetVfxLitPso(bool ribbon, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount)
+        {
+            auto& shaders = ribbon ? _vfxRibbonLitShaders : _vfxLitShaders;
+            bool& failed  = ribbon ? _vfxRibbonLitFailed : _vfxLitFailed;
+            const char* vs = ribbon ? "VSVfxRibbon" : "VSVfx";
+            const uint64_t seed = ribbon ? 0x7B1B0A54ull : 0x5F1C0D3Bull;
+            if (!shaders && !failed)
+            {
+                const std::string source = vfxSceneSource(nullptr);
+                return makeVfxExtraPso(shaders, failed, vs, "PSVfxLit", seed, L"VfxLit", rtvFormats, rtvCount, sampleCount, DXGI_FORMAT_UNKNOWN, false, &source);
+            }
+            return makeVfxExtraPso(shaders, failed, vs, "PSVfxLit", seed, L"VfxLit", rtvFormats, rtvCount, sampleCount, DXGI_FORMAT_UNKNOWN, false);
+        }
+
+        ID3D12PipelineState* Pipeline::GetVfxDistortPso(bool ribbon, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount)
+        {
+            return ribbon
+                ? makeVfxExtraPso(_vfxRibbonDistortShaders, _vfxRibbonDistortFailed, "VSVfxRibbon", "PSVfxDistort", 0x7B1B0A55ull, L"VfxDistort", rtvFormats, rtvCount, sampleCount, DXGI_FORMAT_UNKNOWN, false)
+                : makeVfxExtraPso(_vfxDistortShaders, _vfxDistortFailed, "VSVfx", "PSVfxDistort", 0x5F1C0D3Cull, L"VfxDistort", rtvFormats, rtvCount, sampleCount, DXGI_FORMAT_UNKNOWN, false);
+        }
+
+        ID3D12PipelineState* Pipeline::GetVfxCustomPso(uint32_t customShader, bool ribbon, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount)
+        {
+            if (customShader == 0 || customShader > _customShaders.size() || !_customShaders[customShader - 1]) return nullptr;
+            const CustomShader& custom = *_customShaders[customShader - 1];
+            uint64_t id = (static_cast<uint64_t>(customShader) << 33) | (static_cast<uint64_t>(custom.Version) << 1) | (ribbon ? 1u : 0u);
+            auto& entry = _vfxCustomShaders[id];
+            if (!entry) entry = std::make_unique<VfxCustomShaders>();
+            if (entry->Failed) return nullptr;
+            const uint64_t seed = fnv1a(&id, sizeof(id), 0xC0570FFFull);
+            if (!entry->Shaders)
+            {
+                const std::string source = vfxSceneSource(&custom.Source);
+                return makeVfxExtraPso(entry->Shaders, entry->Failed, ribbon ? "VSVfxRibbon" : "VSVfx", "PSVfxCustom", seed, L"VfxCustom",
+                                       rtvFormats, rtvCount, sampleCount, DXGI_FORMAT_UNKNOWN, false, &source);
+            }
+            return makeVfxExtraPso(entry->Shaders, entry->Failed, ribbon ? "VSVfxRibbon" : "VSVfx", "PSVfxCustom", seed, L"VfxCustom",
+                                   rtvFormats, rtvCount, sampleCount, DXGI_FORMAT_UNKNOWN, false);
         }
 
         RHI_RESULT Pipeline::MakeCustomPipeline(const std::wstring& vsPath, const std::string& vsEntry, const std::wstring& psPath, const std::string& psEntry)

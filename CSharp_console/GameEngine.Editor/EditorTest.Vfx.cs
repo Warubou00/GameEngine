@@ -279,7 +279,8 @@ internal sealed partial class EditorTest
                 var u = passes.FirstOrDefault(p => p.Name == "VFX Update");
                 var d = passes.FirstOrDefault(p => p.Name == "Particles" || p.Name == "VFX");
                 if (u.HasGpu) update.Add(u.GpuMilliseconds);
-                if (d.HasGpu) draw.Add(d.GpuMilliseconds);
+                var dd = passes.FirstOrDefault(p => p.Name == "VFX Distortion");   // v5.4 : 歪みのパス (写し + 描く) も描画に入れる
+                if (d.HasGpu) draw.Add(d.GpuMilliseconds + (dd.HasGpu ? dd.GpuMilliseconds : 0.0));
             }
             static double median(List<double> l) { if (l.Count == 0) return -1; l.Sort(); return l[l.Count / 2]; }
             Console.WriteLine($"[Bench] vfx {label,-28} CPU median {median(cpu):F3} ms, GPU update {median(update):F3} ms, draw {median(draw):F3} ms, alive {settings.AliveCount}, visible {settings.VisibleCount}, emitters {settings.EmitterCount}");
@@ -340,6 +341,22 @@ internal sealed partial class EditorTest
         World.Add(debris, new VisualEffect(meshes));
         foreach (var s in measure("40k mesh particles", 120)) yield return s;
         World.DestroyEntity(debris);
+
+        // v5.4 VX4 : 光を受ける煙 / 衝撃波 (歪み) / ShaderGraph の光の玉 を 200 個ずつ
+        foreach (var (path, label) in new[] { (VfxSamples.LitSmokePath, "200 lit smoke"), (VfxSamples.ShockwavePath, "200 shockwaves (distortion)"), (VfxSamples.OrbsPath, "200 orbs (shader graph)") })
+        {
+            var asset = assets.LoadVisualEffect(path);
+            var list = new List<Entity>();
+            for (int i = 0; i < 200; i++)
+            {
+                var e = World.CreateEntity("_VfxBenchLook");
+                World.Add(e, new Transform(new Vector3(i % 20 * 2.0f - 20, 0.1f, i / 20 * 2.0f)));
+                World.Add(e, new VisualEffect(asset) { Seed = i + 1 });
+                list.Add(e);
+            }
+            foreach (var s in measure(label, 120)) yield return s;
+            foreach (var e in list) World.DestroyEntity(e);
+        }
         _app.ProfilerWindows.ShowGpu = showGpu;
         _app.RequestNewScene();
         for (int i = 0; i < 3; i++) yield return 0;

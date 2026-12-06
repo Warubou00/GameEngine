@@ -825,6 +825,41 @@ namespace RHI
 					graphAccess(RHI::RenderTargetHandle::SCENE_DEPTH, RHI::RENDER_GRAPH_READ);
 					break;
 
+				case RHI::RenderCommandType::DrawVfxDistortion:   // v5.4 VX4 : Inputs[0] = 描く前の画面の写し (レンダーターゲット)
+				{
+					if (_fdActive) { RHI::FrameDebugEvent e; e.Type = static_cast<uint32_t>(RHI::FrameDebugEventType::DrawVfx); e.Arg0 = 1; fdEvent(e); }
+					uint32_t source = 0xFFFFFFFFu;
+					const uint32_t index = command.Inputs[0];
+					if (index < _renderTargets.size() && _renderTargets[index].Alive && index != _boundDepth)
+					{
+						graphAccess(index, RHI::RENDER_GRAPH_READ);
+						RenderTarget& target = _renderTargets[index];
+						const D3D12_RESOURCE_STATES readState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+						auto cmdList = _frameCommandList->GetCmdList();
+						if (target.SampleCount > 1)
+						{
+							if (target.ResolveDirty) resolveTarget(target);
+							if (target.ResolvedState != readState)
+							{
+								const D3D12_RESOURCE_BARRIER barrier = makeTransitionBarrier(target.Resolved.Get(), target.ResolvedState, readState);
+								cmdList->ResourceBarrier(1, &barrier);
+								target.ResolvedState = readState;
+							}
+						}
+						else if (target.State != readState)
+						{
+							const D3D12_RESOURCE_BARRIER barrier = makeTransitionBarrier(target.Resource.Get(), target.State, readState);
+							cmdList->ResourceBarrier(1, &barrier);
+							target.State = readState;
+						}
+						source = target.SrvIndex - Buffer::SRV_INDEX_TEXTURE_BEGIN;
+					}
+					drawVfxDistortion(buffer, source);
+					graphBoundWrite(false);
+					graphAccess(RHI::RenderTargetHandle::SCENE_DEPTH, RHI::RENDER_GRAPH_READ);
+					break;
+				}
+
 				case RHI::RenderCommandType::DrawCustom:
 					drawCustom(buffer, command.Arg1, command.Params[0], (command.Arg0 & 1u) != 0);   // SH2 : Arg1 = 列 / Params[0] = 時間 / Arg0 bit0 = 深度を読む物 (SH3)
 					// v1.12 P3 : 深度を読む物は深度を描画先から外してテクスチャとして読む
@@ -1179,8 +1214,9 @@ namespace RHI
 
 			// 窓の定数 (256 byte の境目) と線を、このフレームの UPLOAD へ
 			//   v5.2 : [0, 256) 窓の定数 / [256, 512) VFX のフレームの定数 (窓のカメラ) / [512, ) 線。以前は線が 256 から
+			//   v5.4 : VFX のフレームの定数は全部の FrameConstants (768) → [256, 1024)、線は 1024 から
 			const UINT64 lineBytes = preview.Lines.size() * sizeof(RHI::DebugLineVertex);
-			const UINT64 lineOffset = 512;
+			const UINT64 lineOffset = 256 + Buffer::FRAME_SLOT_SIZE;
 			const UINT64 needed    = lineOffset + ((lineBytes + 255) & ~255ull);
 			auto& upload = _previewUpload[_frameIndex];
 			if (!upload || _previewUploadSize[_frameIndex] < _previewUploadUsed + needed)

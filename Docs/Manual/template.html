@@ -516,7 +516,7 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <tr><td>Spawn</td><td>Rate (1 秒の数) / PerDistance (動いた 1 m の数) / Duration・Loop / Delay / Bursts (時刻・数・回数・間隔)</td></tr>
 <tr><td>Initialize</td><td>Shape (Point / Sphere / Shell / Box / Disc / Cone / Line / Ring / Beam) と大きさ、VelocityMode (Direction / Outward)、Speed / Direction / Spread、Lifetime、Size / AspectRatio、Color (2 色の間の乱数)、Rotation / AngularVelocity、InheritVelocity</td></tr>
 <tr><td>Update</td><td>Gravity / Drag / Turbulence / Noise (強さ・細かさ・流れ)、SizeOverLife (曲線)、ColorOverLife (グラデーション)、Collision (深度で Bounce / Kill / Stick)</td></tr>
-<tr><td>Render</td><td>Type (Sprite / Ribbon / Mesh。<a href="#vfx-render-types">下</a>)、Texture (Columns × Rows のコマ送り。FlipbookMode OverLife / Fps、FrameBlend で間をなめらかに)、画像が無い時の Shape (SoftCircle / Spark / Ring / Square)、Blend (Additive / Alpha (後ろから順に並べて描く) / Opaque (メッシュだけ))、Facing (Camera / Velocity (速さの向きに伸ばす) / Horizontal / Vertical)、SoftDistance (地面との境をぼかす)</td></tr>
+<tr><td>Render</td><td>Type (Sprite / Ribbon / Mesh。<a href="#vfx-render-types">下</a>)、Texture (Columns × Rows のコマ送り。FlipbookMode OverLife / Fps、FrameBlend で間をなめらかに)、画像が無い時の Shape (SoftCircle / Spark / Ring / Square)、Blend (Additive / Alpha (後ろから順に並べて描く) / Opaque (メッシュだけ))、Facing (Camera / Velocity (速さの向きに伸ばす) / Horizontal / Vertical)、SoftDistance (地面との境をぼかす)。v5.4 : Lighting / NormalMap / LightWrap、Intensity、Blend = Distortion、Shader (<a href="#vfx-look">下</a>)</td></tr>
 </table>
 <p>アセットの Parameters (名前 / 型 Float・Vector3・Color・Bool / 既定値) に書いた名前は、値の所に <code>{"Param": "Intensity", "Min": 20, "Max": 30}</code> (数ならパラメーターの値 × Min〜Max) や <code>{"Param": "FlameColor"}</code> と書いて使います。エミッターの <code>EnabledParam</code> に Bool のパラメーターを書くと、そのエミッターを入 / 切できます。</p>
 <p>決まり (v5.1) : 粒は世界の座標で動きます (物を動かしても出た粒はついて来ない)。物の大きさ (Scale) は使いません。全部のエフェクトで粒は合わせて 26 万個まで (<code>engine.Graphics.Vfx.Capacity</code>)、エミッターは 4096 個までです。Particle Emitter の粒とは混ぜて並べないので、半透明同士が重なると VFX が手前に描かれます。</p>
@@ -546,6 +546,18 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <li>決まり (v5.3) : リボンの点は全部で 65536 個、メッシュの粒は 65536 個、メッシュの種類は同時に 4 つまで。帯は 1 つのエミッターの中だけでつながります。</li>
 </ul>
 <p>見本 : <b>Assets &gt; Create VFX Samples</b> で <code>SwordTrail.vfx.json</code> (振る剣の刃の軌跡 + 火花)、<code>Lightning.vfx.json</code> (コイルから地面への稲妻。主の線 Bolt と枝 Branch の 2 つのビーム + 光)、<code>Debris.vfx.json</code> (飛び散る石のメッシュ) と、シーン <code>Assets/Scenes/vfx_trail_beam.scene.json</code> (スクリプト <code>Scripts/VfxDemo.cs</code> が剣を振り、稲妻の落ちる所を動かす) もできます。VFX Editor の <b>+ Emitter</b> には Trail / Beam / Debris の形も足しました。</p>
+
+<h3 id="vfx-look">光 / 歪み / 明るさ / 自分のシェーダー (v5.4)</h3>
+<p>Render のモジュールの下の方の欄で、粒の見た目を変えられます。</p>
+<table>
+<tr><th>欄</th><th>何をするか</th></tr>
+<tr><td>Lighting = Lit</td><td>シーンのライト (平行光源 / 点 / スポット) を受け、主の平行光源の<b>影</b>も受けます (煙が柱の影に入ると暗くなる)。<b>NormalMap</b> に法線マップ (rg = 傾き。コマ送りは Texture と同じ並び) を入れると凸凹に光が当たり、空なら丸みのある形として光ります。<b>LightWrap</b> (0〜1) は裏から当たる光の割合で、煙や雲が光の向こうからも明るく見えます。Mesh では Unlit が優先で、Lit でない Mesh は今までどおりの上からの光です</td></tr>
+<tr><td>Intensity</td><td>色に掛ける明るさ (HDR)。1 を超えるとブルームで光ります (a は変えません)</td></tr>
+<tr><td>Blend = Distortion</td><td>後ろの画面をずらして描きます (陽炎 / 衝撃波 / 水の揺れ)。色は使わず、ずれ = 形 × 色の a × <b>DistortionStrength</b>。画像があればその法線マップ (rg) で、無ければ Shape の SoftCircle (レンズ) / Ring (輪) でずらします。Sprite / Ribbon だけ。歪みの粒がある時だけ、粒を描いた後に画面を写すパス <b>VFX Distortion</b> が足されます</td></tr>
+<tr><td>Shader</td><td>ShaderGraph (<code>.shadergraph.json</code>) か <code>.hlsl</code> のシェーダーで粒を描きます。ShaderGraph の <b>Particle</b> ノード (Input) で、粒の色 (Color over Life の後) / Age (寿命の割合 0〜1) / Random (粒ごとの乱数) / Size / Velocity / Corner (四角の中の位置 -1〜1) が読めます。出力の Emission + BaseColor が色、Alpha が濃さで、エミッターの Blend (Additive / Alpha) で重ねます。パラメーターは既定の値。同時に 16 種類まで</td></tr>
+</table>
+<p>コマ送りの <b>FrameBlend</b> (前後のコマを混ぜる) は法線マップにも効きます。光を受ける粒は VFX Editor のプレビューでは窓の決まった光で描きます。</p>
+<p>見本 : <b>Assets &gt; Create VFX Samples</b> で <code>LitSmoke.vfx.json</code> (法線マップの煙。日の光と柱の影、根元の火の色を受ける)、<code>Shockwave.vfx.json</code> (2 秒ごとに歪みの輪が広がる + 光 (Intensity) + 陽炎)、<code>MagicOrbs.vfx.json</code> と <code>ParticleGlow.shadergraph.json</code> (Particle ノードの乱数と時間で脈打つ光の玉) と、シーン <code>Assets/Scenes/vfx_lit_distortion.scene.json</code> もできます。</p>
 
 <h3 id="vfx-editor">VFX Editor (v5.2)</h3>
 <p>VFX は窓で作れます。Project で <code>.vfx.json</code> を<b>ダブルクリック</b>するか、Inspector の <b>Open in VFX Editor</b> / <b>Edit</b>、または <b>View &gt; VFX Editor</b> (選んでいる物の Visual Effect のアセット) で開きます。変えた値はすぐプレビューとシーンの同じ VFX に出て、0.75 秒後に自動でファイルへ保存されます (Ctrl+S ですぐ保存。再生中は保存しません)。</p>

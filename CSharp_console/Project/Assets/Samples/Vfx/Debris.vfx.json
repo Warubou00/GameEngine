@@ -116,7 +116,13 @@
         "Mesh": "builtin:Cube",
         "SubMesh": 0,
         "MeshOrientation": "Random",
-        "Unlit": false
+        "Unlit": false,
+        "Lighting": "Unlit",
+        "NormalMap": "",
+        "LightWrap": 0.33,
+        "Intensity": 1,
+        "DistortionStrength": 0.5,
+        "Shader": ""
       }
     }
   ]

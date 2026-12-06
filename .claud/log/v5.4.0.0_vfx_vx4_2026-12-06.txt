@@ -1,0 +1,61 @@
+v5.4.0.0 VFX VX4 (光 / 歪み / ShaderGraph の粒) 2026-12-06
+ブランチ : feature/v53-vfx-vx3 の作業ツリーの上 (develop d48de08 = v5.3.0.0 の後)
+設計 : .claud/log/v6.0.0.0_vfx_design_2026-12-05.txt の VX4
+
+■ やったこと
+C++ (RHI / Renderer)
+  - vfxDraw.shader を 2 通りにコンパイルする形にした。1 つだけ = 光なし / 歪み (PSVfx / PSVfxDistort / VSVfxRibbon / VSVfxMesh)。
+    hlslTemplate.shader + (自分のシェーダー + "#define VFX_CUSTOM_SURFACE 1") + "#define VFX_WITH_SCENE 1" + vfxDraw.shader = PSVfxLit / PSVfxMeshLit / PSVfxCustom
+    (シーンの shade / shadeLights / shadowFactor / クラスターをそのまま使う。宣言はシーンの物、g_LinearWrap は g_Sampler)。
+  - 粒ごとの 16 bit (Extra) : エミッターの RenderExtra (v5.3 では予備) の下 16 bit → 描画用の [2].y の上 16 bit / リボンの点の Flags の上 16 bit。
+    0〜1 bit モード (0 光なし / 1 光 / 2 歪み / 3 自分のシェーダー)、光 = 法線マップ 12 bit + 裏の光 2 bit、歪み = 強さ × 1024 (14 bit)、自分の = スロット 4 bit。
+    g_Inputs[1].x = パス (0 ふつう / 1 歪み / 2 + n スロット n)。パスに合わない粒は頂点シェーダーが潰す。
+  - 光 : vfxNormal (法線マップ / 丸み)、vfxLit (shade + 裏の光 shadeLights(-N))、接線 TangentX / Y を向きごとに作る。プレビューは決まった光。
+    Mesh は PSVfxMeshLit をいつも使い、Extra のモードが 1 で Unlit でない時だけシーンの光 (それ以外は v5.3 の上からの光のまま)。
+  - 歪み : PSVfxDistort (画像があれば rg、無ければ SoftCircle のレンズ / Ring の輪の向きにずらす。強さ × 0.05 × a × ソフト)。
+    命令 DrawVfxDistortion (16、Inputs[0] = 写し。MSAA なら解決した物) → drawVfxDistortion → drawVfxList(distortSource)。
+  - 自分のシェーダー : SetVfxShader / Renderer_SetVfxShader(slot, customShader, params, count)。customShader はマテリアルと同じ CreateCustomShader の番号。
+    Pipeline::GetVfxCustomPso (番号 / 版 / リボンで覚える)、パラメーターは UPLOAD [フレーム][16][64 float4] を ROOT_PARAM_CUSTOM_DATA_SRV に。
+  - VfxFrameSettings.DrawFlags (VFX_DRAW_LIT / VFX_DRAW_DISTORTION) と Time。光 / 自分のシェーダーがある時は描く前に ensureShadowReadable。
+  - VFX Editor のプレビュー : 窓のフレームの定数を Buffer::FrameConstants 全部 (ライト 0、影なし、クラスター切) にし、線を 512 → 1024 バイト目へ。
+C# ランタイム
+  - VfxRender.Lighting (VfxLighting) / NormalMap / LightWrap / Intensity / DistortionStrength / Shader、VfxBlend.Distortion。形の版は 1 のまま。
+  - VisualEffectSystem : renderExtra (Extra を詰める)、Intensity を ColorA / B の rgb に掛ける、シェーダーのスロット (パス → 0〜15、使われなくなったら空ける、
+    版が変わったら送り直す、既定のパラメーターを Pack)、送るエミッターの Extra から DrawFlags、Time。Graphics.Vfx.LitActive / DistortionActive / ShaderSlots。
+  - RenderPipeline.DrawVfxDistortion : 歪みの粒がある時だけ HDR を PSCopy で "VFX Distortion Source" (RGBA16F、元の解像度) に写し、DrawVfxDistortion。
+    RenderCommandBuffer.DrawVfxDistortion(source)。
+  - ShaderAsset : SurfaceInput に Particle* (色 / 寿命の割合 / 乱数 / 大きさ / 速度 / 四角の位置)、_initShaderParams()。ShaderGraph に Particle ノード (Input)。
+エディター
+  - VFX Editor の Renderer : Distortion Strength / Intensity / Lighting / Normal Map / Light Wrap / Shader。ProblemOf : Mesh の Distortion / 無い法線マップ / 無いシェーダー。
+  - 見本 (VfxSamples) : Smoke.png / SmokeNormal.png (4 コマ、丸の高さの重なりから法線)、LitSmoke / Shockwave / MagicOrbs、ParticleGlow.shadergraph.json、
+    シーン vfx_lit_distortion (夕方の日と柱の影、根元の火の点光源、衝撃波と後ろの箱の列、光の玉)。
+  - テスト vfx-look (11) / vfx-look-view、vfx-all と全体に入れた。vfx-bench に光る煙 / 衝撃波 / 光の玉 200 個ずつ (描画に歪みのパスも足す)。
+  - マニュアル「光 / 歪み / 明るさ / 自分のシェーダー (v5.4)」、リファレンス「光 / 歪み / 自分のシェーダー (v5.4 VX4)」。Engine.props 5.4.0.0。
+
+■ 設計から変えた所
+  - 「ShaderGraph の Particle の出力」は、出力のノードを増やさず、入力の Particle ノード + 今の Output (Unlit の Emission + Alpha) にした。
+    グラフはマテリアルとそのまま共用できる (マテリアルでは ParticleColor = 1、他は 0)。.shadergraph.json は Render.Shader に置く。
+  - 光は「頂点 / ピクセル」のうちピクセルだけ (頂点ごとの軽い光は作っていない)。
+  - 「フリップブックの 2 コマを混ぜる」は VX1 の FrameBlend がもうあったので、法線マップと歪みの画像にも効く様にしただけ。
+  - 自分のシェーダーのパラメーターは既定の値だけ (エミッターごとに変える欄は後で)。Mesh の粒には付けない。
+  - 歪みは半分の解像度の設定でもいつも元の解像度。プレビューの窓では描かない。
+
+■ 途中で分かったこと
+  - 光 / 自分のシェーダーの PS はシーンの FrameConstants の後ろ (ライトの数 / 影 / クラスター) を読むので、プレビューの窓の 256 バイトだけ書いていた定数では
+    ごみを読む。全部 (768) 書いて線を後ろへずらした。
+  - RenderExtra は v5.3 のコメントにリボン / メッシュの使い方が書いてあったが、実際には RenderBits を使っていて空いていた (コメントを直した)。
+  - 影のマップを読める状態にするのは、メッシュを描く前に要る (メッシュの光も影を読む)。最初はスプライトの前だけだった。
+  - 見本のシーンは書く度に物の id (GUID) が変わるので、「同じバイト列」の比べに入れられない (vfx-render も同じ)。
+  - 見本は最初、日の強さ 2.2 + 空の色で全体が白く飛んだ。0.9 + 夕方の単色の背景にして、煙の陰影 / 輪の歪み / 光の玉が見える様にした。
+  - 部品だけ直した後に C++ を Renderer の vcxproj で建てても RHI は古いまま残る事がある (13:35 → 13:43)。RHI の vcxproj も毎回直接建てる。
+  - マニュアルは版を上げた後に作り直し、エディターを建て直して写す (help の区画が版を見る)。
+  - VfxEditor.cs を Python で書き換えた時に改行が混ざった (HEAD は LF、作業は CRLF)。LF に戻した。
+
+■ 結果
+  - 建て方 : sln Release、Core / RHI / Renderer / Audio / Physics の vcxproj を Release / Debug、GameEngine_console、エディター Rebuild : 全部 0 エラー。
+  - vfx-look : pass 11 / fail 0。全体 (--editor-test) : pass 1256 / fail 3
+    (sprites の ray : 前からの物 / help : 版を上げる前のマニュアル → 作り直して help 18 / 0 / audio の LowPass : 時間の揺れ → audio だけで 26 / 0)。
+  - 計測 (v5.3.0.0 の Package と交互に 2 回ずつ) : 今までの VFX は差なし。新しい物は 光る煙 200 個 描画 0.124 ms / 衝撃波 200 個 (写し + 歪み込み) 0.143 ms /
+    光の玉 200 個 0.031 ms。
+  - 撮影 (vfx-look-view) : 煙に法線マップの陰影と根元の火の色、衝撃波の輪で後ろの箱と柱が曲がる、光の玉が脈打つ。
+  - 既存のプロジェクト (PazzleGame / AssetCheck) は確認スクリプトで該当なし。

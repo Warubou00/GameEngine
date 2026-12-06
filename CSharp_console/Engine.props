@@ -76,12 +76,15 @@
          5.3.0.0 : VFX VX3 (描き方 Type : Sprite / Ribbon (生まれた順に帯でつなぐ。向き / UV) / Mesh (不透明 / 半透明、向き)、
                    Trail (PerDistance + Ribbon)、形 Beam (端の点 / 区切り / 揺れ)、描き方ごとの並べ方、
                    見本 剣の軌跡と稲妻 (vfx_trail_beam のシーン)、テスト vfx-render、vfx-bench にリボン / メッシュ)
+         5.4.0.0 : VFX VX4 (Render の Lighting = Lit (シーンのライト / 主の平行光源の影 / 法線マップ / 裏の光)、Intensity (HDR)、
+                   Blend = Distortion (画面の写しをずらす。パス "VFX Distortion")、Shader (ShaderGraph の Particle ノード)、
+                   見本 光る煙 / 衝撃波 / 光の玉 (vfx_lit_distortion のシーン)、テスト vfx-look)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>5.3.0.0</EngineVersion>
+    <EngineVersion>5.4.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

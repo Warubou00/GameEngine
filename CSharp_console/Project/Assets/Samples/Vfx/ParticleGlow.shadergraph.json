@@ -1,0 +1,267 @@
+{
+  "version": 1,
+  "nextId": 19,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "Output",
+      "x": 980,
+      "y": 120,
+      "values": {
+        "BaseColor": "(0, 0, 0)",
+        "Blend": "Additive",
+        "Lighting": "Unlit",
+        "Queue": "Transparent"
+      }
+    },
+    {
+      "id": 2,
+      "type": "Particle",
+      "x": 40,
+      "y": 60
+    },
+    {
+      "id": 3,
+      "type": "Time",
+      "x": 40,
+      "y": 360
+    },
+    {
+      "id": 4,
+      "type": "FloatParameter",
+      "x": 520,
+      "y": 380,
+      "values": {
+        "Default": "3",
+        "Name": "Brightness"
+      }
+    },
+    {
+      "id": 5,
+      "type": "Length",
+      "x": 260,
+      "y": 220
+    },
+    {
+      "id": 6,
+      "type": "OneMinus",
+      "x": 420,
+      "y": 220
+    },
+    {
+      "id": 7,
+      "type": "Saturate",
+      "x": 560,
+      "y": 220
+    },
+    {
+      "id": 8,
+      "type": "Power",
+      "x": 700,
+      "y": 220,
+      "values": {
+        "B": "2"
+      }
+    },
+    {
+      "id": 9,
+      "type": "Multiply",
+      "x": 220,
+      "y": 360,
+      "values": {
+        "B": "6"
+      }
+    },
+    {
+      "id": 10,
+      "type": "Multiply",
+      "x": 220,
+      "y": 460,
+      "values": {
+        "B": "6.2832"
+      }
+    },
+    {
+      "id": 11,
+      "type": "Add",
+      "x": 380,
+      "y": 400
+    },
+    {
+      "id": 12,
+      "type": "Sine",
+      "x": 500,
+      "y": 460
+    },
+    {
+      "id": 13,
+      "type": "Multiply",
+      "x": 620,
+      "y": 460,
+      "values": {
+        "B": "0.35"
+      }
+    },
+    {
+      "id": 14,
+      "type": "Add",
+      "x": 740,
+      "y": 460,
+      "values": {
+        "B": "1"
+      }
+    },
+    {
+      "id": 15,
+      "type": "Multiply",
+      "x": 380,
+      "y": 60
+    },
+    {
+      "id": 16,
+      "type": "Multiply",
+      "x": 820,
+      "y": 60
+    },
+    {
+      "id": 17,
+      "type": "Multiply",
+      "x": 860,
+      "y": 300
+    },
+    {
+      "id": 18,
+      "type": "Multiply",
+      "x": 820,
+      "y": 220
+    }
+  ],
+  "links": [
+    {
+      "from": 2,
+      "out": "Corner",
+      "to": 5,
+      "in": "In"
+    },
+    {
+      "from": 5,
+      "out": "Out",
+      "to": 6,
+      "in": "In"
+    },
+    {
+      "from": 6,
+      "out": "Out",
+      "to": 7,
+      "in": "In"
+    },
+    {
+      "from": 7,
+      "out": "Out",
+      "to": 8,
+      "in": "A"
+    },
+    {
+      "from": 3,
+      "out": "Time",
+      "to": 9,
+      "in": "A"
+    },
+    {
+      "from": 2,
+      "out": "Random",
+      "to": 10,
+      "in": "A"
+    },
+    {
+      "from": 9,
+      "out": "Out",
+      "to": 11,
+      "in": "A"
+    },
+    {
+      "from": 10,
+      "out": "Out",
+      "to": 11,
+      "in": "B"
+    },
+    {
+      "from": 11,
+      "out": "Out",
+      "to": 12,
+      "in": "In"
+    },
+    {
+      "from": 12,
+      "out": "Out",
+      "to": 13,
+      "in": "A"
+    },
+    {
+      "from": 13,
+      "out": "Out",
+      "to": 14,
+      "in": "A"
+    },
+    {
+      "from": 2,
+      "out": "RGB",
+      "to": 15,
+      "in": "A"
+    },
+    {
+      "from": 14,
+      "out": "Out",
+      "to": 15,
+      "in": "B"
+    },
+    {
+      "from": 15,
+      "out": "Out",
+      "to": 16,
+      "in": "A"
+    },
+    {
+      "from": 8,
+      "out": "Out",
+      "to": 16,
+      "in": "B"
+    },
+    {
+      "from": 16,
+      "out": "Out",
+      "to": 17,
+      "in": "A"
+    },
+    {
+      "from": 4,
+      "out": "Value",
+      "to": 17,
+      "in": "B"
+    },
+    {
+      "from": 17,
+      "out": "Out",
+      "to": 1,
+      "in": "Emission"
+    },
+    {
+      "from": 8,
+      "out": "Out",
+      "to": 18,
+      "in": "A"
+    },
+    {
+      "from": 2,
+      "out": "Alpha",
+      "to": 18,
+      "in": "B"
+    },
+    {
+      "from": 18,
+      "out": "Out",
+      "to": 1,
+      "in": "Alpha"
+    }
+  ]
+}

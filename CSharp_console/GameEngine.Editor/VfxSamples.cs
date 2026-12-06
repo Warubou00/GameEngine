@@ -22,6 +22,12 @@ namespace GameEngine.Editor;
 //     Debris.vfx.json     : 破片 (Mesh の粒 : builtin:Cube、不透明、回る、深度で跳ねる)
 //     Assets/Scenes/vfx_trail_beam.scene.json : 振る剣 (VfxSwing) / テスラコイルの電撃 (VfxLightning) / 破片
 //     Scripts/VfxDemo.cs (正本は Project/Scripts。エディターに埋め込んで写す)
+//   v5.4 VX4 :
+//     Smoke.png / SmokeNormal.png : 煙の 4 コマ (2x2) の形 (白 + a) と法線マップ (rg = 傾き、a = 形)
+//     LitSmoke.vfx.json   : 光を受ける煙 (Lit + 法線マップ + 裏の光。日の光と影、点光源の色を受ける)
+//     Shockwave.vfx.json  : 衝撃波 (Blend Distortion の輪が広がる) + 光 (Intensity で HDR) + 陽炎 (歪みの丸)
+//     ParticleGlow.shadergraph.json + MagicOrbs.vfx.json : ShaderGraph の Particle ノード (色 / 乱数 / 四角の位置) で光る玉が脈打つ
+//     Assets/Scenes/vfx_lit_distortion.scene.json : 柱の影を受ける煙 / 衝撃波 / 光の玉
 // ==========================================================================
 internal static class VfxSamples
 {
@@ -37,6 +43,14 @@ internal static class VfxSamples
     public const string Script         = "Scripts/VfxDemo.cs";   // プロジェクトのフォルダから
     public const string SwingType      = "GameEngine_console.VfxSwing";
     public const string LightningType  = "GameEngine_console.VfxLightning";
+    // v5.4 VX4
+    public const string SmokePath       = Folder + "/Smoke.png";
+    public const string SmokeNormalPath = Folder + "/SmokeNormal.png";
+    public const string LitSmokePath    = Folder + "/LitSmoke.vfx.json";
+    public const string ShockwavePath   = Folder + "/Shockwave.vfx.json";
+    public const string GlowGraphPath   = Folder + "/ParticleGlow.shadergraph.json";
+    public const string OrbsPath        = Folder + "/MagicOrbs.vfx.json";
+    public const string LitScenePath    = "Assets/Scenes/vfx_lit_distortion.scene.json";
 
     /// <summary>見本を書く (ある物も書き直す)。戻り値 = 書いたファイルのアセットのパス</summary>
     public static List<string> Write(AssetDatabase database, AssetManager assets)
@@ -119,7 +133,306 @@ internal static class VfxSamples
         database.Refresh();
 
         writeTrailBeam(database, assets, text, written);
+        writeLitDistortion(database, assets, text, written);
         return written;
+    }
+
+    // ---------------------------------------------------------------------
+    // v5.4 VX4 : 光を受ける煙 / 衝撃波 (歪み) / ShaderGraph の粒 と、その見本のシーン
+    // ---------------------------------------------------------------------
+    private static void writeLitDistortion(AssetDatabase database, AssetManager assets, Action<string, string> text, List<string> written)
+    {
+        var (shape, normal) = drawSmoke();
+        foreach (var (path, image) in new[] { (SmokePath, shape), (SmokeNormalPath, normal) })
+        {
+            var file = database.FullPath(path);
+            assets.NoteOwnWrite(file);
+            ImageCodec.Save(file, image);
+            written.Add(path);
+        }
+        text(GlowGraphPath, CreateGlowGraph().ToJson());
+        text(LitSmokePath, CreateLitSmoke().ToJson());
+        text(ShockwavePath, CreateShockwave().ToJson());
+        text(OrbsPath, CreateMagicOrbs().ToJson());
+        database.Refresh();
+        assets.ReloadTexture(SmokePath);
+        assets.ReloadTexture(SmokeNormalPath);
+        assets.ReloadShader(GlowGraphPath);
+        foreach (var path in new[] { LitSmokePath, ShockwavePath, OrbsPath }) assets.ReloadVisualEffect(path);
+
+        var world = new World();
+        var cube = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Cube));
+        var cylinder = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Cylinder));
+        var plane = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Plane));
+        var sphere = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Sphere));
+        var entities = new List<Entity>();
+        Entity make(string name, Transform transform)
+        {
+            var e = world.CreateEntity(name);
+            world.Add(e, transform);
+            entities.Add(e);
+            return e;
+        }
+        var camera = make("Main Camera", Transform.LookingAt(new Vector3(0, 2.2f, -5.5f), new Vector3(0, 1.0f, 0.6f)));
+        world.Add(camera, new Camera { FieldOfView = 55, ClearFlags = CameraClearFlags.SolidColor, BackgroundColor = new Vector3(0.10f, 0.12f, 0.20f), Exposure = 1.0f });   // 夕方
+        // 夕方の日 (左上の奥から。柱の影が煙に落ちる)
+        var sun = make("Sun", Transform.LookingAt(new Vector3(-6, 5, 5), Vector3.Zero));
+        world.Add(sun, new DirectionalLight { Color = new Vector3(1.0f, 0.82f, 0.6f), Intensity = 0.9f, CastShadows = true });
+        var ground = make("Ground", new Transform(Vector3.Zero) { Scale = new Vector3(30, 1, 30) });
+        world.Add(ground, new MeshRenderer(plane));
+
+        // 煙 (左) : 柱の影の中と外で明るさが変わる。根元の火の色 (点光源) を下から受ける
+        var pillar = make("Pillar", new Transform(new Vector3(-2.3f, 1.5f, 2.3f)) { Scale = new Vector3(0.5f, 3.0f, 0.5f) });
+        world.Add(pillar, new MeshRenderer(cylinder));
+        var smoke = make("Lit Smoke", new Transform(new Vector3(-1.5f, 0.1f, 1.4f)));
+        world.Add(smoke, new VisualEffect(assets.LoadVisualEffect(LitSmokePath)) { Seed = 11 });
+        var ember = make("Ember Light", new Transform(new Vector3(-1.5f, 0.35f, 1.4f)));
+        world.Add(ember, new PointLight { Color = new Vector3(1.0f, 0.45f, 0.15f), Intensity = 5.0f, Range = 3.0f });
+
+        // 衝撃波 (真ん中) : 後ろの箱の列が輪でゆがむ
+        var pad = make("Pad", new Transform(new Vector3(0.6f, 0.03f, 1.2f)) { Scale = new Vector3(1.2f, 0.06f, 1.2f) });
+        world.Add(pad, new MeshRenderer(cylinder));
+        var wave = make("Shockwave", new Transform(new Vector3(0.6f, 0.08f, 1.2f)));
+        world.Add(wave, new VisualEffect(assets.LoadVisualEffect(ShockwavePath)) { Seed = 13 });
+        for (int i = 0; i < 7; i++)
+        {
+            var box = make($"Block {i + 1}", new Transform(new Vector3(-1.2f + i * 0.6f, 0.4f + (i % 2) * 0.25f, 3.4f)) { Scale = new Vector3(0.4f, 0.8f + (i % 2) * 0.5f, 0.4f) });
+            world.Add(box, new MeshRenderer(cube));
+        }
+
+        // 光の玉 (右) : ShaderGraph の Particle ノードで脈打つ
+        var orbs = make("Magic Orbs", new Transform(new Vector3(2.4f, 1.2f, 1.0f)));
+        world.Add(orbs, new VisualEffect(assets.LoadVisualEffect(OrbsPath)) { Seed = 17 });
+        var orbBase = make("Orb Pedestal", new Transform(new Vector3(2.4f, 0.25f, 1.0f)) { Scale = new Vector3(0.6f, 0.5f, 0.6f) });
+        world.Add(orbBase, new MeshRenderer(sphere));
+
+        text(LitScenePath, SceneSerializer.Save(world, entities));
+        database.Refresh();
+    }
+
+    /// <summary>光を受ける煙 (Lit + 法線マップ。半透明で奥から描く)</summary>
+    public static VisualEffectAsset CreateLitSmoke()
+    {
+        var asset = new VisualEffectAsset();
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Smoke",
+            Spawn = new VfxSpawn { Rate = 9.0f },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Disc, Radius = 0.25f, Direction = Vector3.UnitY, Spread = 12,
+                Speed = new VfxFloat(0.35f, 0.6f), Lifetime = new VfxFloat(4.5f, 6.0f), Size = new VfxFloat(0.32f, 0.48f),
+                Color = new Vector4(0.82f, 0.82f, 0.85f, 0.85f), Rotation = new VfxFloat(0, 360), AngularVelocity = new VfxFloat(-15, 15),
+            },
+            Update = new VfxUpdate
+            {
+                Gravity = new Vector3(0.12f, 0.12f, 0), Drag = 0.25f, NoiseStrength = 0.35f, NoiseFrequency = 0.6f, NoiseScroll = 0.25f,
+                SizeOverLife = new VfxCurve(VfxCurveMode.Smooth, (0.0f, 0.5f), (1.0f, 2.2f)),
+                ColorOverLife = new VfxGradient((0.0f, new Vector4(1, 1, 1, 0)), (0.15f, Vector4.One), (0.7f, new Vector4(1, 1, 1, 0.7f)), (1.0f, new Vector4(1, 1, 1, 0))),
+            },
+            Render = new VfxRender
+            {
+                Texture = SmokePath, Columns = 2, Rows = 2, RandomStartFrame = true, Blend = VfxBlend.Alpha, Facing = VfxFacing.Camera, SoftDistance = 0.4f,
+                Lighting = VfxLighting.Lit, NormalMap = SmokeNormalPath, LightWrap = 0.5f,
+            },
+        });
+        asset.Changed();
+        return asset;
+    }
+
+    /// <summary>衝撃波 : 2 秒ごとに歪みの輪が広がる + 光 + 陽炎</summary>
+    public static VisualEffectAsset CreateShockwave()
+    {
+        var asset = new VisualEffectAsset();
+        VfxSpawn pulse() => new() { Rate = 0, Duration = 2.0f, Loop = true, Bursts = { new VfxBurst { Time = 0.1f, Count = 1 } } };
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Wave",
+            Spawn = pulse(),
+            Initialize = new VfxInitialize { Shape = VfxShape.Point, Speed = 0.0f, Lifetime = 0.9f, Size = 3.2f, Color = new Vector4(1, 1, 1, 1) },
+            Update = new VfxUpdate
+            {
+                SizeOverLife = new VfxCurve(VfxCurveMode.Smooth, (0.0f, 0.05f), (1.0f, 1.0f)),
+                ColorOverLife = new VfxGradient((0.0f, Vector4.One), (0.6f, new Vector4(1, 1, 1, 0.7f)), (1.0f, new Vector4(1, 1, 1, 0))),
+            },
+            Render = new VfxRender { Shape = VfxSpriteShape.Ring, Blend = VfxBlend.Distortion, DistortionStrength = 0.45f, Facing = VfxFacing.Camera, SoftDistance = 0.0f },
+        });
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Ground Ring",
+            Spawn = pulse(),
+            Initialize = new VfxInitialize { Shape = VfxShape.Point, Speed = 0.0f, Lifetime = 0.9f, Size = 3.2f, Color = new Vector4(1.0f, 0.55f, 0.25f, 0.5f) },
+            Update = new VfxUpdate
+            {
+                SizeOverLife = new VfxCurve(VfxCurveMode.Smooth, (0.0f, 0.05f), (1.0f, 1.0f)),
+                ColorOverLife = VfxGradient.FadeOut(),
+            },
+            Render = new VfxRender { Shape = VfxSpriteShape.Ring, Blend = VfxBlend.Additive, Facing = VfxFacing.Horizontal, SoftDistance = 0.0f, Intensity = 3.0f },
+        });
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Flash",
+            Spawn = pulse(),
+            Initialize = new VfxInitialize { Shape = VfxShape.Point, Speed = 0.0f, Lifetime = 0.3f, Size = 1.4f, Color = new Vector4(1.0f, 0.7f, 0.4f, 1.0f) },
+            Update = new VfxUpdate { ColorOverLife = VfxGradient.FadeOut() },
+            Render = new VfxRender { Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Additive, SoftDistance = 0.1f, Intensity = 4.0f },
+        });
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Heat Haze",
+            Spawn = new VfxSpawn { Rate = 6.0f },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Disc, Radius = 0.3f, Direction = Vector3.UnitY, Spread = 5, Speed = new VfxFloat(0.4f, 0.6f),
+                Lifetime = new VfxFloat(1.2f, 1.6f), Size = new VfxFloat(0.6f, 0.8f), Color = new Vector4(1, 1, 1, 1),
+            },
+            Update = new VfxUpdate { ColorOverLife = new VfxGradient((0.0f, new Vector4(1, 1, 1, 0)), (0.3f, Vector4.One), (1.0f, new Vector4(1, 1, 1, 0))) },
+            Render = new VfxRender { Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Distortion, DistortionStrength = 0.15f, Facing = VfxFacing.Camera, SoftDistance = 0.2f },
+        });
+        asset.Changed();
+        return asset;
+    }
+
+    /// <summary>光の玉 (Render.Shader = ParticleGlow.shadergraph.json)</summary>
+    public static VisualEffectAsset CreateMagicOrbs()
+    {
+        var asset = new VisualEffectAsset();
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Orbs",
+            Spawn = new VfxSpawn { Rate = 14.0f },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Sphere, Radius = 0.5f, Direction = Vector3.UnitY, Spread = 180, Speed = new VfxFloat(0.05f, 0.25f),
+                Lifetime = new VfxFloat(1.8f, 2.8f), Size = new VfxFloat(0.12f, 0.24f),
+                Color = new Vector4(0.35f, 0.75f, 2.0f, 1.0f), Color2 = new VfxColor(new Vector4(1.8f, 0.45f, 1.4f, 1.0f)),
+            },
+            Update = new VfxUpdate
+            {
+                Gravity = new Vector3(0, 0.15f, 0), NoiseStrength = 0.6f, NoiseFrequency = 1.0f,
+                ColorOverLife = new VfxGradient((0.0f, new Vector4(1, 1, 1, 0)), (0.2f, Vector4.One), (1.0f, new Vector4(1, 1, 1, 0))),
+            },
+            Render = new VfxRender { Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Additive, SoftDistance = 0.1f, Shader = GlowGraphPath },
+        });
+        asset.Changed();
+        return asset;
+    }
+
+    /// <summary>
+    /// 粒の ShaderGraph : 光 = 粒の色 × (1 + 0.35 sin(時間 × 6 + 乱数 × 2π)) × (1 - 中心からの距離)^2 × Brightness、a = 形 × 粒の a
+    /// </summary>
+    public static ShaderGraph CreateGlowGraph()
+    {
+        var g = new ShaderGraph();
+        var output = g.Add("Output", new Vector2(980, 120));
+        output.Values["Lighting"] = "Unlit";
+        output.Values["Queue"] = "Transparent";
+        output.Values["Blend"] = "Additive";
+        output.Values["BaseColor"] = "(0, 0, 0)";
+        var particle = g.Add("Particle", new Vector2(40, 60));
+        var time = g.Add("Time", new Vector2(40, 360));
+        var brightness = g.Add("FloatParameter", new Vector2(520, 380));
+        brightness.Values["Name"] = "Brightness";
+        brightness.Values["Default"] = "3";
+        ShaderGraphNode op(string type, Vector2 at, string? b = null)
+        {
+            var n = g.Add(type, at);
+            if (b != null) n.Values["B"] = b;
+            return n;
+        }
+        var length = g.Add("Length", new Vector2(260, 220));
+        g.Connect(particle.Id, "Corner", length.Id, "In");
+        var oneMinus = op("OneMinus", new Vector2(420, 220));
+        g.Connect(length.Id, "Out", oneMinus.Id, "In");
+        var saturate = op("Saturate", new Vector2(560, 220));
+        g.Connect(oneMinus.Id, "Out", saturate.Id, "In");
+        var shape = op("Power", new Vector2(700, 220), "2");
+        g.Connect(saturate.Id, "Out", shape.Id, "A");
+        var speed = op("Multiply", new Vector2(220, 360), "6");
+        g.Connect(time.Id, "Time", speed.Id, "A");
+        var phase = op("Multiply", new Vector2(220, 460), "6.2832");
+        g.Connect(particle.Id, "Random", phase.Id, "A");
+        var sum = op("Add", new Vector2(380, 400));
+        g.Connect(speed.Id, "Out", sum.Id, "A");
+        g.Connect(phase.Id, "Out", sum.Id, "B");
+        var sine = op("Sine", new Vector2(500, 460));
+        g.Connect(sum.Id, "Out", sine.Id, "In");
+        var amp = op("Multiply", new Vector2(620, 460), "0.35");
+        g.Connect(sine.Id, "Out", amp.Id, "A");
+        var pulse = op("Add", new Vector2(740, 460), "1");
+        g.Connect(amp.Id, "Out", pulse.Id, "A");
+        var color = op("Multiply", new Vector2(380, 60));
+        g.Connect(particle.Id, "RGB", color.Id, "A");
+        g.Connect(pulse.Id, "Out", color.Id, "B");
+        var shaped = op("Multiply", new Vector2(820, 60));
+        g.Connect(color.Id, "Out", shaped.Id, "A");
+        g.Connect(shape.Id, "Out", shaped.Id, "B");
+        var bright = op("Multiply", new Vector2(860, 300));
+        g.Connect(shaped.Id, "Out", bright.Id, "A");
+        g.Connect(brightness.Id, "Value", bright.Id, "B");
+        g.Connect(bright.Id, "Out", output.Id, "Emission");
+        var alpha = op("Multiply", new Vector2(820, 220));
+        g.Connect(shape.Id, "Out", alpha.Id, "A");
+        g.Connect(particle.Id, "Alpha", alpha.Id, "B");
+        g.Connect(alpha.Id, "Out", output.Id, "Alpha");
+        return g;
+    }
+
+    // 煙の 4 コマ (64x64 x 2x2)。形 = いくつかの丸の高さの重なり (コマごとに違う)。法線 = 高さの傾き (rg)、a = 形
+    private static (ImageBuffer Shape, ImageBuffer Normal) drawSmoke()
+    {
+        const int size = 64;
+        var shape = new ImageBuffer(size * 2, size * 2);
+        var normal = new ImageBuffer(size * 2, size * 2);
+        for (int frame = 0; frame < 4; frame++)
+        {
+            var ox = (frame % 2) * size;
+            var oy = (frame / 2) * size;
+            var blobs = new (float X, float Y, float R)[7];
+            var seed = (uint)(frame * 7919 + 17);
+            float next() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) * (1.0f / 16777216.0f); }
+            for (int i = 0; i < blobs.Length; i++)
+            {
+                var a = next() * MathF.PI * 2.0f;
+                var d = i == 0 ? 0.0f : 0.18f + next() * 0.22f;
+                blobs[i] = (MathF.Cos(a) * d, MathF.Sin(a) * d, i == 0 ? 0.5f : 0.22f + next() * 0.16f);
+            }
+            float height(float u, float v)
+            {
+                var h = 0.0f;
+                foreach (var b in blobs)
+                {
+                    var dx = (u - b.X) / b.R;
+                    var dy = (v - b.Y) / b.R;
+                    var q = 1.0f - (dx * dx + dy * dy);
+                    if (q > 0.0f) h = MathF.Max(h, MathF.Sqrt(q) * b.R * 2.0f);
+                }
+                // 細かい凸凹
+                h += 0.035f * MathF.Sin(u * 23.0f + frame) * MathF.Sin(v * 19.0f - frame * 1.3f) * MathF.Min(1.0f, h * 4.0f);
+                // 四角の端で 0 にする
+                var edge = Math.Clamp((1.0f - MathF.Max(MathF.Abs(u), MathF.Abs(v))) * 6.0f, 0.0f, 1.0f);
+                return MathF.Max(0.0f, h) * edge;
+            }
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    var u = (x + 0.5f) / size * 2.0f - 1.0f;
+                    var v = 1.0f - (y + 0.5f) / size * 2.0f;   // 上 = +
+                    var h = height(u, v);
+                    var alpha = Math.Clamp(h * 3.2f, 0.0f, 1.0f);
+                    alpha = alpha * alpha * (3.0f - 2.0f * alpha);
+                    var e = 2.0f / size;
+                    var dx = (height(u + e, v) - height(u - e, v)) / (2.0f * e);
+                    var dy = (height(u, v + e) - height(u, v - e)) / (2.0f * e);
+                    var n = Vector3.Normalize(new Vector3(-dx * 1.6f, -dy * 1.6f, 1.0f));
+                    var shade = Math.Clamp(0.85f + h * 0.3f, 0.0f, 1.0f);
+                    shape.SetPixel(ox + x, oy + y, shade, shade, shade, alpha);
+                    normal.SetPixel(ox + x, oy + y, n.X * 0.5f + 0.5f, n.Y * 0.5f + 0.5f, n.Z * 0.5f + 0.5f, alpha);
+                }
+            }
+        }
+        return (shape, normal);
     }
 
     // ---------------------------------------------------------------------

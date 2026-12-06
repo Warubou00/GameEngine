@@ -32,6 +32,10 @@ public sealed class VfxSettings
     public int   LutRows         { get; internal set; }   // 曲線 / グラデーションの LUT の行の数
     public int   RibbonSlots     { get; internal set; }   // v5.3 : Ribbon のリングの合計 (描く帯の区間の数)
     public int   MeshTypes       { get; internal set; }   // v5.3 : 使っているメッシュの種類 (Mesh の粒。最大 4)
+    // v5.4 : 歪みの粒がある (描画パスが画面を写して DrawVfxDistortion を積む) / 光を受ける粒がある / 使っている自分のシェーダーの数
+    public bool  DistortionActive { get; internal set; }
+    public bool  LitActive        { get; internal set; }
+    public int   ShaderSlots      { get; internal set; }
     public bool  StatsValid      { get; internal set; }
     // CPU の時間 (ms。出す数を決めて送るまで)
     public double CpuMilliseconds { get; internal set; }
@@ -157,6 +161,14 @@ internal sealed unsafe class VisualEffectSystem : ISystem
     private readonly sbyte[]   _slotMesh    = new sbyte[NativeMethods.MaxVfxEmitters];
     private bool _meshesSent;
     private bool _meshWarned;
+    // v5.4 VX4 : 自分のシェーダーの粒 (パス → スロット 0〜15) / 送った物 (シェーダーの番号と版) / 法線マップ / 時間
+    private readonly string?[]     _shaderPaths   = new string?[NativeMethods.MaxVfxShaders];
+    private readonly ShaderAsset?[] _shaderAssets = new ShaderAsset?[NativeMethods.MaxVfxShaders];
+    private readonly (uint Id, int Version)[] _shaderSent = new (uint, int)[NativeMethods.MaxVfxShaders];
+    private readonly bool[] _shaderUsed = new bool[NativeMethods.MaxVfxShaders];
+    private readonly HashSet<string> _shaderFailed = new(StringComparer.OrdinalIgnoreCase);
+    private bool _shaderWarned;
+    private float _drawTime;
 
 
     public VisualEffectSystem(World world, VfxSettings settings, AssetManager assets)
@@ -446,12 +458,17 @@ internal sealed unsafe class VisualEffectSystem : ISystem
             for (int slot = 0; slot < _slotCount; slot++)
                 if (_ringShift[slot] != 0) _ribbonExtent = Math.Max(_ribbonExtent, _ringBase[slot] + (1 << _ringShift[slot]));
             sendMeshes();
+            var drawFlags = sendShaders();   // v5.4 VX4
+            _drawTime += dt;
+            if (_drawTime > 3600.0f) _drawTime -= 3600.0f;
             var frame = new NativeMethods.VfxFrameSettings
             {
                 DeltaTime          = dt,
                 Flags              = (_settings.Collision ? 1u : 0u) | (_settings.Sorting ? 2u : 0u),
                 CollisionThickness = _settings.CollisionThickness,
                 RibbonSlots        = (uint)_ribbonExtent,
+                DrawFlags          = drawFlags,
+                Time               = _drawTime,
             };
             fixed (NativeMethods.VfxEmitterData* data = _data)
             {
@@ -468,6 +485,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         _settings.AppliedCapacity = (int)stats.Capacity;
         _settings.LutRows         = (int)stats.LutRows;
         _settings.RibbonSlots     = active ? _ribbonExtent : 0;
+        if (!active) { _settings.DistortionActive = false; _settings.LitActive = false; _settings.ShaderSlots = 0; }
         var meshTypes = 0;
         if (_meshesSent) for (int i = 0; i < _meshPaths.Length; i++) if (_meshPaths[i] != null && meshUsedByOther(i, -1)) meshTypes++;
         _settings.MeshTypes       = meshTypes;
@@ -668,6 +686,11 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         lifeMax = MathF.Max(lifeMin, lifeMax);
         var colorA = init.Color.Resolve(values);
         var colorB = init.Color2 is { } c2 ? c2.Resolve(values) : colorA;
+        if (render.Intensity != 1.0f)   // v5.4 VX4 : 明るさ (HDR)。a はそのまま
+        {
+            colorA = new Vector4(colorA.X * render.Intensity, colorA.Y * render.Intensity, colorA.Z * render.Intensity, colorA.W);
+            colorB = new Vector4(colorB.X * render.Intensity, colorB.Y * render.Intensity, colorB.Z * render.Intensity, colorB.W);
+        }
         var direction = Vector3.Transform(init.Direction, instance.Rotation);
         direction = direction.LengthSquared() > 1e-12f ? Vector3.Normalize(direction) : Vector3.UnitY;
 
@@ -733,6 +756,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
             CollisionMode  = (uint)update.Collision,
             StretchScale   = render.Facing == VfxFacing.Velocity ? MathF.Max(0.0f, render.StretchScale) : 0.0f,
             RenderType     = (uint)render.Type,
+            RenderExtra    = renderExtra(render),   // v5.4 VX4
         };
 
         // v5.3 VX3 : ビーム : ShapeSize = 終わりの点 (エミッターの回転の前のずれ)、ShapeAngle = 分割の数、ShapeRadius = 揺れ
@@ -938,6 +962,108 @@ internal sealed unsafe class VisualEffectSystem : ISystem
              | (render.FrameBlend ? 1u << 25 : 0u)
              | (((uint)render.Shape & 3u) << 26)
              | (soft << 28);
+    }
+
+    // ---------------------------------------------------------------------
+    // v5.4 VX4 : 光 / 歪み / 自分のシェーダー (vfxDraw.shader の Extra)
+    //   0〜1bit : 0 光なし / 1 光 / 2 歪み / 3 自分のシェーダー
+    //   光 : 2〜13bit 法線マップ / 14〜15bit 裏の光 (× 1/3)。歪み : 2〜15bit 強さ × 1024。自分の : 2〜5bit スロット
+    // ---------------------------------------------------------------------
+    private uint renderExtra(VfxRender render)
+    {
+        if (render.Type != VfxRenderType.Mesh)
+        {
+            if (render.Blend == VfxBlend.Distortion)
+                return 2u | ((uint)Math.Clamp((int)MathF.Round(render.DistortionStrength * 1024.0f), 0, 0x3FFF) << 2);
+            if (!string.IsNullOrEmpty(render.Shader))
+            {
+                var slot = shaderSlot(render.Shader);
+                if (slot >= 0) return 3u | ((uint)slot << 2);
+            }
+        }
+        if (render.Lighting != VfxLighting.Lit || (render.Type == VfxRenderType.Mesh && render.Unlit)) return 0u;
+        var normal = string.IsNullOrEmpty(render.NormalMap) ? TextureNone : textureIndex(render.NormalMap);
+        var wrap = (uint)Math.Clamp((int)MathF.Round(render.LightWrap * 3.0f), 0, 3);
+        return 1u | (normal << 2) | (wrap << 14);
+    }
+
+    // 画像のパス → g_Textures の番号 (TextureNone = 無し)。覚えておく (renderBits と同じ表)
+    private uint textureIndex(string path)
+    {
+        if (_textureGeneration != _assets.SpriteTextureGeneration) { _textures.Clear(); _textureGeneration = _assets.SpriteTextureGeneration; }
+        if (_textures.TryGetValue(path, out var texture)) return texture;
+        var t = _assets.LoadSpriteTexture(path);
+        texture = t.IsValid && t.Texture < TextureNone ? t.Texture : TextureNone;
+        _textures[path] = texture;
+        return texture;
+    }
+
+    // 自分のシェーダーのスロット (同じパスは同じスロット。読めない / コンパイルできない物は -1 = 光なしの粒で描く)
+    private int shaderSlot(string path)
+    {
+        for (int i = 0; i < _shaderPaths.Length; i++)
+            if (_shaderPaths[i] != null && string.Equals(_shaderPaths[i], path, StringComparison.OrdinalIgnoreCase))
+                return _shaderAssets[i] is { IsValid: true } ? i : -1;
+        if (_shaderFailed.Contains(path)) return -1;
+        ShaderAsset? shader = null;
+        try { shader = _assets.LoadShader(path); }
+        catch (Exception ex) { Console.WriteLine($"[VFX] Shader not loaded : {path} ({ex.Message})"); }
+        if (shader == null) { _shaderFailed.Add(path); return -1; }
+        if (!shader.IsValid) Console.WriteLine($"[VFX] Shader has errors : {path}");
+        for (int i = 0; i < _shaderPaths.Length; i++)
+        {
+            if (_shaderPaths[i] != null) continue;
+            _shaderPaths[i] = path;
+            _shaderAssets[i] = shader;
+            return shader.IsValid ? i : -1;
+        }
+        if (!_shaderWarned) Console.WriteLine($"[VFX] Too many particle shaders. Only {NativeMethods.MaxVfxShaders} are used.");
+        _shaderWarned = true;
+        _shaderFailed.Add(path);
+        return -1;
+    }
+
+    // 送るエミッターの Extra から 光 / 歪み の印を決め、使っている自分のシェーダーだけ C++ に置く (使われなくなったスロットは外して空ける)
+    private uint sendShaders()
+    {
+        uint flags = 0;
+        Array.Clear(_shaderUsed);
+        for (int s = 0; s < _slotCount; s++)
+        {
+            if (_states[s] == SlotState.Free) continue;
+            var extra = _data[s].RenderExtra;
+            switch (extra & 3u)
+            {
+                case 1u: flags |= NativeMethods.VfxDrawLit; break;
+                case 2u: flags |= NativeMethods.VfxDrawDistortion; break;
+                case 3u: _shaderUsed[(extra >> 2) & 15u] = true; break;
+            }
+        }
+        var used = 0;
+        for (int i = 0; i < NativeMethods.MaxVfxShaders; i++)
+        {
+            var shader = _shaderUsed[i] ? _shaderAssets[i] : null;
+            var want = shader is { IsValid: true } ? (shader.Id, shader.Version) : (0u, 0);
+            if (want.Item1 != 0) used++;
+            else if (!_shaderUsed[i] && _shaderPaths[i] != null) { _shaderPaths[i] = null; _shaderAssets[i] = null; }   // 空ける (次に使う時に読み直す)
+            if (_shaderSent[i] == want) continue;
+            _shaderSent[i] = want;
+            if (want.Item1 == 0) { NativeMethods.Renderer_SetVfxShader((uint)i, 0, null, 0); continue; }
+            var data = shader!.Pack(new Dictionary<string, object>(), (p, path) =>
+                string.IsNullOrEmpty(path) || path.Equals("white", StringComparison.OrdinalIgnoreCase) || p.Type != ShaderParamType.Texture ? 0u : textureIndexOrWhite(path));
+            var count = Math.Min(data.Length / 4, NativeMethods.MaxVfxShaderParams);
+            fixed (float* p = data) NativeMethods.Renderer_SetVfxShader((uint)i, shader.Id, p, (uint)count);
+        }
+        _settings.ShaderSlots      = used;
+        _settings.LitActive        = (flags & NativeMethods.VfxDrawLit) != 0;
+        _settings.DistortionActive = (flags & NativeMethods.VfxDrawDistortion) != 0;
+        return flags;
+    }
+
+    private uint textureIndexOrWhite(string path)
+    {
+        var t = textureIndex(path);
+        return t == TextureNone ? 0u : t;
     }
 
     private static ulong packHalf4(Vector4 c)

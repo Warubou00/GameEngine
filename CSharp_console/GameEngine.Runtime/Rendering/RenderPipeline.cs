@@ -249,6 +249,7 @@ public abstract class RenderPipeline : IDisposable
             cmd.SetRenderTarget(hdr);
             if (particles) cmd.DrawParticles();
             if (vfx) cmd.DrawVfx();
+            if (vfx) DrawVfxDistortion(cmd, hdr, settings);
             return;
         }
         _particleTarget    ??= RenderTexture.Create(RenderTextureFormat.RGBA16F, 0.5f, name: "Particles (half res)");
@@ -259,6 +260,23 @@ public abstract class RenderPipeline : IDisposable
         if (vfx) cmd.DrawVfx();
         cmd.SetRenderTarget(hdr);
         cmd.DrawFullscreen(_particleComposite, [_particleTarget], [], FullscreenBlend.Premultiplied);
+        if (vfx) DrawVfxDistortion(cmd, hdr, settings);
+    }
+
+    //   v5.4 VX4 : 歪みの粒 (Blend = Distortion) : 粒を描いた後の HDR を写し、写しをずらして読んで HDR へ描く (いつも元の解像度)
+    //     歪みの粒が無いフレームは何も足さない (写しのテクスチャも作らない)
+    private RenderTexture? _distortionSource;
+    private FullscreenShader? _distortionCopy;
+    protected void DrawVfxDistortion(RenderCommandBuffer cmd, RenderTexture hdr, GraphicsSettings settings)
+    {
+        if (!settings.Vfx.DistortionActive) return;
+        _distortionSource ??= RenderTexture.Create(RenderTextureFormat.RGBA16F, 1.0f, name: "VFX Distortion Source");
+        _distortionCopy   ??= FullscreenShader.Load(ShaderPaths.PostProcess, "PSCopy");
+        using var pass = cmd.BeginPass("VFX Distortion");
+        cmd.SetRenderTarget(_distortionSource);
+        cmd.DrawFullscreen(_distortionCopy, [hdr], []);
+        cmd.SetRenderTarget(hdr);
+        cmd.DrawVfxDistortion(_distortionSource);
     }
 
     // sRGB の色 → 線形 (シェーダーの toLinear と同じ近似)

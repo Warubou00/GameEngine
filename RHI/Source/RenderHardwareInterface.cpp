@@ -456,6 +456,11 @@ namespace RHI
         if (_isInitialized) _commandContext->SetVfxMeshes(meshes, count);
     }
 
+    void RenderHardwareInterface::SetVfxShader(uint32_t slot, uint32_t customShader, const float* params, uint32_t paramCount)
+    {
+        if (_isInitialized) _commandContext->SetVfxShader(slot, customShader, params, paramCount);
+    }
+
     uint32_t RenderHardwareInterface::GetMaxSampleCount() const
     {
         return _isInitialized ? _commandContext->GetMaxSampleCount() : 1;
