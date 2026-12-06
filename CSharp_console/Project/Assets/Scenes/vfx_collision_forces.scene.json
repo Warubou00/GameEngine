@@ -1,0 +1,538 @@
+{
+  "format": "GameEngineScene",
+  "version": 1,
+  "entities": [
+    {
+      "id": "00364494-5a45-4285-bc2b-651946f99bf5",
+      "name": "Main Camera",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Camera",
+          "FieldOfView": 55,
+          "NearClip": 1,
+          "FarClip": 10000,
+          "Orthographic": false,
+          "Depth": 0,
+          "ViewportRect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "ClearFlags": "SolidColor",
+          "BackgroundColor": [
+            0.02,
+            0.025,
+            0.04
+          ],
+          "CullingMask": 4294967295,
+          "RenderPath": "Forward",
+          "AntiAliasing": "Fxaa",
+          "Ssao": {
+            "Enabled": true,
+            "Radius": 0.6,
+            "Intensity": 1.5,
+            "Bias": 0.02,
+            "SampleCount": 12,
+            "ResolutionScale": 0.5
+          },
+          "Fxaa": {
+            "Subpixel": 0.75,
+            "EdgeThreshold": 0.166,
+            "EdgeThresholdMin": 0.0833
+          },
+          "Exposure": 1,
+          "Tonemapper": "ACES",
+          "Gamma": 2.2,
+          "PostProcessing": true,
+          "PostProcessProfile": "",
+          "VolumeMask": 4294967295
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0.6,
+            2.6,
+            -6.4
+          ],
+          "Rotation": [
+            0.08478721,
+            0,
+            0,
+            0.9963991
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "a7543bb8-2f2d-48bf-b7a5-ddd1110a0966",
+      "name": "Moon",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.DirectionalLight",
+          "Color": [
+            0.55,
+            0.62,
+            0.85
+          ],
+          "Intensity": 0.12,
+          "CastShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -4,
+            8,
+            -5
+          ],
+          "Rotation": [
+            0.4086679,
+            0.2983547,
+            -0.14335296,
+            0.8505439
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "5de0de1a-ecab-4644-8874-62552b43f058",
+      "name": "Ground",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Plane"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            0,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            30,
+            1,
+            30
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "81cb3595-5cd9-4dad-a327-039aadf85fbc",
+      "name": "House",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -1.6,
+            0.75,
+            0.8
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            2,
+            1.5,
+            2.2
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "d151e0da-b70b-4615-a916-788251aa3be8",
+      "name": "Roof Left",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Collider",
+          "Shape": "Box",
+          "Size": [
+            0.5,
+            0.5,
+            0.5
+          ],
+          "Center": [
+            0,
+            0,
+            0
+          ],
+          "Layer": 0,
+          "CollideWith": 4294967295,
+          "Mesh": null,
+          "Friction": 0.5,
+          "Restitution": 0,
+          "IsTrigger": false
+        },
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -2.22,
+            1.86,
+            0.8
+          ],
+          "Rotation": [
+            0,
+            0,
+            0.30505863,
+            0.95233357
+          ],
+          "Scale": [
+            1.5,
+            0.08,
+            2.6
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "04c57a07-c6fc-4c37-a7a6-f0d9a7b1b1c5",
+      "name": "Roof Right",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Collider",
+          "Shape": "Box",
+          "Size": [
+            0.5,
+            0.5,
+            0.5
+          ],
+          "Center": [
+            0,
+            0,
+            0
+          ],
+          "Layer": 0,
+          "CollideWith": 4294967295,
+          "Mesh": null,
+          "Friction": 0.5,
+          "Restitution": 0,
+          "IsTrigger": false
+        },
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -0.98,
+            1.86,
+            0.8
+          ],
+          "Rotation": [
+            -0,
+            -0,
+            -0.30505863,
+            0.95233357
+          ],
+          "Scale": [
+            1.5,
+            0.08,
+            2.6
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "88287ca7-7842-4483-9704-b81723737104",
+      "name": "Rain",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -1.9000001,
+            5,
+            0.8
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        },
+        {
+          "type": "GameEngine.VisualEffect",
+          "Asset": {
+            "guid": "88a1f3b5-358e-470b-9b19-a4119deb819a",
+            "path": "Assets/Samples/Vfx/Rain.vfx.json"
+          },
+          "PlayOnStart": true,
+          "Seed": 31,
+          "TimeScale": 1
+        }
+      ]
+    },
+    {
+      "id": "ea49c6d9-73fa-4ea6-9659-315c9dc3e0db",
+      "name": "Wind",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -1.6,
+            3,
+            0.8
+          ],
+          "Rotation": [
+            0,
+            0.7071068,
+            0,
+            0.7071068
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        },
+        {
+          "type": "GameEngine.VfxForceField",
+          "Kind": "Wind",
+          "Shape": "Box",
+          "Strength": 3,
+          "Radius": 5,
+          "Size": [
+            6,
+            6,
+            6
+          ],
+          "Falloff": 0,
+          "Pull": 0
+        }
+      ]
+    },
+    {
+      "id": "d7801bf9-cb1d-4cda-b163-5932ababc2fb",
+      "name": "Pedestal",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cylinder"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            2,
+            0.2,
+            0.8
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            0.4,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "312e7cce-0eb7-42b0-bb49-042b7293dd2d",
+      "name": "Statue",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Torus:48"
+          },
+          "Materials": [],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            2,
+            1.45,
+            0.8
+          ],
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "Scale": [
+            1.8,
+            1.8,
+            1.8
+          ],
+          "Parent": null
+        },
+        {
+          "type": "GameEngine.VfxCollisionVolume",
+          "Sdf": {
+            "guid": "03ef7997-c759-4275-ba28-549894594ba2",
+            "path": "Assets/Samples/Vfx/Statue.sdf.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0668415b-1367-403d-9e5d-c0a7508686e8",
+      "name": "Cling Particles",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            2,
+            1.45,
+            0.8
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        },
+        {
+          "type": "GameEngine.VisualEffect",
+          "Asset": {
+            "guid": "af2cfefb-a6a3-43ee-9271-a04ca23f23cc",
+            "path": "Assets/Samples/Vfx/Cling.vfx.json"
+          },
+          "PlayOnStart": true,
+          "Seed": 37,
+          "TimeScale": 1
+        }
+      ]
+    },
+    {
+      "id": "3c7bfa78-71d2-4b0e-a666-ce6c55c37688",
+      "name": "Statue Light",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.PointLight",
+          "Color": [
+            0.3,
+            0.7,
+            1
+          ],
+          "Intensity": 2,
+          "Range": 3,
+          "SourceRadius": 0,
+          "UseInverseSquaredFalloff": true,
+          "FalloffExponent": 8,
+          "CastShadows": false,
+          "ShadowBias": 1.5
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            2,
+            1.45,
+            -0.40000004
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    }
+  ]
+}

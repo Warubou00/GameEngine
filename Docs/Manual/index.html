@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v5.5.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v5.6.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    5.5.0.0 / 2026-12-06 / 27 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    5.6.0.0 / 2026-12-06 / 29 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v5.5.0.0</div>
+  <div class="ver">エディター マニュアル v5.6.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -152,6 +152,8 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li><a href="#comp-SpriteRenderer">Sprite Renderer</a></li>
 <li><a href="#comp-Volume">Volume</a></li>
 <li class="navcat">Effects (VFX)</li>
+<li><a href="#comp-VfxCollisionVolume">VFX Collision Volume</a></li>
+<li><a href="#comp-VfxForceField">VFX Force Field</a></li>
 <li><a href="#comp-VisualEffect">Visual Effect</a></li>
 <li class="navcat">Animation (アニメーション)</li>
 <li><a href="#comp-Animator">Animator</a></li>
@@ -177,7 +179,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v5.5.0.0 ・ 2026-12-06 に作成 ・ 組み込みのコンポーネント 27 個</p>
+<p class="lead">Tsumugi Engine v5.6.0.0 ・ 2026-12-06 に作成 ・ 組み込みのコンポーネント 29 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -551,7 +553,7 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <tr><th>段</th><th>主な値</th></tr>
 <tr><td>Spawn</td><td>Rate (1 秒の数) / PerDistance (動いた 1 m の数) / Duration・Loop / Delay / Bursts (時刻・数・回数・間隔)</td></tr>
 <tr><td>Initialize</td><td>Shape (Point / Sphere / Shell / Box / Disc / Cone / Line / Ring / Beam) と大きさ、VelocityMode (Direction / Outward)、Speed / Direction / Spread、Lifetime、Size / AspectRatio、Color (2 色の間の乱数)、Rotation / AngularVelocity、InheritVelocity</td></tr>
-<tr><td>Update</td><td>Gravity / Drag / Turbulence / Noise (強さ・細かさ・流れ)、SizeOverLife (曲線)、ColorOverLife (グラデーション)、Collision (深度で Bounce / Kill / Stick)</td></tr>
+<tr><td>Update</td><td>Gravity / Drag / Turbulence / Noise (強さ・細かさ・流れ)、SizeOverLife (曲線)、ColorOverLife (グラデーション)、Collision (深度で Bounce / Kill / Stick)。v5.6 : Collide (当たる相手 / 摩擦 / 粒の半径)、Forces (力の場 / ベクトル場 / SDF に集まる。<a href="#vfx-collision">下</a>)</td></tr>
 <tr><td>Render</td><td>Type (Sprite / Ribbon / Mesh。<a href="#vfx-render-types">下</a>)、Texture (Columns × Rows のコマ送り。FlipbookMode OverLife / Fps、FrameBlend で間をなめらかに)、画像が無い時の Shape (SoftCircle / Spark / Ring / Square)、Blend (Additive / Alpha (後ろから順に並べて描く) / Opaque (メッシュだけ))、Facing (Camera / Velocity (速さの向きに伸ばす) / Horizontal / Vertical)、SoftDistance (地面との境をぼかす)。v5.4 : Lighting / NormalMap / LightWrap、Intensity、Blend = Distortion、Shader (<a href="#vfx-look">下</a>)</td></tr>
 <tr><td>Custom (v5.5)</td><td>VFX のグラフ (<code>.vfxgraph.json</code>) で、粒の生まれた時と毎フレームの計算を自分で作る (<a href="#vfx-graph">下</a>)</td></tr>
 </table>
@@ -610,6 +612,18 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 </table>
 <p>使い方 : VFX Editor でエミッターに <b>+ Module &gt; Custom (VFX Graph)</b> を足し、Graph でファイルを選びます (<b>Open</b> で窓が開く)。グラフのパラメーターが効果に無ければ <b>Add</b> で足せます。同じグラフは何個のエミッターで使っても 1 つの計算です。決まり : 同時に使えるグラフは 16 種類、Custom の付いたエミッターは同時に 2048 個まで、点の表は全部で 26 万点まで。グラフで Life を延ばす時はエミッターの Lifetime の中にしてください。書き出したゲームでも初めの数フレームのうちにコンパイルされ、その後から効きます。</p>
 <p>見本 : <b>Assets &gt; Create VFX Samples</b> で <code>Letters.png</code> (点の字 "TSUMUGI")、<code>GatherLetters.vfxgraph.json</code> (生まれた時に字の点を自分の値 Target に入れ、毎フレーム Target へ引く力 Pull + 周りを回る力 Swirl (歳とともに弱まる) + 渦の流れ)、<code>GatherLetters.vfx.json</code> と、シーン <code>Assets/Scenes/vfx_gather_letters.scene.json</code> (粒が渦を巻いて字に集まる) もできます。</p>
+
+<h3 id="vfx-collision">当たりと力 (v5.6)</h3>
+<p>粒は画面の深度のほかに、シーンの <b>Collider</b> と、モデルの形から作る <b>SDF</b> に当たれます。また<b>力の場</b> (風 / 引き寄せ / 渦) や<b>ベクトル場</b>で流したり、形の面に集めたりできます。</p>
+<table>
+<tr><th>やりたい事</th><th>やり方</th></tr>
+<tr><td>当たる相手を選ぶ</td><td>VFX Editor の Collision のモジュールの <b>Collide With</b> : Depth (今までどおり画面の深度。映っている所だけ) / Colliders (シーンの Collider の球・箱・カプセル。トリガーとメッシュは除く。エミッターに近い 256 個まで) / SDF (VFX Collision Volume)。<b>Friction</b> (0 = 滑る / 1 = 止まる。今までは 0.1) と <b>Particle Radius</b> (Collider / SDF に当てる時の粒の半径)</td></tr>
+<tr><td>モデルの形に当てる</td><td>Project で右クリック &gt; <b>Create &gt; SDF (VFX Collision)</b> (選んでいるモデルがあればその形。<code>.sdf.json</code> に Model / Resolution (一番長い辺のマス、既定 64) / Padding を書く)。物に <b>VFX Collision Volume</b> を付けて SDF を入れると、Transform の位置 / 向き / 大きさに形が置かれます。SDF は読んだ時に別のスレッドで作り (2 万三角形 64^3 で約 1 秒)、<code>Library/Sdf</code> にキャッシュします (書き出したゲームにも入ります)。出来るまでは当たりません</td></tr>
+<tr><td>風 / 引き寄せ / 渦</td><td>物に <b>VFX Force Field</b> を付けます。Kind (Wind : 物の前 (+Z) へ / Attract : 真ん中へ (Strength が負なら押し出す) / Vortex : 物の上 (+Y) の軸の周りを回す、Pull で軸へ引く)、Shape (Sphere / Box / Everywhere)、Strength (m/s^2)、Falloff (端で弱める)。シーンで 64 個まで</td></tr>
+<tr><td>受け方を変える</td><td>VFX Editor の <b>+ Module &gt; External Forces</b> : Force Fields × (力の場の倍率。0 で受けない。このモジュールが無い時は 1)、Vector Field (<code>builtin:Flow</code> : 絡む渦の管 / <code>builtin:Curl</code> : 細かい渦。Field Size m で繰り返す)、<b>Conform to SDF</b> (一番近い VFX Collision Volume の面へ引き寄せる強さ。像の形にまとわりつく粒)</td></tr>
+</table>
+<p>決まり (v5.6) : VFX Editor のプレビューの粒は床にだけ当たり、力は受けません (シーンで確かめてください)。体積 (SDF とベクトル場) は合わせて 16 個 / 400 万マスまで。SDF の大きさは Transform の大きさの 3 つの軸の平均で、傾けた大きさ (縦長など) の距離は少しずれます。当たった時の印 (イベント) は次の版です。</p>
+<p>見本 : <b>Assets &gt; Create VFX Samples</b> で <code>Rain.vfx.json</code> (雨。屋根の Collider と地面の深度で跳ね、屋根を滑って軒から落ちる。風の Force Field で斜めに)、<code>Statue.sdf.json</code> (輪の像の SDF)、<code>Cling.vfx.json</code> (像の面に集まり、ベクトル場で面の上を流れる光の粒) と、シーン <code>Assets/Scenes/vfx_collision_forces.scene.json</code> もできます。</p>
 
 <h3 id="vfx-editor">VFX Editor (v5.2)</h3>
 <p>VFX は窓で作れます。Project で <code>.vfx.json</code> を<b>ダブルクリック</b>するか、Inspector の <b>Open in VFX Editor</b> / <b>Edit</b>、または <b>View &gt; VFX Editor</b> (選んでいる物の Visual Effect のアセット) で開きます。変えた値はすぐプレビューとシーンの同じ VFX に出て、0.75 秒後に自動でファイルへ保存されます (Ctrl+S ですぐ保存。再生中は保存しません)。</p>
@@ -987,6 +1001,34 @@ BlendDistance : 範囲の外側のこの距離から、だんだん効き始め�
 v2.5 : Profile (.postprocess.json) のポストエフェクトも同じ重みで混ぜる (UE の Post Process Volume。Global = Unbound)</pre></details>
 </section>
 <h2 class="cat" id="cat-Effects">Effects (VFX)</h2>
+<section class="comp" id="comp-VfxCollisionVolume" data-search="vfxcollisionvolume vfx collision volume effects">
+<h3>VFX Collision Volume <span class="tname">VfxCollisionVolume</span></h3>
+<p class="meta">分類 : Effects ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/VfxForceField.cs</code> 92 行目</p>
+<div class="note"><p>モデルの形 (<b>Sdf</b> : <code>.sdf.json</code>) を、この物の位置 / 向き / 大きさに置きます (v5.6。<a href="#vfx-collision">当たりと力</a>)。VFX の Collision の Collide With に SDF がある粒が形に当たり、External Forces の Conform to SDF の粒は一番近い形の面に集まります。SDF は読んだ時に別のスレッドで作るので、出来るまでの少しの間は当たりません。シーンで 16 個まで (ベクトル場と合わせて)。</p></div>
+<table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
+<tr data-field="Sdf"><td><b>Sdf</b></td><td><code>SdfAsset?</code></td><td><code></code></td><td></td><td></td></tr>
+</tbody></table>
+<details><summary>ソースのコメント</summary><pre class="srcdoc">v5.6 VX6 : VFX の粒が当たる形 (SDF)。Transform の位置 / 向き / 大きさ (3 つの軸の平均) に SDF の形を置く
+粒のエミッターの Collision の With に Sdf がある物が当たる。Forces.ConformToSdf の粒は一番近い形の面に集まる
+シーンの中で 16 個まで (ベクトル場と合わせて。中身の合計は 400 万マスまで)。SDF は読んだ時に別のスレッドで作る (出来るまでは当たらない)</pre></details>
+</section>
+<section class="comp" id="comp-VfxForceField" data-search="vfxforcefield vfx force field effects">
+<h3>VFX Force Field <span class="tname">VfxForceField</span></h3>
+<p class="meta">分類 : Effects ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/VfxForceField.cs</code> 27 行目</p>
+<div class="note"><p>VFX の粒に掛かる力の場です (v5.6。<a href="#vfx-collision">当たりと力</a>)。<b>Kind</b> : Wind (この物の前 (+Z) へ押す) / Attract (真ん中へ引く。Strength が負なら押し出す) / Vortex (この物の上 (+Y) の軸の周りを回す。<b>Pull</b> で軸へ引く)。<b>Shape</b> : Sphere (Radius) / Box (Size。この物の向き) / Everywhere。<b>Strength</b> は m/s^2、<b>Falloff</b> (0〜1) で端ほど弱めます。粒は VFX の External Forces の Force Fields の倍率 (無ければ 1) で受けます。シーンで 64 個まで (多い時はエミッターに近い物)。</p></div>
+<table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
+<tr data-field="Kind"><td><b>Kind</b></td><td><code>VfxForceKind</code></td><td><code>VfxForceKind.Wind</code></td><td></td><td></td></tr>
+<tr data-field="Shape"><td><b>Shape</b></td><td><code>VfxForceShape</code></td><td><code>VfxForceShape.Sphere</code></td><td></td><td></td></tr>
+<tr data-field="Strength"><td><b>Strength</b></td><td><code>float</code></td><td><code>5.0</code></td><td>-200.0 〜 200.0</td><td><span class="src">強さ (m/s^2)</span></td></tr>
+<tr data-field="Radius"><td><b>Radius</b></td><td><code>float</code></td><td><code>5.0</code></td><td>0.0 〜 500.0</td><td><span class="src">球の半径 (m)</span></td></tr>
+<tr data-field="Size"><td><b>Size</b></td><td><code>Vector3</code></td><td><code>new Vector3(10.0, 10.0, 10.0)</code></td><td></td><td><span class="src">箱の大きさ (m)</span></td></tr>
+<tr data-field="Falloff"><td><b>Falloff</b></td><td><code>float</code></td><td><code>0.0</code></td><td>0.0 〜 1.0</td><td><span class="src">端で弱める割合 (0 = どこでも同じ / 1 = 端で 0)</span></td></tr>
+<tr data-field="Pull"><td><b>Pull</b></td><td><code>float</code></td><td><code>0.0</code></td><td>0.0 〜 200.0</td><td><span class="src">渦 : 軸へ引く強さ (m/s^2)</span></td></tr>
+</tbody></table>
+<details><summary>ソースのコメント</summary><pre class="srcdoc">v5.6 VX6 : VFX の粒に掛かる力の場 (風 / 引き寄せ / 渦)。Transform の位置と向きに置く (Unity の VFX の Force Field / UE の Niagara の Wind / Vortex)
+粒のエミッターの Forces.ForceFields (既定 1) を掛けて受ける。VFX Editor のプレビューの粒は受けない
+シーンの中で 64 個まで (多い時はカメラに近い物から)。Transform の拡大縮小は使わない</pre></details>
+</section>
 <section class="comp" id="comp-VisualEffect" data-search="visualeffect visual effect effects">
 <h3>Visual Effect <span class="tname">VisualEffect</span></h3>
 <p class="meta">分類 : Effects ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/VisualEffect.cs</code> 17 行目</p>
@@ -1326,7 +1368,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v5.5.0.0 ・ Docs/Manual/make_manual.py が 2026-12-06 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v5.6.0.0 ・ Docs/Manual/make_manual.py が 2026-12-06 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

@@ -103,6 +103,9 @@ namespace RHI
 			constexpr UINT64 VFX_ATTR_STRIDE     = 32;     // 粒ごとの自分の値 (uint4 × 2 枚)
 			constexpr UINT64 VFX_CUSTOM_BYTES    = static_cast<UINT64>(RHI::MAX_VFX_CUSTOM_EMITTERS) * RHI::VFX_CUSTOM_PARAMS_PER_EMITTER * 16;
 			constexpr uint32_t VFX_POINTS_MIN    = 1024;
+			// v5.6 VX6 : 当たりと力
+			constexpr UINT64 VFX_WORLD_BYTES     = static_cast<UINT64>(RHI::MAX_VFX_WORLD_VECTORS) * 16;
+			constexpr uint32_t VFX_VOLUMES_MIN   = 1024;
 			constexpr uint32_t VFX_SORT_K_CONSTANT = 8;    // VfxConstants の SortK の場所 (CSVfxCustom ではカーネルのスロット)
 			// 読み戻し : 数 6 個 (24byte) を先頭 64byte に、その後ろにエミッターごとの数
 			constexpr UINT64 VFX_READBACK_COUNTERS = 24;
@@ -194,6 +197,12 @@ namespace RHI
 			if (!ensureVfxPointsCapacity(static_cast<uint32_t>(_vfxPointsData.size() / 4))) return false;
 			_vfxPointsPending = 1;
 			if ((_vfxCustomFlags & RHI::VFX_CUSTOM_ATTRIBUTES) != 0 && !ensureVfxAttributes()) return false;
+			// v5.6 VX6 : 当たりと力の世界 (いつも作る : t5 に何か付けておく) / 体積
+			_vfxWorldUpload = std::make_unique<DirectX12::ResourceBuffer>();
+			if (FAILED(_vfxWorldUpload->Create(device, VFX_WORLD_BYTES * FRAME_COUNT, D3D12_HEAP_TYPE_UPLOAD)) || FAILED(_vfxWorldUpload->Map())) return false;
+			_vfxVolumesCapacity = 0;
+			if (!ensureVfxVolumesCapacity(static_cast<uint32_t>(_vfxVolumesData.size() / 2))) return false;
+			_vfxVolumesPending = 1;
 
 			_vfxNeedInit        = true;
 			_vfxInput           = 0;
@@ -256,6 +265,26 @@ namespace RHI
 			return true;
 		}
 
+		// v5.6 VX6 : 体積の中身 (増えた時だけ作り直す)
+		bool CommandContext::ensureVfxVolumesCapacity(uint32_t count)
+		{
+			if (_vfxCapacity == 0) return true;
+			const uint32_t wanted = vfxNextPowerOfTwo((std::max)((std::min)(count, RHI::MAX_VFX_VOLUME_VOXELS), VFX_VOLUMES_MIN));
+			if (wanted <= _vfxVolumesCapacity) return true;
+			if (_vfxVolumesCapacity > 0) WaitForGpu();
+			ID3D12Device* device = _device->GetDevice()->GetDevice();
+			_vfxVolumes.Resource = std::make_unique<DirectX12::ResourceBuffer>();
+			_vfxVolumes.State    = D3D12_RESOURCE_STATE_COMMON;
+			if (FAILED(_vfxVolumes.Resource->Create(device, static_cast<UINT64>(wanted) * 8, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_NONE))) return false;
+			_vfxVolumes.Resource->Get()->SetName(L"VfxVolumes");
+			if (_vfxVolumesUpload) _vfxVolumesUpload->Unmap();
+			_vfxVolumesUpload = std::make_unique<DirectX12::ResourceBuffer>();
+			if (FAILED(_vfxVolumesUpload->Create(device, static_cast<UINT64>(wanted) * 8, D3D12_HEAP_TYPE_UPLOAD)) || FAILED(_vfxVolumesUpload->Map())) return false;
+			_vfxVolumesCapacity = wanted;
+			_vfxVolumesPending  = 1;
+			return true;
+		}
+
 		// v5.5 VX5 : 粒ごとの自分の値 (初めて使う時に作る。容量 × 32byte × 2)
 		bool CommandContext::ensureVfxAttributes()
 		{
@@ -283,7 +312,7 @@ namespace RHI
 		{
 			for (ParticleBuffer* target : { &_vfxData[0], &_vfxData[1], &_vfxKeys, &_vfxSorted, &_vfxDrawData, &_vfxCounters, &_vfxArgs,
 			                                &_vfxEmitters, &_vfxSortBins, &_vfxAlive, &_vfxLut, &_vfxRibbon, &_vfxMeshList,
-			                                &_vfxAttr[0], &_vfxAttr[1], &_vfxPoints })
+			                                &_vfxAttr[0], &_vfxAttr[1], &_vfxPoints, &_vfxVolumes })
 			{
 				target->Resource.reset();
 				target->State = D3D12_RESOURCE_STATE_COMMON;
@@ -292,6 +321,11 @@ namespace RHI
 			_vfxPointsUpload.reset();
 			if (_vfxCustomUpload) _vfxCustomUpload->Unmap();
 			_vfxCustomUpload.reset();
+			if (_vfxWorldUpload) _vfxWorldUpload->Unmap();
+			_vfxWorldUpload.reset();
+			if (_vfxVolumesUpload) _vfxVolumesUpload->Unmap();
+			_vfxVolumesUpload.reset();
+			_vfxVolumesCapacity = 0;
 			_vfxPointsCapacity = 0;
 			if (_vfxMeshArgsUpload) _vfxMeshArgsUpload->Unmap();
 			_vfxMeshArgsUpload.reset();
@@ -375,6 +409,27 @@ namespace RHI
 			_vfxPointsPending = 1;
 		}
 
+		// v5.6 VX6 : 当たりと力の世界 (毎フレーム。C# の VisualEffectSystem)
+		void CommandContext::SetVfxWorld(const float* data, uint32_t count)
+		{
+			count = (std::min)(data ? count : 0u, RHI::MAX_VFX_WORLD_VECTORS);
+			_vfxWorldData.assign(data, data + static_cast<size_t>(count) * 4);
+		}
+
+		// v5.6 VX6 : 体積の中身 (変わった時だけ)
+		void CommandContext::SetVfxVolumes(const uint32_t* data, uint32_t count)
+		{
+			count = (std::min)(data ? count : 0u, RHI::MAX_VFX_VOLUME_VOXELS);
+			_vfxVolumesData.assign(data, data + static_cast<size_t>(count) * 2);
+			if (!ensureVfxVolumesCapacity(count))
+			{
+				Core::Logger::Log("[CommandContext] Failed create VFX volumes.");
+				releaseVfxBuffers();
+				return;
+			}
+			_vfxVolumesPending = 1;
+		}
+
 		// v5.3 VX3 : Mesh の粒のメッシュ (SceneRenderer がモデルのサブメッシュから作る。毎フレーム)
 		void CommandContext::SetVfxMeshes(const RHI::VfxMeshRange* meshes, uint32_t count)
 		{
@@ -398,7 +453,7 @@ namespace RHI
 		{
 			for (ParticleBuffer* target : { &_vfxData[0], &_vfxData[1], &_vfxKeys, &_vfxSorted, &_vfxDrawData, &_vfxCounters, &_vfxArgs,
 			                                &_vfxEmitters, &_vfxSortBins, &_vfxAlive, &_vfxLut, &_vfxRibbon, &_vfxMeshList,
-			                                &_vfxAttr[0], &_vfxAttr[1], &_vfxPoints })
+			                                &_vfxAttr[0], &_vfxAttr[1], &_vfxPoints, &_vfxVolumes })
 			{
 				target->State = D3D12_RESOURCE_STATE_COMMON;
 			}
@@ -472,6 +527,10 @@ namespace RHI
 			const uint32_t pointCount = static_cast<uint32_t>(_vfxPointsData.size() / 4);
 			const bool copyPoints = _vfxPointsPending != 0 && pointCount > 0 && pointCount <= _vfxPointsCapacity && _vfxPointsUpload;
 			if (copyPoints) transitionParticle(_vfxPoints, D3D12_RESOURCE_STATE_COPY_DEST, barriers, barrierCount);
+			// v5.6 VX6 : 体積の中身 (変わった時だけ)
+			const uint32_t voxelCount = static_cast<uint32_t>(_vfxVolumesData.size() / 2);
+			const bool copyVolumes = _vfxVolumesPending != 0 && voxelCount > 0 && voxelCount <= _vfxVolumesCapacity && _vfxVolumesUpload;
+			if (copyVolumes) transitionParticle(_vfxVolumes, D3D12_RESOURCE_STATE_COPY_DEST, barriers, barrierCount);
 			transitionParticle(_vfxArgs, D3D12_RESOURCE_STATE_COPY_DEST, barriers, barrierCount);   // v5.3 VX3 : Mesh の引数の雛形
 			if (barrierCount > 0) cmdList->ResourceBarrier(barrierCount, barriers);
 			barrierCount = 0;
@@ -510,6 +569,21 @@ namespace RHI
 				cmdList->CopyBufferRegion(_vfxPoints.Resource->Get(), 0, _vfxPointsUpload->Get(), offset, bytes);
 				_vfxPointsPending = 0;
 			}
+			if (copyVolumes)
+			{
+				// 体積はめったに変わらないので UPLOAD は 1 つ (前のフレームの写しが終わってから書く : 変わるのは SetVfxVolumes の時だけ)
+				const UINT64 bytes = static_cast<UINT64>(voxelCount) * 8;
+				std::memcpy(_vfxVolumesUpload->GetMappedData(), _vfxVolumesData.data(), static_cast<size_t>(bytes));
+				cmdList->CopyBufferRegion(_vfxVolumes.Resource->Get(), 0, _vfxVolumesUpload->Get(), 0, bytes);
+				_vfxVolumesPending = 0;
+			}
+			// v5.6 VX6 : 当たりと力の世界 (このフレームの UPLOAD の領域。数が無ければ 0 を書く)
+			const UINT64 worldOffset = static_cast<UINT64>(_frameIndex) * VFX_WORLD_BYTES;
+			{
+				uint8_t* world = static_cast<uint8_t*>(_vfxWorldUpload->GetMappedData()) + worldOffset;
+				if (_vfxWorldData.size() >= 4) std::memcpy(world, _vfxWorldData.data(), _vfxWorldData.size() * sizeof(float));
+				else std::memset(world, 0, 16);
+			}
 			// v5.5 VX5 : エミッターごとの値 (このフレームの UPLOAD の領域。t3 に直接付ける)
 			const UINT64 customOffset = static_cast<UINT64>(_frameIndex) * VFX_CUSTOM_BYTES;
 			if (_vfxCustomParamCount > 0)
@@ -534,6 +608,7 @@ namespace RHI
 			transitionParticle(_vfxRibbon,   uavState, barriers, barrierCount);   // v5.3 VX3
 			transitionParticle(_vfxMeshList, uavState, barriers, barrierCount);
 			transitionParticle(_vfxPoints,   D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);   // v5.5 VX5
+			transitionParticle(_vfxVolumes,  D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);   // v5.6 VX6
 			if (barrierCount > 0) cmdList->ResourceBarrier(barrierCount, barriers);
 			barrierCount = 0;
 			if (attributes)
@@ -580,6 +655,8 @@ namespace RHI
 				(attributes ? _vfxAttr[_vfxInput ^ 1] : dataOut).Resource->GetGPUVirtualAddress());
 			cmdList->SetComputeRootShaderResourceView(Pipeline::VFX_PARAM_CUSTOM, _vfxCustomUpload->GetGPUVirtualAddress() + customOffset);
 			cmdList->SetComputeRootShaderResourceView(Pipeline::VFX_PARAM_POINTS, _vfxPoints.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootShaderResourceView(Pipeline::VFX_PARAM_WORLD, _vfxWorldUpload->GetGPUVirtualAddress() + worldOffset);   // v5.6 VX6
+			cmdList->SetComputeRootShaderResourceView(Pipeline::VFX_PARAM_VOLUMES, _vfxVolumes.Resource->GetGPUVirtualAddress());
 
 			// 4. 作り直した直後 : 数を 0 に
 			if (_vfxNeedInit)

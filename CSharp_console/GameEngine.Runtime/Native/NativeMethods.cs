@@ -247,7 +247,7 @@ internal static unsafe class NativeMethods
     public const int  VfxLutSamples  = 128;       // C++ の RHI::VFX_LUT_SAMPLES (LUT の 1 行の点の数)
     public const uint VfxLutNone     = 0xFFFFFFFFu;
 
-    // 272byte (vfxSim.shader の struct Emitter。v5.3 で 256 → 272)
+    // 304byte (vfxSim.shader の struct Emitter。v5.3 で 256 → 272、v5.6 で 272 → 304)
     [StructLayout(LayoutKind.Sequential)]
     public struct VfxEmitterData
     {
@@ -301,7 +301,34 @@ internal static unsafe class NativeMethods
         public uint       RibbonBase;       // Ribbon のリングの先頭 (容量の倍数)
         public uint       RibbonShift;      // log2 (リングの容量)。0 = リング無し
         public uint       RenderExtra;
+        // v5.6 VX6 : 当たり / 力の場 / ベクトル場 / SDF へ引き寄せる
+        public float      Friction;         // 当たった時の面に沿う速さを (1 - Friction) 倍 (今までは 0.1)
+        public uint       CollideFlags;     // VfxCollideDepth / Colliders / Sdf
+        public float      CollideRadius;    // 粒の半径 (m。形 / SDF に当てる時)
+        public float      ForceFieldScale;  // VfxForceField の強さの倍率 (0 = 受けない)
+        public uint       VectorField;      // 体積の番号 + 1 (0 = 無し)
+        public float      VectorFieldStrength;
+        public float      VectorFieldScale; // 1 つ分の大きさ (m)
+        public float      ConformStrength;  // SDF の面へ引き寄せる強さ (0 = しない)
     }
+
+    // v5.6 VX6 : 当たりの相手 (C++ の RHI::VFX_COLLIDE_*) / 世界の表の上限 (RHI::MAX_VFX_*)
+    public const uint VfxCollideDepth     = 1;
+    public const uint VfxCollideColliders = 2;
+    public const uint VfxCollideSdf       = 4;
+    public const int  MaxVfxColliders     = 256;
+    public const int  MaxVfxForceFields   = 64;
+    public const int  MaxVfxVolumes       = 16;
+    public const int  MaxVfxWorldVectors  = 1 + MaxVfxColliders * 4 + MaxVfxForceFields * 4 + MaxVfxVolumes * 6;
+    public const int  MaxVfxVolumeVoxels  = 1 << 22;
+
+    /// <summary>v5.6 VX6 : 当たりと力の世界 (float4 × count。[0] = 数、Collider 4 / 力の場 4 / 体積 6 ずつ。毎フレーム)</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetVfxWorld(float* data, uint count);
+
+    /// <summary>v5.6 VX6 : 体積の中身 (half4 = uint2 × count。変わった時だけ)</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetVfxVolumes(uint* data, uint count);
 
     // v5.3 VX3 : C++ の RHI::MAX_VFX_RIBBON_SLOTS / MAX_VFX_MESHES
     public const int MaxVfxRibbonSlots = 1 << 16;

@@ -161,6 +161,7 @@ internal sealed class ProjectPanel : IDisposable
                     AssetKind.SoundEvent => _engine.Assets.ReloadSoundEvent(path) ? 1 : 0,   // v4.5 : 同じインスタンスの中身を差し替える
                     AssetKind.VisualEffect => _engine.Assets.ReloadVisualEffect(path) ? 1 : 0,   // v5.1 : 同じインスタンスの中身を差し替える
                     AssetKind.VfxGraph => _engine.Assets.ReloadVfxGraph(path) ? 1 : 0,   // v5.5 : 同じインスタンス (別のスレッドでコンパイルし直す)
+                    AssetKind.Sdf => _engine.Assets.ReloadSdf(path) ? 1 : 0,             // v5.6 : 同じインスタンス (別のスレッドで作り直す)
                     AssetKind.Cutscene => _engine.Assets.ReloadCutscene(path) ? 1 : 0,   // v3.1 : 同じインスタンスの中身を差し替える (再生中の物は結び直す)
                     AssetKind.PostEffectShader => _engine.Assets.ReloadPostEffectShader(path) ? 1 : 0,       // v2.5 : コンパイルし直す (失敗したら前の物のまま)
                     AssetKind.Sound    => reloadSound(path),   // v4.3 (SD3) : 同じ Sound のまま読み直す (鳴っていた物は止まる)
@@ -576,6 +577,7 @@ internal sealed class ProjectPanel : IDisposable
         AssetKind.SoundEvent => ("SndEvt", 0xFF50A040u),   // v4.5
         AssetKind.VisualEffect => ("VFX", 0xFF2080E0u),   // v5.1
         AssetKind.VfxGraph => ("VfxGr", 0xFF2060C0u),     // v5.5
+        AssetKind.Sdf => ("SDF", 0xFF208090u),            // v5.6
         AssetKind.PostEffectShader => ("FX HLSL", 0xFF5050C0u),    // v2.5
         AssetKind.Cutscene => ("Cutscene", 0xFF2060D0u),   // v3.1
         AssetKind.UserData => ("Data", 0xFF9060C0u),   // v2.0 : UserData
@@ -859,6 +861,28 @@ internal sealed class ProjectPanel : IDisposable
         _folder = FbxSamples.Folder;
         Console.WriteLine($"[Assets] Wrote {written.Count} FBX samples to {FbxSamples.Folder}");
         return written;
+    }
+
+    // v5.6 VX6 : 今のフォルダに SDF (.sdf.json) を作って選ぶ。model が無ければトーラス (Inspector で Model を替える)
+    public string? CreateSdf(string name = "New SDF", string? model = null, string? folder = null)
+    {
+        try
+        {
+            folder ??= _folder;
+            var path = $"{folder}/{name}.sdf.json";
+            for (int i = 1; File.Exists(_database.FullPath(path)); i++) path = $"{folder}/{name} {i}.sdf.json";
+            var asset = new SdfAsset { Model = model ?? "builtin:Torus" };
+            File.WriteAllText(_database.FullPath(path), asset.ToJson(), new System.Text.UTF8Encoding(false));
+            _database.Refresh();
+            Select(_database.Find(path));
+            Console.WriteLine($"[Assets] Created {path}");
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[Assets] Failed to create an SDF : {ex.Message}");
+            return null;
+        }
     }
 
     // v5.5 VX5 : 今のフォルダに VFX のグラフ (.vfxgraph.json) を作って選ぶ。Update の Force に「エミッターへ引く力」
@@ -1300,6 +1324,12 @@ internal sealed class ProjectPanel : IDisposable
         }
         if (ImGui.MenuItem("Visual Effect")) { _folder = folder; CreateVisualEffect(); }   // v5.1 VX1
         if (ImGui.MenuItem("VFX Graph")) { _folder = folder; if (CreateVfxGraph() is { } vfxGraph) OpenVfxGraph?.Invoke(vfxGraph); }   // v5.5 VX5
+        if (ImGui.MenuItem("SDF (VFX Collision)"))   // v5.6 VX6 : 選んでいるモデルがあれば、その形から
+        {
+            _folder = folder;
+            var model = Selected is { Kind: AssetKind.Model or AssetKind.FbxModel } m ? m.Path : null;
+            CreateSdf(model != null ? Path.GetFileNameWithoutExtension(model).Replace(".mod", "") : "New SDF", model);
+        }
         ImGui.Separator();
         if (ImGui.MenuItem("Post Process Profile")) { _folder = folder; CreatePostProcessProfile(); }   // v2.5
         if (ImGui.MenuItem("Post Effect Shader"))   { _folder = folder; CreatePostEffectShader(); }     // v2.5

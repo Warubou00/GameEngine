@@ -33,6 +33,11 @@ namespace GameEngine.Editor;
 //       生まれた時 : 字の明るい画素の点を 1 つ選んで自分の値 Target に入れる (Point Cache → Set Attribute)
 //       毎フレーム : Target へ引く力 (Pull) + Target の周りを回る力 (Swirl。歳とともに弱まる) + 少しのカールノイズ → 渦を巻いて字に集まる
 //     Assets/Scenes/vfx_gather_letters.scene.json
+//   v5.6 VX6 :
+//     Rain.vfx.json   : 雨 (速度の向きに伸ばす。屋根の Collider (箱) と地面 (深度) で跳ね、屋根を滑って軒から落ちる。風の力の場で斜めに)
+//     Statue.sdf.json : 像の形 (builtin:Torus の SDF 64^3)
+//     Cling.vfx.json  : 像の面に集まって流れる光の粒 (Conform to SDF + ベクトル場 builtin:Curl + SDF に当たる)
+//     Assets/Scenes/vfx_collision_forces.scene.json : 家と屋根 / 雨 / 風 (VfxForceField) / 輪の像 (VfxCollisionVolume) と光の粒
 // ==========================================================================
 internal static class VfxSamples
 {
@@ -61,6 +66,11 @@ internal static class VfxSamples
     public const string LettersGraphPath  = Folder + "/GatherLetters.vfxgraph.json";
     public const string GatherLettersPath = Folder + "/GatherLetters.vfx.json";
     public const string LettersScenePath  = "Assets/Scenes/vfx_gather_letters.scene.json";
+    // v5.6 VX6
+    public const string RainPath       = Folder + "/Rain.vfx.json";
+    public const string StatueSdfPath  = Folder + "/Statue.sdf.json";
+    public const string ClingPath      = Folder + "/Cling.vfx.json";
+    public const string ForcesScenePath = "Assets/Scenes/vfx_collision_forces.scene.json";
 
     /// <summary>見本を書く (ある物も書き直す)。戻り値 = 書いたファイルのアセットのパス</summary>
     public static List<string> Write(AssetDatabase database, AssetManager assets)
@@ -145,7 +155,130 @@ internal static class VfxSamples
         writeTrailBeam(database, assets, text, written);
         writeLitDistortion(database, assets, text, written);
         writeGatherLetters(database, assets, text, written);
+        writeCollisionForces(database, assets, text, written);
         return written;
+    }
+
+    // ---------------------------------------------------------------------
+    // v5.6 VX6 : 当たりと力 : 屋根で跳ねる雨 / 像の形にまとわりつく粒
+    // ---------------------------------------------------------------------
+    private static void writeCollisionForces(AssetDatabase database, AssetManager assets, Action<string, string> text, List<string> written)
+    {
+        text(RainPath, CreateRain().ToJson());
+        text(StatueSdfPath, new SdfAsset { Model = Primitives.PathOf(PrimitiveShape.Torus, 48), Resolution = 64, Padding = 0.15f }.ToJson());
+        text(ClingPath, CreateCling().ToJson());
+        database.Refresh();
+        foreach (var path in new[] { RainPath, ClingPath }) assets.ReloadVisualEffect(path);
+        assets.ReloadSdf(StatueSdfPath);
+
+        var world = new World();
+        var cube = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Cube));
+        var plane = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Plane));
+        var torus = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Torus, 48));
+        var cylinder = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Cylinder));
+        var entities = new List<Entity>();
+        Entity make(string name, Transform transform)
+        {
+            var e = world.CreateEntity(name);
+            world.Add(e, transform);
+            entities.Add(e);
+            return e;
+        }
+        var camera = make("Main Camera", Transform.LookingAt(new Vector3(0.6f, 2.6f, -6.4f), new Vector3(0.6f, 1.4f, 0.6f)));
+        world.Add(camera, new Camera { FieldOfView = 55, ClearFlags = CameraClearFlags.SolidColor, BackgroundColor = new Vector3(0.02f, 0.025f, 0.04f), Exposure = 1.0f });
+        var moon = make("Moon", Transform.LookingAt(new Vector3(-4, 8, -5), Vector3.Zero));
+        world.Add(moon, new DirectionalLight { Color = new Vector3(0.55f, 0.62f, 0.85f), Intensity = 0.12f });   // 暗い雨の夜 (明るいと加算の雨が見えない)
+        var ground = make("Ground", new Transform(Vector3.Zero) { Scale = new Vector3(30, 1, 30) });
+        world.Add(ground, new MeshRenderer(plane));
+
+        // 家 (左) : 壁の箱と、Collider の付いた 2 枚の傾いた屋根。雨は屋根で跳ねて滑り、軒から地面へ落ちる
+        var house = new Vector3(-1.6f, 0, 0.8f);
+        var walls = make("House", new Transform(house + new Vector3(0, 0.75f, 0)) { Scale = new Vector3(2.0f, 1.5f, 2.2f) });
+        world.Add(walls, new MeshRenderer(cube));
+        foreach (var side in new[] { -1.0f, 1.0f })
+        {
+            var roof = make(side < 0 ? "Roof Left" : "Roof Right", new Transform(house + new Vector3(side * 0.62f, 1.86f, 0))
+            {
+                Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, side * -0.62f),
+                Scale = new Vector3(1.5f, 0.08f, 2.6f),
+            });
+            world.Add(roof, new MeshRenderer(cube));
+            world.Add(roof, Collider.Box(new Vector3(0.5f)));   // 大きさ 1 の箱 × Scale
+        }
+        var rain = make("Rain", new Transform(house + new Vector3(-0.3f, 5.0f, 0)));
+        world.Add(rain, new VisualEffect(assets.LoadVisualEffect(RainPath)) { Seed = 31 });
+        var wind = make("Wind", Transform.LookingAt(house + new Vector3(0, 3.0f, 0), house + new Vector3(1.0f, 3.0f, 0)));
+        world.Add(wind, new VfxForceField { Kind = VfxForceKind.Wind, Shape = VfxForceShape.Box, Size = new Vector3(6, 6, 6), Strength = 3.0f });
+
+        // 像 (右) : 立てた輪 (トーラス) と、その SDF。光の粒が面に集まって流れる
+        var statuePos = new Vector3(2.0f, 1.45f, 0.8f);
+        var pedestal = make("Pedestal", new Transform(new Vector3(2.0f, 0.2f, 0.8f)) { Scale = new Vector3(1.0f, 0.4f, 1.0f) });
+        world.Add(pedestal, new MeshRenderer(cylinder));
+        var statue = make("Statue", new Transform(statuePos) { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI * 0.5f), Scale = new Vector3(1.8f) });
+        world.Add(statue, new MeshRenderer(torus));
+        world.Add(statue, new VfxCollisionVolume(assets.LoadSdf(StatueSdfPath)));
+        var cling = make("Cling Particles", new Transform(statuePos));
+        world.Add(cling, new VisualEffect(assets.LoadVisualEffect(ClingPath)) { Seed = 37 });
+        var glow = make("Statue Light", new Transform(statuePos + new Vector3(0, 0, -1.2f)));
+        world.Add(glow, new PointLight { Color = new Vector3(0.3f, 0.7f, 1.0f), Intensity = 2.0f, Range = 3.0f });
+
+        text(ForcesScenePath, SceneSerializer.Save(world, entities));
+        database.Refresh();
+    }
+
+    /// <summary>雨 : 上の箱から落ち、屋根の Collider と地面 (深度) で跳ねる (摩擦 0.3。屋根を滑る)</summary>
+    public static VisualEffectAsset CreateRain()
+    {
+        var asset = new VisualEffectAsset();
+        asset.Parameters.Add(new VfxParameter { Name = "Rate", Type = VfxParameterType.Float, Value = new Vector4(2500.0f, 0, 0, 0) });
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Drops",
+            Spawn = new VfxSpawn { Rate = VfxFloat.FromParam("Rate") },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Box, BoxSize = new Vector3(2.2f, 0.1f, 2.0f), Direction = -Vector3.UnitY, Spread = 2,
+                Speed = new VfxFloat(5.0f, 6.5f), Lifetime = new VfxFloat(1.8f, 2.2f), Size = new VfxFloat(0.012f, 0.018f),
+                Color = new Vector4(0.6f, 0.75f, 1.0f, 0.55f),
+            },
+            Update = new VfxUpdate
+            {
+                Gravity = new Vector3(0, -9.8f, 0), Drag = 0.1f,
+                ColorOverLife = new VfxGradient((0.0f, new Vector4(1, 1, 1, 0)), (0.08f, Vector4.One), (0.85f, Vector4.One), (1.0f, new Vector4(1, 1, 1, 0))),
+                Collision = VfxCollisionMode.Bounce, Restitution = 0.25f,
+                Collide = new VfxCollide { With = VfxCollideWith.Depth | VfxCollideWith.Colliders, Friction = 0.3f, Radius = 0.02f },
+            },
+            Render = new VfxRender { Shape = VfxSpriteShape.Spark, Blend = VfxBlend.Additive, Facing = VfxFacing.Velocity, StretchScale = 0.03f },
+        });
+        asset.Changed();
+        return asset;
+    }
+
+    /// <summary>像にまとわりつく粒 : 周りの球から出て SDF の面へ引かれ (Conform)、ベクトル場で面の上を流れ、SDF に当たって中へ入らない</summary>
+    public static VisualEffectAsset CreateCling()
+    {
+        var asset = new VisualEffectAsset();
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Cling",
+            Spawn = new VfxSpawn { Rate = 3000.0f },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Sphere, Radius = 2.4f, Direction = Vector3.UnitY, Spread = 180, Speed = new VfxFloat(0.0f, 0.3f),
+                Lifetime = new VfxFloat(3.5f, 5.0f), Size = new VfxFloat(0.02f, 0.035f), Color = new Vector4(0.35f, 0.85f, 1.0f, 1.0f),
+            },
+            Update = new VfxUpdate
+            {
+                Drag = 1.2f,
+                ColorOverLife = new VfxGradient((0.0f, new Vector4(1, 1, 1, 0)), (0.15f, Vector4.One), (0.8f, Vector4.One), (1.0f, new Vector4(1, 1, 1, 0))),
+                Collision = VfxCollisionMode.Bounce, Restitution = 0.0f,
+                Collide = new VfxCollide { With = VfxCollideWith.Sdf, Friction = 0.0f, Radius = 0.015f },
+                Forces = new VfxForces { ForceFields = 0.0f, VectorField = "builtin:Curl", VectorFieldStrength = 1.5f, VectorFieldScale = 2.5f, ConformToSdf = 25.0f },
+            },
+            Render = new VfxRender { Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Additive, Intensity = 1.3f },
+        });
+        asset.Changed();
+        return asset;
     }
 
     // ---------------------------------------------------------------------

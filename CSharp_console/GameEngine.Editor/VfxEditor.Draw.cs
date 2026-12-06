@@ -408,8 +408,42 @@ public sealed partial class VfxEditor
             case VfxModule.Collision:
                 changed |= enumCombo("Mode", ref update.Collision);
                 if (update.Collision == VfxCollisionMode.Bounce) changed |= drag("Restitution", ref update.Restitution, 0.01f, 0.0f, 1.0f);
-                ImGui.TextDisabled("Scene : the depth buffer (Graphics.Vfx.Collision). Preview : the floor.");
+                {
+                    // v5.6 VX6 : 相手 / 摩擦 / 粒の半径 (変えた時に Collide を作る。無ければ深度だけ・摩擦 0.1)
+                    var collide = update.Collide ?? new VfxCollide();
+                    var collideChanged = false;
+                    void flag(string label, VfxCollideWith bit, string tip)
+                    {
+                        var on = (collide.With & bit) != 0;
+                        if (ImGui.Checkbox(label, ref on)) { collide.With = on ? collide.With | bit : collide.With & ~bit; collideChanged = true; }
+                        if (ImGui.IsItemHovered()) ImGui.SetTooltip(tip);
+                    }
+                    ImGui.TextUnformatted("Collide With");
+                    ImGui.SameLine(); flag("Depth", VfxCollideWith.Depth, "The depth buffer (Graphics.Vfx.Collision). Only what the camera sees.");
+                    ImGui.SameLine(); flag("Colliders", VfxCollideWith.Colliders, "Scene Colliders (sphere / box / capsule; not triggers / meshes). Up to 256 near the emitters.");
+                    ImGui.SameLine(); flag("SDF", VfxCollideWith.Sdf, "VFX Collision Volume (SDF of a model).");
+                    collideChanged |= drag("Friction", ref collide.Friction, 0.01f, 0.0f, 1.0f);
+                    if ((collide.With & (VfxCollideWith.Colliders | VfxCollideWith.Sdf)) != 0) collideChanged |= drag("Particle Radius (m)", ref collide.Radius, 0.002f, 0.0f, 10.0f);
+                    if (collideChanged) { update.Collide = collide; changed = true; }
+                }
+                ImGui.TextDisabled("Preview : the floor only.");
                 break;
+            case VfxModule.External:   // v5.6 VX6
+            {
+                var forces = update.Forces!;
+                changed |= drag("Force Fields ×", ref forces.ForceFields, 0.02f, -100.0f, 100.0f);
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Scale of the VFX Force Field components (wind / attract / vortex). 0 = ignore. Without this module : × 1.");
+                changed |= stringCombo("Vector Field", ref forces.VectorField, VfxVectorFields.Kinds.Select(k => VfxVectorFields.Prefix + k));
+                if (forces.VectorField.Length > 0)
+                {
+                    changed |= drag("Field Strength (m/s^2)", ref forces.VectorFieldStrength, 0.05f, -1000.0f, 1000.0f);
+                    changed |= drag("Field Size (m)", ref forces.VectorFieldScale, 0.05f, 0.01f, 10000.0f);
+                }
+                changed |= drag("Conform to SDF", ref forces.ConformToSdf, 0.1f, 0.0f, 10000.0f);
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Pull particles onto the surface of the nearest VFX Collision Volume (spring strength, 1/s^2). 0 = off.");
+                ImGui.TextDisabled("Preview : not applied (scene only).");
+                break;
+            }
             case VfxModule.Sprite:
                 // v5.3 VX3 : 描き方 (Sprite / Ribbon / Mesh)
                 changed |= enumCombo("Type", ref render.Type);

@@ -495,6 +495,18 @@ extern "C"
 		if (auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr) rhi->SetVfxPoints(points, count);
 	}
 
+	// v5.6 VX6 : 当たりと力の世界 (毎フレーム。float4 × count。Collider / 力の場 / 体積の見出し。並びは vfxSim.shader の g_World)
+	RENDERER_API void Renderer_SetVfxWorld(const float* data, uint32_t count)
+	{
+		if (auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr) rhi->SetVfxWorld(data, count);
+	}
+
+	// v5.6 VX6 : 体積の中身 (SDF / ベクトル場。half4 = uint2 × count。変わった時だけ)
+	RENDERER_API void Renderer_SetVfxVolumes(const uint32_t* data, uint32_t count)
+	{
+		if (auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr) rhi->SetVfxVolumes(data, count);
+	}
+
 	RENDERER_API void Renderer_SetVfxPreview(const RHI::VfxPreviewView* preview)
 	{
 		if (g_renderer) g_renderer->SetVfxPreview(preview ? *preview : RHI::VfxPreviewView());

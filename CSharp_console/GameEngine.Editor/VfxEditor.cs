@@ -20,6 +20,7 @@ public enum VfxModule
     Shape, Velocity, Lifetime, Size, Color, Rotation,
     // Update
     Forces, Turbulence, Noise, SizeOverLife, ColorOverLife, Collision,
+    External,   // v5.6 VX6 : 外からの力 (力の場の倍率 / ベクトル場 / SDF の面に集まる)
     Custom,   // v5.5 VX5 : 自分のモジュール (VFX のグラフ。Update の段に出す。Initialize の出力も同じグラフ)
     // Render
     Sprite, Flipbook,
@@ -398,6 +399,7 @@ public sealed partial class VfxEditor
         VfxModule.SizeOverLife  => "Size over Life",
         VfxModule.ColorOverLife => "Color over Life",
         VfxModule.Collision     => "Collision",
+        VfxModule.External      => "External Forces",   // v5.6
         VfxModule.Custom        => "Custom (VFX Graph)",   // v5.5
         VfxModule.Sprite        => "Renderer",   // v5.3 : Sprite / Ribbon / Mesh (以前は "Sprite")
         _                       => "Flipbook",
@@ -405,7 +407,7 @@ public sealed partial class VfxEditor
 
     /// <summary>切れるモジュール (チェックで入 / 切。「+ Module」で足す)</summary>
     public static bool IsOptional(VfxModule m) => m is VfxModule.SpawnBursts or VfxModule.Turbulence or VfxModule.Noise or VfxModule.SizeOverLife
-        or VfxModule.ColorOverLife or VfxModule.Collision or VfxModule.Flipbook or VfxModule.Custom;
+        or VfxModule.ColorOverLife or VfxModule.Collision or VfxModule.Flipbook or VfxModule.Custom or VfxModule.External;
 
     /// <summary>入っているか (切れない物はいつも true)</summary>
     public static bool IsEnabled(VfxEmitter e, VfxModule m) => m switch
@@ -417,6 +419,7 @@ public sealed partial class VfxEditor
         VfxModule.ColorOverLife => e.Update.ColorOverLife != null,
         VfxModule.Collision     => e.Update.Collision != VfxCollisionMode.None,
         VfxModule.Custom        => e.Custom != null,   // v5.5
+        VfxModule.External      => e.Update.Forces != null,   // v5.6
         VfxModule.Flipbook      => e.Render.Columns * e.Render.Rows > 1 || e.Render.FlipbookMode != VfxFlipbookMode.None,
         _                       => true,
     };
@@ -437,6 +440,7 @@ public sealed partial class VfxEditor
                 case VfxModule.ColorOverLife: _stash[key] = e.Update.ColorOverLife!; e.Update.ColorOverLife = null; break;
                 case VfxModule.Collision:     _stash[key] = e.Update.Collision; e.Update.Collision = VfxCollisionMode.None; break;
                 case VfxModule.Custom:        _stash[key] = e.Custom!; e.Custom = null; break;   // v5.5
+                case VfxModule.External:      _stash[key] = e.Update.Forces!; e.Update.Forces = null; break;   // v5.6
                 case VfxModule.Flipbook:      _stash[key] = (e.Render.Columns, e.Render.Rows, e.Render.Frames, e.Render.FlipbookMode); e.Render.Columns = e.Render.Rows = 1; e.Render.Frames = 0; e.Render.FlipbookMode = VfxFlipbookMode.None; break;
             }
         }
@@ -452,6 +456,7 @@ public sealed partial class VfxEditor
                 case VfxModule.ColorOverLife: e.Update.ColorOverLife = old as VfxGradient ?? VfxGradient.FadeOut(); break;
                 case VfxModule.Collision:     e.Update.Collision = old is VfxCollisionMode c && c != VfxCollisionMode.None ? c : VfxCollisionMode.Bounce; break;
                 case VfxModule.Custom:        e.Custom = old as VfxCustom ?? new VfxCustom(); break;   // v5.5
+                case VfxModule.External:      e.Update.Forces = old as VfxForces ?? new VfxForces(); break;   // v5.6
                 case VfxModule.Flipbook:
                     if (old is ValueTuple<int, int, int, VfxFlipbookMode> f) { (e.Render.Columns, e.Render.Rows, e.Render.Frames, e.Render.FlipbookMode) = f; }
                     else { e.Render.Columns = e.Render.Rows = 2; e.Render.FlipbookMode = VfxFlipbookMode.OverLife; }
@@ -504,6 +509,12 @@ public sealed partial class VfxEditor
                 {
                     if (_database.Find(e.Render.Shader) == null) return $"Shader \"{e.Render.Shader}\" is not in the project.";
                 }
+                return null;
+            case VfxModule.Collision:   // v5.6 VX6
+                return e.Update.Collide is { With: VfxCollideWith.None } ? "Nothing to collide with (choose Depth, Colliders or SDF)." : null;
+            case VfxModule.External:    // v5.6 VX6
+                if (e.Update.Forces is { VectorField.Length: > 0 } forces && VfxVectorFields.KindOf(forces.VectorField) == null)
+                    return $"Unknown vector field \"{forces.VectorField}\" (builtin:{string.Join(" / builtin:", VfxVectorFields.Kinds)}).";
                 return null;
             case VfxModule.Custom:   // v5.5 VX5
             {

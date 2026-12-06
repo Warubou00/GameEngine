@@ -1,0 +1,64 @@
+v5.6.0.0 VFX VX6 (当たりと力) 2026-12-06
+ブランチ : feature/v55-vfx-vx5 の作業ツリーの上 (develop 9021713 = v5.5.0.0 の後)
+設計 : .claud/log/v6.0.0.0_vfx_design_2026-12-05.txt の VX6
+
+■ やったこと
+C++ (RHI / Renderer)
+  - VfxEmitterData 272 → 304 バイト : Friction / CollideFlags (VFX_COLLIDE_DEPTH 1 / COLLIDERS 2 / SDF 4) / CollideRadius / ForceFieldScale /
+    VectorField (体積の番号 + 1) / VectorFieldStrength / VectorFieldScale / ConformStrength。
+  - ルートの SRV 2 つ : g_World t5 (float4 の UPLOAD × フレーム。[0] = 数、Collider 4 個 / 力の場 4 個 / 体積 6 個ずつ。毎フレーム) と
+    g_Volumes t6 (half4 = uint2 のマス。DEFAULT、SetVfxVolumes の時だけ写す。合計 400 万マスまで)。
+  - Renderer_SetVfxWorld(float*, count) / Renderer_SetVfxVolumes(uint*, count)。
+  - vfxSim.shader : respond (面に沿う分 × (1 - Friction) - 面の向き × Restitution。今までの 0.9 = 摩擦 0.1)、collideWithColliders (球 / 箱 / カプセル)、
+    sdfQuery (格子の外は箱からの距離を足す) / collideWithSdf / conformToSdf (ばね + 面の向きの速さを 2√k で抑える)、sampleVectorField (繰り返す)、
+    forceFieldAcceleration (風 / 引き寄せ / 渦、球 / 箱 / どこでも、端で弱める)。力は抵抗の前、当たりは Depth → Colliders → SDF。プレビューの粒は今までどおり床だけ / 力なし。
+C# ランタイム
+  - VfxUpdate.Collide (VfxCollide : With / Friction / Radius) / .Forces (VfxForces : ForceFields / VectorField / VectorFieldStrength / VectorFieldScale / ConformToSdf)。
+    どちらも null なら書かない・今までと同じ値 (深度だけ、摩擦 0.1、力の場 × 1)。
+  - SdfAsset (.sdf.json : Model / Resolution / Padding、AssetKind.Sdf)、SdfData (Sample = GPU と同じ補間)、SdfBaker (Parallel.For。4 マスの箱で一番近い三角形を
+    周ごとに探す / 符号は x・y・z の線の交わりの数の多数決 / 向きは一番近い点から)、Library/Sdf のキャッシュ (三角形と設定の SHA-256)、
+    AssetManager.LoadSdf / TryLoadSdf / ReloadSdf / SaveSdf / PollSdfs / GetSdfGeometry (プリミティブは CPU、モデルは Renderer_GetModelGeometry)。
+  - VfxCollisionVolume (Sdf) / VfxForceField (Kind / Shape / Strength / Radius / Size / Falloff / Pull、AccelerationAt) のコンポーネント。
+  - VfxVectorFields (builtin:Flow = ABC 流れ / builtin:Curl = 正弦波のポテンシャルの回転、32^3、繋がる)。
+  - VisualEffectSystem.sendWorld : 使う粒がある物だけ詰める。Collider (トリガー / メッシュを除く。CollisionSystem の表示と同じ拡大縮小。256 個を越えたらエミッターに近い物)、
+    力の場 (64 個)、体積 (ベクトル場が前、SDF。中身は変わった時だけ送る)。Graphics.Vfx.WorldColliders / WorldForceFields / WorldVolumes / WorldVoxels。
+  - SceneSerializer / Inspector の SdfAsset の欄、GameBuilder が Library/Sdf を写す。
+エディター
+  - VFX Editor : Collision のモジュールに Collide With (Depth / Colliders / SDF) / Friction / Particle Radius、新しいモジュール External Forces (VfxModule.External)、赤の印。
+  - Project : Create > SDF (VFX Collision) (選んでいるモデルから)、"SDF" のタイル、ファイルが変わると作り直す。
+  - 見本 : Rain.vfx.json (屋根の箱の Collider と深度で跳ねる雨 + 風) / Statue.sdf.json (builtin:Torus:48 の 64^3) / Cling.vfx.json (Conform to SDF + builtin:Curl + SDF に当たる)、
+    シーン vfx_collision_forces。
+  - テスト vfx-collision (16) / vfx-collision-view、vfx-all と全体に入れた。vfx-bench に屋根の雨 20 個 / 像の粒 10 個。
+  - マニュアル「当たりと力 (v5.6)」と 2 つのコンポーネントの説明、リファレンス「当たりと力 (v5.6 VX6)」。Engine.props 5.6.0.0。
+
+■ 設計から変えた所
+  - SDF / ベクトル場は 3D テクスチャでなく、half4 のマスの StructuredBuffer (uint2) にした (補間はシェーダーで 8 マス)。ルートの SRV で付けられ、ディスクリプタの表を増やさない。
+  - ベクトル場は 3D テクスチャのアセットではなく、エンジンが作る物 (builtin:Flow / builtin:Curl) だけにした。ファイルの形を作らないため (後で足せる)。
+  - SDF の中身は .sdf.json の横の .bin でなく、Library/Sdf のキャッシュにした (Noise3D と同じ。三角形が同じなら同じキャッシュ)。読んだ時に無ければ別のスレッドで作る。
+  - Collider は球 / 箱 / カプセル。CompoundCollider の部品 / メッシュ / トリガーは当てない。
+  - 当たった時の印 (イベント) は VX7 (イベントと GPU の生成) へ回した。
+  - 力の場は既定で受ける (External Forces が無い時 × 1)。今までのシーンに力の場は無いので動きは変わらない。
+
+■ 途中で分かったこと
+  - エミッターのデータ (272 バイト) は v5.5 で埋まっていたので 304 バイトに広げた (C# の VfxEmitterData と static_assert を合わせる)。
+  - 球の SDF の真ん中は円錐の先 (どの向きも同じ距離) なので、8 マスの補間で浅くなる (-0.5 → -0.466)。テストは真ん中から少しずらした所で見る。
+  - 見本のシーンはエンティティの id が書くたびに変わる (今までの見本も同じ)。同じバイト列の確認はシーン以外のファイルだけ。
+  - ベクトル場は一度使うと体積の前の方に残す (番号を変えないため)。使った後のシーンでは体積の数が 1 つ多く見える。
+  - computer-use の open_application でエディターを 2 つ起こしてしまい、ビルドの exe が掴まれた (自分で起こした物なので閉じた)。撮影は -view の区画を起こして待つだけにする。
+  - Bash の sed -i は CRLF を LF にする (SdfBaker.cs)。新しいファイルは最後に CRLF に揃えた。
+  - 力の場の倍率の既定が 1 なので、どの粒も g_World[0] (力の場の数) を読み、今までの VFX の GPU 更新が 4% ほど増えた (20 万粒 0.175 → 0.189 ms)。
+    シーンに力の場が無いフレームは送るデータの倍率を 0 にして (次のフレームは fillData がまた入れる) 読まない様にした → 0.180〜0.183 ms。
+  - 像の粒 10 個 (SDF 10 個) は粒ごとに全部の SDF を 2 回 (当たり / 集まる) 8 マスずつ読んで GPU 更新 1.18 ms。
+    格子の外までの距離 (sdfLowerBound。距離はこれより短くならない) で遠い体積を飛ばして 0.50 ms。
+  - 全体のテストでは前の区画 (vfx-bench) が同じトーラスの SDF をキャッシュに書いているので、LoadSdf がキャッシュから読む。テストはどちらでも良い形にした。
+
+■ 結果
+  - 建て方 : sln Release、Core / RHI / Renderer / Audio / Physics の vcxproj を Release / Debug、GameEngine_console、エディター Rebuild : 全部 0 エラー。
+  - vfx-collision : pass 16 / fail 0。全体 (--editor-test) : pass 1288 / fail 2
+    (sprites の ray : 前からの物 / vfx-collision の LoadSdf がキャッシュから読んだ : テストを直して vfx-collision だけで 16 / 0)。
+  - SDF : 20164 三角形 64^3 (64x28x64) を 1.06 s (目標 2 s 以下。Parallel.For)、キャッシュから 1〜7 ms、LoadSdf のメインのスレッドは 1〜6 ms。
+  - 計測 (v5.5.0.0 の Package と交互。温めの 1 回の後) : 今までの VFX は GPU 更新 +0〜4% (20 万粒 0.176 → 0.180〜0.183 ms / 並べ替え 0.348 → 0.354 ms)、
+    CPU は揺れの中 (焚き火 1000 個 1.67〜1.75 / 1.63〜1.90 ms)。屋根の雨 20 個 (約 10 万粒、Collider 40 個 + 深度) CPU 0.03〜0.04 / GPU 更新 0.24〜0.27 / 描画 0.10 ms、
+    像の粒 10 個 (約 12.7 万粒、SDF 10 個 + ベクトル場 + 集まる + 当たる) CPU 0.03 / GPU 更新 0.50 ms (飛ばす前 1.18 ms) / 描画 0.10 ms。
+  - 撮影 (vfx-collision-view) : 雨が屋根で跳ねて軒から落ち、風で右へ流れる。光の粒が輪の像の面に集まって流れる。
+  - 既存のプロジェクト (PazzleGame / AssetCheck) は確認スクリプトで該当なし。

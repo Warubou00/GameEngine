@@ -691,8 +691,32 @@ namespace RHI
 		uint32_t RibbonShift    = 0;          // Ribbon : log2 (リングの容量)。0 = リング無し (描かない)
 		uint32_t RenderExtra    = 0;          // v5.4 VX4 : 下 16bit = 粒の Extra (0〜1bit 0 光なし / 1 光 / 2 歪み / 3 自分のシェーダー。vfxDraw.shader の説明)
 		                                      //   (v5.3 では使っていなかった。Ribbon / Mesh の設定は RenderBits)
+		// v5.6 VX6 : 当たりと力 (以前は 272byte)
+		float    Friction       = 0.1f;       // 当たった時に面に沿う速さを減らす割合 (v5.5 までは 0.1 固定)
+		uint32_t CollideFlags   = 1;          // VfxCollideFlags (何と当たるか。v5.5 までは深度だけ)
+		float    CollideRadius  = 0.01f;      // 粒の半径 (Collider / SDF との当たり。m)
+		float    ForceFieldScale = 0.0f;      // VfxForceField (風 / 引き寄せ / 渦) の効き (0 = 受けない)
+		uint32_t VectorField    = 0;          // ベクトル場の体積の番号 + 1 (0 = 無し)
+		float    VectorFieldStrength = 0.0f;  // m/s^2
+		float    VectorFieldScale = 1.0f;     // ベクトル場 1 つ分の大きさ (m。繰り返す)
+		float    ConformStrength = 0.0f;      // SDF の面へ引き寄せる強さ (0 = 無し)
 	};
-	static_assert(sizeof(VfxEmitterData) == 272, "VfxEmitterData must be 272 bytes (same as HLSL / C#)");
+	static_assert(sizeof(VfxEmitterData) == 304, "VfxEmitterData must be 304 bytes (same as HLSL / C#)");
+
+	// v5.6 VX6 : 何と当たるか (VfxEmitterData.CollideFlags)
+	enum VfxCollideFlags : uint32_t
+	{
+		VFX_COLLIDE_DEPTH     = 1,   // シーンの深度 (VfxFrameSettings の衝突が有効な時)
+		VFX_COLLIDE_COLLIDERS = 2,   // Collider の形 (球 / 箱 / カプセル。SetVfxWorld)
+		VFX_COLLIDE_SDF       = 4,   // SDF の体積 (VfxCollisionVolume)
+	};
+	// v5.6 VX6 : 当たりと力の世界 (SetVfxWorld の float4 の列)
+	//   [0] = (Collider の数, 力の場の数, 体積の数, 0) (uint)。続けて Collider 4 個ずつ、力の場 4 個ずつ、体積 6 個ずつ (vfxSim.shader の説明)
+	static constexpr uint32_t MAX_VFX_COLLIDERS     = 256;
+	static constexpr uint32_t MAX_VFX_FORCE_FIELDS  = 64;
+	static constexpr uint32_t MAX_VFX_VOLUMES       = 16;
+	static constexpr uint32_t MAX_VFX_WORLD_VECTORS = 1 + MAX_VFX_COLLIDERS * 4 + MAX_VFX_FORCE_FIELDS * 4 + MAX_VFX_VOLUMES * 6;
+	static constexpr uint32_t MAX_VFX_VOLUME_VOXELS = 1u << 22;   // 体積の中身の合計 (half4 = uint2。32MB)
 
 	// v5.3 VX3 : Mesh の粒のメッシュ (シーンのメガ頂点バッファ / インデックスバッファの範囲。SceneRenderer がモデルから作る)
 	struct VfxMeshRange

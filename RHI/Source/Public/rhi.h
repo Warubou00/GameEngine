@@ -282,6 +282,9 @@ namespace RHI
 		virtual void     DestroyVfxKernel(uint32_t kernel) = 0;
 		virtual void     SetVfxCustom(const uint32_t* kernels, uint32_t kernelCount, const float* params, uint32_t paramCount, uint32_t flags) = 0;
 		virtual void     SetVfxPoints(const float* points, uint32_t count) = 0;
+		// v5.6 VX6 : 当たりと力の世界 (毎フレーム。float4 × count) / 体積の中身 (uint2 × count。変わった時だけ)
+		virtual void     SetVfxWorld(const float* data, uint32_t count) = 0;
+		virtual void     SetVfxVolumes(const uint32_t* data, uint32_t count) = 0;
 
 		// ======================================================================
 		// プロファイラー (ImGui のウィンドウ。F1 キーでも表示 / 非表示を切り替えられる)

@@ -16,6 +16,7 @@ namespace GameEngine;
 //                  v5.3 VX3 : 描き方 (Type) : Sprite (四角) / Ribbon (生まれた順につなぐ帯。軌跡 = PerDistance + Ribbon、ビーム = Shape Beam + Ribbon) /
 //                  Mesh (メッシュの粒。不透明は深度で前後を決める)
 //     v5.5 VX5 : Custom : 自分のモジュール (.vfxgraph.json。式のグラフ。Initialize の後 / Update の前に GPU で計算する)
+//     v5.6 VX6 : Update.Collide : 当たりの相手 (深度 / Collider の形 / SDF) と摩擦・粒の半径。Update.Forces : 力の場 / ベクトル場 / SDF の面に集まる
 //   粒の発生 / 動き / 描画はすべて GPU (vfxSim.shader / vfxDraw.shader)。CPU は毎フレーム、エミッターの位置と出す数を送るだけ
 //   値の書き方 (VfxFloat) : 数 / [最小, 最大] (粒ごとにこの間で選ぶ) / {"Param": "名前"} (パラメーターの値)
 //   色は線形 (1 を超えると光る)。角度は度
@@ -260,6 +261,21 @@ public sealed class VfxEmitter
         Render.Intensity = Math.Clamp(finite(Render.Intensity, 1.0f), 0.0f, 1000.0f);
         Render.DistortionStrength = Math.Clamp(finite(Render.DistortionStrength), 0.0f, 16.0f);
         Initialize.BeamSegments = Math.Clamp(Initialize.BeamSegments, 1, 255);
+        // v5.6 VX6
+        if (Update.Collide != null)
+        {
+            Update.Collide.Friction = Math.Clamp(finite(Update.Collide.Friction, 0.1f), 0.0f, 1.0f);
+            Update.Collide.Radius   = Math.Clamp(finite(Update.Collide.Radius, 0.02f), 0.0f, 10.0f);
+            Update.Collide.With    &= VfxCollideWith.Depth | VfxCollideWith.Colliders | VfxCollideWith.Sdf;
+        }
+        if (Update.Forces != null)
+        {
+            Update.Forces.VectorField = (Update.Forces.VectorField ?? "").Trim();
+            Update.Forces.ForceFields = Math.Clamp(finite(Update.Forces.ForceFields, 1.0f), -100.0f, 100.0f);
+            Update.Forces.VectorFieldStrength = Math.Clamp(finite(Update.Forces.VectorFieldStrength), -1000.0f, 1000.0f);
+            Update.Forces.VectorFieldScale = Math.Clamp(finite(Update.Forces.VectorFieldScale, 4.0f), 0.01f, 10000.0f);
+            Update.Forces.ConformToSdf = Math.Clamp(finite(Update.Forces.ConformToSdf), 0.0f, 10000.0f);
+        }
         Initialize.BeamJitter   = MathF.Max(0.0f, finite(Initialize.BeamJitter));
     }
 
@@ -389,6 +405,47 @@ public sealed class VfxUpdate
     public VfxGradient? ColorOverLife;
     public VfxCollisionMode Collision = VfxCollisionMode.None;
     public float Restitution = 0.4f;
+    /// <summary>v5.6 VX6 : 当たりの相手 / 摩擦 / 粒の半径。null = 深度だけ・摩擦 0.1 (v5.5 までと同じ。JSON にも書かない)</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VfxCollide? Collide;
+    /// <summary>v5.6 VX6 : 外からの力。null = 力の場 (VfxForceField) を 1 倍で受けるだけ (JSON にも書かない)</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VfxForces? Forces;
+}
+
+/// <summary>v5.6 VX6 : 粒が当たる相手 (組み合わせ)</summary>
+[Flags]
+public enum VfxCollideWith : uint
+{
+    None      = 0,
+    Depth     = 1,   // 画面の深度 (Graphics.Vfx.Collision が有効な時。映っている所だけ)
+    Colliders = 2,   // シーンの Collider (球 / 箱 / カプセル。トリガーとメッシュを除く。エミッターに近い 256 個まで)
+    Sdf       = 4,   // VfxCollisionVolume の SDF の形
+}
+
+/// <summary>v5.6 VX6 : 当たり方 (Update.Collision が None 以外の時)</summary>
+public sealed class VfxCollide
+{
+    public VfxCollideWith With = VfxCollideWith.Depth;
+    /// <summary>当たった時に面に沿う速さを減らす割合 (0 = 滑る / 1 = 止まる)。今までは 0.1</summary>
+    public float Friction = 0.1f;
+    /// <summary>粒の半径 (m。Collider / SDF に当てる時。深度は今までどおり)</summary>
+    public float Radius = 0.02f;
+}
+
+/// <summary>v5.6 VX6 : 外からの力 (VFX Editor の Forces のモジュール)</summary>
+public sealed class VfxForces
+{
+    /// <summary>VfxForceField の強さの倍率 (0 = 受けない)</summary>
+    public float ForceFields = 1.0f;
+    /// <summary>ベクトル場 ("builtin:Flow" / "builtin:Curl"。空 = 使わない)</summary>
+    public string VectorField = "";
+    /// <summary>ベクトル場の強さ (m/s^2)</summary>
+    public float VectorFieldStrength = 2.0f;
+    /// <summary>ベクトル場の 1 つ分の大きさ (m。この長さで繰り返す)</summary>
+    public float VectorFieldScale = 4.0f;
+    /// <summary>VfxCollisionVolume の SDF の面へ引き寄せる強さ (1/s^2。0 = しない。像の形に集まる粒)</summary>
+    public float ConformToSdf;
 }
 
 public enum VfxSpriteShape : uint

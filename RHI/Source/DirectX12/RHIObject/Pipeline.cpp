@@ -1693,6 +1693,13 @@ namespace RHI
             params[VFX_PARAM_POINTS].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_SRV;
             params[VFX_PARAM_POINTS].Descriptor.ShaderRegister = 4;
             params[VFX_PARAM_POINTS].Descriptor.Flags          = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
+            // v5.6 VX6 : 当たりと力の世界 (t5。毎フレーム UPLOAD に書く) / 体積の中身 (t6)
+            params[VFX_PARAM_WORLD].ParameterType               = D3D12_ROOT_PARAMETER_TYPE_SRV;
+            params[VFX_PARAM_WORLD].Descriptor.ShaderRegister   = 5;
+            params[VFX_PARAM_WORLD].Descriptor.Flags            = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
+            params[VFX_PARAM_VOLUMES].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_SRV;
+            params[VFX_PARAM_VOLUMES].Descriptor.ShaderRegister = 6;
+            params[VFX_PARAM_VOLUMES].Descriptor.Flags          = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
             params[PARTICLE_PARAM_DEPTH].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
             params[PARTICLE_PARAM_DEPTH].DescriptorTable.NumDescriptorRanges = 1;
             params[PARTICLE_PARAM_DEPTH].DescriptorTable.pDescriptorRanges   = &depthRange;
