@@ -492,6 +492,13 @@ public sealed partial class VfxEditor
                     if (!Primitives.IsPrimitive(e.Render.Mesh) && _database.Find(e.Render.Mesh) == null) return $"Mesh \"{e.Render.Mesh}\" is not in the project.";
                 }
                 if (e.Render.Type != VfxRenderType.Mesh && e.Render.Blend == VfxBlend.Opaque) return "Opaque is for Mesh only (drawn as Alpha).";
+                // v5.4 VX4
+                if (e.Render.Type == VfxRenderType.Mesh && e.Render.Blend == VfxBlend.Distortion) return "Distortion is for Sprite / Ribbon only (Mesh is not drawn).";
+                if (e.Render.Lighting == VfxLighting.Lit && e.Render.NormalMap.Length > 0 && _database.Find(e.Render.NormalMap) == null) return $"Normal map \"{e.Render.NormalMap}\" is not in the project.";
+                if (e.Render.Type != VfxRenderType.Mesh && e.Render.Blend != VfxBlend.Distortion && e.Render.Shader.Length > 0)
+                {
+                    if (_database.Find(e.Render.Shader) == null) return $"Shader \"{e.Render.Shader}\" is not in the project.";
+                }
                 return null;
             default: return null;
         }

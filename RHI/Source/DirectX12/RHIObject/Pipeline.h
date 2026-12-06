@@ -362,6 +362,11 @@ namespace RHI
             // v5.3 VX3 : Ribbon (帯。四角 × リングの点の数) / Mesh の粒 (シーンのメガ頂点バッファから。dsvFormat = UNKNOWN なら深度なし)
             ID3D12PipelineState*    GetVfxRibbonPso(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
             ID3D12PipelineState*    GetVfxMeshPso(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount, DXGI_FORMAT dsvFormat);
+            // v5.4 VX4 : 光を受ける粒 (vfxDraw.shader をシーンのシェーダーの後ろに付けてコンパイル。PSVfxLit) / 歪み (PSVfxDistort) /
+            //            自分のシェーダーの粒 (customShader = CreateCustomShader の番号。PSVfxCustom。ribbon = 帯の頂点シェーダー)
+            ID3D12PipelineState*    GetVfxLitPso(bool ribbon, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
+            ID3D12PipelineState*    GetVfxDistortPso(bool ribbon, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
+            ID3D12PipelineState*    GetVfxCustomPso(uint32_t customShader, bool ribbon, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
 
             // ---------- 自分のシェーダー (SH2) ----------
             // ソースはシーンのシェーダー (hlslTemplate.shader) の後ろに付けてコンパイルする (エントリーは PSCustom)。番号は 1〜 (0 = 無し)
@@ -425,9 +430,20 @@ namespace RHI
             std::unique_ptr<ParticleDrawShaders>         _vfxMeshShaders;          // v5.3 VX3 : VSVfxMesh + PSVfxMesh
             bool                                         _vfxRibbonFailed = false;
             bool                                         _vfxMeshFailed   = false;
+            // v5.4 VX4
+            std::unique_ptr<ParticleDrawShaders>         _vfxLitShaders;           // VSVfx + PSVfxLit (シーンと続けたソース)
+            std::unique_ptr<ParticleDrawShaders>         _vfxRibbonLitShaders;     // VSVfxRibbon + PSVfxLit
+            std::unique_ptr<ParticleDrawShaders>         _vfxDistortShaders;       // VSVfx + PSVfxDistort
+            std::unique_ptr<ParticleDrawShaders>         _vfxRibbonDistortShaders; // VSVfxRibbon + PSVfxDistort
+            bool                                         _vfxLitFailed = false, _vfxRibbonLitFailed = false, _vfxDistortFailed = false, _vfxRibbonDistortFailed = false;
+            struct VfxCustomShaders;
+            std::unordered_map<uint64_t, std::unique_ptr<VfxCustomShaders>> _vfxCustomShaders;   // (自分のシェーダーの番号, 版, 帯か) → シェーダー
+            // source : nullptr なら vfxDraw.shader のファイル / それ以外はそのソース (vfxSceneSource)
             ID3D12PipelineState*    makeVfxExtraPso(std::unique_ptr<ParticleDrawShaders>& shaders, bool& failed, const char* vs, const char* ps,
                                                     uint64_t seed, const wchar_t* name, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount,
-                                                    uint32_t sampleCount, DXGI_FORMAT dsvFormat, bool cullBack);
+                                                    uint32_t sampleCount, DXGI_FORMAT dsvFormat, bool cullBack, const std::string* source = nullptr);
+            // hlslTemplate.shader + (自分のシェーダーのソース) + "#define VFX_WITH_SCENE 1" (+ VFX_CUSTOM_SURFACE) + vfxDraw.shader。読めなければ空
+            std::string             vfxSceneSource(const std::string* customSource)const;
             struct CustomShader;
             std::vector<std::unique_ptr<CustomShader>>   _customShaders;           // 番号 - 1 の場所 (消した所は nullptr)
             bool compileCustomShader(const std::string& source, CustomShader& shader, std::string& error);

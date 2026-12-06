@@ -183,6 +183,17 @@ public sealed unsafe class RenderCommandBuffer
     /// <summary>VFX を今の描画先へ描く (DrawParticles と同じ決まり)</summary>
     public void DrawVfx() => Add(15);
 
+    /// <summary>
+    /// v5.4 VX4 : VFX の歪みの粒 (Blend = Distortion) を今の描画先へ描く。source = 描く前の画面の写し (今の描画先とは別のテクスチャ)
+    /// 粒の場所で source をずらして読み、描画先を置き換える (DrawVfx の後に置く)
+    /// </summary>
+    public void DrawVfxDistortion(RenderTexture source)
+    {
+        ref var command = ref Add(16);
+        command.Inputs[0] = source.Handle;
+        for (int i = 1; i < NativeMethods.MaxPassInputs; i++) command.Inputs[i] = NativeMethods.InvalidHandle;
+    }
+
     // ---------- 自分のシェーダー (SH2) ----------
 
     /// <summary>

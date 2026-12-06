@@ -318,8 +318,20 @@ internal static unsafe class NativeMethods
         public uint  Flags;               // 1 : 衝突 / 2 : ソート
         public float CollisionThickness;
         public uint  RibbonSlots;          // v5.3 VX3 : Ribbon のリングの合計 (以前は Padding0)
-        public uint  Padding1, Padding2, Padding3, Padding4;
+        public uint  DrawFlags;            // v5.4 VX4 : 1 光を受ける粒がある / 2 歪みの粒がある (以前は Padding1)
+        public float Time;                 // v5.4 VX4 : 自分のシェーダーの粒の時間 (秒。以前は Padding2)
+        public uint  Padding3, Padding4;
     }
+
+    // v5.4 VX4 : C++ の RHI::VFX_DRAW_* / MAX_VFX_SHADERS / MAX_VFX_SHADER_PARAMS
+    public const uint VfxDrawLit        = 1;
+    public const uint VfxDrawDistortion = 2;
+    public const int  MaxVfxShaders      = 16;
+    public const int  MaxVfxShaderParams = 64;
+
+    /// <summary>v5.4 VX4 : 自分のシェーダーの粒のスロット (customShader = Renderer_CreateCustomShader の番号。0 = 外す / params = float4 × paramCount)</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetVfxShader(uint slot, uint customShader, float* parameters, uint paramCount);
 
     // 32byte
     [StructLayout(LayoutKind.Sequential)]

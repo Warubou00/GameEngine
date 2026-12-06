@@ -278,6 +278,7 @@ namespace Renderer
 		void SetVfxPreview(const RHI::VfxPreviewView& preview);   // v5.2 VX2
 		// v5.3 VX3 : Mesh の粒のメッシュ (モデル + サブメッシュ の組 → メガ頂点 / インデックスの範囲)。無いモデルは空 (描かない)
 		void SetVfxMeshes(const uint32_t* models, const uint32_t* subMeshes, uint32_t count);
+		void SetVfxShader(uint32_t slot, uint32_t customShader, const float* params, uint32_t paramCount);   // v5.4 VX4
 		void SetProfilerInfo(const char* name, const char* text);
 
 		// GPU の処理が全て終わるまで待つ (計測用)

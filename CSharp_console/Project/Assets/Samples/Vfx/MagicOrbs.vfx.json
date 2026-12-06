@@ -1,0 +1,145 @@
+{
+  "Version": 1,
+  "Parameters": [],
+  "Emitters": [
+    {
+      "FrameCount": 1,
+      "Name": "Orbs",
+      "Enabled": true,
+      "EnabledParam": "",
+      "Spawn": {
+        "Rate": 14,
+        "PerDistance": 0,
+        "Duration": 0,
+        "Loop": true,
+        "Delay": 0,
+        "Bursts": []
+      },
+      "Initialize": {
+        "Shape": "Sphere",
+        "Radius": 0.5,
+        "Angle": 25,
+        "Thickness": 1,
+        "BoxSize": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "Length": 1,
+        "Direction": [
+          0,
+          1,
+          0
+        ],
+        "Spread": 180,
+        "VelocityMode": "Direction",
+        "Speed": [
+          0.05,
+          0.25
+        ],
+        "Lifetime": [
+          1.8,
+          2.8
+        ],
+        "Size": [
+          0.12,
+          0.24
+        ],
+        "AspectRatio": 1,
+        "Color": [
+          0.35,
+          0.75,
+          2,
+          1
+        ],
+        "Color2": [
+          1.8,
+          0.45,
+          1.4,
+          1
+        ],
+        "Rotation": 0,
+        "AngularVelocity": 0,
+        "InheritVelocity": 0,
+        "BeamEnd": [
+          0,
+          0,
+          2
+        ],
+        "BeamSpace": "Local",
+        "BeamSegments": 12,
+        "BeamJitter": 0.1
+      },
+      "Update": {
+        "Gravity": [
+          0,
+          0.15,
+          0
+        ],
+        "Drag": 0,
+        "Turbulence": 0,
+        "NoiseStrength": 0.6,
+        "NoiseFrequency": 1,
+        "NoiseScroll": 0,
+        "SizeOverLife": null,
+        "ColorOverLife": {
+          "Keys": [
+            [
+              0,
+              1,
+              1,
+              1,
+              0
+            ],
+            [
+              0.2,
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              1,
+              1,
+              1,
+              0
+            ]
+          ]
+        },
+        "Collision": "None",
+        "Restitution": 0.4
+      },
+      "Render": {
+        "Texture": "",
+        "Shape": "SoftCircle",
+        "Blend": "Additive",
+        "Facing": "Camera",
+        "Columns": 1,
+        "Rows": 1,
+        "Frames": 0,
+        "FlipbookMode": "None",
+        "FlipbookRate": 1,
+        "RandomStartFrame": false,
+        "FrameBlend": false,
+        "SoftDistance": 0.1,
+        "StretchScale": 0.05,
+        "Type": "Sprite",
+        "RibbonFacing": "Camera",
+        "RibbonUV": "Stretch",
+        "RibbonTilePoints": 8,
+        "RibbonMaxPoints": 0,
+        "Mesh": "builtin:Cube",
+        "SubMesh": 0,
+        "MeshOrientation": "Random",
+        "Unlit": false,
+        "Lighting": "Unlit",
+        "NormalMap": "",
+        "LightWrap": 0.33,
+        "Intensity": 1,
+        "DistortionStrength": 0.5,
+        "Shader": "Assets/Samples/Vfx/ParticleGlow.shadergraph.json"
+      }
+    }
+  ]
+}

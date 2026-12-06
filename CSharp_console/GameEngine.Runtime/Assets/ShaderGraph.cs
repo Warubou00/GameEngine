@@ -568,6 +568,11 @@ public sealed class ShaderGraph
         add("VertexColor", "Input", "Vertex Color", none, new[] { P("RGBA", F4), P("RGB", F3), P("A", F1) }, c => new[] { "IN.Color", "IN.Color.rgb", "IN.Color.a" }, "Color of the mesh vertices");
         add("ScreenUV", "Input", "Screen UV", none, new[] { P("UV", F2) }, c => new[] { "IN.ScreenUV" }, "Position on the screen (0..1)");
         add("Time", "Input", "Time", none, new[] { P("Time", F1), P("Sin", F1), P("Cos", F1) }, c => new[] { "IN.Time", "sin(IN.Time)", "cos(IN.Time)" }, "Seconds since play started");
+        // v5.4 VX4 : VFX の粒 (Render.Shader に付けた時。マテリアルでは色 1、他は 0)
+        add("Particle", "Input", "Particle", none,
+            new[] { P("Color", F4), P("RGB", F3), P("Alpha", F1), P("Age", F1), P("Random", F1), P("Size", F2), P("Velocity", F3), P("Corner", F2) },
+            c => new[] { "IN.ParticleColor", "IN.ParticleColor.rgb", "IN.ParticleColor.a", "IN.ParticleAge", "IN.ParticleRandom", "IN.ParticleSize", "IN.ParticleVelocity", "IN.ParticleCorner" },
+            "VFX particle values (when this graph is set as Render > Shader of a Visual Effect): color after Color over Life, age 0..1, random 0..1 per particle, size (m), velocity (m/s), corner of the quad (-1..1)");
 
         // ---------- 定数 ----------
         add("Float", "Constant", "Float", none, new[] { P("Value", F1) }, c => new[] { f(c.PropFloat("Value")) }, "A number", new[] { new NodePropertyDef("Value", NodePropertyKind.Float, "1") });

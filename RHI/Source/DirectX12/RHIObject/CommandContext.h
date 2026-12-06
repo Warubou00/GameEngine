@@ -204,6 +204,7 @@ namespace RHI
             uint32_t GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const;
             void SetVfxPreview(const RHI::VfxPreviewView& preview) { _vfxPreview = preview; }   // v5.2 VX2
             void SetVfxMeshes(const RHI::VfxMeshRange* meshes, uint32_t count);                    // v5.3 VX3 : Mesh の粒のメッシュ (毎フレーム)
+            void SetVfxShader(uint32_t slot, uint32_t customShader, const float* params, uint32_t paramCount);   // v5.4 VX4 : 自分のシェーダーの粒
 
             /***********************************************************************************
              * @brief ExecuteIndirect で描くか (false なら 1 個ずつ DrawIndexedInstanced)
@@ -733,6 +734,12 @@ namespace RHI
             uint32_t                                             _vfxMeshCount       = 0;
             uint32_t                                             _vfxRibbonStamp     = 0;      // v5.3 VX3 : UpdateVfx の回数 (Ribbon の点の古さを見分ける)
             bool                                                 _vfxHasMesh         = false;  // Mesh の粒のエミッターがある
+            // v5.4 VX4 : 自分のシェーダーの粒 (スロットごとの CreateCustomShader の番号とパラメーター)。パラメーターは [FRAME_COUNT][スロット][float4 × 64] (UPLOAD)
+            uint32_t                                             _vfxShaderIds[RHI::MAX_VFX_SHADERS] = {};
+            bool _vfxHasCustomShader() const { for (uint32_t id : _vfxShaderIds) if (id != 0) return true; return false; }
+            uint32_t                                             _vfxShaderParamCount[RHI::MAX_VFX_SHADERS] = {};
+            std::vector<float>                                   _vfxShaderParams;     // [スロット][float4 × 64]
+            std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxShaderUpload;
             std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxEmitterUpload;    // [FRAME_COUNT][MAX_VFX_EMITTERS] (UPLOAD。Map したまま)
             std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxLutUpload;        // [FRAME_COUNT][LUT の容量の行] (UPLOAD。Map したまま)
             std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxReadback;         // [FRAME_COUNT][数 + エミッターごとの数] (READBACK)
@@ -768,10 +775,15 @@ namespace RHI
             void updateVfx(Buffer* buffer);             // 命令 UpdateVfx
             void drawVfx(Buffer* buffer);               // 命令 DrawVfx
             // v5.2 : 描く一覧を ExecuteIndirect (preview = プレビューの粒だけ / debugMode 1 = 重なりの熱の色)
-            void drawVfxList(Buffer* buffer, uint32_t depthTexture, float depthScale, bool preview, uint32_t debugMode, bool meshes = true);
+            // v5.4 VX4 : distortSource != 0xFFFFFFFF なら歪みの粒だけ (その画面の写しを読む)
+            void drawVfxList(Buffer* buffer, uint32_t depthTexture, float depthScale, bool preview, uint32_t debugMode, bool meshes = true,
+                             uint32_t distortSource = 0xFFFFFFFFu);
+            void drawVfxDistortion(Buffer* buffer, uint32_t source);   // v5.4 VX4 : 命令 DrawVfxDistortion
+            uint32_t vfxDepthForDraw(Buffer* buffer);                   // シーンの深度を読める様にして番号を返す (無ければ 0xFFFFFFFF)
+            void drawVfxCustom(Buffer* buffer, const uint32_t* constants, ParticleBuffer& drawList);   // v5.4 VX4 : 自分のシェーダーの粒
             // v5.3 VX3 : Mesh の粒 (depthFormat = 付けている深度の形式。UNKNOWN ならシェーダーで深度と比べる) / Ribbon の帯
             void drawVfxMeshes(Buffer* buffer, const uint32_t* constants, DXGI_FORMAT depthFormat);
-            void drawVfxRibbons(Buffer* buffer, const uint32_t* constants);
+            void drawVfxRibbons(Buffer* buffer, const uint32_t* constants, ID3D12PipelineState* pso);
             void drawVfxPreview(Buffer* buffer, uint32_t view, uint8_t* mapped, D3D12_GPU_VIRTUAL_ADDRESS address);   // DrawPreview の中
             void drawCustom(Buffer* buffer, uint32_t queue, float time, bool readDepth);   // 命令 DrawCustom (SH2。readDepth : SH3)
             std::vector<uint32_t>                                _customOrder;      // DrawCustom の作業用 (描く順)

@@ -454,6 +454,33 @@ public sealed partial class VfxEditor
                         break;
                 }
                 if (render.Type != VfxRenderType.Mesh) changed |= drag("Soft Distance (m)", ref render.SoftDistance, 0.01f, 0.0f, 1.5f);
+                // v5.4 VX4 : 明るさ / 歪み / 光 / 自分のシェーダー
+                if (render.Blend == VfxBlend.Distortion)
+                {
+                    changed |= drag("Distortion Strength", ref render.DistortionStrength, 0.01f, 0.0f, 16.0f);
+                    ImGui.TextDisabled("Shifts the screen behind (shape x alpha). Use a normal map texture or a Ring shape.");
+                }
+                else
+                {
+                    changed |= drag("Intensity (HDR)", ref render.Intensity, 0.02f, 0.0f, 1000.0f);
+                    var custom = render.Type != VfxRenderType.Mesh && render.Shader.Length > 0;
+                    if (!custom)
+                    {
+                        changed |= enumCombo("Lighting", ref render.Lighting);
+                        if (render.Lighting == VfxLighting.Lit)
+                        {
+                            changed |= stringCombo("Normal Map", ref render.NormalMap,
+                                _database.Entries.Where(x => x.Kind == AssetKind.Texture).Select(x => x.Path).OrderBy(x => x, StringComparer.OrdinalIgnoreCase), allowEmpty: "(rounded)");
+                            changed |= drag("Light Wrap (back light)", ref render.LightWrap, 0.01f, 0.0f, 1.0f);
+                        }
+                    }
+                    if (render.Type != VfxRenderType.Mesh)
+                    {
+                        changed |= stringCombo("Shader", ref render.Shader,
+                            _database.Entries.Where(x => x.Kind is AssetKind.ShaderGraph or AssetKind.Shader).Select(x => x.Path).OrderBy(x => x, StringComparer.OrdinalIgnoreCase), allowEmpty: "(standard)");
+                        if (render.Shader.Length > 0) ImGui.TextDisabled("The shader's Surface draws the particle (Particle node: color, age, random ...).");
+                    }
+                }
                 break;
             case VfxModule.Flipbook:
             {

@@ -248,6 +248,12 @@ public sealed class VfxEmitter
         Render.SubMesh = Math.Max(0, Render.SubMesh);
         Render.RibbonTilePoints = Math.Clamp(Render.RibbonTilePoints, 1, 511);
         Render.RibbonMaxPoints  = Render.RibbonMaxPoints <= 0 ? 0 : Math.Clamp(Render.RibbonMaxPoints, 16, 4096);
+        // v5.4 VX4
+        Render.NormalMap ??= "";
+        Render.Shader    ??= "";
+        Render.LightWrap = Math.Clamp(finite(Render.LightWrap), 0.0f, 1.0f);
+        Render.Intensity = Math.Clamp(finite(Render.Intensity, 1.0f), 0.0f, 1000.0f);
+        Render.DistortionStrength = Math.Clamp(finite(Render.DistortionStrength), 0.0f, 16.0f);
         Initialize.BeamSegments = Math.Clamp(Initialize.BeamSegments, 1, 255);
         Initialize.BeamJitter   = MathF.Max(0.0f, finite(Initialize.BeamJitter));
     }
@@ -385,6 +391,14 @@ public enum VfxBlend : uint
     Additive = 0,   // 加算 (光る物)
     Alpha    = 1,   // 半透明 (煙。Graphics.Vfx.Sorting で前後が正しくなる)
     Opaque   = 2,   // v5.3 VX3 : 不透明 (Mesh だけ。深度で前後を決める。Sprite / Ribbon では Alpha と同じ)
+    Distortion = 3, // v5.4 VX4 : 後ろの画面をずらす (陽炎 / 衝撃波。Sprite / Ribbon だけ。色は使わず 形 × 色の a × DistortionStrength)
+}
+
+/// <summary>v5.4 VX4 : 光の受け方 (Sprite / Ribbon / Mesh)</summary>
+public enum VfxLighting : uint
+{
+    Unlit = 0,   // 光を受けない (今まで。色のまま光る)
+    Lit   = 1,   // シーンのライト (平行光源 / 点 / スポット) と影 (主の平行光源) を受ける。煙 / 雲 / 破片
 }
 
 /// <summary>v5.3 VX3 : 描き方</summary>
@@ -468,4 +482,18 @@ public sealed class VfxRender
     public int SubMesh;
     public VfxMeshOrientation MeshOrientation = VfxMeshOrientation.Random;
     public bool Unlit;
+
+    // ---------- v5.4 VX4 : 光 / 歪み / 明るさ / 自分のシェーダー ----------
+    /// <summary>光を受けるか (Mesh は Unlit が優先。Lit でない Mesh は v5.3 と同じ上からの決まった光)</summary>
+    public VfxLighting Lighting = VfxLighting.Unlit;
+    /// <summary>Lit : 法線マップ (Assets/...png。フリップブックのコマは Texture と同じ並び。空 = 丸みを付けた形の向き)</summary>
+    public string NormalMap = "";
+    /// <summary>Lit : 裏から当たる光の割合 (0〜1。煙 : 光の向こうからも明るい)</summary>
+    public float LightWrap = 0.33f;
+    /// <summary>色に掛ける明るさ (HDR。1 を超えるとブルームで光る)</summary>
+    public float Intensity = 1.0f;
+    /// <summary>Blend = Distortion : ずらす強さ (画面の幅に対する割合 × 20。0〜16)</summary>
+    public float DistortionStrength = 0.5f;
+    /// <summary>自分のシェーダー (Assets/....shadergraph.json / .hlsl。空 = 使わない)。Sprite / Ribbon だけ。粒の色 / 寿命 / 乱数は Particle のノードで読む</summary>
+    public string Shader = "";
 }

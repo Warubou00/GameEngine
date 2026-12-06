@@ -321,6 +321,7 @@ namespace RHI
 		                         //   Arg0 bit0 = ワイヤーフレーム (辺だけ。陰なし。少し手前にずらす) / Params[0] = 色の明るさの倍率 (0 なら 1)
 		UpdateVfx        = 14,  // v5.1 VX1 : VFX の粒の発生 / 更新 (/ ソート)。不透明の後に置く (深度で当たる)。1 フレームに 1 回
 		DrawVfx          = 15,  // v5.1 VX1 : VFX の粒を今の描画先へ描く (DrawParticles と同じ。深度はシェーダーが読む)
+		DrawVfxDistortion = 16, // v5.4 VX4 : VFX の歪みの粒 (Blend = Distortion) を今の描画先へ。Inputs[0] = 描く前の画面の写し (レンダーターゲット)
 	};
 
 	constexpr uint32_t MAX_PASS_COLOR_TARGETS = 4;
@@ -688,8 +689,8 @@ namespace RHI
 		uint32_t RenderType     = 0;          // VfxRenderType
 		uint32_t RibbonBase     = 0;          // Ribbon : リングの先頭 (容量の倍数。C# が決める)
 		uint32_t RibbonShift    = 0;          // Ribbon : log2 (リングの容量)。0 = リング無し (描かない)
-		uint32_t RenderExtra    = 0;          // Ribbon : 0〜1bit 帯の向き (0 カメラ / 1〜3 エミッターの X / Y / Z) / 2bit UV を繰り返す / 8〜19bit 繰り返す点の数
-		                                      // Mesh   : 0〜1bit メッシュの番号 (SetVfxMeshes) / 2〜3bit 向き (0 乱数の軸 / 1 速度 / 2 上 (Y))
+		uint32_t RenderExtra    = 0;          // v5.4 VX4 : 下 16bit = 粒の Extra (0〜1bit 0 光なし / 1 光 / 2 歪み / 3 自分のシェーダー。vfxDraw.shader の説明)
+		                                      //   (v5.3 では使っていなかった。Ribbon / Mesh の設定は RenderBits)
 	};
 	static_assert(sizeof(VfxEmitterData) == 272, "VfxEmitterData must be 272 bytes (same as HLSL / C#)");
 
@@ -708,6 +709,15 @@ namespace RHI
 		VFX_FRAME_SORT      = 2,   // 半透明を奥から順に描く
 	};
 
+	// v5.4 VX4 : 描き方の印 (VfxFrameSettings.DrawFlags)
+	enum VfxDrawFlags : uint32_t
+	{
+		VFX_DRAW_LIT        = 1,   // 光を受ける四角 / 帯がある (光の PSO で描く。無ければ v5.3 と同じ PSO)
+		VFX_DRAW_DISTORTION = 2,   // 歪みの粒がある (DrawVfxDistortion で描く)
+	};
+	static constexpr uint32_t MAX_VFX_SHADERS        = 16;   // v5.4 VX4 : 自分のシェーダーの粒の種類 (同じフレーム)
+	static constexpr uint32_t MAX_VFX_SHADER_PARAMS  = 64;   // 1 つの自分のシェーダーのパラメーター (float4)
+
 	// フレームごとの設定 (C# の Native.VfxFrameSettings と同じ並び : 32byte)
 	struct VfxFrameSettings
 	{
@@ -715,7 +725,9 @@ namespace RHI
 		uint32_t Flags              = 0;      // VfxFrameFlags
 		float    CollisionThickness = 0.5f;
 		uint32_t RibbonSlots        = 0;      // v5.3 VX3 : Ribbon のリングの合計 (描く帯の区間の数。0 = 帯なし)
-		uint32_t Padding[4]         = {};
+		uint32_t DrawFlags          = 0;      // v5.4 VX4 : VfxDrawFlags
+		float    Time               = 0.0f;   // v5.4 VX4 : 自分のシェーダーの粒の時間 (秒)
+		uint32_t Padding[2]         = {};
 	};
 	static_assert(sizeof(VfxFrameSettings) == 32, "VfxFrameSettings must be 32 bytes (same as C#)");
 

@@ -1,0 +1,165 @@
+{
+  "Version": 1,
+  "Parameters": [],
+  "Emitters": [
+    {
+      "FrameCount": 4,
+      "Name": "Smoke",
+      "Enabled": true,
+      "EnabledParam": "",
+      "Spawn": {
+        "Rate": 9,
+        "PerDistance": 0,
+        "Duration": 0,
+        "Loop": true,
+        "Delay": 0,
+        "Bursts": []
+      },
+      "Initialize": {
+        "Shape": "Disc",
+        "Radius": 0.25,
+        "Angle": 25,
+        "Thickness": 1,
+        "BoxSize": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "Length": 1,
+        "Direction": [
+          0,
+          1,
+          0
+        ],
+        "Spread": 12,
+        "VelocityMode": "Direction",
+        "Speed": [
+          0.35,
+          0.6
+        ],
+        "Lifetime": [
+          4.5,
+          6
+        ],
+        "Size": [
+          0.32,
+          0.48
+        ],
+        "AspectRatio": 1,
+        "Color": [
+          0.82,
+          0.82,
+          0.85,
+          0.85
+        ],
+        "Color2": null,
+        "Rotation": [
+          0,
+          360
+        ],
+        "AngularVelocity": [
+          -15,
+          15
+        ],
+        "InheritVelocity": 0,
+        "BeamEnd": [
+          0,
+          0,
+          2
+        ],
+        "BeamSpace": "Local",
+        "BeamSegments": 12,
+        "BeamJitter": 0.1
+      },
+      "Update": {
+        "Gravity": [
+          0.12,
+          0.12,
+          0
+        ],
+        "Drag": 0.25,
+        "Turbulence": 0,
+        "NoiseStrength": 0.35,
+        "NoiseFrequency": 0.6,
+        "NoiseScroll": 0.25,
+        "SizeOverLife": {
+          "Mode": "Smooth",
+          "Keys": [
+            [
+              0,
+              0.5
+            ],
+            [
+              1,
+              2.2
+            ]
+          ]
+        },
+        "ColorOverLife": {
+          "Keys": [
+            [
+              0,
+              1,
+              1,
+              1,
+              0
+            ],
+            [
+              0.15,
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              0.7,
+              1,
+              1,
+              1,
+              0.7
+            ],
+            [
+              1,
+              1,
+              1,
+              1,
+              0
+            ]
+          ]
+        },
+        "Collision": "None",
+        "Restitution": 0.4
+      },
+      "Render": {
+        "Texture": "Assets/Samples/Vfx/Smoke.png",
+        "Shape": "SoftCircle",
+        "Blend": "Alpha",
+        "Facing": "Camera",
+        "Columns": 2,
+        "Rows": 2,
+        "Frames": 0,
+        "FlipbookMode": "None",
+        "FlipbookRate": 1,
+        "RandomStartFrame": true,
+        "FrameBlend": false,
+        "SoftDistance": 0.4,
+        "StretchScale": 0.05,
+        "Type": "Sprite",
+        "RibbonFacing": "Camera",
+        "RibbonUV": "Stretch",
+        "RibbonTilePoints": 8,
+        "RibbonMaxPoints": 0,
+        "Mesh": "builtin:Cube",
+        "SubMesh": 0,
+        "MeshOrientation": "Random",
+        "Unlit": false,
+        "Lighting": "Lit",
+        "NormalMap": "Assets/Samples/Vfx/SmokeNormal.png",
+        "LightWrap": 0.5,
+        "Intensity": 1,
+        "DistortionStrength": 0.5,
+        "Shader": ""
+      }
+    }
+  ]
+}

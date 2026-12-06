@@ -561,6 +561,8 @@ namespace RHI
 			auto cmdList = _frameCommandList->GetCmdList();
 			uint32_t constants[Pipeline::PASS_CONSTANT_COUNT] = {};
 			constants[0] = 0xFFFFFFFFu;
+			// v5.4 VX4 : 光を受ける粒 (四角 / 帯 / メッシュ) / 自分のシェーダーの粒はシーンの影を読む
+			if ((_vfxSettings.DrawFlags & RHI::VFX_DRAW_LIT) != 0 || _vfxHasCustomShader()) ensureShadowReadable();
 
 			// v5.3 VX3 : Mesh の粒は、描画先がシーンの深度と同じ大きさなら深度を付けて描く (比べて書く。不透明のメッシュの前後が正しい)
 			//   縮小バッファ (Particles.HalfResolution) の時は付けられないので、下の drawVfxList でシェーダーが深度と比べる (書かない)
@@ -597,35 +599,115 @@ namespace RHI
 				}
 			}
 
-			if (_depthBuffer && ensureDepthSrv(buffer))
-			{
-				if (_boundDepth == RHI::RenderTargetHandle::SCENE_DEPTH)
-				{
-					cmdList->OMSetRenderTargets(_boundColorCount, _boundRtvs, FALSE, nullptr);
-					_boundDepth     = RHI::RenderTargetHandle::INVALID;
-					_boundDepthMsaa = false;
-				}
-				if (_msaaDepthDirty) resolveSceneDepth(buffer);
-				transitionDepth(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-				_sceneDepthReadThisFrame = true;
-				constants[0] = _depthSrvIndex - Buffer::SRV_INDEX_TEXTURE_BEGIN;
-			}
+			constants[0] = vfxDepthForDraw(buffer);
 			// g_Params[0].y : 描画先のピクセル → 深度のピクセルの倍率 (ソフトの距離はエミッターごとに RenderBits)
 			drawVfxList(buffer, constants[0], _boundWidth > 0 && _depthWidth > 0 ? static_cast<float>(_depthWidth) / static_cast<float>(_boundWidth) : 1.0f,
 			            false, 0u, !meshesDrawn);
 		}
 
-		// v5.2 : 描く一覧を ExecuteIndirect (シーン = プレビューの粒を除く / プレビュー = プレビューの粒だけ。vfxDraw.shader の g_Inputs[0].y)
-		void CommandContext::drawVfxList(Buffer* buffer, uint32_t depthTexture, float depthScale, bool preview, uint32_t debugMode, bool meshes)
+		uint32_t CommandContext::vfxDepthForDraw(Buffer* buffer)
 		{
-			ID3D12PipelineState* pso = _currentPipeline->GetVfxDrawPso(_boundFormats, _boundColorCount, _boundSamples);
+			if (!_depthBuffer || !ensureDepthSrv(buffer)) return 0xFFFFFFFFu;
+			auto cmdList = _frameCommandList->GetCmdList();
+			if (_boundDepth == RHI::RenderTargetHandle::SCENE_DEPTH)
+			{
+				cmdList->OMSetRenderTargets(_boundColorCount, _boundRtvs, FALSE, nullptr);
+				_boundDepth     = RHI::RenderTargetHandle::INVALID;
+				_boundDepthMsaa = false;
+			}
+			if (_msaaDepthDirty) resolveSceneDepth(buffer);
+			transitionDepth(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+			_sceneDepthReadThisFrame = true;
+			return _depthSrvIndex - Buffer::SRV_INDEX_TEXTURE_BEGIN;
+		}
+
+		// ==============================================================
+		// v5.4 VX4 : 命令 DrawVfxDistortion (歪みの粒。source = 描く前の画面の写しの g_Textures の番号)
+		//   四角 / 帯の一覧を、歪みの粒だけ通す頂点シェーダーでもう一度描く (Mesh は無し)
+		// ==============================================================
+		void CommandContext::drawVfxDistortion(Buffer* buffer, uint32_t source)
+		{
+			if (!_vfxEverUpdated || _vfxCapacity == 0 || !_currentPipeline->IsVfxAvailable() || _boundColorCount == 0) return;
+			if ((_vfxSettings.DrawFlags & RHI::VFX_DRAW_DISTORTION) == 0 || source == 0xFFFFFFFFu) return;
+			const uint32_t depth = vfxDepthForDraw(buffer);
+			drawVfxList(buffer, depth, _boundWidth > 0 && _depthWidth > 0 ? static_cast<float>(_depthWidth) / static_cast<float>(_boundWidth) : 1.0f,
+			            false, 0u, false, source);
+		}
+
+		void CommandContext::SetVfxShader(uint32_t slot, uint32_t customShader, const float* params, uint32_t paramCount)
+		{
+			if (slot >= RHI::MAX_VFX_SHADERS) return;
+			if (_vfxShaderParams.size() < RHI::MAX_VFX_SHADERS * RHI::MAX_VFX_SHADER_PARAMS * 4) _vfxShaderParams.assign(RHI::MAX_VFX_SHADERS * RHI::MAX_VFX_SHADER_PARAMS * 4, 0.0f);
+			_vfxShaderIds[slot] = customShader;
+			paramCount = params ? (std::min)(paramCount, RHI::MAX_VFX_SHADER_PARAMS) : 0u;
+			_vfxShaderParamCount[slot] = paramCount;
+			if (paramCount > 0) std::memcpy(&_vfxShaderParams[slot * RHI::MAX_VFX_SHADER_PARAMS * 4], params, paramCount * 4 * sizeof(float));
+		}
+
+		// v5.4 VX4 : 自分のシェーダーの粒 (スロットごとに四角 → 帯。g_Inputs[1].x = 2 + スロット / .y = パラメーターの先頭 / g_Params[0].x = 時間)
+		void CommandContext::drawVfxCustom(Buffer* buffer, const uint32_t* constants, ParticleBuffer& drawList)
+		{
+			(void)buffer;
+			if (!_vfxHasCustomShader()) return;
+			constexpr UINT64 SLOT_BYTES  = RHI::MAX_VFX_SHADER_PARAMS * 16;
+			constexpr UINT64 FRAME_BYTES = SLOT_BYTES * RHI::MAX_VFX_SHADERS;
+			if (!_vfxShaderUpload)
+			{
+				auto upload = std::make_unique<RHI::DirectX12::ResourceBuffer>();
+				if (FAILED(upload->Create(_device->GetDevice()->GetDevice(), FRAME_BYTES * FRAME_COUNT, D3D12_HEAP_TYPE_UPLOAD)) || FAILED(upload->Map())) return;
+				_vfxShaderUpload = std::move(upload);
+			}
+			auto* mapped = static_cast<uint8_t*>(_vfxShaderUpload->GetMappedData()) + FRAME_BYTES * _frameIndex;
+			const D3D12_GPU_VIRTUAL_ADDRESS address = _vfxShaderUpload->Get()->GetGPUVirtualAddress() + FRAME_BYTES * _frameIndex;
+			auto cmdList = _frameCommandList->GetCmdList();
+			cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_CUSTOM_DATA_SRV, address);
+			const uint32_t ribbonSlots = (std::min)(_vfxSettings.RibbonSlots, RHI::MAX_VFX_RIBBON_SLOTS);
+			for (uint32_t slot = 0; slot < RHI::MAX_VFX_SHADERS; ++slot)
+			{
+				if (_vfxShaderIds[slot] == 0) continue;
+				ID3D12PipelineState* pso = _currentPipeline->GetVfxCustomPso(_vfxShaderIds[slot], false, _boundFormats, _boundColorCount, _boundSamples);
+				if (!pso) continue;
+				std::memset(mapped + SLOT_BYTES * slot, 0, static_cast<size_t>(SLOT_BYTES));
+				if (_vfxShaderParamCount[slot] > 0)
+					std::memcpy(mapped + SLOT_BYTES * slot, &_vfxShaderParams[slot * RHI::MAX_VFX_SHADER_PARAMS * 4], _vfxShaderParamCount[slot] * 16);
+				uint32_t slotConstants[Pipeline::PASS_CONSTANT_COUNT] = {};
+				std::memcpy(slotConstants, constants, sizeof(slotConstants));
+				slotConstants[4] = 2u + slot;
+				slotConstants[5] = static_cast<uint32_t>(RHI::MAX_VFX_SHADER_PARAMS * slot);
+				std::memcpy(&slotConstants[RHI::MAX_PASS_INPUTS], &_vfxSettings.Time, sizeof(float));
+				cmdList->SetPipelineState(pso);
+				cmdList->SetGraphicsRoot32BitConstants(Pipeline::ROOT_PARAM_PASS_CONSTANTS, Pipeline::PASS_CONSTANT_COUNT, slotConstants, 0);
+				cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_DRAW_DATA_SRV,   _vfxDrawData.Resource->GetGPUVirtualAddress());
+				cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_OBJECT_DATA_SRV, drawList.Resource->GetGPUVirtualAddress());
+				cmdList->ExecuteIndirect(_currentPipeline->GetParticleDrawSignature(), 1, _vfxArgs.Resource->Get(), VFX_ARGS_DRAW, nullptr, 0);
+				if (ribbonSlots > 0)
+				{
+					ID3D12PipelineState* ribbon = _currentPipeline->GetVfxCustomPso(_vfxShaderIds[slot], true, _boundFormats, _boundColorCount, _boundSamples);
+					if (ribbon) drawVfxRibbons(buffer, slotConstants, ribbon);
+				}
+			}
+		}
+
+		// v5.2 : 描く一覧を ExecuteIndirect (シーン = プレビューの粒を除く / プレビュー = プレビューの粒だけ。vfxDraw.shader の g_Inputs[0].y)
+		void CommandContext::drawVfxList(Buffer* buffer, uint32_t depthTexture, float depthScale, bool preview, uint32_t debugMode, bool meshes,
+		                                 uint32_t distortSource)
+		{
+			// v5.4 VX4 : 光を受ける粒がある時は光の PSO (シーンと続けたシェーダー)。歪みは別の命令 (DrawVfxDistortion)
+			const bool distort = distortSource != 0xFFFFFFFFu;
+			const bool lit = !distort && (_vfxSettings.DrawFlags & RHI::VFX_DRAW_LIT) != 0;
+			ID3D12PipelineState* pso = distort ? _currentPipeline->GetVfxDistortPso(false, _boundFormats, _boundColorCount, _boundSamples)
+			                         : lit     ? _currentPipeline->GetVfxLitPso(false, _boundFormats, _boundColorCount, _boundSamples)
+			                                   : _currentPipeline->GetVfxDrawPso(_boundFormats, _boundColorCount, _boundSamples);
 			if (!pso) return;
+			if (distort) meshes = false;
 			auto cmdList = _frameCommandList->GetCmdList();
 			uint32_t constants[Pipeline::PASS_CONSTANT_COUNT] = {};
 			constants[0] = depthTexture;
 			constants[1] = preview ? 1u : 0u;
 			constants[2] = debugMode;
 			constants[3] = _vfxRibbonStamp;   // v5.3 VX3 : g_Inputs[0].w (今の Ribbon の点の印)
+			constants[4] = distort ? 1u : 0u;                       // v5.4 VX4 : g_Inputs[1].x = パス (0 ふつう / 1 歪み / 2 + n 自分のシェーダー)
+			constants[5] = distort ? distortSource : 0u;            //            g_Inputs[1].y = 歪みの読む画面の写し
 			const float params[2] = { 0.0f, depthScale };
 			std::memcpy(&constants[RHI::MAX_PASS_INPUTS], params, sizeof(params));
 
@@ -650,7 +732,14 @@ namespace RHI
 			quadView.Format         = DXGI_FORMAT_R16_UINT;
 			cmdList->IASetIndexBuffer(&quadView);
 			cmdList->ExecuteIndirect(_currentPipeline->GetParticleDrawSignature(), 1, _vfxArgs.Resource->Get(), VFX_ARGS_DRAW, nullptr, 0);
-			drawVfxRibbons(buffer, constants);   // v5.3 VX3
+			if (_vfxSettings.RibbonSlots > 0)   // v5.3 VX3
+			{
+				ID3D12PipelineState* ribbon = distort ? _currentPipeline->GetVfxDistortPso(true, _boundFormats, _boundColorCount, _boundSamples)
+				                            : lit     ? _currentPipeline->GetVfxLitPso(true, _boundFormats, _boundColorCount, _boundSamples)
+				                                      : _currentPipeline->GetVfxRibbonPso(_boundFormats, _boundColorCount, _boundSamples);
+				if (ribbon) drawVfxRibbons(buffer, constants, ribbon);
+			}
+			if (!distort) drawVfxCustom(buffer, constants, drawList);   // v5.4 VX4
 			D3D12_INDEX_BUFFER_VIEW sceneView = {};
 			sceneView.BufferLocation = buffer->GetSceneIB()->GetGPUVirtualAddress();
 			sceneView.SizeInBytes    = static_cast<UINT>(buffer->GetSceneIndexBufferSize());
@@ -703,13 +792,11 @@ namespace RHI
 		}
 
 		// v5.3 VX3 : Ribbon の帯 (四角 × リングの点の合計。続いていない所は頂点シェーダーが消す)。インデックスバッファは四角の物 (呼んだ側が付けている)
-		void CommandContext::drawVfxRibbons(Buffer* buffer, const uint32_t* constants)
+		void CommandContext::drawVfxRibbons(Buffer* buffer, const uint32_t* constants, ID3D12PipelineState* pso)
 		{
 			(void)buffer;
 			const uint32_t slots = (std::min)(_vfxSettings.RibbonSlots, RHI::MAX_VFX_RIBBON_SLOTS);
-			if (slots == 0) return;
-			ID3D12PipelineState* pso = _currentPipeline->GetVfxRibbonPso(_boundFormats, _boundColorCount, _boundSamples);
-			if (!pso) return;
+			if (slots == 0 || !pso) return;
 			auto cmdList = _frameCommandList->GetCmdList();
 			D3D12_RESOURCE_BARRIER barriers[1] = {};
 			UINT barrierCount = 0;
@@ -733,19 +820,9 @@ namespace RHI
 			if (_vfxPreview.PreviewView == 0 || _vfxPreview.PreviewView != view) return;
 			using namespace ::DirectX;
 
-			struct PreviewFrameConstants   // Buffer::FrameConstants の先頭と同じ並び
-			{
-				XMFLOAT4X4 View;
-				XMFLOAT4X4 Projection;
-				XMFLOAT4X4 InvViewProj;
-				float      CameraPosition[3];
-				uint32_t   LightCount;
-				float      Ambient[3];
-				uint32_t   LightingModel;
-				float      ScreenSize[2];
-				float      InvScreenSize[2];
-			};
-			static_assert(sizeof(PreviewFrameConstants) <= 256, "PreviewFrameConstants must fit in 256 bytes");
+			// v5.4 VX4 : 全部の FrameConstants (光を受ける粒 / 自分のシェーダーがライト / 影 / クラスターの値を読む。ライトは 0 個、影なし)
+			using PreviewFrameConstants = Buffer::FrameConstants;
+			static_assert(sizeof(PreviewFrameConstants) <= Buffer::FRAME_SLOT_SIZE, "PreviewFrameConstants must fit in FRAME_SLOT_SIZE");
 
 			const XMMATRIX viewMatrix = XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4*>(_vfxPreview.View));
 			const XMMATRIX projection = XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4*>(_vfxPreview.Projection));
@@ -762,6 +839,14 @@ namespace RHI
 			frame.ScreenSize[1]    = height;
 			frame.InvScreenSize[0] = 1.0f / width;
 			frame.InvScreenSize[1] = 1.0f / height;
+			frame.LightCount       = 0;
+			frame.Ambient[0] = 0.35f; frame.Ambient[1] = 0.37f; frame.Ambient[2] = 0.42f;
+			frame.LightingModel    = 1;   // Lambert (光を受ける粒は vfxDraw.shader がプレビューの決まった光にする)
+			frame.ShadowLightIndex = 0xFFFFFFFFu;
+			frame.ShadowCascadeCount = 0;
+			frame.LocalShadowTexture = 0xFFFFFFFFu;
+			frame.ClusterEnabled   = 0;
+			frame.DirectionalCount = 0;
 			std::memcpy(mapped, &frame, sizeof(frame));
 
 			auto cmdList = _frameCommandList->GetCmdList();

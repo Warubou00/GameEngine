@@ -1207,6 +1207,11 @@ namespace Renderer
 		_rhi->SetVfxMeshes(ranges, count);
 	}
 
+	void SceneRenderer::SetVfxShader(uint32_t slot, uint32_t customShader, const float* params, uint32_t paramCount)
+	{
+		if (IsInitialized()) _rhi->SetVfxShader(slot, customShader, params, paramCount);
+	}
+
 	uint32_t SceneRenderer::GetMaxSampleCount() const
 	{
 		return IsInitialized() ? _rhi->GetMaxSampleCount() : 1;

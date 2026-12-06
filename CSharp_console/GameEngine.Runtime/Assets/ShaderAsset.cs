@@ -28,6 +28,7 @@ namespace GameEngine;
 //   使える物 (このファイルの前にエンジンが書く) :
 //     IN.WorldPosition / LocalPosition / Normal (カメラ側を向いたワールドの法線) / ViewDirection (カメラ → 点) /
 //     CameraPosition / UV / Color (頂点の色) / ScreenUV / Time (秒) / LocalToWorld / WorldToLocal (行ベクトル : mul(float4(p, 1), M))
+//     v5.4 : ParticleColor / ParticleAge / ParticleRandom / ParticleSize / ParticleVelocity / ParticleCorner (VFX の粒に付けた時。マテリアルでは色 1、他は 0)
 //     パラメーターは名前でそのまま (float / float4 の値、テクスチャは Texture2D / Texture3D として Noise.Sample(g_Sampler, uv))
 //     Lit(albedo, normal, position, metallic, roughness) : シーンと同じライティング (ライト / 環境光 / 影)
 //     MainLight(out direction, out color) : 一番目の平行光源 (光の進む向き / 色 × 強さ)。無ければ false
@@ -282,6 +283,13 @@ public sealed class ShaderAsset : IDisposable
         b.AppendLine("    float    Time;");
         b.AppendLine("    float4x4 LocalToWorld;    // mul(float4(p, 1), LocalToWorld)");
         b.AppendLine("    float4x4 WorldToLocal;");
+        // v5.4 VX4 : VFX の粒の値 (VFX の Renderer の Shader に付けた時だけ入る。マテリアルでは色 = 1、他は 0)
+        b.AppendLine("    float4   ParticleColor;   // 粒の色 (Color over Life の後)");
+        b.AppendLine("    float    ParticleAge;     // 寿命の割合 (0 生まれた → 1 消える)");
+        b.AppendLine("    float    ParticleRandom;  // 粒ごとの乱数 (0〜1。寿命の間は同じ)");
+        b.AppendLine("    float2   ParticleSize;");
+        b.AppendLine("    float3   ParticleVelocity;");
+        b.AppendLine("    float2   ParticleCorner;  // 四角の中の位置 (-1〜1)");
         b.AppendLine("};");
         b.AppendLine("static uint _shaderParamBase;");
         b.AppendLine("float4 _shaderParam(uint i) { return g_CustomData[_shaderParamBase + i]; }");
@@ -355,15 +363,20 @@ public sealed class ShaderAsset : IDisposable
         b.AppendLine($"#line 1 \"{Path.Replace("\\", "/").Replace("\"", "")}\"");
         b.AppendLine(user);
         b.AppendLine("#line 1 \"(engine entry)\"");
-        b.AppendLine("float4 PSCustom(VSOutput input) : SV_TARGET");
+        // パラメーターを読む (v5.4 : VFX の粒の入り口 PSVfxCustom も使うので関数に分けた)
+        b.AppendLine("void _initShaderParams()");
         b.AppendLine("{");
-        b.AppendLine("    _shaderParamBase = g_Inputs[0].x;");
         foreach (var p in parsed.Parameters)
         {
             if (p.Type == ShaderParamType.Float) b.AppendLine($"    {p.Name} = _shaderParam({p.Slot}).x;");
             else if (!p.IsTexture)               b.AppendLine($"    {p.Name} = _shaderParam({p.Slot});");
         }
-        b.AppendLine("    SurfaceInput IN;");
+        b.AppendLine("}");
+        b.AppendLine("float4 PSCustom(VSOutput input) : SV_TARGET");
+        b.AppendLine("{");
+        b.AppendLine("    _shaderParamBase = g_Inputs[0].x;");
+        b.AppendLine("    _initShaderParams();");
+        b.AppendLine("    SurfaceInput IN = (SurfaceInput)0;");
         // ワールド行列 : g_CustomData の 4 個 (g_Objects と同じ並び = 列ごと。float4x4 の作り方は行ごとなので転置する)
         b.AppendLine("    const uint w = g_Inputs[0].y;");
         b.AppendLine("    IN.LocalToWorld   = transpose(float4x4(g_CustomData[w], g_CustomData[w + 1], g_CustomData[w + 2], g_CustomData[w + 3]));");
@@ -381,6 +394,7 @@ public sealed class ShaderAsset : IDisposable
         b.AppendLine("    IN.Color    = input.Color;");
         b.AppendLine("    IN.ScreenUV = input.Position.xy * g_InvScreenSize;");
         b.AppendLine("    IN.Time     = g_Params[0].x;");
+        b.AppendLine("    IN.ParticleColor = float4(1.0f, 1.0f, 1.0f, 1.0f);");
         b.AppendLine("    return Surface(IN);");
         b.AppendLine("}");
         return b.ToString();
