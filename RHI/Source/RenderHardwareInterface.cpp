@@ -486,6 +486,17 @@ namespace RHI
         if (_isInitialized) _commandContext->SetVfxPoints(points, count);
     }
 
+    // v5.6 VX6 : 当たりと力
+    void RenderHardwareInterface::SetVfxWorld(const float* data, uint32_t count)
+    {
+        if (_isInitialized) _commandContext->SetVfxWorld(data, count);
+    }
+
+    void RenderHardwareInterface::SetVfxVolumes(const uint32_t* data, uint32_t count)
+    {
+        if (_isInitialized) _commandContext->SetVfxVolumes(data, count);
+    }
+
     uint32_t RenderHardwareInterface::GetMaxSampleCount() const
     {
         return _isInitialized ? _commandContext->GetMaxSampleCount() : 1;

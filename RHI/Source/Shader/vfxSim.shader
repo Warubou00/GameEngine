@@ -23,7 +23,7 @@
 // ※この文字コードは UTF-8 (BOMなし)。FXC は BOM を読めないため BOM を付けないこと
 // ==============================================================
 
-// RHI::VfxEmitterData と同じ並び (272byte。v5.3 で 256 → 272 : 描き方の 16byte を足した)
+// RHI::VfxEmitterData と同じ並び (304byte。v5.3 で 256 → 272 : 描き方の 16byte、v5.6 で 272 → 304 : 当たりと力の 32byte を足した)
 struct Emitter
 {
     float3 Position;        uint   SpawnCount;      // このフレームに出す数
@@ -44,6 +44,8 @@ struct Emitter
     uint   SizeCurve;       uint   ColorGradient;   uint   FlipbookFrames; float FlipbookRate;
     uint   FlipbookMode;    float  Restitution;     uint   CollisionMode;  float StretchScale;
     uint   RenderType;      uint   RibbonBase;      uint   RibbonShift;    uint  RenderExtra;   // v5.3 VX3 : 描き方 / Ribbon のリング
+    float  Friction;        uint   CollideFlags;    float  CollideRadius;  float ForceFieldScale;   // v5.6 VX6 : 当たり / 力の場
+    uint   VectorField;     float  VectorFieldStrength; float VectorFieldScale; float ConformStrength;   // v5.6 VX6 : ベクトル場 / SDF へ引き寄せる
 };
 
 // 粒 1 個 (80byte。バッファの並びは下の VFX_LOAD / VFX_STORE)
@@ -65,7 +67,10 @@ struct Particle
     uint   Reserved;         // v5.3 Ribbon : 帯の横の向き (8 面体で 16bit × 2。0 = カメラを向く)
 };
 
-static const uint VFX_EMITTER_COLLIDE   = 1;   // 深度で当たる (CollisionMode が 0 以外)
+static const uint VFX_EMITTER_COLLIDE   = 1;   // 当たる (CollisionMode が 0 以外。何と当たるかは CollideFlags)
+static const uint COLLIDE_DEPTH     = 1;     // v5.6 VX6 : RHI::VfxCollideFlags
+static const uint COLLIDE_COLLIDERS = 2;
+static const uint COLLIDE_SDF       = 4;
 static const uint VFX_EMITTER_NOISE     = 2;   // カールノイズ
 static const uint VFX_EMITTER_TURBULENCE = 4;  // 揺れ (G の Turbulence と同じ式)
 // v5.2 VX2 : VFX Editor のプレビュー (PreviewScene の窓だけに描く)。シーンのカメラで落とさず、床 (g_PreviewFloorY) で当たる
@@ -185,6 +190,8 @@ RWStructuredBuffer<uint4>      g_AttrIn       : register(u11);  // 粒ごとの�
 RWStructuredBuffer<uint4>      g_AttrOut      : register(u12);
 StructuredBuffer<float4>       g_CustomParams : register(t3);   // エミッターごとの値 (float4 × 8。RenderExtra の 21〜31bit が場所)
 StructuredBuffer<float4>       g_Points       : register(t4);   // 点の表 (Point Cache。xyz = 点 / w = 点の間の長さ)
+StructuredBuffer<float4>       g_World        : register(t5);   // v5.6 VX6 : Collider / 力の場 / 体積の見出し (下の説明)
+StructuredBuffer<uint2>        g_Volumes      : register(t6);   // v5.6 VX6 : 体積の中身 (half4。SDF = 面の向き xyz + 距離 (マス) / ベクトル場 = 向き xyz)
 
 // ==============================================================
 // 粒の並び : 16byte × 5 枚 (SoA)。i 番目の物の k 枚目 = [k × 容量 + i]
@@ -580,7 +587,9 @@ float3 depthToWorld(int2 pixel, float depth)
     return world.xyz / world.w;
 }
 
-bool collideWithDepth(inout Particle p, float restitution)
+void respond(inout Particle p, float3 n, float restitution, float friction);   // v5.6 VX6 (下)
+
+bool collideWithDepth(inout Particle p, float restitution, float friction)
 {
     const float4 viewPos = mul(float4(p.Position, 1.0f), g_ViewMatrix);
     if (viewPos.z <= 0.0f) return false;
@@ -608,15 +617,253 @@ bool collideWithDepth(inout Particle p, float restitution)
     n *= rsqrt(lengthSq);
     if (dot(n, g_CameraPosition - surface) < 0.0f) n = -n;
 
-    const float vn = dot(p.Velocity, n);
-    if (vn < 0.0f)
-    {
-        const float3 normalPart  = n * vn;
-        const float3 tangentPart = p.Velocity - normalPart;
-        p.Velocity = tangentPart * 0.9f - normalPart * restitution;
-    }
+    respond(p, n, restitution, friction);
     p.Position = surface + n * 0.01f;
     return true;
+}
+
+// ==============================================================
+// v5.6 VX6 : 当たりと力の世界 (g_World。C# の VisualEffectSystem が毎フレーム送る)
+//   [0]             : (Collider の数, 力の場の数, 体積の数, 0) (uint)
+//   Collider 4 個   : [0] 中心 xyz / 形 (uint 0 球 / 1 箱 / 2 カプセル)  [1] 回転 (四元数)  [2] 球 x = 半径 / 箱 xyz = 半分の大きさ / カプセル x = 半径・y = 円柱の半分の高さ
+//   力の場 4 個      : [0] 中心 xyz / 種類 (uint 下 8bit : 0 風 / 1 引き寄せ / 2 渦、8〜15bit 範囲 : 0 球 / 1 箱 / 2 どこでも)
+//                     [1] 回転  [2] 球 x = 半径 / 箱 xyz = 半分の大きさ、w = 強さ (m/s^2)  [3] x = 端で弱める割合 (0〜1) / y = 渦の中へ引く強さ
+//   体積 6 個        : [0〜2] 世界 → マスの座標 (行。0〜解像度 - 1 がマスの中心)  [3] 解像度 xyz / 中身の始め (uint)
+//                     [4] マス → 世界の回転 (四元数。面の向きを戻す)  [5] x = マス 1 つの長さ (m) / y = 種類 (0 SDF / 1 ベクトル場)
+// ==============================================================
+static const uint WORLD_HEADER = 1;
+uint   worldColliderCount() { return asuint(g_World[0].x); }
+uint   worldFieldCount()    { return asuint(g_World[0].y); }
+uint   worldVolumeCount()   { return asuint(g_World[0].z); }
+uint   worldFieldBase()     { return WORLD_HEADER + worldColliderCount() * 4u; }
+uint   worldVolumeBase()    { return worldFieldBase() + worldFieldCount() * 4u; }
+float4 quatConjugate(float4 q) { return float4(-q.xyz, q.w); }
+
+// 当たった時の速さ : 面に入る向きなら、面に沿う分を (1 - 摩擦) 倍、面の向きを反発の分だけ返す
+void respond(inout Particle p, float3 n, float restitution, float friction)
+{
+    const float vn = dot(p.Velocity, n);
+    if (vn >= 0.0f) return;
+    const float3 normalPart = n * vn;
+    p.Velocity = (p.Velocity - normalPart) * saturate(1.0f - friction) - normalPart * restitution;
+}
+
+// Collider の形 (球 / 箱 / カプセル)。粒の半径 radius で面の外へ押し出す
+bool collideWithColliders(inout Particle p, float radius, float restitution, float friction)
+{
+    bool hit = false;
+    const uint count = worldColliderCount();
+    for (uint i = 0; i < count; ++i)
+    {
+        const uint   b  = WORLD_HEADER + i * 4u;
+        const float4 c0 = g_World[b];
+        const float4 c1 = g_World[b + 1];
+        const float4 c2 = g_World[b + 2];
+        const uint type = asuint(c0.w);
+        const float3 local = rotateByQuaternion(quatConjugate(c1), p.Position - c0.xyz);
+        float3 moved;
+        float3 normalLocal;
+        if (type == 1u)
+        {
+            // 箱 : 外なら一番近い点から、中なら一番近い面へ
+            const float3 h = c2.xyz;
+            const float3 q = clamp(local, -h, h);
+            const float3 delta = local - q;
+            const float  dist2 = dot(delta, delta);
+            if (dist2 > 1e-12f)
+            {
+                if (dist2 >= radius * radius) continue;
+                const float dist = sqrt(dist2);
+                normalLocal = delta / dist;
+                moved = q + normalLocal * radius;
+            }
+            else
+            {
+                const float3 d = h - abs(local);
+                const float3 s = float3(local.x >= 0.0f ? 1.0f : -1.0f, local.y >= 0.0f ? 1.0f : -1.0f, local.z >= 0.0f ? 1.0f : -1.0f);
+                if (d.x <= d.y && d.x <= d.z)      normalLocal = float3(s.x, 0.0f, 0.0f);
+                else if (d.y <= d.z)               normalLocal = float3(0.0f, s.y, 0.0f);
+                else                               normalLocal = float3(0.0f, 0.0f, s.z);
+                moved = local * (1.0f - abs(normalLocal)) + normalLocal * (abs(normalLocal) * (h + radius));
+            }
+        }
+        else
+        {
+            // 球 / カプセル (線分の一番近い点からの距離)
+            const float3 center = type == 2u ? float3(0.0f, clamp(local.y, -c2.y, c2.y), 0.0f) : 0.0f.xxx;
+            const float3 delta  = local - center;
+            const float  limit  = c2.x + radius;
+            const float  dist2  = dot(delta, delta);
+            if (dist2 >= limit * limit) continue;
+            const float dist = sqrt(dist2);
+            normalLocal = dist > 1e-6f ? delta / dist : float3(0.0f, 1.0f, 0.0f);
+            moved = center + normalLocal * limit;
+        }
+        p.Position = c0.xyz + rotateByQuaternion(c1, moved);
+        respond(p, rotateByQuaternion(c1, normalLocal), restitution, friction);
+        hit = true;
+    }
+    return hit;
+}
+
+// 体積の 1 マス (half4)
+float4 loadVoxel(uint offset, uint3 res, uint3 i)
+{
+    const uint2 v = g_Volumes[offset + i.x + res.x * (i.y + res.y * i.z)];
+    return float4(f16tof32(v.x), f16tof32(v.x >> 16), f16tof32(v.y), f16tof32(v.y >> 16));
+}
+
+// 体積の 8 マスを混ぜる (wrap = 繰り返す / そうでなければ端で止める)
+float4 sampleVolume(uint offset, uint3 res, float3 g, bool wrap)
+{
+    const float3 top = float3(res) - 1.0f;
+    if (!wrap) g = clamp(g, 0.0f, top);
+    const float3 fl = floor(g);
+    const float3 f  = g - fl;
+    int3 i0 = int3(fl);
+    int3 i1 = i0 + 1;
+    if (wrap)
+    {
+        i0 = ((i0 % int3(res)) + int3(res)) % int3(res);
+        i1 = ((i1 % int3(res)) + int3(res)) % int3(res);
+    }
+    else i1 = min(i1, int3(res) - 1);
+    const uint3 a = uint3(i0);
+    const uint3 c = uint3(i1);
+    const float4 v000 = loadVoxel(offset, res, uint3(a.x, a.y, a.z)), v100 = loadVoxel(offset, res, uint3(c.x, a.y, a.z));
+    const float4 v010 = loadVoxel(offset, res, uint3(a.x, c.y, a.z)), v110 = loadVoxel(offset, res, uint3(c.x, c.y, a.z));
+    const float4 v001 = loadVoxel(offset, res, uint3(a.x, a.y, c.z)), v101 = loadVoxel(offset, res, uint3(c.x, a.y, c.z));
+    const float4 v011 = loadVoxel(offset, res, uint3(a.x, c.y, c.z)), v111 = loadVoxel(offset, res, uint3(c.x, c.y, c.z));
+    return lerp(lerp(lerp(v000, v100, f.x), lerp(v010, v110, f.x), f.y),
+                lerp(lerp(v001, v101, f.x), lerp(v011, v111, f.x), f.y), f.z);
+}
+
+// SDF の体積 v の格子の外までの距離 (m)。距離はこれより短くならない (格子の端は余白の分だけ外 = 正)
+float sdfLowerBound(uint v, float3 position)
+{
+    const uint b = worldVolumeBase() + v * 6u;
+    const float3 grid = float3(dot(g_World[b].xyz, position) + g_World[b].w,
+                               dot(g_World[b + 1].xyz, position) + g_World[b + 1].w,
+                               dot(g_World[b + 2].xyz, position) + g_World[b + 2].w);
+    const uint4 r = asuint(g_World[b + 3]);
+    return length(grid - clamp(grid, 0.0f, float3(r.xyz) - 1.0f)) * g_World[b + 5].x;
+}
+
+// SDF の体積 v の距離 (m。中は負) と面の向き (世界)
+void sdfQuery(uint v, float3 position, out float dist, out float3 n)
+{
+    const uint b = worldVolumeBase() + v * 6u;
+    const float3 grid = float3(dot(g_World[b].xyz, position) + g_World[b].w,
+                               dot(g_World[b + 1].xyz, position) + g_World[b + 1].w,
+                               dot(g_World[b + 2].xyz, position) + g_World[b + 2].w);
+    const uint4 r = asuint(g_World[b + 3]);
+    const float3 clamped = clamp(grid, 0.0f, float3(r.xyz) - 1.0f);
+    const float3 outside = grid - clamped;
+    const float  away    = length(outside);
+    const float4 s = sampleVolume(r.w, r.xyz, clamped, false);
+    float3 nl = away > 0.5f ? outside / away : s.xyz;
+    dist = (s.w + away) * g_World[b + 5].x;
+    n = rotateByQuaternion(g_World[b + 4], nl);
+    const float len2 = dot(n, n);
+    n = len2 > 1e-10f ? n * rsqrt(len2) : float3(0.0f, 1.0f, 0.0f);
+}
+
+bool collideWithSdf(inout Particle p, float radius, float restitution, float friction)
+{
+    bool hit = false;
+    const uint count = worldVolumeCount();
+    for (uint v = 0; v < count; ++v)
+    {
+        if (g_World[worldVolumeBase() + v * 6u + 5].y != 0.0f) continue;   // ベクトル場
+        if (sdfLowerBound(v, p.Position) >= radius) continue;              // 格子の外で遠い (マスを読まない)
+        float dist;
+        float3 n;
+        sdfQuery(v, p.Position, dist, n);
+        if (dist >= radius) continue;
+        p.Position += n * (radius - dist);
+        respond(p, n, restitution, friction);
+        hit = true;
+    }
+    return hit;
+}
+
+// SDF の面へ引き寄せる (一番近い面。ばね + 面の向きの速さを抑える)
+void conformToSdf(inout Particle p, float strength, float dt)
+{
+    const uint count = worldVolumeCount();
+    float best = 1e30f;
+    float3 bestN = 0.0f.xxx;
+    for (uint v = 0; v < count; ++v)
+    {
+        if (g_World[worldVolumeBase() + v * 6u + 5].y != 0.0f) continue;
+        if (sdfLowerBound(v, p.Position) >= abs(best)) continue;           // 今の一番近い物より遠い (マスを読まない)
+        float dist;
+        float3 n;
+        sdfQuery(v, p.Position, dist, n);
+        if (abs(dist) < abs(best)) { best = dist; bestN = n; }
+    }
+    if (best > 1e29f) return;
+    const float vn = dot(p.Velocity, bestN);
+    p.Velocity += (-bestN * best * strength - bestN * vn * (2.0f * sqrt(strength))) * dt;
+}
+
+// ベクトル場の体積 v (世界の位置 / 1 つ分の大きさ で繰り返す)
+float3 sampleVectorField(uint v, float3 position, float scale)
+{
+    if (v >= worldVolumeCount()) return 0.0f.xxx;
+    const uint b = worldVolumeBase() + v * 6u;
+    const uint4 r = asuint(g_World[b + 3]);
+    return sampleVolume(r.w, r.xyz, position / max(scale, 1e-3f) * float3(r.xyz), true).xyz;
+}
+
+// 力の場 (VfxForceField) の加速度の合計
+float3 forceFieldAcceleration(float3 position)
+{
+    float3 sum = 0.0f.xxx;
+    const uint count = worldFieldCount();
+    const uint base  = worldFieldBase();
+    for (uint i = 0; i < count; ++i)
+    {
+        const uint   b  = base + i * 4u;
+        const float4 f0 = g_World[b];
+        const float4 f1 = g_World[b + 1];
+        const float4 f2 = g_World[b + 2];
+        const float4 f3 = g_World[b + 3];
+        const uint kind  = asuint(f0.w) & 0xFFu;
+        const uint shape = (asuint(f0.w) >> 8) & 0xFFu;
+        const float3 offset = position - f0.xyz;
+        const float3 local  = rotateByQuaternion(quatConjugate(f1), offset);
+        float t = 0.0f;   // 0 = 真ん中 / 1 = 端
+        if (shape == 0u)
+        {
+            t = length(local) / max(f2.x, 1e-4f);
+            if (t > 1.0f) continue;
+        }
+        else if (shape == 1u)
+        {
+            const float3 q = abs(local) / max(f2.xyz, 1e-4f.xxx);
+            t = max(q.x, max(q.y, q.z));
+            if (t > 1.0f) continue;
+        }
+        const float weight = f2.w * (1.0f - saturate(f3.x) * saturate(t));
+        if (kind == 0u)
+        {
+            sum += rotateByQuaternion(f1, float3(0.0f, 0.0f, 1.0f)) * weight;   // 風 : 場の前 (+Z)
+        }
+        else if (kind == 1u)
+        {
+            const float len = length(offset);
+            if (len > 1e-4f) sum -= offset / len * weight;                       // 引き寄せ (負なら押し出す)
+        }
+        else
+        {
+            const float3 axis   = rotateByQuaternion(f1, float3(0.0f, 1.0f, 0.0f));   // 渦 : 場の上 (+Y) の周り
+            const float3 radial = offset - axis * dot(offset, axis);
+            const float  len    = length(radial);
+            if (len > 1e-4f) sum += normalize(cross(axis, radial)) * weight - radial / len * f3.y;
+        }
+    }
+    return sum;
 }
 
 // ==============================================================
@@ -631,11 +878,11 @@ void storeDrawData(uint slot, Particle p, float2 size, float4 color, float frame
 }
 
 // v5.2 : プレビューの床 (平面 y = g_PreviewFloorY) で当たる
-bool collideWithFloor(inout Particle p, float restitution)
+bool collideWithFloor(inout Particle p, float restitution, float friction)
 {
     if (p.Position.y >= g_PreviewFloorY || p.Velocity.y >= 0.0f) return false;
     p.Position.y = g_PreviewFloorY + 0.005f;
-    p.Velocity   = float3(p.Velocity.x * 0.9f, -p.Velocity.y * restitution, p.Velocity.z * 0.9f);
+    respond(p, float3(0.0f, 1.0f, 0.0f), restitution, friction);
     return true;
 }
 
@@ -704,14 +951,29 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
                     const float3 q = p.Position * e.NoiseFrequency + float3(0.0f, -e.Time * e.NoiseScroll, 0.0f);
                     p.Velocity += curlNoise(q) * (e.NoiseStrength * dt);
                 }
+                // v5.6 VX6 : 力の場 / ベクトル場 / SDF の面へ (プレビューの粒は世界の物を受けない)
+                if (!preview)
+                {
+                    if (e.ForceFieldScale != 0.0f) p.Velocity += forceFieldAcceleration(p.Position) * (e.ForceFieldScale * dt);
+                    if (e.VectorField != 0u)       p.Velocity += sampleVectorField(e.VectorField - 1u, p.Position, e.VectorFieldScale) * (e.VectorFieldStrength * dt);
+                    if (e.ConformStrength > 0.0f)  conformToSdf(p, e.ConformStrength, dt);
+                }
                 p.Velocity *= exp(-e.Drag * dt);
                 p.Position += p.Velocity * dt;
                 p.Rotation += p.AngularVelocity * dt;
 
-                // プレビューの粒は床で、シーンの粒は深度で当たる
-                if ((e.Flags & VFX_EMITTER_COLLIDE) != 0 && (preview || (g_SimFlags & FRAME_COLLISION) != 0))
+                // プレビューの粒は床で、シーンの粒は深度 / Collider / SDF で当たる (v5.6 : CollideFlags で選ぶ。以前は深度だけ)
+                if ((e.Flags & VFX_EMITTER_COLLIDE) != 0)
                 {
-                    if (preview ? collideWithFloor(p, e.Restitution) : collideWithDepth(p, e.Restitution))
+                    bool hit = false;
+                    if (preview) hit = collideWithFloor(p, e.Restitution, e.Friction);
+                    else
+                    {
+                        if ((e.CollideFlags & COLLIDE_DEPTH) != 0 && (g_SimFlags & FRAME_COLLISION) != 0 && collideWithDepth(p, e.Restitution, e.Friction)) hit = true;
+                        if ((e.CollideFlags & COLLIDE_COLLIDERS) != 0 && collideWithColliders(p, max(e.CollideRadius, 0.001f), e.Restitution, e.Friction)) hit = true;
+                        if ((e.CollideFlags & COLLIDE_SDF) != 0 && collideWithSdf(p, max(e.CollideRadius, 0.001f), e.Restitution, e.Friction)) hit = true;
+                    }
+                    if (hit)
                     {
                         if (e.CollisionMode == COLLISION_KILL) alive = false;
                         else if (e.CollisionMode == COLLISION_STICK) { p.Velocity = 0.0f.xxx; p.State |= 1u; }

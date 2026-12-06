@@ -35,6 +35,7 @@ internal sealed partial class Inspector
         RegisterAssetField<Sound>(new[] { AssetKind.Sound }, s => s.IsValid ? s.Path : "", assets.LoadSound);
         RegisterAssetField<SoundEvent>(new[] { AssetKind.SoundEvent }, e => e?.Path, assets.LoadSoundEvent);   // v4.5
         RegisterAssetField<VisualEffectAsset>(new[] { AssetKind.VisualEffect }, e => e?.Path, assets.LoadVisualEffect);   // v5.1 VX1
+        RegisterAssetField<SdfAsset>(new[] { AssetKind.Sdf }, s => s?.Path, assets.LoadSdf);   // v5.6 VX6 (VfxCollisionVolume)
         RegisterAssetField<AudioMixer>(new[] { AssetKind.AudioMixer }, m => m?.Path, assets.LoadAudioMixer);   // v5.0 (Audio.UseMixer の欄)
         RegisterAssetField<Material>(new[] { AssetKind.Material }, m => m?.Path, assets.LoadMaterial);
         RegisterAssetField<Skeleton>(new[] { AssetKind.FbxSkeleton }, s => s?.Path, assets.LoadSkeleton);   // AN3

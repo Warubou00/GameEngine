@@ -375,6 +375,53 @@ internal sealed partial class EditorTest
             foreach (var s in measure("20 gather letters (graph)", 120)) yield return s;
             foreach (var e in list) World.DestroyEntity(e);
         }
+
+        // v5.6 VX6 : 当たりと力 : 屋根の雨 20 個 (箱の Collider 40 個 + 深度、約 10 万粒) / 像にまとわりつく粒 10 個 (SDF 10 個 + ベクトル場、約 13 万粒)
+        {
+            var rain = assets.LoadVisualEffect(VfxSamples.RainPath);
+            var list = new List<Entity>();
+            for (int i = 0; i < 20; i++)
+            {
+                var at = new Vector3(i % 5 * 6.0f - 12, 0, i / 5 * 5.0f);
+                foreach (var side in new[] { -1.0f, 1.0f })
+                {
+                    var roof = World.CreateEntity("_VfxBenchRoof");
+                    World.Add(roof, new Transform(at + new Vector3(side * 0.62f, 1.86f, 0)) { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, side * -0.62f), Scale = new Vector3(1.5f, 0.08f, 2.6f) });
+                    World.Add(roof, Collider.Box(new Vector3(0.5f)));
+                    list.Add(roof);
+                }
+                var e = World.CreateEntity("_VfxBenchRain");
+                World.Add(e, new Transform(at + new Vector3(-0.3f, 5.0f, 0)));
+                World.Add(e, new VisualEffect(rain) { Seed = i + 1 });
+                list.Add(e);
+            }
+            var warm = System.Diagnostics.Stopwatch.StartNew();
+            while (warm.Elapsed.TotalSeconds < 3.0) yield return 0;
+            foreach (var s in measure("20 rain on roofs (colliders)", 120)) yield return s;
+            foreach (var e in list) World.DestroyEntity(e);
+        }
+        {
+            var sdf = assets.LoadSdf(VfxSamples.StatueSdfPath);
+            sdf.WaitForBake(assets);
+            var cling = assets.LoadVisualEffect(VfxSamples.ClingPath);
+            var list = new List<Entity>();
+            for (int i = 0; i < 10; i++)
+            {
+                var at = new Vector3(i % 5 * 6.0f - 12, 1.5f, i / 5 * 6.0f);
+                var statue = World.CreateEntity("_VfxBenchStatue");
+                World.Add(statue, new Transform(at) { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI * 0.5f), Scale = new Vector3(1.8f) });
+                World.Add(statue, new VfxCollisionVolume(sdf));
+                var e = World.CreateEntity("_VfxBenchCling");
+                World.Add(e, new Transform(at));
+                World.Add(e, new VisualEffect(cling) { Seed = i + 1 });
+                list.Add(statue);
+                list.Add(e);
+            }
+            var warm = System.Diagnostics.Stopwatch.StartNew();
+            while (warm.Elapsed.TotalSeconds < 4.0) yield return 0;
+            foreach (var s in measure("10 cling statues (SDF)", 120)) yield return s;
+            foreach (var e in list) World.DestroyEntity(e);
+        }
         _app.ProfilerWindows.ShowGpu = showGpu;
         _app.RequestNewScene();
         for (int i = 0; i < 3; i++) yield return 0;

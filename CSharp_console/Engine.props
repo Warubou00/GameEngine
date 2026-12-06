@@ -82,12 +82,16 @@
          5.5.0.0 : VFX VX5 (自分のモジュール : VFX のグラフ .vfxgraph.json (式のグラフ → HLSL → 別のスレッドでコンパイルする計算のカーネル)、
                    粒ごとの自分の値 (8 float)、Point Cache (画像の明るい所の点)、エミッターの Custom のモジュール、VFX Graph の窓、
                    見本 字に集まる粒 (vfx_gather_letters のシーン)、テスト vfx-graph)
+         5.6.0.0 : VFX VX6 (当たりと力 : 当たる相手 Depth / Colliders (球・箱・カプセル 256 個) / SDF、摩擦と粒の半径、
+                   SDF のアセット .sdf.json (別のスレッドで作る、Library/Sdf のキャッシュ) と VFX Collision Volume、
+                   VFX Force Field (風 / 引き寄せ / 渦)、ベクトル場 builtin:Flow / Curl、Conform to SDF、
+                   見本 屋根で跳ねる雨 / 像にまとわりつく粒 (vfx_collision_forces のシーン)、テスト vfx-collision)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>5.5.0.0</EngineVersion>
+    <EngineVersion>5.6.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

@@ -209,6 +209,9 @@ namespace RHI
             //            params = エミッターごとの値 (float4 × paramCount)、flags = VfxCustomFlags
             void SetVfxCustom(const uint32_t* kernels, uint32_t kernelCount, const float* params, uint32_t paramCount, uint32_t flags);
             void SetVfxPoints(const float* points, uint32_t count);   // v5.5 VX5 : 点の表 (float4 × count。変わった時だけ)
+            // v5.6 VX6 : 当たりと力の世界 (毎フレーム。float4 × count。並びは vfxSim.shader の g_World) / 体積の中身 (uint2 × count。変わった時だけ)
+            void SetVfxWorld(const float* data, uint32_t count);
+            void SetVfxVolumes(const uint32_t* data, uint32_t count);
 
             /***********************************************************************************
              * @brief ExecuteIndirect で描くか (false なら 1 個ずつ DrawIndexedInstanced)
@@ -758,6 +761,16 @@ namespace RHI
             uint32_t                                             _vfxPointsCapacity  = 0;      // float4 の数
             uint32_t                                             _vfxPointsPending   = 0;
             uint32_t                                             _vfxKernelIds[RHI::MAX_VFX_KERNELS] = {};
+            // v5.6 VX6 : 当たりと力
+            //   _vfxWorldUpload : [FRAME_COUNT][MAX_VFX_WORLD_VECTORS × float4] (UPLOAD のまま t5 に付ける)
+            //   _vfxVolumes     : 体積の中身 (uint2。変わった時だけ UPLOAD → DEFAULT)
+            std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxWorldUpload;
+            std::vector<float>                                   _vfxWorldData;
+            ParticleBuffer                                       _vfxVolumes;
+            std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxVolumesUpload;
+            std::vector<uint32_t>                                _vfxVolumesData;
+            uint32_t                                             _vfxVolumesCapacity = 0;      // uint2 の数
+            uint32_t                                             _vfxVolumesPending  = 0;
             uint32_t                                             _vfxCustomFlags     = 0;
             uint32_t                                             _vfxCustomParamCount = 0;     // float4
             std::unique_ptr<RHI::DirectX12::ResourceBuffer>      _vfxLutUpload;        // [FRAME_COUNT][LUT の容量の行] (UPLOAD。Map したまま)
@@ -792,6 +805,7 @@ namespace RHI
             bool ensureVfxLutCapacity(uint32_t rows);
             bool ensureVfxPointsCapacity(uint32_t count);   // v5.5 VX5
             bool ensureVfxAttributes();                     // v5.5 VX5
+            bool ensureVfxVolumesCapacity(uint32_t count);  // v5.6 VX6
             void readVfxResults();                      // RenderStart : FRAME_COUNT フレーム前の数を読む
             void updateVfx(Buffer* buffer);             // 命令 UpdateVfx
             void drawVfx(Buffer* buffer);               // 命令 DrawVfx

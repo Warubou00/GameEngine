@@ -40,6 +40,11 @@ public sealed class VfxSettings
     public int   GraphKernels     { get; internal set; }
     public int   GraphPoints      { get; internal set; }
     public bool  GraphAttributes  { get; internal set; }
+    // v5.6 VX6 : 当たりと力の世界 (送った数)
+    public int   WorldColliders  { get; internal set; }
+    public int   WorldForceFields { get; internal set; }
+    public int   WorldVolumes    { get; internal set; }
+    public int   WorldVoxels     { get; internal set; }
     public bool  StatsValid      { get; internal set; }
     // CPU の時間 (ms。出す数を決めて送るまで)
     public double CpuMilliseconds { get; internal set; }
@@ -189,6 +194,17 @@ internal sealed unsafe class VisualEffectSystem : ISystem
     private float[] _customParams = Array.Empty<float>();
     private bool _customSent;
     private bool _graphWarned;
+    // v5.6 VX6 : 当たりと力の世界
+    private readonly float[] _world = new float[NativeMethods.MaxVfxWorldVectors * 4];
+    private int _worldSent = -1;                      // 前に送った float4 の数 (0 = 空を送った)
+    private readonly List<string> _vectorFields = new();   // ベクトル場 (体積の前の方。一度使ったら残す)
+    private readonly List<object> _volumeKey = new();      // 送った体積の中身 (ベクトル場の名前 / SdfData)
+    private readonly List<object> _volumeKeyScratch = new();
+    private readonly Dictionary<string, uint[]> _vectorFieldVoxels = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<Vector3> _queryPoints = new();
+    private readonly List<(float Distance, int Index)> _ranking = new();
+    private readonly List<(Vector3 Position, Quaternion Rotation, Vector3 Scale, SdfData Data)> _sdfVolumes = new();
+    private bool _worldWarned;
 
 
     public VisualEffectSystem(World world, VfxSettings settings, AssetManager assets)
@@ -377,6 +393,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         _everUsed = true;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         _assets.PollVfxGraphs();   // v5.5 VX5 : 別のスレッドで出来たグラフのカーネルに替える
+        _assets.PollSdfs();        // v5.6 VX6 : 別のスレッドで出来た SDF
 
         var capacity = _settings.Enabled ? Math.Clamp(_settings.Capacity, 0, NativeMethods.MaxVfxCapacity) : 0;
         if (capacity != _appliedCapacity)
@@ -483,6 +500,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
             sendMeshes();
             var drawFlags = sendShaders();   // v5.4 VX4
             sendCustom();                    // v5.5 VX5
+            sendWorld(world);                // v5.6 VX6
             _drawTime += dt;
             if (_drawTime > 3600.0f) _drawTime -= 3600.0f;
             var frame = new NativeMethods.VfxFrameSettings
@@ -509,6 +527,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         _settings.AppliedCapacity = (int)stats.Capacity;
         _settings.LutRows         = (int)stats.LutRows;
         _settings.RibbonSlots     = active ? _ribbonExtent : 0;
+        if (!active) { _settings.WorldColliders = 0; _settings.WorldForceFields = 0; _settings.WorldVolumes = 0; _settings.WorldVoxels = 0; }
         if (!active) { _settings.DistortionActive = false; _settings.LitActive = false; _settings.ShaderSlots = 0; _settings.GraphKernels = 0; _settings.GraphPoints = 0; _settings.GraphAttributes = false; }
         var meshTypes = 0;
         if (_meshesSent) for (int i = 0; i < _meshPaths.Length; i++) if (_meshPaths[i] != null && meshUsedByOther(i, -1)) meshTypes++;
@@ -520,6 +539,252 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         foreach (var instance in _byOwner.Values) instance.AliveCount = aliveOf(instance);
         foreach (var instance in _free) instance.AliveCount = aliveOf(instance);
         _settings.CpuMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+    }
+
+    // ---------------------------------------------------------------------
+    // v5.6 VX6 : 当たりと力の世界 (Collider の形 / VfxForceField / 体積 = ベクトル場 + VfxCollisionVolume の SDF)
+    //   使う粒がある物だけ詰める。Collider と力の場は多ければエミッターに近い物から。体積の中身は変わった時だけ送る
+    // ---------------------------------------------------------------------
+    private uint vectorFieldOf(string? path)
+    {
+        if (VfxVectorFields.KindOf(path) is not { } kind) return 0;
+        var index = _vectorFields.IndexOf(kind);
+        if (index < 0)
+        {
+            if (_vectorFields.Count >= NativeMethods.MaxVfxVolumes) return 0;
+            _vectorFields.Add(kind);
+            index = _vectorFields.Count - 1;
+        }
+        return (uint)index + 1;
+    }
+
+    private float nearest(Vector3 point)
+    {
+        if (_queryPoints.Count == 0) return 0.0f;
+        var best = float.MaxValue;
+        foreach (var q in _queryPoints) best = MathF.Min(best, Vector3.DistanceSquared(q, point));
+        return best;
+    }
+
+    private static float bits(uint v) => BitConverter.UInt32BitsToSingle(v);
+
+    private void put(ref int at, Vector3 xyz, float w)
+    {
+        _world[at] = xyz.X; _world[at + 1] = xyz.Y; _world[at + 2] = xyz.Z; _world[at + 3] = w;
+        at += 4;
+    }
+
+    private void put(ref int at, Quaternion q) => put(ref at, new Vector3(q.X, q.Y, q.Z), q.W);
+
+    private void sendWorld(World world)
+    {
+        var wantColliders = false;
+        var wantSdf = false;
+        var wantFields = false;
+        _queryPoints.Clear();
+        for (int slot = 0; slot < _slotCount; slot++)
+        {
+            if (_states[slot] == SlotState.Free) continue;
+            ref var d = ref _data[slot];
+            if ((d.Flags & NativeMethods.VfxEmitterPreview) != 0) continue;
+            var collide   = (d.Flags & 1u) != 0;
+            var colliders = collide && (d.CollideFlags & NativeMethods.VfxCollideColliders) != 0;
+            var fields    = d.ForceFieldScale != 0.0f;
+            wantColliders |= colliders;
+            wantFields    |= fields;
+            wantSdf       |= (collide && (d.CollideFlags & NativeMethods.VfxCollideSdf) != 0) || d.ConformStrength > 0.0f;
+            if ((colliders || fields) && _queryPoints.Count < 64) _queryPoints.Add(d.Position);
+        }
+        var transforms = world.GetPool<Transform>();
+        var at = 4;
+
+        // ---- Collider (球 / 箱 / カプセル。CollisionSystem の表示と同じ拡大縮小) ----
+        var colliderCount = 0;
+        if (wantColliders)
+        {
+            var pool = world.GetPool<Collider>();
+            var entities = pool.Entities;
+            var components = pool.Components;
+            _ranking.Clear();
+            for (int i = 0; i < components.Length; i++)
+            {
+                ref var c = ref components[i];
+                if (c.IsTrigger || c.Shape > ColliderShape.Capsule || !world.IsActive(entities[i])) continue;
+                ref var t = ref transforms.TryGet(entities[i].Id, out var has);
+                if (!has) continue;
+                var center = t.WorldPosition + Vector3.Transform(c.Center * t.WorldScale, t.WorldRotation);
+                _ranking.Add((nearest(center), i));
+            }
+            if (_ranking.Count > NativeMethods.MaxVfxColliders)
+            {
+                _ranking.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+                _ranking.RemoveRange(NativeMethods.MaxVfxColliders, _ranking.Count - NativeMethods.MaxVfxColliders);
+            }
+            foreach (var (_, i) in _ranking)
+            {
+                ref var c = ref components[i];
+                ref var t = ref transforms.TryGet(entities[i].Id, out _);
+                var rotation = t.WorldRotation;
+                var scale = Vector3.Abs(t.WorldScale);
+                var center = t.WorldPosition + Vector3.Transform(c.Center * t.WorldScale, rotation);
+                var size = c.Shape switch
+                {
+                    ColliderShape.Box     => Vector3.Abs(c.Size) * scale,
+                    ColliderShape.Capsule => new Vector3(MathF.Abs(c.Size.X) * MathF.Max(scale.X, scale.Z), MathF.Abs(c.Size.Y) * scale.Y, 0.0f),
+                    _                     => new Vector3(MathF.Abs(c.Size.X) * MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z)), 0.0f, 0.0f),
+                };
+                put(ref at, center, bits((uint)c.Shape));
+                put(ref at, rotation);
+                put(ref at, size, 0.0f);
+                put(ref at, Vector3.Zero, 0.0f);
+                colliderCount++;
+            }
+        }
+
+        // ---- 力の場 ----
+        var fieldCount = 0;
+        if (wantFields)
+        {
+            var pool = world.GetPool<VfxForceField>();
+            if (pool.Count > 0)
+            {
+                var entities = pool.Entities;
+                var components = pool.Components;
+                _ranking.Clear();
+                for (int i = 0; i < components.Length; i++)
+                {
+                    if (!world.IsActive(entities[i])) continue;
+                    ref var t = ref transforms.TryGet(entities[i].Id, out var has);
+                    _ranking.Add((has && components[i].Shape != VfxForceShape.Everywhere ? nearest(t.WorldPosition) : 0.0f, i));
+                }
+                if (_ranking.Count > NativeMethods.MaxVfxForceFields)
+                {
+                    _ranking.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+                    _ranking.RemoveRange(NativeMethods.MaxVfxForceFields, _ranking.Count - NativeMethods.MaxVfxForceFields);
+                }
+                foreach (var (_, i) in _ranking)
+                {
+                    ref var f = ref components[i];
+                    ref var t = ref transforms.TryGet(entities[i].Id, out var has);
+                    var position = has ? t.WorldPosition : Vector3.Zero;
+                    var rotation = has ? t.WorldRotation : Quaternion.Identity;
+                    var shape = (uint)f.Shape;
+                    var size = f.Shape switch
+                    {
+                        VfxForceShape.Box    => Vector3.Max(Vector3.Abs(f.Size) * 0.5f, new Vector3(1e-4f)),
+                        VfxForceShape.Sphere => new Vector3(MathF.Max(f.Radius, 1e-4f), 0.0f, 0.0f),
+                        _                    => Vector3.One,
+                    };
+                    put(ref at, position, bits((uint)f.Kind | (shape << 8)));
+                    put(ref at, rotation);
+                    put(ref at, size, float.IsFinite(f.Strength) ? f.Strength : 0.0f);
+                    put(ref at, new Vector3(f.Shape == VfxForceShape.Everywhere ? 0.0f : Math.Clamp(f.Falloff, 0.0f, 1.0f), MathF.Max(0.0f, f.Pull), 0.0f), 0.0f);
+                    fieldCount++;
+                }
+            }
+        }
+
+        // 力の場が 1 つも無い : 粒ごとに力の場の数を読まないように、このフレームの倍率を 0 にする (次のフレームは fillData がまた入れる)
+        if (fieldCount == 0 && wantFields)
+            for (int slot = 0; slot < _slotCount; slot++) _data[slot].ForceFieldScale = 0.0f;
+
+        // ---- 体積 : ベクトル場 (前の方。番号はエミッターの VectorField) + SDF ----
+        _volumeKeyScratch.Clear();
+        _sdfVolumes.Clear();
+        foreach (var kind in _vectorFields) _volumeKeyScratch.Add(kind);
+        var voxels = _vectorFields.Count * VfxVectorFields.Size * VfxVectorFields.Size * VfxVectorFields.Size;
+        if (wantSdf)
+        {
+            var pool = world.GetPool<VfxCollisionVolume>();
+            var entities = pool.Entities;
+            var components = pool.Components;
+            for (int i = 0; i < components.Length && _volumeKeyScratch.Count < NativeMethods.MaxVfxVolumes; i++)
+            {
+                if (components[i].Sdf?.Data is not { } data || !world.IsActive(entities[i])) continue;
+                if (voxels + data.VoxelCount > NativeMethods.MaxVfxVolumeVoxels)
+                {
+                    if (!_worldWarned) Console.WriteLine($"[VFX] Too many SDF voxels (max {NativeMethods.MaxVfxVolumeVoxels}). Some VfxCollisionVolume are ignored.");
+                    _worldWarned = true;
+                    continue;
+                }
+                ref var t = ref transforms.TryGet(entities[i].Id, out var has);
+                _sdfVolumes.Add((has ? t.WorldPosition : Vector3.Zero, has ? t.WorldRotation : Quaternion.Identity, has ? t.WorldScale : Vector3.One, data));
+                _volumeKeyScratch.Add(data);
+                voxels += data.VoxelCount;
+            }
+        }
+        if (!_volumeKey.SequenceEqual(_volumeKeyScratch))
+        {
+            _volumeKey.Clear();
+            _volumeKey.AddRange(_volumeKeyScratch);
+            var all = new uint[voxels * 2];
+            var offset = 0;
+            foreach (var key in _volumeKey)
+            {
+                uint[] source;
+                if (key is string kind)
+                {
+                    if (!_vectorFieldVoxels.TryGetValue(kind, out source!))
+                    {
+                        source = VfxVectorFields.Pack(VfxVectorFields.Generate(kind));
+                        _vectorFieldVoxels[kind] = source;
+                    }
+                }
+                else source = ((SdfData)key).Voxels;
+                Array.Copy(source, 0, all, offset, source.Length);
+                offset += source.Length;
+            }
+            fixed (uint* data = all) NativeMethods.Renderer_SetVfxVolumes(voxels > 0 ? data : null, (uint)voxels);
+        }
+        var voxelOffset = 0u;
+        foreach (var _ in _vectorFields)
+        {
+            put(ref at, Vector3.Zero, 0.0f);
+            put(ref at, Vector3.Zero, 0.0f);
+            put(ref at, Vector3.Zero, 0.0f);
+            const uint n = VfxVectorFields.Size;
+            put(ref at, new Vector3(bits(n), bits(n), bits(n)), bits(voxelOffset));
+            put(ref at, Quaternion.Identity);
+            put(ref at, new Vector3(1.0f, 1.0f, 0.0f), 0.0f);
+            voxelOffset += n * n * n;
+        }
+        foreach (var (position, rotation, worldScale, data) in _sdfVolumes)
+        {
+            // 世界 → マス : local = R^-1 (p - P) / S、grid = (local - Min) / h → 行 i = R の i 軸 / (S_i h)、w = -行・P - Min_i / h
+            var scale = Vector3.Max(Vector3.Abs(worldScale), new Vector3(1e-6f));
+            var h = data.VoxelSize;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                var basis = axis == 0 ? Vector3.UnitX : axis == 1 ? Vector3.UnitY : Vector3.UnitZ;
+                var s = axis == 0 ? scale.X : axis == 1 ? scale.Y : scale.Z;
+                var m = axis == 0 ? data.Min.X : axis == 1 ? data.Min.Y : data.Min.Z;
+                var row = Vector3.Transform(basis, rotation) / (s * h);
+                put(ref at, row, -Vector3.Dot(row, position) - m / h);
+            }
+            put(ref at, new Vector3(bits((uint)data.ResX), bits((uint)data.ResY), bits((uint)data.ResZ)), bits(voxelOffset));
+            put(ref at, rotation);
+            put(ref at, new Vector3(h * (scale.X + scale.Y + scale.Z) / 3.0f, 0.0f, 0.0f), 0.0f);
+            voxelOffset += (uint)data.VoxelCount;
+        }
+        var volumeCount = _vectorFields.Count + _sdfVolumes.Count;
+
+        _settings.WorldColliders   = colliderCount;
+        _settings.WorldForceFields = fieldCount;
+        _settings.WorldVolumes     = volumeCount;
+        _settings.WorldVoxels      = voxels;
+        var total = at / 4;
+        if (total <= 1)
+        {
+            if (_worldSent != 0) NativeMethods.Renderer_SetVfxWorld(null, 0);
+            _worldSent = 0;
+            return;
+        }
+        _world[0] = bits((uint)colliderCount);
+        _world[1] = bits((uint)fieldCount);
+        _world[2] = bits((uint)volumeCount);
+        _world[3] = 0.0f;
+        fixed (float* data = _world) NativeMethods.Renderer_SetVfxWorld(data, (uint)total);
+        _worldSent = total;
     }
 
     private int aliveOf(Instance instance)
@@ -781,6 +1046,15 @@ internal sealed unsafe class VisualEffectSystem : ISystem
             StretchScale   = render.Facing == VfxFacing.Velocity ? MathF.Max(0.0f, render.StretchScale) : 0.0f,
             RenderType     = (uint)render.Type,
             RenderExtra    = renderExtra(render) | customExtra(emitter, state.Slot, values),   // v5.4 VX4 / v5.5 VX5
+            // v5.6 VX6 : 当たり (Collide が無ければ深度だけ・摩擦 0.1 = v5.5 と同じ) / 力
+            Friction            = update.Collide?.Friction ?? 0.1f,
+            CollideFlags        = (uint)(update.Collide?.With ?? VfxCollideWith.Depth),
+            CollideRadius       = update.Collide?.Radius ?? 0.02f,
+            ForceFieldScale     = update.Forces?.ForceFields ?? 1.0f,
+            VectorField         = vectorFieldOf(update.Forces?.VectorField),
+            VectorFieldStrength = update.Forces?.VectorFieldStrength ?? 0.0f,
+            VectorFieldScale    = update.Forces?.VectorFieldScale ?? 4.0f,
+            ConformStrength     = update.Forces?.ConformToSdf ?? 0.0f,
         };
 
         // v5.3 VX3 : ビーム : ShapeSize = 終わりの点 (エミッターの回転の前のずれ)、ShapeAngle = 分割の数、ShapeRadius = 揺れ

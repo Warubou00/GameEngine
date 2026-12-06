@@ -233,6 +233,8 @@ namespace RHI
                 VFX_PARAM_ATTR_OUT  = PARTICLE_PARAM_COUNT + 5,// u12 : v5.5 VX5 : 粒ごとの自分の値 (詰めた出力)
                 VFX_PARAM_CUSTOM    = PARTICLE_PARAM_COUNT + 6,// t3  : v5.5 VX5 : エミッターごとの値 (Root SRV。UPLOAD のまま)
                 VFX_PARAM_POINTS    = PARTICLE_PARAM_COUNT + 7,// t4  : v5.5 VX5 : 点の表 (Point Cache。Root SRV)
+                VFX_PARAM_WORLD     = PARTICLE_PARAM_COUNT + 8,// t5  : v5.6 VX6 : Collider / 力の場 / 体積の見出し (Root SRV。UPLOAD のまま)
+                VFX_PARAM_VOLUMES   = PARTICLE_PARAM_COUNT + 9,// t6  : v5.6 VX6 : 体積の中身 (SDF / ベクトル場。Root SRV)
                 VFX_PARAM_COUNT
             };
             // VFX のカーネル : 0〜11 は ParticleKernel と同じ並び (CSVfx*)、その後ろに足した物

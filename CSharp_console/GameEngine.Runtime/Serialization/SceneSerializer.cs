@@ -141,6 +141,10 @@ public static partial class SceneSerializer
         RegisterConverter<VisualEffectAsset?>(
             (w, v, _) => writeAsset(w, string.IsNullOrEmpty(v?.Path) ? null : v.Path),
             (e, c) => readAsset<VisualEffectAsset?>(e, c, path => c.Assets!.LoadVisualEffect(path), null));
+        // v5.6 VX6 : SDF (.sdf.json。VfxCollisionVolume)
+        RegisterConverter<SdfAsset?>(
+            (w, v, _) => writeAsset(w, string.IsNullOrEmpty(v?.Path) ? null : v.Path),
+            (e, c) => readAsset<SdfAsset?>(e, c, path => c.Assets!.LoadSdf(path), null));
         // v5.0 : ミキサー (.mixer.json。Audio.UseMixer に渡す)
         RegisterConverter<AudioMixer?>(
             (w, v, _) => writeAsset(w, string.IsNullOrEmpty(v?.Path) ? null : v.Path),

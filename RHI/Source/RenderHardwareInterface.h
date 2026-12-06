@@ -135,6 +135,8 @@ namespace RHI
         void                   DestroyVfxKernel(uint32_t kernel)override;
         void                   SetVfxCustom(const uint32_t* kernels, uint32_t kernelCount, const float* params, uint32_t paramCount, uint32_t flags)override;
         void                   SetVfxPoints(const float* points, uint32_t count)override;
+        void                   SetVfxWorld(const float* data, uint32_t count)override;          // v5.6 VX6
+        void                   SetVfxVolumes(const uint32_t* data, uint32_t count)override;
         void WaitForGpu()override;
 
         void SetIndirectDrawEnabled(bool enabled)override;

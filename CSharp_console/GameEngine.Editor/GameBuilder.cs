@@ -287,6 +287,13 @@ internal sealed class GameBuilder
             foreach (var file in Directory.EnumerateFiles(noiseCache, "*.bin"))
                 copyFile(file, Path.Combine(data, "Library", "Noise3D", Path.GetFileName(file)));
         }
+        // v5.6 VX6 : SDF のキャッシュ (.sdf.json の中身)。無いとゲームの初めの起動で作り直す (別のスレッド。その間は粒が形に当たらない)
+        var sdfCache = Path.Combine(_database.ProjectRoot, "Library", "Sdf");
+        if (Directory.Exists(sdfCache))
+        {
+            foreach (var file in Directory.EnumerateFiles(sdfCache, "*.bin"))
+                copyFile(file, Path.Combine(data, "Library", "Sdf", Path.GetFileName(file)));
+        }
         result.AssetCount = result.Assets.Count;
 
         // ---------- v1.3 : exe のアイコン (Project Settings の Icon) ----------
