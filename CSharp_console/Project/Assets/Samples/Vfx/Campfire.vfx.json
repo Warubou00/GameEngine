@@ -86,7 +86,15 @@
           8
         ],
         "AngularVelocity": 0,
-        "InheritVelocity": 0
+        "InheritVelocity": 0,
+        "BeamEnd": [
+          0,
+          0,
+          2
+        ],
+        "BeamSpace": "Local",
+        "BeamSegments": 12,
+        "BeamJitter": 0.1
       },
       "Update": {
         "Gravity": [
@@ -164,7 +172,16 @@
         "RandomStartFrame": false,
         "FrameBlend": true,
         "SoftDistance": 0.2,
-        "StretchScale": 0.05
+        "StretchScale": 0.05,
+        "Type": "Sprite",
+        "RibbonFacing": "Camera",
+        "RibbonUV": "Stretch",
+        "RibbonTilePoints": 8,
+        "RibbonMaxPoints": 0,
+        "Mesh": "builtin:Cube",
+        "SubMesh": 0,
+        "MeshOrientation": "Random",
+        "Unlit": false
       }
     },
     {
@@ -229,7 +246,15 @@
         ],
         "Rotation": 0,
         "AngularVelocity": 0,
-        "InheritVelocity": 0
+        "InheritVelocity": 0,
+        "BeamEnd": [
+          0,
+          0,
+          2
+        ],
+        "BeamSpace": "Local",
+        "BeamSegments": 12,
+        "BeamJitter": 0.1
       },
       "Update": {
         "Gravity": [
@@ -284,7 +309,16 @@
         "RandomStartFrame": false,
         "FrameBlend": false,
         "SoftDistance": 0,
-        "StretchScale": 0.035
+        "StretchScale": 0.035,
+        "Type": "Sprite",
+        "RibbonFacing": "Camera",
+        "RibbonUV": "Stretch",
+        "RibbonTilePoints": 8,
+        "RibbonMaxPoints": 0,
+        "Mesh": "builtin:Cube",
+        "SubMesh": 0,
+        "MeshOrientation": "Random",
+        "Unlit": false
       }
     },
     {
@@ -350,7 +384,15 @@
           -25,
           25
         ],
-        "InheritVelocity": 0
+        "InheritVelocity": 0,
+        "BeamEnd": [
+          0,
+          0,
+          2
+        ],
+        "BeamSpace": "Local",
+        "BeamSegments": 12,
+        "BeamJitter": 0.1
       },
       "Update": {
         "Gravity": [
@@ -417,7 +459,16 @@
         "RandomStartFrame": false,
         "FrameBlend": false,
         "SoftDistance": 0.5,
-        "StretchScale": 0.05
+        "StretchScale": 0.05,
+        "Type": "Sprite",
+        "RibbonFacing": "Camera",
+        "RibbonUV": "Stretch",
+        "RibbonTilePoints": 8,
+        "RibbonMaxPoints": 0,
+        "Mesh": "builtin:Cube",
+        "SubMesh": 0,
+        "MeshOrientation": "Random",
+        "Unlit": false
       }
     },
     {
@@ -492,7 +543,15 @@
         "Color2": null,
         "Rotation": 0,
         "AngularVelocity": 0,
-        "InheritVelocity": 0
+        "InheritVelocity": 0,
+        "BeamEnd": [
+          0,
+          0,
+          2
+        ],
+        "BeamSpace": "Local",
+        "BeamSegments": 12,
+        "BeamJitter": 0.1
       },
       "Update": {
         "Gravity": [
@@ -540,7 +599,16 @@
         "RandomStartFrame": false,
         "FrameBlend": false,
         "SoftDistance": 0,
-        "StretchScale": 0.03
+        "StretchScale": 0.03,
+        "Type": "Sprite",
+        "RibbonFacing": "Camera",
+        "RibbonUV": "Stretch",
+        "RibbonTilePoints": 8,
+        "RibbonMaxPoints": 0,
+        "Mesh": "builtin:Cube",
+        "SubMesh": 0,
+        "MeshOrientation": "Random",
+        "Unlit": false
       }
     }
   ]

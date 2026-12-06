@@ -19,7 +19,7 @@
 // ※この文字コードは UTF-8 (BOMなし)。FXC は BOM を読めないため BOM を付けないこと
 // ==============================================================
 
-// RHI::VfxEmitterData と同じ並び (256byte)
+// RHI::VfxEmitterData と同じ並び (272byte。v5.3 で 256 → 272 : 描き方の 16byte を足した)
 struct Emitter
 {
     float3 Position;        uint   SpawnCount;      // このフレームに出す数
@@ -39,6 +39,7 @@ struct Emitter
     float  NoiseStrength;   float  NoiseFrequency;  float  NoiseScroll;  float Turbulence;
     uint   SizeCurve;       uint   ColorGradient;   uint   FlipbookFrames; float FlipbookRate;
     uint   FlipbookMode;    float  Restitution;     uint   CollisionMode;  float StretchScale;
+    uint   RenderType;      uint   RibbonBase;      uint   RibbonShift;    uint  RenderExtra;   // v5.3 VX3 : 描き方 / Ribbon のリング
 };
 
 // 粒 1 個 (80byte。バッファの並びは下の VFX_LOAD / VFX_STORE)
@@ -56,8 +57,8 @@ struct Particle
     uint2  Color;            // 生まれた時の色 (half4)。描く色 = これ × グラデーション
     float  Frame;            // フリップブックの始めのコマ
     float  Random;           // 粒ごとの 0〜1 (使わない時もある)
-    uint   State;            // bit0 : 当たって止まった
-    uint   Reserved;
+    uint   State;            // bit0 : 当たって止まった / v5.3 Ribbon : bit1 = ここで帯を切る、bit2〜 = 生まれた番号 (エミッターの中の順)
+    uint   Reserved;         // v5.3 Ribbon : 帯の横の向き (8 面体で 16bit × 2。0 = カメラを向く)
 };
 
 static const uint VFX_EMITTER_COLLIDE   = 1;   // 深度で当たる (CollisionMode が 0 以外)
@@ -77,6 +78,15 @@ static const uint SHAPE_DISC   = 4;
 static const uint SHAPE_CONE   = 5;
 static const uint SHAPE_LINE   = 6;
 static const uint SHAPE_RING   = 7;
+static const uint SHAPE_BEAM   = 8;    // v5.3 VX3 : 端点の間 (ShapeSize = 終わりの点 (ローカル)、ShapeAngle = 分割の数、ShapeRadius = 揺れ)
+
+// v5.3 VX3 : 描き方 (Emitter.RenderType)
+static const uint RENDER_SPRITE = 0;
+static const uint RENDER_RIBBON = 1;
+static const uint RENDER_MESH   = 2;
+static const uint RIBBON_BREAK   = 1;      // Ribbon の点の印 : この点の前で帯を切る
+static const uint RIBBON_PREVIEW = 2;      // プレビューの点
+static const uint MAX_MESH_PARTICLES = 65536;   // RHI::MAX_VFX_MESH_PARTICLES
 
 static const uint VELOCITY_DIRECTION = 0;
 static const uint VELOCITY_OUTWARD   = 1;
@@ -106,8 +116,11 @@ static const uint COUNTER_FREE      = 8;
 static const uint COUNTER_SPAWNED   = 12;
 static const uint COUNTER_EMIT_BASE = 16;
 static const uint COUNTER_VISIBLE   = 20;
+static const uint COUNTER_MESH      = 24;   // v5.3 VX3 : 描く Mesh の粒の数
 static const uint ARGS_DISPATCH = 0;
 static const uint ARGS_DRAW     = 16;
+static const uint ARGS_MESH     = 64;       // v5.3 VX3 : Mesh の描画の引数 (20byte × 4。IndexCount / FirstIndex は CPU が写す)
+static const uint ARGS_MESH_STRIDE = 20;
 
 static const uint SIMULATE_GROUP = 256;     // Pipeline::PARTICLE_THREAD_GROUP
 static const uint SORT_GROUP     = 2048;    // Pipeline::PARTICLE_SORT_GROUP
@@ -143,7 +156,7 @@ cbuffer VfxConstants : register(b1)
     uint  g_SortK;
     uint  g_SortJ;
     uint  g_SortLevels;
-    uint  g_ConstantsPadding0;
+    uint  g_RibbonStamp;        // v5.3 VX3 : UpdateVfx の回数 (Ribbon の点に書く。以前は g_ConstantsPadding0)
     float3 g_PreviewCamera;     // v5.2 : プレビューのカメラの位置 (半透明の並べ替えの鍵)
     float  g_PreviewFloorY;     // v5.2 : プレビューの床の高さ (当たる)
 };
@@ -160,6 +173,8 @@ RWByteAddressBuffer            g_Args         : register(u5);
 RWStructuredBuffer<uint>       g_SortBins     : register(u6);
 RWStructuredBuffer<uint4>      g_DrawData     : register(u7);   // 描画用 48byte (uint4 × 3。vfxDraw.shader)
 RWStructuredBuffer<uint>       g_EmitterAlive : register(u8);   // エミッターごとの生きている数 (C# の VisualEffect.AliveCount)
+RWStructuredBuffer<uint4>      g_Ribbon       : register(u9);   // v5.3 VX3 : Ribbon の点 (48byte。エミッターごとのリング。vfxDraw.shader の VSVfxRibbon)
+RWStructuredBuffer<uint2>      g_MeshList     : register(u10);  // v5.3 VX3 : 描く Mesh の粒 (y = 描画用の場所 | プレビューの印)
 
 // ==============================================================
 // 粒の並び : 16byte × 5 枚 (SoA)。i 番目の物の k 枚目 = [k × 容量 + i]
@@ -234,6 +249,15 @@ float3 rotateByQuaternion(float4 q, float3 v)
 {
     const float3 t = 2.0f * cross(q.xyz, v);
     return v + q.w * t + cross(q.xyz, t);
+}
+
+// v5.3 VX3 : 単位ベクトル → 8 面体の 16bit × 2 (0 にはならない。0 = 向きなし)
+uint packAxis(float3 n)
+{
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+    float2 o = n.z >= 0.0f ? n.xy : (1.0f - abs(n.yx)) * float2(n.x >= 0.0f ? 1.0f : -1.0f, n.y >= 0.0f ? 1.0f : -1.0f);
+    const uint2 q = 1u + (uint2)round(saturate(o * 0.5f + 0.5f) * 65534.0f);
+    return q.x | (q.y << 16);
 }
 
 uint2 packColor(float4 c)
@@ -426,6 +450,7 @@ void CSVfxBegin()
     g_Counters.Store(COUNTER_IN,        aliveIn + spawn);
     g_Counters.Store(COUNTER_OUT,       0);
     g_Counters.Store(COUNTER_VISIBLE,   0);
+    g_Counters.Store(COUNTER_MESH,      0);
     g_Counters.Store(COUNTER_SPAWNED,   spawn);
     g_Counters.Store(COUNTER_EMIT_BASE, aliveIn);
     g_Args.Store3(ARGS_DISPATCH, uint3((aliveIn + spawn + SIMULATE_GROUP - 1) / SIMULATE_GROUP, 1, 1));
@@ -450,14 +475,43 @@ void CSVfxEmit(uint3 id : SV_DispatchThreadID)
     }
     const Emitter e = g_Emitters[lo];
     const uint local = id.x - e.SpawnOffset;
-    uint seed = pcgHash(e.Seed ^ pcgHash(e.SpawnBase + local));
+    const uint birth = e.SpawnBase + local;   // v5.3 : エミッターの中の生まれた番号 (Ribbon の順)
+    uint seed = pcgHash(e.Seed ^ pcgHash(birth));
+    const bool ribbon = e.RenderType == RENDER_RIBBON;
 
     Particle p;
-    const float3 origin = lerp(e.PrevPosition, e.Position, random01(seed));
+    // v5.3 VX3 : Ribbon は動いた道の順に並べる (前の位置 → 今の位置。生まれた番号が若いほど前の位置の近く)
+    //   以前 (と Sprite / Mesh) は道の上の乱数の場所
+    const float pathRandom = random01(seed);
+    const float pathT = ribbon ? (local + 1.0f) / max(e.SpawnCount, 1u) : pathRandom;
+    const float3 origin = lerp(e.PrevPosition, e.Position, pathT);
     float3 coneDirection = float3(0.0f, 1.0f, 0.0f);
-    const float3 localOffset = spawnOffset(e, seed, coneDirection);
+    bool  beamBreak = false;
+    float beamLife  = -1.0f;
+    float3 localOffset;
+    if (e.Shape == SHAPE_BEAM)
+    {
+        // v5.3 VX3 : ビーム : 分割の数 + 1 個で 1 本 (C# が 1 本分ずつ出す)。端点の間に並べ、横へ揺らす (端は揺らさない)
+        //   1 本の点は同じ寿命 (途中で切れない)。1 本目の点の前で帯を切る
+        const uint segments = max((uint)e.ShapeAngle, 1u);
+        const uint index    = birth % (segments + 1u);
+        const uint bolt     = birth / (segments + 1u);
+        const float t       = index / (float)segments;
+        uint boltSeed = pcgHash(e.Seed ^ pcgHash(bolt * 7919u + 0x5BEAu));
+        beamLife  = lerp(e.LifeMin, e.LifeMax, random01(boltSeed));
+        beamBreak = index == 0u;
+        const float3 axis = e.ShapeSize;
+        const float axisLength = length(axis);
+        float3 side = randomUnitVector(seed);
+        if (axisLength > 1e-6f) side -= (axis / axisLength) * dot(side, axis / axisLength);
+        localOffset = axis * t + side * (e.ShapeRadius * sin(PI * t));
+    }
+    else
+    {
+        localOffset = spawnOffset(e, seed, coneDirection);
+    }
     const float3 offset = rotateByQuaternion(e.Rotation, localOffset);
-    p.Position = origin + offset;
+    p.Position = (e.Shape == SHAPE_BEAM ? e.Position : origin) + offset;
 
     float3 direction;
     if (e.Shape == SHAPE_CONE)
@@ -476,6 +530,8 @@ void CSVfxEmit(uint3 id : SV_DispatchThreadID)
     p.Velocity = direction * lerp(e.SpeedMin, e.SpeedMax, random01(seed)) + e.Velocity;
     p.Life     = max(lerp(e.LifeMin, e.LifeMax, random01(seed)), 1e-3f);
     p.Age      = random01(seed) * g_DeltaTime;   // フレームの中で生まれた時刻を散らす
+    if (ribbon) p.Age = (1.0f - pathT) * g_DeltaTime;   // v5.3 : 道の順 (前の位置の物ほど古い)
+    if (beamLife >= 0.0f) { p.Life = max(beamLife, 1e-3f); p.Age = 0.0f; }
     p.Position += p.Velocity * p.Age;
     p.Emitter  = lo;
     const float sizeT = random01(seed);
@@ -488,6 +544,17 @@ void CSVfxEmit(uint3 id : SV_DispatchThreadID)
     p.Random   = random01(seed);
     p.State    = 0;
     p.Reserved = 0;
+    if (ribbon)
+    {
+        // v5.3 VX3 : 生まれた番号 / 帯を切る印 / 帯の横の向き (RenderBits の 22〜23bit : 0 カメラ / 1〜3 エミッターの X / Y / Z)
+        p.State = (birth << 2) | (beamBreak ? 2u : 0u);
+        const uint facing = (e.RenderBits >> 22) & 3u;
+        if (facing != 0)
+        {
+            const float3 axes[3] = { float3(1, 0, 0), float3(0, 1, 0), float3(0, 0, 1) };
+            p.Reserved = packAxis(rotateByQuaternion(e.Rotation, axes[facing - 1]));
+        }
+    }
     p.Seed     = seed;
 
     VFX_STORE(g_ParticlesIn, g_Counters.Load(COUNTER_EMIT_BASE) + id.x, g_Capacity, p);
@@ -657,9 +724,24 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
                 if (mode == FLIPBOOK_OVERLIFE && e.FlipbookRate <= 1.0f) drawFrame = min(drawFrame, frames - 1e-3f);
                 drawFrame = drawFrame - floor(drawFrame / frames) * frames;
                 // 速度の向きの四角 : 長さに 速さ × StretchScale を足す
-                if (((renderBits >> 22) & 3u) == FACING_VELOCITY) drawSize.y += length(p.Velocity) * e.StretchScale;
+                if (e.RenderType == RENDER_SPRITE && ((renderBits >> 22) & 3u) == FACING_VELOCITY) drawSize.y += length(p.Velocity) * e.StretchScale;
 
-                if (preview)
+                if (e.RenderType == RENDER_RIBBON)
+                {
+                    // v5.3 VX3 : Ribbon : 生まれた番号のリングの場所へ書く (同じ場所の 2 個目は無い : 容量より古い物は書かない)。四角の一覧には入れない
+                    const uint birth = p.State >> 2;
+                    const uint next  = e.SpawnBase + e.SpawnCount;
+                    const uint capacity = 1u << e.RibbonShift;
+                    if (e.RibbonShift > 0 && drawColor.a > 0.0f && next - 1u - birth < capacity)
+                    {
+                        const uint ribbonSlot = e.RibbonBase + (birth & (capacity - 1u));
+                        const uint flags = ((p.State & 2u) != 0 ? RIBBON_BREAK : 0u) | (preview ? RIBBON_PREVIEW : 0u) | (e.RibbonShift << 4);
+                        g_Ribbon[ribbonSlot * 3]     = uint4(asuint(p.Position), asuint(drawSize.x));
+                        g_Ribbon[ribbonSlot * 3 + 1] = uint4(packColor(drawColor), birth, g_RibbonStamp);
+                        g_Ribbon[ribbonSlot * 3 + 2] = uint4(p.Reserved, asuint(t), flags, renderBits);
+                    }
+                }
+                else if (preview)
                 {
                     // プレビュー : 窓のカメラは別なので落とさない (数は少ない)。並べ替えの鍵は窓のカメラからの距離
                     key = max(distance(p.Position, g_PreviewCamera), 1e-6f);
@@ -675,14 +757,28 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
         }
     }
 
+    // v5.3 VX3 : Ribbon は四角の一覧に入れない (上でリングに書いた)。Mesh は別の一覧 (並べない。深度で前後を決める)
+    uint renderType = RENDER_SPRITE;
+    if (valid) renderType = g_Emitters[p.Emitter].RenderType;
+    if (renderType == RENDER_RIBBON) visible = false;
+    const bool mesh   = visible && renderType == RENDER_MESH;
+    const bool sprite = visible && !mesh;
+
     countAlive(alive, p.Emitter);
     const uint slot = appendSlot(COUNTER_OUT, alive);
     if (alive) VFX_STORE(g_ParticlesOut, slot, g_Capacity, p);
-    const uint visibleSlot = appendSlot(COUNTER_VISIBLE, visible);
-    if (visible)
+    const uint visibleSlot = appendSlot(COUNTER_VISIBLE, sprite);
+    if (sprite)
     {
         storeDrawData(slot, p, drawSize, drawColor, drawFrame, renderBits);
         g_KeyList[visibleSlot] = uint2(asuint(key), slot | (preview ? PREVIEW_SLOT_BIT : 0u));
+    }
+    const uint meshSlot = appendSlot(COUNTER_MESH, mesh);
+    if (mesh && meshSlot < MAX_MESH_PARTICLES)
+    {
+        // Mesh : 描画用の [2].z は粒の種 (回る軸の乱数)
+        storeDrawData(slot, p, drawSize, drawColor, asfloat(p.Seed), renderBits);
+        g_MeshList[meshSlot] = uint2(asuint(key), slot | (preview ? PREVIEW_SLOT_BIT : 0u));
     }
 }
 
@@ -697,6 +793,9 @@ void CSVfxFinish()
     g_Counters.Store(COUNTER_OUT,  0);
     g_Counters.Store(COUNTER_FREE, g_Capacity - alive);
     g_Args.Store4(ARGS_DRAW, uint4(6, g_Counters.Load(COUNTER_VISIBLE), 0, 0));
+    // v5.3 VX3 : Mesh の粒の数 (メッシュの種類ごとの引数の InstanceCount。違う種類の粒は頂点シェーダーが消す)
+    const uint meshes = min(g_Counters.Load(COUNTER_MESH), MAX_MESH_PARTICLES);
+    for (uint m = 0; m < 4; ++m) g_Args.Store(ARGS_MESH + m * ARGS_MESH_STRIDE + 4, meshes);
 }
 
 // ==============================================================

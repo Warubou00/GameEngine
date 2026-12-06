@@ -34,6 +34,7 @@
 #include "../Object/dx12_device.h"
 #include "../Object/dx12_graphicsCommandList.h"
 #include "../Object/dx12_resourceBuffer.h"
+#include "../Object/dx12_descriptorHeap.h"   // v5.3 VX3 : Mesh の粒で深度 (DSV) を付ける
 #include "../dx12_descriptorHeapManager.h"
 
 #include <algorithm>
@@ -81,7 +82,7 @@ namespace RHI
 				uint32_t SortK;
 				uint32_t SortJ;
 				uint32_t SortLevels;
-				uint32_t Padding0;
+				uint32_t RibbonStamp;        // v5.3 VX3 : UpdateVfx の回数 (Ribbon の点に書く。以前は Padding0)
 				float    PreviewCamera[3];   // v5.2 : プレビューのカメラ (半透明の並べ替えの鍵)
 				float    PreviewFloorY;      // v5.2 : プレビューの床
 			};
@@ -92,6 +93,10 @@ namespace RHI
 			constexpr UINT64 VFX_COUNTERS_SIZE   = 256;
 			constexpr UINT64 VFX_ARGS_SIZE       = 256;
 			constexpr UINT64 VFX_ARGS_DRAW       = 16;
+			constexpr UINT64 VFX_ARGS_MESH       = 64;     // v5.3 VX3 : Mesh の粒の描画の引数 (20byte × MAX_VFX_MESHES。vfxSim.shader の ARGS_MESH)
+			constexpr UINT64 VFX_ARGS_MESH_STRIDE = 20;
+			constexpr UINT64 VFX_RIBBON_STRIDE   = 48;     // v5.3 VX3 : Ribbon の点 (vfxSim.shader の storeRibbon)
+			constexpr UINT64 VFX_MESH_ARGS_UPLOAD = 128;   // 1 フレーム分の Mesh の引数の雛形
 			constexpr UINT64 VFX_LUT_ROW_BYTES   = RHI::VFX_LUT_SAMPLES * sizeof(float) * 4;
 			constexpr uint32_t VFX_LUT_MIN_ROWS  = 64;
 			// 読み戻し : 数 6 個 (24byte) を先頭 64byte に、その後ろにエミッターごとの数
@@ -153,6 +158,10 @@ namespace RHI
 			if (!make(_vfxEmitters,  sizeof(RHI::VfxEmitterData) * RHI::MAX_VFX_EMITTERS, D3D12_RESOURCE_FLAG_NONE, L"VfxEmitters")) return false;
 			if (!make(_vfxSortBins,  sizeof(uint32_t) * Pipeline::PARTICLE_SORT_BUCKETS, uav, L"VfxSortBins")) return false;
 			if (!make(_vfxAlive,     sizeof(uint32_t) * RHI::MAX_VFX_EMITTERS, uav, L"VfxEmitterAlive")) return false;
+			if (!make(_vfxRibbon,    RHI::MAX_VFX_RIBBON_SLOTS * VFX_RIBBON_STRIDE, uav, L"VfxRibbon")) return false;        // v5.3 VX3
+			if (!make(_vfxMeshList,  RHI::MAX_VFX_MESH_PARTICLES * sizeof(uint32_t) * 2, uav, L"VfxMeshList")) return false;
+			_vfxMeshArgsUpload = std::make_unique<DirectX12::ResourceBuffer>();
+			if (FAILED(_vfxMeshArgsUpload->Create(device, VFX_MESH_ARGS_UPLOAD * FRAME_COUNT, D3D12_HEAP_TYPE_UPLOAD)) || FAILED(_vfxMeshArgsUpload->Map())) return false;
 
 			_vfxEmitterUpload = std::make_unique<DirectX12::ResourceBuffer>();
 			if (FAILED(_vfxEmitterUpload->Create(device, sizeof(RHI::VfxEmitterData) * RHI::MAX_VFX_EMITTERS * FRAME_COUNT, D3D12_HEAP_TYPE_UPLOAD)) ||
@@ -217,11 +226,13 @@ namespace RHI
 		void CommandContext::releaseVfxBuffers()
 		{
 			for (ParticleBuffer* target : { &_vfxData[0], &_vfxData[1], &_vfxKeys, &_vfxSorted, &_vfxDrawData, &_vfxCounters, &_vfxArgs,
-			                                &_vfxEmitters, &_vfxSortBins, &_vfxAlive, &_vfxLut })
+			                                &_vfxEmitters, &_vfxSortBins, &_vfxAlive, &_vfxLut, &_vfxRibbon, &_vfxMeshList })
 			{
 				target->Resource.reset();
 				target->State = D3D12_RESOURCE_STATE_COMMON;
 			}
+			if (_vfxMeshArgsUpload) _vfxMeshArgsUpload->Unmap();
+			_vfxMeshArgsUpload.reset();
 			if (_vfxEmitterUpload) _vfxEmitterUpload->Unmap();
 			_vfxEmitterUpload.reset();
 			if (_vfxLutUpload) _vfxLutUpload->Unmap();
@@ -263,13 +274,22 @@ namespace RHI
 			// 発生のスレッド → エミッター : 前のエミッターまでの出す数の合計 (CSVfxEmit が二分探索する)
 			uint64_t total = 0;
 			_vfxHasAlpha = false;
+			_vfxHasMesh  = false;
 			for (auto& emitter : _vfxEmitterData)
 			{
 				if ((emitter.Flags & RHI::VFX_EMITTER_ALPHA) != 0) _vfxHasAlpha = true;
+				if (emitter.RenderType == RHI::VFX_RENDER_MESH) _vfxHasMesh = true;   // v5.3 VX3
 				emitter.SpawnOffset = static_cast<uint32_t>((std::min)(total, static_cast<uint64_t>(0xFFFFFFFFu)));
 				total += emitter.SpawnCount;
 			}
 			_vfxSpawnRequested = static_cast<uint32_t>((std::min)(total, static_cast<uint64_t>(_vfxCapacity)));
+		}
+
+		// v5.3 VX3 : Mesh の粒のメッシュ (SceneRenderer がモデルのサブメッシュから作る。毎フレーム)
+		void CommandContext::SetVfxMeshes(const RHI::VfxMeshRange* meshes, uint32_t count)
+		{
+			_vfxMeshCount = (std::min)(meshes ? count : 0u, RHI::MAX_VFX_MESHES);
+			for (uint32_t i = 0; i < RHI::MAX_VFX_MESHES; ++i) _vfxMeshes[i] = i < _vfxMeshCount ? meshes[i] : RHI::VfxMeshRange();
 		}
 
 		uint32_t CommandContext::GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const
@@ -287,7 +307,7 @@ namespace RHI
 		void CommandContext::readVfxResults()
 		{
 			for (ParticleBuffer* target : { &_vfxData[0], &_vfxData[1], &_vfxKeys, &_vfxSorted, &_vfxDrawData, &_vfxCounters, &_vfxArgs,
-			                                &_vfxEmitters, &_vfxSortBins, &_vfxAlive, &_vfxLut })
+			                                &_vfxEmitters, &_vfxSortBins, &_vfxAlive, &_vfxLut, &_vfxRibbon, &_vfxMeshList })
 			{
 				target->State = D3D12_RESOURCE_STATE_COMMON;
 			}
@@ -356,8 +376,21 @@ namespace RHI
 			if (emitterCount > 0) transitionParticle(_vfxEmitters, D3D12_RESOURCE_STATE_COPY_DEST, barriers, barrierCount);
 			const bool copyLut = _vfxLutPending != 0 && _vfxLutRows > 0 && _vfxLutRows <= _vfxLutCapacity && _vfxLutUpload;
 			if (copyLut) transitionParticle(_vfxLut, D3D12_RESOURCE_STATE_COPY_DEST, barriers, barrierCount);
+			transitionParticle(_vfxArgs, D3D12_RESOURCE_STATE_COPY_DEST, barriers, barrierCount);   // v5.3 VX3 : Mesh の引数の雛形
 			if (barrierCount > 0) cmdList->ResourceBarrier(barrierCount, barriers);
 			barrierCount = 0;
+			{
+				// v5.3 VX3 : Mesh の粒の描画の引数 (IndexCount / FirstIndex は CPU が知っている。粒の数は CSVfxFinish が書く)
+				uint32_t meshArgs[RHI::MAX_VFX_MESHES * 5] = {};
+				for (uint32_t i = 0; i < _vfxMeshCount; ++i)
+				{
+					meshArgs[i * 5 + 0] = _vfxMeshes[i].IndexCount;
+					meshArgs[i * 5 + 2] = _vfxMeshes[i].FirstIndex;
+				}
+				const UINT64 meshOffset = static_cast<UINT64>(_frameIndex) * VFX_MESH_ARGS_UPLOAD;
+				std::memcpy(static_cast<uint8_t*>(_vfxMeshArgsUpload->GetMappedData()) + meshOffset, meshArgs, sizeof(meshArgs));
+				cmdList->CopyBufferRegion(_vfxArgs.Resource->Get(), VFX_ARGS_MESH, _vfxMeshArgsUpload->Get(), meshOffset, sizeof(meshArgs));
+			}
 			if (emitterCount > 0)
 			{
 				std::memcpy(static_cast<uint8_t*>(_vfxEmitterUpload->GetMappedData()) + uploadOffset,
@@ -389,6 +422,8 @@ namespace RHI
 			transitionParticle(_vfxArgs,     uavState, barriers, barrierCount);
 			transitionParticle(_vfxSortBins, uavState, barriers, barrierCount);
 			transitionParticle(_vfxAlive,    uavState, barriers, barrierCount);
+			transitionParticle(_vfxRibbon,   uavState, barriers, barrierCount);   // v5.3 VX3
+			transitionParticle(_vfxMeshList, uavState, barriers, barrierCount);
 			if (barrierCount > 0) cmdList->ResourceBarrier(barrierCount, barriers);
 			barrierCount = 0;
 
@@ -400,6 +435,7 @@ namespace RHI
 			constants.Capacity           = _vfxCapacity;
 			constants.SimFlags           = collision ? RHI::VFX_FRAME_COLLISION : 0u;
 			constants.CollisionThickness = _vfxSettings.CollisionThickness;
+			constants.RibbonStamp        = ++_vfxRibbonStamp;   // v5.3 VX3 : このフレームに書いた Ribbon の点の印
 			for (int i = 0; i < 3; ++i) constants.PreviewCamera[i] = _vfxPreview.CameraPosition[i];
 			constants.PreviewFloorY      = _vfxPreview.FloorY;
 
@@ -418,6 +454,8 @@ namespace RHI
 			cmdList->SetComputeRootUnorderedAccessView(Pipeline::PARTICLE_PARAM_DRAW_DATA,     _vfxDrawData.Resource->GetGPUVirtualAddress());
 			cmdList->SetComputeRootShaderResourceView(Pipeline::VFX_PARAM_LUT,                 _vfxLut.Resource->GetGPUVirtualAddress());
 			cmdList->SetComputeRootUnorderedAccessView(Pipeline::VFX_PARAM_ALIVE,              _vfxAlive.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootUnorderedAccessView(Pipeline::VFX_PARAM_RIBBON,             _vfxRibbon.Resource->GetGPUVirtualAddress());
+			cmdList->SetComputeRootUnorderedAccessView(Pipeline::VFX_PARAM_MESH_LIST,          _vfxMeshList.Resource->GetGPUVirtualAddress());
 
 			// 4. 作り直した直後 : 数を 0 に
 			if (_vfxNeedInit)
@@ -523,6 +561,42 @@ namespace RHI
 			auto cmdList = _frameCommandList->GetCmdList();
 			uint32_t constants[Pipeline::PASS_CONSTANT_COUNT] = {};
 			constants[0] = 0xFFFFFFFFu;
+
+			// v5.3 VX3 : Mesh の粒は、描画先がシーンの深度と同じ大きさなら深度を付けて描く (比べて書く。不透明のメッシュの前後が正しい)
+			//   縮小バッファ (Particles.HalfResolution) の時は付けられないので、下の drawVfxList でシェーダーが深度と比べる (書かない)
+			bool meshesDrawn = false;
+			if (_vfxHasMesh && _vfxMeshCount > 0 && _depthBuffer && _boundWidth == _depthWidth && _boundHeight == _depthHeight)
+			{
+				bool ready = false;
+				D3D12_CPU_DESCRIPTOR_HANDLE dsv = {};
+				if (_boundSamples > 1)
+				{
+					if (ensureMsaaDepth(_boundSamples))
+					{
+						transitionMsaaDepth(D3D12_RESOURCE_STATE_DEPTH_WRITE);
+						dsv   = _dsvHeap->GetCpuHandle(1);
+						ready = true;
+					}
+				}
+				else
+				{
+					transitionDepth(D3D12_RESOURCE_STATE_DEPTH_WRITE);
+					dsv   = _dsvHeap->GetCpuHandle(0);
+					ready = true;
+				}
+				if (ready)
+				{
+					cmdList->OMSetRenderTargets(_boundColorCount, _boundRtvs, FALSE, &dsv);
+					uint32_t meshConstants[Pipeline::PASS_CONSTANT_COUNT] = {};
+					meshConstants[0] = 0xFFFFFFFFu;
+					drawVfxMeshes(buffer, meshConstants, DEPTH_FORMAT);
+					if (_boundSamples > 1) _msaaDepthDirty = true;   // 書いたので、読む時に解決し直す
+					const D3D12_CPU_DESCRIPTOR_HANDLE bound = boundDsv();
+					cmdList->OMSetRenderTargets(_boundColorCount, _boundRtvs, FALSE, _boundDepth != RHI::RenderTargetHandle::INVALID ? &bound : nullptr);
+					meshesDrawn = true;
+				}
+			}
+
 			if (_depthBuffer && ensureDepthSrv(buffer))
 			{
 				if (_boundDepth == RHI::RenderTargetHandle::SCENE_DEPTH)
@@ -538,11 +612,11 @@ namespace RHI
 			}
 			// g_Params[0].y : 描画先のピクセル → 深度のピクセルの倍率 (ソフトの距離はエミッターごとに RenderBits)
 			drawVfxList(buffer, constants[0], _boundWidth > 0 && _depthWidth > 0 ? static_cast<float>(_depthWidth) / static_cast<float>(_boundWidth) : 1.0f,
-			            false, 0u);
+			            false, 0u, !meshesDrawn);
 		}
 
 		// v5.2 : 描く一覧を ExecuteIndirect (シーン = プレビューの粒を除く / プレビュー = プレビューの粒だけ。vfxDraw.shader の g_Inputs[0].y)
-		void CommandContext::drawVfxList(Buffer* buffer, uint32_t depthTexture, float depthScale, bool preview, uint32_t debugMode)
+		void CommandContext::drawVfxList(Buffer* buffer, uint32_t depthTexture, float depthScale, bool preview, uint32_t debugMode, bool meshes)
 		{
 			ID3D12PipelineState* pso = _currentPipeline->GetVfxDrawPso(_boundFormats, _boundColorCount, _boundSamples);
 			if (!pso) return;
@@ -551,8 +625,12 @@ namespace RHI
 			constants[0] = depthTexture;
 			constants[1] = preview ? 1u : 0u;
 			constants[2] = debugMode;
+			constants[3] = _vfxRibbonStamp;   // v5.3 VX3 : g_Inputs[0].w (今の Ribbon の点の印)
 			const float params[2] = { 0.0f, depthScale };
 			std::memcpy(&constants[RHI::MAX_PASS_INPUTS], params, sizeof(params));
+
+			// v5.3 VX3 : Mesh の粒 (深度を付けていない時。シェーダーがシーンの深度と比べる) → 四角 → 帯 の順
+			if (meshes) drawVfxMeshes(buffer, constants, DXGI_FORMAT_UNKNOWN);
 
 			ParticleBuffer& drawList = _vfxDrawSorted ? _vfxSorted : _vfxKeys;
 			D3D12_RESOURCE_BARRIER barriers[3] = {};
@@ -572,6 +650,7 @@ namespace RHI
 			quadView.Format         = DXGI_FORMAT_R16_UINT;
 			cmdList->IASetIndexBuffer(&quadView);
 			cmdList->ExecuteIndirect(_currentPipeline->GetParticleDrawSignature(), 1, _vfxArgs.Resource->Get(), VFX_ARGS_DRAW, nullptr, 0);
+			drawVfxRibbons(buffer, constants);   // v5.3 VX3
 			D3D12_INDEX_BUFFER_VIEW sceneView = {};
 			sceneView.BufferLocation = buffer->GetSceneIB()->GetGPUVirtualAddress();
 			sceneView.SizeInBytes    = static_cast<UINT>(buffer->GetSceneIndexBufferSize());
@@ -580,6 +659,66 @@ namespace RHI
 
 			if (_scene.ObjectData != 0) cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_OBJECT_DATA_SRV, _scene.ObjectData);
 			if (_draws[_frameIndex].Gpu) cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_DRAW_DATA_SRV, _draws[_frameIndex].Gpu->GetGPUVirtualAddress());
+		}
+
+		// ==============================================================
+		// v5.3 VX3 : Mesh の粒 (メッシュの種類ごとに ExecuteIndirect 1 回 = インデックス × 描く Mesh の粒の数。違う種類の粒は頂点シェーダーが消す)
+		//   頂点はシーンのメガ頂点バッファ (t0) から引く。g_Inputs[1].x = BaseVertex / .y = メッシュの番号
+		//   呼んだ側が SRV / インデックスバッファを戻す (drawVfxList の終わり)。drawVfx から直接呼ぶ時はここで戻す
+		// ==============================================================
+		void CommandContext::drawVfxMeshes(Buffer* buffer, const uint32_t* constants, DXGI_FORMAT depthFormat)
+		{
+			if (!_vfxHasMesh || _vfxMeshCount == 0) return;
+			ID3D12PipelineState* pso = _currentPipeline->GetVfxMeshPso(_boundFormats, _boundColorCount, _boundSamples, depthFormat);
+			if (!pso) return;
+			auto cmdList = _frameCommandList->GetCmdList();
+			D3D12_RESOURCE_BARRIER barriers[3] = {};
+			UINT barrierCount = 0;
+			transitionParticle(_vfxArgs,     D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, barriers, barrierCount);
+			transitionParticle(_vfxDrawData, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);
+			transitionParticle(_vfxMeshList, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);
+			if (barrierCount > 0) cmdList->ResourceBarrier(barrierCount, barriers);
+
+			cmdList->SetPipelineState(pso);
+			cmdList->SetGraphicsRootDescriptorTable(Pipeline::ROOT_PARAM_VERTEX_BUFFER_TABLE, buffer->GetDescHeapManager()->GetSrvGpuHandle(Buffer::SRV_INDEX_SCENE_VB));
+			cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_DRAW_DATA_SRV,   _vfxDrawData.Resource->GetGPUVirtualAddress());
+			cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_OBJECT_DATA_SRV, _vfxMeshList.Resource->GetGPUVirtualAddress());
+			D3D12_INDEX_BUFFER_VIEW sceneView = {};
+			sceneView.BufferLocation = buffer->GetSceneIB()->GetGPUVirtualAddress();
+			sceneView.SizeInBytes    = static_cast<UINT>(buffer->GetSceneIndexBufferSize());
+			sceneView.Format         = DXGI_FORMAT_R32_UINT;
+			cmdList->IASetIndexBuffer(&sceneView);
+			for (uint32_t i = 0; i < _vfxMeshCount; ++i)
+			{
+				if (_vfxMeshes[i].IndexCount == 0) continue;
+				uint32_t meshConstants[Pipeline::PASS_CONSTANT_COUNT] = {};
+				std::memcpy(meshConstants, constants, sizeof(meshConstants));
+				meshConstants[4] = _vfxMeshes[i].BaseVertex;
+				meshConstants[5] = i;
+				cmdList->SetGraphicsRoot32BitConstants(Pipeline::ROOT_PARAM_PASS_CONSTANTS, Pipeline::PASS_CONSTANT_COUNT, meshConstants, 0);
+				cmdList->ExecuteIndirect(_currentPipeline->GetParticleDrawSignature(), 1, _vfxArgs.Resource->Get(), VFX_ARGS_MESH + VFX_ARGS_MESH_STRIDE * i, nullptr, 0);
+			}
+			if (_scene.ObjectData != 0) cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_OBJECT_DATA_SRV, _scene.ObjectData);
+			if (_draws[_frameIndex].Gpu) cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_DRAW_DATA_SRV, _draws[_frameIndex].Gpu->GetGPUVirtualAddress());
+		}
+
+		// v5.3 VX3 : Ribbon の帯 (四角 × リングの点の合計。続いていない所は頂点シェーダーが消す)。インデックスバッファは四角の物 (呼んだ側が付けている)
+		void CommandContext::drawVfxRibbons(Buffer* buffer, const uint32_t* constants)
+		{
+			(void)buffer;
+			const uint32_t slots = (std::min)(_vfxSettings.RibbonSlots, RHI::MAX_VFX_RIBBON_SLOTS);
+			if (slots == 0) return;
+			ID3D12PipelineState* pso = _currentPipeline->GetVfxRibbonPso(_boundFormats, _boundColorCount, _boundSamples);
+			if (!pso) return;
+			auto cmdList = _frameCommandList->GetCmdList();
+			D3D12_RESOURCE_BARRIER barriers[1] = {};
+			UINT barrierCount = 0;
+			transitionParticle(_vfxRibbon, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, barriers, barrierCount);
+			if (barrierCount > 0) cmdList->ResourceBarrier(barrierCount, barriers);
+			cmdList->SetPipelineState(pso);
+			cmdList->SetGraphicsRoot32BitConstants(Pipeline::ROOT_PARAM_PASS_CONSTANTS, Pipeline::PASS_CONSTANT_COUNT, constants, 0);
+			cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_DRAW_DATA_SRV, _vfxRibbon.Resource->GetGPUVirtualAddress());
+			cmdList->DrawIndexedInstanced(6, slots, 0, 0, 0);
 		}
 
 		// ==============================================================
@@ -627,8 +766,16 @@ namespace RHI
 
 			auto cmdList = _frameCommandList->GetCmdList();
 			cmdList->SetGraphicsRootConstantBufferView(Pipeline::ROOT_PARAM_GLOBAL_CBV, address);
+			{
+				// v5.3 VX3 : Mesh の粒は窓の深度を付けたまま (比べて書く)
+				uint32_t meshConstants[Pipeline::PASS_CONSTANT_COUNT] = {};
+				meshConstants[0] = 0xFFFFFFFFu;
+				meshConstants[1] = 1u;
+				meshConstants[2] = _vfxPreview.DebugMode;
+				drawVfxMeshes(buffer, meshConstants, Pipeline::PREVIEW_DEPTH_FORMAT);
+			}
 			cmdList->OMSetRenderTargets(_boundColorCount, _boundRtvs, FALSE, nullptr);
-			drawVfxList(buffer, 0xFFFFFFFFu, 1.0f, true, _vfxPreview.DebugMode);
+			drawVfxList(buffer, 0xFFFFFFFFu, 1.0f, true, _vfxPreview.DebugMode, false);
 			const D3D12_CPU_DESCRIPTOR_HANDLE dsv = boundDsv();
 			cmdList->OMSetRenderTargets(_boundColorCount, _boundRtvs, FALSE, &dsv);
 			++_previewDrawCount;

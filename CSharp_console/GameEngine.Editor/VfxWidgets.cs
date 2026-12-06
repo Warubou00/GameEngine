@@ -452,6 +452,16 @@ internal static class VfxShapeGizmo
             case VfxShape.Line:
                 line(at(new Vector3(-init.Length * 0.5f, 0, 0)), at(new Vector3(init.Length * 0.5f, 0, 0)), color);
                 break;
+            case VfxShape.Beam:
+            {
+                // v5.3 VX3 : ビーム : 始まり → 終わり (World なら終わりはワールドの位置。パラメーターに結んだ時は既定値)
+                var end = init.BeamSpace == VfxBeamSpace.World ? init.BeamEnd.Value : at(init.BeamEnd.Value);
+                line(position, end, color);
+                var s = 0.05f;
+                line(end - new Vector3(s, 0, 0), end + new Vector3(s, 0, 0), color);
+                line(end - new Vector3(0, s, 0), end + new Vector3(0, s, 0), color);
+                return;
+            }
             default:
             {
                 var s = 0.1f;

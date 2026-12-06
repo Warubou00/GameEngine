@@ -613,6 +613,18 @@ namespace RHI
 	static constexpr uint32_t MAX_VFX_CAPACITY   = 1u << 21;
 	static constexpr uint32_t VFX_LUT_SAMPLES    = 128;      // LUT の 1 行の点の数 (vfxSim.shader の LUT_SAMPLES)
 	static constexpr uint32_t VFX_LUT_NONE       = 0xFFFFFFFFu;
+	// v5.3 VX3 : Ribbon (帯) の点の置き場所 (エミッターごとのリング。合計の上限) / Mesh の粒のメッシュの種類 (1 フレームに同時に使える数)
+	static constexpr uint32_t MAX_VFX_RIBBON_SLOTS = 1u << 16;
+	static constexpr uint32_t MAX_VFX_MESHES       = 4;
+	static constexpr uint32_t MAX_VFX_MESH_PARTICLES = 1u << 16;   // 1 フレームに描く Mesh の粒の上限
+
+	// v5.3 VX3 : 描き方 (VfxEmitterData.RenderType)
+	enum VfxRenderType : uint32_t
+	{
+		VFX_RENDER_SPRITE = 0,   // 四角 (今まで)
+		VFX_RENDER_RIBBON = 1,   // 帯 (生まれた順につなぐ。Trail / Beam も)
+		VFX_RENDER_MESH   = 2,   // メッシュ
+	};
 
 	enum VfxEmitterFlags : uint32_t
 	{
@@ -672,8 +684,23 @@ namespace RHI
 		float    Restitution    = 0.5f;
 		uint32_t CollisionMode  = 0;
 		float    StretchScale   = 0.0f;
+		// v5.3 VX3 : 描き方 (以前は 256byte で Sprite だけ)
+		uint32_t RenderType     = 0;          // VfxRenderType
+		uint32_t RibbonBase     = 0;          // Ribbon : リングの先頭 (容量の倍数。C# が決める)
+		uint32_t RibbonShift    = 0;          // Ribbon : log2 (リングの容量)。0 = リング無し (描かない)
+		uint32_t RenderExtra    = 0;          // Ribbon : 0〜1bit 帯の向き (0 カメラ / 1〜3 エミッターの X / Y / Z) / 2bit UV を繰り返す / 8〜19bit 繰り返す点の数
+		                                      // Mesh   : 0〜1bit メッシュの番号 (SetVfxMeshes) / 2〜3bit 向き (0 乱数の軸 / 1 速度 / 2 上 (Y))
 	};
-	static_assert(sizeof(VfxEmitterData) == 256, "VfxEmitterData must be 256 bytes (same as HLSL / C#)");
+	static_assert(sizeof(VfxEmitterData) == 272, "VfxEmitterData must be 272 bytes (same as HLSL / C#)");
+
+	// v5.3 VX3 : Mesh の粒のメッシュ (シーンのメガ頂点バッファ / インデックスバッファの範囲。SceneRenderer がモデルから作る)
+	struct VfxMeshRange
+	{
+		uint32_t BaseVertex = 0;
+		uint32_t FirstIndex = 0;
+		uint32_t IndexCount = 0;
+		uint32_t Padding    = 0;
+	};
 
 	enum VfxFrameFlags : uint32_t
 	{
@@ -687,7 +714,8 @@ namespace RHI
 		float    DeltaTime          = 0.0f;
 		uint32_t Flags              = 0;      // VfxFrameFlags
 		float    CollisionThickness = 0.5f;
-		uint32_t Padding[5]         = {};
+		uint32_t RibbonSlots        = 0;      // v5.3 VX3 : Ribbon のリングの合計 (描く帯の区間の数。0 = 帯なし)
+		uint32_t Padding[4]         = {};
 	};
 	static_assert(sizeof(VfxFrameSettings) == 32, "VfxFrameSettings must be 32 bytes (same as C#)");
 

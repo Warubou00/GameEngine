@@ -339,6 +339,17 @@ public sealed partial class VfxEditor
                 if (init.Shape is VfxShape.Sphere or VfxShape.Ring) changed |= drag("Thickness (0 = surface)", ref init.Thickness, 0.01f, 0.0f, 1.0f);
                 if (init.Shape == VfxShape.Box) { ImGui.SetNextItemWidth(220); changed |= ImGui.DragFloat3("Box Half Size", ref init.BoxSize, 0.01f, 0.0f, 1000.0f); }
                 if (init.Shape == VfxShape.Line) changed |= drag("Length", ref init.Length, 0.01f, 0.0f);
+                if (init.Shape == VfxShape.Beam)
+                {
+                    // v5.3 VX3 : ビーム (Rate / Bursts = 1 秒 / 一度に出す本の数。1 本 = 分割の数 + 1 個)
+                    changed |= VfxFields.Vector3("Beam End", ref init.BeamEnd, asset);
+                    changed |= enumCombo("Beam Space", ref init.BeamSpace);
+                    var segments = init.BeamSegments;
+                    ImGui.SetNextItemWidth(220);
+                    if (ImGui.DragInt("Segments", ref segments, 0.1f, 1, 255)) { init.BeamSegments = Math.Clamp(segments, 1, 255); changed = true; }
+                    changed |= drag("Jitter (m)", ref init.BeamJitter, 0.005f, 0.0f);
+                    ImGui.TextDisabled("Rate / Bursts count beams. Use Render > Ribbon to connect the points.");
+                }
                 break;
             case VfxModule.Velocity:
                 changed |= enumCombo("Mode", ref init.VelocityMode);
@@ -400,16 +411,53 @@ public sealed partial class VfxEditor
                 ImGui.TextDisabled("Scene : the depth buffer (Graphics.Vfx.Collision). Preview : the floor.");
                 break;
             case VfxModule.Sprite:
+                // v5.3 VX3 : 描き方 (Sprite / Ribbon / Mesh)
+                changed |= enumCombo("Type", ref render.Type);
+                if (render.Type == VfxRenderType.Mesh)
+                {
+                    var meshes = new[] { "builtin:Cube", "builtin:Sphere", "builtin:Cylinder", "builtin:Capsule", "builtin:Plane" }
+                        .Concat(_database.Entries.Where(x => x.Kind is AssetKind.Model or AssetKind.FbxModel).Select(x => x.Path).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+                    changed |= stringCombo("Mesh", ref render.Mesh, meshes);
+                    var sub = render.SubMesh;
+                    ImGui.SetNextItemWidth(220);
+                    if (ImGui.DragInt("Sub Mesh", ref sub, 0.1f, 0, 255)) { render.SubMesh = Math.Max(0, sub); changed = true; }
+                }
                 changed |= stringCombo("Texture", ref render.Texture,
-                    _database.Entries.Where(x => x.Kind == AssetKind.Texture).Select(x => x.Path).OrderBy(x => x, StringComparer.OrdinalIgnoreCase), allowEmpty: "(shape)");
-                if (render.Texture.Length == 0) changed |= enumCombo("Shape", ref render.Shape);
+                    _database.Entries.Where(x => x.Kind == AssetKind.Texture).Select(x => x.Path).OrderBy(x => x, StringComparer.OrdinalIgnoreCase),
+                    allowEmpty: render.Type == VfxRenderType.Mesh ? "(none)" : "(shape)");
+                if (render.Texture.Length == 0 && render.Type != VfxRenderType.Mesh) changed |= enumCombo("Shape", ref render.Shape);
                 changed |= enumCombo("Blend", ref render.Blend);
-                changed |= enumCombo("Facing", ref render.Facing);
-                if (render.Facing == VfxFacing.Velocity) changed |= drag("Stretch (s)", ref render.StretchScale, 0.002f, 0.0f);
-                changed |= drag("Soft Distance (m)", ref render.SoftDistance, 0.01f, 0.0f, 1.5f);
+                switch (render.Type)
+                {
+                    case VfxRenderType.Ribbon:
+                        changed |= enumCombo("Facing", ref render.RibbonFacing);
+                        changed |= enumCombo("UV", ref render.RibbonUV);
+                        if (render.RibbonUV == VfxRibbonUV.Repeat)
+                        {
+                            var tile = render.RibbonTilePoints;
+                            ImGui.SetNextItemWidth(220);
+                            if (ImGui.DragInt("Points per Tile", ref tile, 0.1f, 1, 511)) { render.RibbonTilePoints = Math.Clamp(tile, 1, 511); changed = true; }
+                        }
+                        var points = render.RibbonMaxPoints;
+                        ImGui.SetNextItemWidth(220);
+                        if (ImGui.DragInt("Max Points (0 = auto)", ref points, 1.0f, 0, 4096)) { render.RibbonMaxPoints = points <= 0 ? 0 : Math.Clamp(points, 16, 4096); changed = true; }
+                        ImGui.TextDisabled("Width = Size. Points are connected in spawn order.");
+                        break;
+                    case VfxRenderType.Mesh:
+                        changed |= enumCombo("Orientation", ref render.MeshOrientation);
+                        changed |= ImGui.Checkbox("Unlit", ref render.Unlit);
+                        ImGui.TextDisabled("Scale = mesh x Size. Opaque meshes write the depth.");
+                        break;
+                    default:
+                        changed |= enumCombo("Facing", ref render.Facing);
+                        if (render.Facing == VfxFacing.Velocity) changed |= drag("Stretch (s)", ref render.StretchScale, 0.002f, 0.0f);
+                        break;
+                }
+                if (render.Type != VfxRenderType.Mesh) changed |= drag("Soft Distance (m)", ref render.SoftDistance, 0.01f, 0.0f, 1.5f);
                 break;
             case VfxModule.Flipbook:
             {
+                if (render.Type != VfxRenderType.Sprite) ImGui.TextColored(new Vector4(1.0f, 0.8f, 0.4f, 1.0f), "Flipbook is used by Sprite only.");
                 var columns = render.Columns;
                 var rows = render.Rows;
                 ImGui.SetNextItemWidth(220);

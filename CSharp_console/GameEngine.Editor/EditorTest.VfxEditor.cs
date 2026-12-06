@@ -158,6 +158,7 @@ internal sealed partial class EditorTest
 
         // 片付け
         _app.RequestNewScene();
+        if (_app.PendingPrompt != null) _app.ResolvePrompt(UnsavedChoice.DontSave);   // v5.3 : 聞かれたままだと置いた物が次の区画に残っていた
         for (int i = 0; i < 3; i++) yield return 0;
         var file = database.FullPath(path);
         if (File.Exists(file)) File.Delete(file);

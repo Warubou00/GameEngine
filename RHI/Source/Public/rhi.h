@@ -271,6 +271,8 @@ namespace RHI
 		virtual uint32_t GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const = 0;
 		// v5.2 VX2 : VFX Editor のプレビューの窓のカメラ (毎フレーム。PreviewView = 0 で無し)
 		virtual void SetVfxPreview(const VfxPreviewView& preview) = 0;
+		// v5.3 VX3 : Mesh の粒のメッシュ (毎フレーム。RenderBits の番号の順。最大 MAX_VFX_MESHES)
+		virtual void SetVfxMeshes(const VfxMeshRange* meshes, uint32_t count) = 0;
 
 		// ======================================================================
 		// プロファイラー (ImGui のウィンドウ。F1 キーでも表示 / 非表示を切り替えられる)

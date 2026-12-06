@@ -1,0 +1,123 @@
+{
+  "Version": 1,
+  "Parameters": [],
+  "Emitters": [
+    {
+      "FrameCount": 1,
+      "Name": "Debris",
+      "Enabled": true,
+      "EnabledParam": "",
+      "Spawn": {
+        "Rate": 0,
+        "PerDistance": 0,
+        "Duration": 2,
+        "Loop": true,
+        "Delay": 0,
+        "Bursts": [
+          {
+            "Time": 0,
+            "Count": 24,
+            "Cycles": 1,
+            "Interval": 1
+          }
+        ]
+      },
+      "Initialize": {
+        "Shape": "Sphere",
+        "Radius": 0.1,
+        "Angle": 25,
+        "Thickness": 1,
+        "BoxSize": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "Length": 1,
+        "Direction": [
+          0,
+          1,
+          0
+        ],
+        "Spread": 50,
+        "VelocityMode": "Direction",
+        "Speed": [
+          2.5,
+          4.5
+        ],
+        "Lifetime": [
+          1.4,
+          1.9
+        ],
+        "Size": [
+          0.05,
+          0.1
+        ],
+        "AspectRatio": 1,
+        "Color": [
+          0.55,
+          0.5,
+          0.45,
+          1
+        ],
+        "Color2": null,
+        "Rotation": [
+          0,
+          360
+        ],
+        "AngularVelocity": [
+          -540,
+          540
+        ],
+        "InheritVelocity": 0,
+        "BeamEnd": [
+          0,
+          0,
+          2
+        ],
+        "BeamSpace": "Local",
+        "BeamSegments": 12,
+        "BeamJitter": 0.1
+      },
+      "Update": {
+        "Gravity": [
+          0,
+          -9.8,
+          0
+        ],
+        "Drag": 0.2,
+        "Turbulence": 0,
+        "NoiseStrength": 0,
+        "NoiseFrequency": 1,
+        "NoiseScroll": 0,
+        "SizeOverLife": null,
+        "ColorOverLife": null,
+        "Collision": "Bounce",
+        "Restitution": 0.35
+      },
+      "Render": {
+        "Texture": "",
+        "Shape": "SoftCircle",
+        "Blend": "Opaque",
+        "Facing": "Camera",
+        "Columns": 1,
+        "Rows": 1,
+        "Frames": 0,
+        "FlipbookMode": "None",
+        "FlipbookRate": 1,
+        "RandomStartFrame": false,
+        "FrameBlend": false,
+        "SoftDistance": 0,
+        "StretchScale": 0.05,
+        "Type": "Mesh",
+        "RibbonFacing": "Camera",
+        "RibbonUV": "Stretch",
+        "RibbonTilePoints": 8,
+        "RibbonMaxPoints": 0,
+        "Mesh": "builtin:Cube",
+        "SubMesh": 0,
+        "MeshOrientation": "Random",
+        "Unlit": false
+      }
+    }
+  ]
+}

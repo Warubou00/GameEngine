@@ -13,6 +13,8 @@ namespace GameEngine;
 //     Initialize : 出す形 (Point / Sphere / Shell / Box / Disc / Cone / Line / Ring) / 向き / 速さ / 寿命 / 大きさ / 色 / 回転 / 受け継ぐ速度
 //     Update     : 重力 / 空気抵抗 / 揺れ / カールノイズ / 大きさの曲線 / 色のグラデーション (寿命の間) / 深度の衝突
 //     Render     : テクスチャ (無ければ形をシェーダーで描く) / フリップブック / 向き (カメラ / 速度 / 水平 / 縦) / 加算・半透明 / ソフト
+//                  v5.3 VX3 : 描き方 (Type) : Sprite (四角) / Ribbon (生まれた順につなぐ帯。軌跡 = PerDistance + Ribbon、ビーム = Shape Beam + Ribbon) /
+//                  Mesh (メッシュの粒。不透明は深度で前後を決める)
 //   粒の発生 / 動き / 描画はすべて GPU (vfxSim.shader / vfxDraw.shader)。CPU は毎フレーム、エミッターの位置と出す数を送るだけ
 //   値の書き方 (VfxFloat) : 数 / [最小, 最大] (粒ごとにこの間で選ぶ) / {"Param": "名前"} (パラメーターの値)
 //   色は線形 (1 を超えると光る)。角度は度
@@ -241,6 +243,13 @@ public sealed class VfxEmitter
         Render.Rows    = Math.Clamp(Render.Rows, 1, 32);
         Render.Frames  = Math.Clamp(Render.Frames, 0, Render.Columns * Render.Rows);
         Render.SoftDistance = Math.Clamp(finite(Render.SoftDistance), 0.0f, 1.5f);
+        // v5.3 VX3
+        Render.Mesh ??= "";
+        Render.SubMesh = Math.Max(0, Render.SubMesh);
+        Render.RibbonTilePoints = Math.Clamp(Render.RibbonTilePoints, 1, 511);
+        Render.RibbonMaxPoints  = Render.RibbonMaxPoints <= 0 ? 0 : Math.Clamp(Render.RibbonMaxPoints, 16, 4096);
+        Initialize.BeamSegments = Math.Clamp(Initialize.BeamSegments, 1, 255);
+        Initialize.BeamJitter   = MathF.Max(0.0f, finite(Initialize.BeamJitter));
     }
 
     private static float finite(float v, float fallback = 0.0f) => float.IsFinite(v) ? v : fallback;
@@ -283,6 +292,14 @@ public enum VfxShape : uint
     Cone   = 5,   // 円から上 (+Y) へ、ふちで Angle 度開いて出る
     Line   = 6,   // X の向きの長さ Length の線
     Ring   = 7,   // 円のふち (Thickness で内側へ)
+    Beam   = 8,   // v5.3 VX3 : エミッターから BeamEnd までの線に BeamSegments + 1 個を並べる (1 本ずつ出す。Rate / Bursts = 本の数)。BeamJitter で横へ揺らす
+}
+
+/// <summary>v5.3 VX3 : ビームの終わりの点の座標の基準</summary>
+public enum VfxBeamSpace : uint
+{
+    Local = 0,   // エミッターの回転と位置からのずれ
+    World = 1,   // ワールドの位置 (パラメーターで的の位置を渡す時など)
 }
 
 public enum VfxVelocityMode : uint
@@ -320,6 +337,11 @@ public sealed class VfxInitialize
     public VfxFloat AngularVelocity = 0.0f;
     /// <summary>エミッターの動く速度を受け継ぐ割合</summary>
     public float    InheritVelocity;
+    /// <summary>v5.3 VX3 : Shape = Beam の終わりの点 (BeamSpace の座標。Vector3 のパラメーターに結べる) / 分割の数 / 横の揺れ (m。真ん中で最大)</summary>
+    public VfxVector3   BeamEnd = new(new Vector3(0.0f, 0.0f, 2.0f));
+    public VfxBeamSpace BeamSpace = VfxBeamSpace.Local;
+    public int          BeamSegments = 12;
+    public float        BeamJitter = 0.1f;
 }
 
 public enum VfxCollisionMode : uint
@@ -362,6 +384,39 @@ public enum VfxBlend : uint
 {
     Additive = 0,   // 加算 (光る物)
     Alpha    = 1,   // 半透明 (煙。Graphics.Vfx.Sorting で前後が正しくなる)
+    Opaque   = 2,   // v5.3 VX3 : 不透明 (Mesh だけ。深度で前後を決める。Sprite / Ribbon では Alpha と同じ)
+}
+
+/// <summary>v5.3 VX3 : 描き方</summary>
+public enum VfxRenderType : uint
+{
+    Sprite = 0,   // 四角 (今まで)
+    Ribbon = 1,   // 生まれた順につなぐ帯 (軌跡 / ビーム)
+    Mesh   = 2,   // メッシュ (Render.Mesh)
+}
+
+/// <summary>v5.3 VX3 : 帯の横の向き</summary>
+public enum VfxRibbonFacing : uint
+{
+    Camera   = 0,   // カメラを向く (光の筋 / ビーム)
+    EmitterX = 1,   // 生まれた時のエミッターの X 軸 (剣の軌跡 : 刃の向き)
+    EmitterY = 2,
+    EmitterZ = 3,
+}
+
+/// <summary>v5.3 VX3 : 帯の UV (横 = u)</summary>
+public enum VfxRibbonUV : uint
+{
+    Stretch = 0,   // 寿命の割合 (頭 0 → 尾 1)。帯の長さが変わっても画像は伸び縮みする
+    Repeat  = 1,   // RibbonTilePoints 点ごとに 1 回繰り返す (鎖 / 模様)
+}
+
+/// <summary>v5.3 VX3 : Mesh の粒の向き</summary>
+public enum VfxMeshOrientation : uint
+{
+    Random   = 0,   // 粒ごとの乱数の軸で Rotation (度) だけ回る (破片)
+    Velocity = 1,   // Y を速度の向きへ (矢 / 雨粒)
+    Up       = 2,   // Y 軸の周りだけ回る
 }
 
 public enum VfxFacing : uint
@@ -399,4 +454,18 @@ public sealed class VfxRender
     public float SoftDistance = 0.3f;
     /// <summary>Facing = Velocity の時、速さ × これ 秒分 伸ばす</summary>
     public float StretchScale = 0.05f;
+
+    // ---------- v5.3 VX3 : 描き方 ----------
+    /// <summary>Sprite (四角) / Ribbon (帯) / Mesh</summary>
+    public VfxRenderType Type = VfxRenderType.Sprite;
+    /// <summary>Ribbon : 横の向き / UV / 繰り返す点の数 / 覚える点の数 (0 = 出す数と寿命から決める。16〜4096)。幅 = Size (大きさの曲線も効く)</summary>
+    public VfxRibbonFacing RibbonFacing = VfxRibbonFacing.Camera;
+    public VfxRibbonUV RibbonUV = VfxRibbonUV.Stretch;
+    public int RibbonTilePoints = 8;
+    public int RibbonMaxPoints;
+    /// <summary>Mesh : モデル (Assets/....obj / .fbx / builtin:Cube など) / サブメッシュ / 向き / 光を当てない。大きさ = メッシュ × Size</summary>
+    public string Mesh = "builtin:Cube";
+    public int SubMesh;
+    public VfxMeshOrientation MeshOrientation = VfxMeshOrientation.Random;
+    public bool Unlit;
 }

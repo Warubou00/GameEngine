@@ -226,6 +226,8 @@ namespace RHI
             {
                 VFX_PARAM_LUT    = PARTICLE_PARAM_COUNT,       // t2 : 曲線 / グラデーションの表 (Root SRV)
                 VFX_PARAM_ALIVE  = PARTICLE_PARAM_COUNT + 1,   // u8 : エミッターごとの生きている数 (Root UAV)
+                VFX_PARAM_RIBBON = PARTICLE_PARAM_COUNT + 2,   // u9 : v5.3 VX3 : Ribbon の点 (エミッターごとのリング。Root UAV)
+                VFX_PARAM_MESH_LIST = PARTICLE_PARAM_COUNT + 3,// u10 : v5.3 VX3 : 描く Mesh の粒の一覧 (Root UAV)
                 VFX_PARAM_COUNT
             };
             // VFX のカーネル : 0〜11 は ParticleKernel と同じ並び (CSVfx*)、その後ろに足した物
@@ -357,6 +359,9 @@ namespace RHI
             ID3D12RootSignature*    GetVfxRootSignature()const;
             ID3D12PipelineState*    GetVfxPipeline(unsigned int kernel)const;   // ParticleKernel の番号 か VfxKernel
             ID3D12PipelineState*    GetVfxDrawPso(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
+            // v5.3 VX3 : Ribbon (帯。四角 × リングの点の数) / Mesh の粒 (シーンのメガ頂点バッファから。dsvFormat = UNKNOWN なら深度なし)
+            ID3D12PipelineState*    GetVfxRibbonPso(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
+            ID3D12PipelineState*    GetVfxMeshPso(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount, DXGI_FORMAT dsvFormat);
 
             // ---------- 自分のシェーダー (SH2) ----------
             // ソースはシーンのシェーダー (hlslTemplate.shader) の後ろに付けてコンパイルする (エントリーは PSCustom)。番号は 1〜 (0 = 無し)
@@ -416,6 +421,13 @@ namespace RHI
             std::unique_ptr<DirectX12::PipelineState>    _vfxPipelines[VFX_KERNEL_COUNT];
             std::unique_ptr<ParticleDrawShaders>         _vfxDrawShaders;          // vfxDraw.shader (初めて描く時にコンパイル)
             bool                                         _vfxDrawFailed = false;
+            std::unique_ptr<ParticleDrawShaders>         _vfxRibbonShaders;        // v5.3 VX3 : VSVfxRibbon + PSVfx
+            std::unique_ptr<ParticleDrawShaders>         _vfxMeshShaders;          // v5.3 VX3 : VSVfxMesh + PSVfxMesh
+            bool                                         _vfxRibbonFailed = false;
+            bool                                         _vfxMeshFailed   = false;
+            ID3D12PipelineState*    makeVfxExtraPso(std::unique_ptr<ParticleDrawShaders>& shaders, bool& failed, const char* vs, const char* ps,
+                                                    uint64_t seed, const wchar_t* name, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount,
+                                                    uint32_t sampleCount, DXGI_FORMAT dsvFormat, bool cullBack);
             struct CustomShader;
             std::vector<std::unique_ptr<CustomShader>>   _customShaders;           // 番号 - 1 の場所 (消した所は nullptr)
             bool compileCustomShader(const std::string& source, CustomShader& shader, std::string& error);

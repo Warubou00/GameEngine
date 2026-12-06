@@ -247,7 +247,7 @@ internal static unsafe class NativeMethods
     public const int  VfxLutSamples  = 128;       // C++ の RHI::VFX_LUT_SAMPLES (LUT の 1 行の点の数)
     public const uint VfxLutNone     = 0xFFFFFFFFu;
 
-    // 256byte (vfxSim.shader の struct Emitter)
+    // 272byte (vfxSim.shader の struct Emitter。v5.3 で 256 → 272)
     [StructLayout(LayoutKind.Sequential)]
     public struct VfxEmitterData
     {
@@ -296,7 +296,19 @@ internal static unsafe class NativeMethods
         public float      Restitution;
         public uint       CollisionMode;
         public float      StretchScale;
+        // v5.3 VX3 : 描き方
+        public uint       RenderType;       // 0 Sprite / 1 Ribbon / 2 Mesh
+        public uint       RibbonBase;       // Ribbon のリングの先頭 (容量の倍数)
+        public uint       RibbonShift;      // log2 (リングの容量)。0 = リング無し
+        public uint       RenderExtra;
     }
+
+    // v5.3 VX3 : C++ の RHI::MAX_VFX_RIBBON_SLOTS / MAX_VFX_MESHES
+    public const int MaxVfxRibbonSlots = 1 << 16;
+    public const int MaxVfxMeshes      = 4;
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetVfxMeshes(uint* models, uint* subMeshes, uint count);
 
     // 32byte
     [StructLayout(LayoutKind.Sequential)]
@@ -305,7 +317,8 @@ internal static unsafe class NativeMethods
         public float DeltaTime;
         public uint  Flags;               // 1 : 衝突 / 2 : ソート
         public float CollisionThickness;
-        public uint  Padding0, Padding1, Padding2, Padding3, Padding4;
+        public uint  RibbonSlots;          // v5.3 VX3 : Ribbon のリングの合計 (以前は Padding0)
+        public uint  Padding1, Padding2, Padding3, Padding4;
     }
 
     // 32byte

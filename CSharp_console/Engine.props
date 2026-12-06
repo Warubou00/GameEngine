@@ -73,12 +73,15 @@
          5.2.0.0 : VFX VX2 (VFX Editor の窓 : エミッターの列 / モジュールのスタック / 値 / パラメーター / 自動保存 / 窓の中の元に戻す、
                    曲線とグラデーションの部品、プレビューの窓 (▶ / ‖ / 1 フレーム / 速さ / ループ / 種 / 熱の色 / 形の線)、
                    シーンビューの形の線と ▶ / ■ / ↺、VFX Profiler (View > Analysis))
+         5.3.0.0 : VFX VX3 (描き方 Type : Sprite / Ribbon (生まれた順に帯でつなぐ。向き / UV) / Mesh (不透明 / 半透明、向き)、
+                   Trail (PerDistance + Ribbon)、形 Beam (端の点 / 区切り / 揺れ)、描き方ごとの並べ方、
+                   見本 剣の軌跡と稲妻 (vfx_trail_beam のシーン)、テスト vfx-render、vfx-bench にリボン / メッシュ)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>5.2.0.0</EngineVersion>
+    <EngineVersion>5.3.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

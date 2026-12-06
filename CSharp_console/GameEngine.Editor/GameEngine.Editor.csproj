@@ -49,6 +49,8 @@
     <EmbeddedResource Include="..\Project\Scripts\CutsceneDemo.cs" LogicalName="Samples/CutsceneDemo.cs" Visible="false" />
     <!-- v5.0 : 音の見本のスクリプト (Assets > Create Audio Samples。正本は Project/Scripts/AudioDemo.cs) -->
     <EmbeddedResource Include="..\Project\Scripts\AudioDemo.cs" LogicalName="Samples/AudioDemo.cs" Visible="false" />
+    <!-- v5.3 VX3 : VFX の Ribbon / Beam の見本のスクリプト (Assets > Create VFX Samples。正本は Project/Scripts/VfxDemo.cs) -->
+    <EmbeddedResource Include="..\Project\Scripts\VfxDemo.cs" LogicalName="Samples/VfxDemo.cs" Visible="false" />
   </ItemGroup>
 
   <Import Project="..\NativeEngine.targets" />
