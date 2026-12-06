@@ -129,6 +129,7 @@ namespace RHI
         VfxStats               GetVfxStats()const override;
         uint32_t               GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const override;
         void                   SetVfxPreview(const VfxPreviewView& preview)override;
+        void                   SetVfxMeshes(const VfxMeshRange* meshes, uint32_t count)override;   // v5.3 VX3
         void WaitForGpu()override;
 
         void SetIndirectDrawEnabled(bool enabled)override;

@@ -1189,6 +1189,24 @@ namespace Renderer
 		if (IsInitialized()) _rhi->SetVfxPreview(preview);
 	}
 
+	void SceneRenderer::SetVfxMeshes(const uint32_t* models, const uint32_t* subMeshes, uint32_t count)
+	{
+		if (!IsInitialized()) return;
+		RHI::VfxMeshRange ranges[RHI::MAX_VFX_MESHES] = {};
+		count = (models && subMeshes) ? (std::min)(count, RHI::MAX_VFX_MESHES) : 0u;
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			if (models[i] >= _models.size()) continue;
+			const auto& subs = _models[models[i]].SubMeshes;
+			if (subMeshes[i] >= subs.size()) continue;
+			const RHI::DrawItem& item = subs[subMeshes[i]];
+			ranges[i].BaseVertex = item.BaseVertex;
+			ranges[i].FirstIndex = item.FirstIndex;
+			ranges[i].IndexCount = item.IndexCount;
+		}
+		_rhi->SetVfxMeshes(ranges, count);
+	}
+
 	uint32_t SceneRenderer::GetMaxSampleCount() const
 	{
 		return IsInitialized() ? _rhi->GetMaxSampleCount() : 1;

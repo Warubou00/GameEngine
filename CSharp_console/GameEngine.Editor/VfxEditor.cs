@@ -201,7 +201,7 @@ public sealed partial class VfxEditor
 
     public VfxEmitter? Emitter => Asset != null && SelectedEmitter >= 0 && SelectedEmitter < Asset.Emitters.Count ? Asset.Emitters[SelectedEmitter] : null;
 
-    public static readonly string[] Templates = { "Empty", "Fire", "Smoke", "Sparks" };
+    public static readonly string[] Templates = { "Empty", "Fire", "Smoke", "Sparks", "Trail", "Beam", "Debris" };   // v5.3 : Trail / Beam / Debris
 
     /// <summary>エミッターを足す (見本の形)。足した物を選ぶ</summary>
     public VfxEmitter? AddEmitter(string template)
@@ -297,6 +297,49 @@ public sealed partial class VfxEditor
                 sparks.Name = "Sparks";
                 return sparks;
             }
+            // v5.3 VX3 : 軌跡 (動いた 1 m に出す点をつなぐ帯) / ビーム (端点の間の揺れる帯) / 破片 (メッシュ)
+            case "Trail":
+                return new VfxEmitter
+                {
+                    Name = "Trail",
+                    Spawn = new VfxSpawn { Rate = 0.0f, PerDistance = 30.0f },
+                    Initialize = new VfxInitialize
+                    {
+                        Shape = VfxShape.Point, Speed = 0.0f, Lifetime = 0.4f, Size = 0.12f,
+                        Color = new VfxColor(new Vector4(2.0f, 1.4f, 0.6f, 1.0f)),
+                    },
+                    Update = new VfxUpdate { SizeOverLife = VfxCurve.Linear(1.0f, 0.2f), ColorOverLife = VfxGradient.FadeOut() },
+                    Render = new VfxRender { Type = VfxRenderType.Ribbon, Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Additive, SoftDistance = 0.0f },
+                };
+            case "Beam":
+                return new VfxEmitter
+                {
+                    Name = "Beam",
+                    Spawn = new VfxSpawn { Rate = 18.0f },
+                    Initialize = new VfxInitialize
+                    {
+                        Shape = VfxShape.Beam, BeamEnd = new VfxVector3(new Vector3(0.0f, 0.0f, 3.0f)), BeamSegments = 16, BeamJitter = 0.18f,
+                        Speed = 0.0f, Lifetime = new VfxFloat(0.05f, 0.09f), Size = 0.035f,
+                        Color = new VfxColor(new Vector4(1.6f, 2.4f, 6.0f, 1.0f)),
+                    },
+                    Update = new VfxUpdate { ColorOverLife = new VfxGradient((0, Vector4.One), (1, new Vector4(1, 1, 1, 0.2f))) },
+                    Render = new VfxRender { Type = VfxRenderType.Ribbon, Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Additive, SoftDistance = 0.0f },
+                };
+            case "Debris":
+                return new VfxEmitter
+                {
+                    Name = "Debris",
+                    Spawn = new VfxSpawn { Rate = 0.0f, Duration = 2.0f, Loop = true, Bursts = { new VfxBurst { Time = 0.0f, Count = 24.0f } } },
+                    Initialize = new VfxInitialize
+                    {
+                        Shape = VfxShape.Sphere, Radius = 0.1f, VelocityMode = VfxVelocityMode.Outward,
+                        Speed = new VfxFloat(1.5f, 3.5f), Lifetime = new VfxFloat(1.4f, 1.9f), Size = new VfxFloat(0.05f, 0.1f),
+                        Color = new VfxColor(new Vector4(0.55f, 0.5f, 0.45f, 1.0f)),
+                        Rotation = new VfxFloat(0.0f, 360.0f), AngularVelocity = new VfxFloat(-540.0f, 540.0f),
+                    },
+                    Update = new VfxUpdate { Gravity = new VfxVector3(new Vector3(0.0f, -9.8f, 0.0f)), Drag = 0.2f, Collision = VfxCollisionMode.Bounce, Restitution = 0.35f },
+                    Render = new VfxRender { Type = VfxRenderType.Mesh, Mesh = "builtin:Cube", Blend = VfxBlend.Opaque, SoftDistance = 0.0f },
+                };
             default:
                 return new VfxEmitter
                 {
@@ -354,7 +397,7 @@ public sealed partial class VfxEditor
         VfxModule.SizeOverLife  => "Size over Life",
         VfxModule.ColorOverLife => "Color over Life",
         VfxModule.Collision     => "Collision",
-        VfxModule.Sprite        => "Sprite",
+        VfxModule.Sprite        => "Renderer",   // v5.3 : Sprite / Ribbon / Mesh (以前は "Sprite")
         _                       => "Flipbook",
     };
 
@@ -439,8 +482,17 @@ public sealed partial class VfxEditor
             case VfxModule.Color:     return param(e.Initialize.Color.Param, VfxParameterType.Color) ?? param(e.Initialize.Color2?.Param, VfxParameterType.Color);
             case VfxModule.Rotation:  return param(e.Initialize.Rotation.Param, VfxParameterType.Float) ?? param(e.Initialize.AngularVelocity.Param, VfxParameterType.Float);
             case VfxModule.Forces:    return param(e.Update.Gravity.Param, VfxParameterType.Vector3);
+            case VfxModule.Shape:     return e.Initialize.Shape == VfxShape.Beam ? param(e.Initialize.BeamEnd.Param, VfxParameterType.Vector3) : null;
             case VfxModule.Sprite:
-                return e.Render.Texture.Length > 0 && _database.Find(e.Render.Texture) == null ? $"Texture \"{e.Render.Texture}\" is not in the project." : null;
+                if (e.Render.Texture.Length > 0 && _database.Find(e.Render.Texture) == null) return $"Texture \"{e.Render.Texture}\" is not in the project.";
+                // v5.3 VX3 : メッシュが無い / プリミティブでもプロジェクトの物でもない
+                if (e.Render.Type == VfxRenderType.Mesh)
+                {
+                    if (e.Render.Mesh.Length == 0) return "Mesh is empty.";
+                    if (!Primitives.IsPrimitive(e.Render.Mesh) && _database.Find(e.Render.Mesh) == null) return $"Mesh \"{e.Render.Mesh}\" is not in the project.";
+                }
+                if (e.Render.Type != VfxRenderType.Mesh && e.Render.Blend == VfxBlend.Opaque) return "Opaque is for Mesh only (drawn as Alpha).";
+                return null;
             default: return null;
         }
     }

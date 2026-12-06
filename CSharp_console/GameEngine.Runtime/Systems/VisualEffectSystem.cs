@@ -30,6 +30,8 @@ public sealed class VfxSettings
     public int   EffectCount     { get; internal set; }   // 動いている VisualEffect / Vfx.PlayAt の数
     public int   AppliedCapacity { get; internal set; }   // C++ が実際に作った容量 (2 の累乗)
     public int   LutRows         { get; internal set; }   // 曲線 / グラデーションの LUT の行の数
+    public int   RibbonSlots     { get; internal set; }   // v5.3 : Ribbon のリングの合計 (描く帯の区間の数)
+    public int   MeshTypes       { get; internal set; }   // v5.3 : 使っているメッシュの種類 (Mesh の粒。最大 4)
     public bool  StatsValid      { get; internal set; }
     // CPU の時間 (ms。出す数を決めて送るまで)
     public double CpuMilliseconds { get; internal set; }
@@ -58,6 +60,8 @@ public readonly record struct VfxEffectInfo
 //   乱数 : 粒ごとの乱数は「エミッターの種」と「そのエミッターがこれまでに出した数」で決まる (GPU)。
 //          → 同じ Seed・同じ時間の進み方なら同じ粒が同じ所に出る (他のエフェクトの数やフレームの順に左右されない)
 //   曲線 / グラデーションは LUT (1 行 128 点) に焼いて、使うアセットが変わった時だけ送る
+//   v5.3 VX3 : Ribbon のエミッターはスロットごとに点のリング (2 の累乗 16〜4096 点。容量の倍数の場所) を持つ (スロットを返す時に返す)
+//              Mesh のメッシュは 4 種類までの表 (使っているスロットが無くなるまで番号を変えない)。Beam は 1 本 = 分割の数 + 1 個で出す
 // ==========================================================================
 internal sealed unsafe class VisualEffectSystem : ISystem
 {
@@ -138,11 +142,29 @@ internal sealed unsafe class VisualEffectSystem : ISystem
     private readonly Dictionary<string, uint> _textures = new(StringComparer.OrdinalIgnoreCase);
     private int _textureGeneration = -1;
 
+    // v5.3 VX3 : Ribbon のリング (16 点の塊の使用中の印) / スロットごとのリング (Shift 0 = 無し)
+    private const int RibbonBlock = 16;
+    private readonly bool[] _ribbonBlocks = new bool[NativeMethods.MaxVfxRibbonSlots / RibbonBlock];
+    private readonly int[]  _ringBase  = new int[NativeMethods.MaxVfxEmitters];
+    private readonly byte[] _ringShift = new byte[NativeMethods.MaxVfxEmitters];
+    private int  _ribbonExtent;
+    private bool _ribbonWarned;
+    // v5.3 VX3 : Mesh の表 (番号 = RenderBits の 13〜14bit)
+    private readonly string?[] _meshPaths   = new string?[NativeMethods.MaxVfxMeshes];
+    private readonly int[]     _meshSubIdx  = new int[NativeMethods.MaxVfxMeshes];
+    private readonly uint[]    _meshModels  = new uint[NativeMethods.MaxVfxMeshes];
+    private readonly uint[]    _meshSubs    = new uint[NativeMethods.MaxVfxMeshes];
+    private readonly sbyte[]   _slotMesh    = new sbyte[NativeMethods.MaxVfxEmitters];
+    private bool _meshesSent;
+    private bool _meshWarned;
+
+
     public VisualEffectSystem(World world, VfxSettings settings, AssetManager assets)
     {
         _settings = settings;
         _assets   = assets;
         s_current = this;
+        Array.Fill(_slotMesh, (sbyte)-1);
         var pool = world.GetPool<VisualEffect>();
         pool.Added += entity => pool.Get(entity.Id).Owner = entity;
         // 外した / エンティティを削除した : 新しく出さなくし、出た物が消えるまでスロットを取っておく
@@ -407,6 +429,8 @@ internal sealed unsafe class VisualEffectSystem : ISystem
             _states[slot] = SlotState.Free;
             _slotAssets[slot] = null;
             _data[slot] = default;
+            freeRing(slot);          // v5.3 VX3
+            _slotMesh[slot] = -1;
             _freeSlots.Add(slot);
         }
         while (_slotCount > 0 && _states[_slotCount - 1] == SlotState.Free) _freeSlots.Remove(--_slotCount);
@@ -417,11 +441,17 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         _settings.Active = active;
         if (active)
         {
+            // v5.3 VX3 : リングの合計 (一番後ろのリングの終わり) とメッシュの表
+            _ribbonExtent = 0;
+            for (int slot = 0; slot < _slotCount; slot++)
+                if (_ringShift[slot] != 0) _ribbonExtent = Math.Max(_ribbonExtent, _ringBase[slot] + (1 << _ringShift[slot]));
+            sendMeshes();
             var frame = new NativeMethods.VfxFrameSettings
             {
                 DeltaTime          = dt,
                 Flags              = (_settings.Collision ? 1u : 0u) | (_settings.Sorting ? 2u : 0u),
                 CollisionThickness = _settings.CollisionThickness,
+                RibbonSlots        = (uint)_ribbonExtent,
             };
             fixed (NativeMethods.VfxEmitterData* data = _data)
             {
@@ -437,6 +467,10 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         _settings.EffectCount     = _byOwner.Count + _free.Count;
         _settings.AppliedCapacity = (int)stats.Capacity;
         _settings.LutRows         = (int)stats.LutRows;
+        _settings.RibbonSlots     = active ? _ribbonExtent : 0;
+        var meshTypes = 0;
+        if (_meshesSent) for (int i = 0; i < _meshPaths.Length; i++) if (_meshPaths[i] != null && meshUsedByOther(i, -1)) meshTypes++;
+        _settings.MeshTypes       = meshTypes;
         _settings.StatsValid      = stats.Valid != 0;
         uint read;
         fixed (uint* alive = _alive) read = NativeMethods.Renderer_GetVfxEmitterAlive(alive, (uint)_slotCount);
@@ -534,6 +568,9 @@ internal sealed unsafe class VisualEffectSystem : ISystem
             uint spawn = 0;
             var enabled = emitter.Enabled && (emitter.EnabledParam.Length == 0 || !values.TryGet(emitter.EnabledParam, out var flag) || flag.X != 0.0f);
             if (spawning && enabled && !state.Finished) spawn = spawnCount(emitter, state, instance.PlaySeed, i, t0, t1, moved, values);
+            // v5.3 VX3 : ビームは 1 本 = 分割の数 + 1 個 (Rate / Bursts は本の数)
+            if (emitter.Initialize.Shape == VfxShape.Beam && spawn > 0)
+                spawn = (uint)Math.Min((ulong)spawn * (ulong)(emitter.Initialize.BeamSegments + 1), (ulong)NativeMethods.MaxVfxCapacity);
             if (!state.Finished) allFinished = false;
             state.Spawned += spawn;
 
@@ -638,7 +675,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
         if (update.Collision != VfxCollisionMode.None) flags |= 1u;
         if (update.NoiseStrength != 0.0f) flags |= 2u;
         if (update.Turbulence > 0.0f) flags |= 4u;
-        if (render.Blend == VfxBlend.Alpha) flags |= 8u;
+        if (render.Blend != VfxBlend.Additive && render.Type == VfxRenderType.Sprite) flags |= 8u;   // v5.3 : 並べ替えるのは四角だけ (Opaque の四角は Alpha と同じ)
         if (instance.PreviewView != 0)
         {
             // v5.2 : プレビューの粒 (その窓だけ / 床で当たる) と、粒の時間の速さ (上 16bit の half)
@@ -660,7 +697,7 @@ internal sealed unsafe class VisualEffectSystem : ISystem
             SpawnBase      = state.Spawned - spawn,
             Time           = time,
             Flags          = flags,
-            RenderBits     = renderBits(emitter),
+            RenderBits     = renderBits(emitter, state.Slot),
             Shape          = (uint)init.Shape,
             ShapeRadius    = MathF.Max(0.0f, init.Radius),
             ShapeAngle     = Math.Clamp(init.Angle, 0.0f, 89.0f) * deg,
@@ -695,11 +732,169 @@ internal sealed unsafe class VisualEffectSystem : ISystem
             Restitution    = Math.Clamp(update.Restitution, 0.0f, 1.0f),
             CollisionMode  = (uint)update.Collision,
             StretchScale   = render.Facing == VfxFacing.Velocity ? MathF.Max(0.0f, render.StretchScale) : 0.0f,
+            RenderType     = (uint)render.Type,
         };
+
+        // v5.3 VX3 : ビーム : ShapeSize = 終わりの点 (エミッターの回転の前のずれ)、ShapeAngle = 分割の数、ShapeRadius = 揺れ
+        if (init.Shape == VfxShape.Beam)
+        {
+            var end = init.BeamEnd.Resolve(values);
+            if (init.BeamSpace == VfxBeamSpace.World)
+                end = Vector3.Transform(end - instance.Position, Quaternion.Inverse(instance.Rotation));
+            data.ShapeSize   = end;
+            data.ShapeAngle  = init.BeamSegments;
+            data.ShapeRadius = MathF.Max(0.0f, init.BeamJitter);
+        }
+
+        // v5.3 VX3 : Ribbon のリング (大きさが変わったら取り直す)
+        var slot = state.Slot;
+        if (render.Type == VfxRenderType.Ribbon)
+        {
+            var shift = ribbonShift(emitter, values);
+            if (_ringShift[slot] != shift)
+            {
+                freeRing(slot);
+                if (!allocateRing(slot, shift) && !_ribbonWarned)
+                {
+                    Console.WriteLine($"[VFX] Too many ribbon points. Only {NativeMethods.MaxVfxRibbonSlots} are used (some ribbons are not drawn).");
+                    _ribbonWarned = true;
+                }
+            }
+            data.RibbonBase  = (uint)_ringBase[slot];
+            data.RibbonShift = _ringShift[slot];
+        }
+        else freeRing(slot);
+        if (render.Type != VfxRenderType.Mesh) _slotMesh[slot] = -1;
+    }
+
+    // ---------------------------------------------------------------------
+    // v5.3 VX3 : Ribbon のリング
+    //   点の数 = 1 秒に出す数 (PerDistance は 15 m/s で動くとして) × 寿命の最大 × 1.25 + Bursts。2 の累乗 (16〜4096) に切り上げ
+    //   リングは容量の倍数の場所に置く (シェーダーが次 / 前の点の場所を 先頭 | ((i ± 1) & (容量 - 1)) で求める)
+    // ---------------------------------------------------------------------
+    private static byte ribbonShift(VfxEmitter emitter, VfxParameterValues values)
+    {
+        int points;
+        if (emitter.Render.RibbonMaxPoints > 0) points = emitter.Render.RibbonMaxPoints;
+        else
+        {
+            var (_, rateMax) = emitter.Spawn.Rate.Resolve(values);
+            var (_, pdMax)   = emitter.Spawn.PerDistance.Resolve(values);
+            var (_, lifeMax) = emitter.Initialize.Lifetime.Resolve(values);
+            var burst = 0.0f;
+            foreach (var b in emitter.Spawn.Bursts) burst += MathF.Max(0.0f, b.Count.Resolve(values).Max);
+            var perSecond = MathF.Max(0.0f, rateMax) + MathF.Max(0.0f, pdMax) * 15.0f;
+            double n = perSecond * MathF.Max(0.001f, lifeMax) * 1.25 + burst + 2.0;
+            if (emitter.Initialize.Shape == VfxShape.Beam) n *= emitter.Initialize.BeamSegments + 1;
+            points = (int)Math.Clamp(n, 16.0, 4096.0);
+        }
+        byte shift = 4;
+        while ((1 << shift) < points && shift < 12) shift++;
+        return shift;
+    }
+
+    private bool allocateRing(int slot, byte shift)
+    {
+        var blocks = (1 << shift) / RibbonBlock;
+        for (int b = 0; b + blocks <= _ribbonBlocks.Length; b += blocks)
+        {
+            var free = true;
+            for (int k = 0; k < blocks && free; k++) free = !_ribbonBlocks[b + k];
+            if (!free) continue;
+            for (int k = 0; k < blocks; k++) _ribbonBlocks[b + k] = true;
+            _ringBase[slot]  = b * RibbonBlock;
+            _ringShift[slot] = shift;
+            return true;
+        }
+        _ringBase[slot]  = 0;
+        _ringShift[slot] = 0;
+        return false;
+    }
+
+    private void freeRing(int slot)
+    {
+        var shift = _ringShift[slot];
+        if (shift == 0) return;
+        var first = _ringBase[slot] / RibbonBlock;
+        var blocks = (1 << shift) / RibbonBlock;
+        for (int k = 0; k < blocks && first + k < _ribbonBlocks.Length; k++) _ribbonBlocks[first + k] = false;
+        _ringShift[slot] = 0;
+        _ringBase[slot]  = 0;
+    }
+
+    // ---------------------------------------------------------------------
+    // v5.3 VX3 : Mesh の表 (4 種類まで。他のスロットが使っていない番号を使い回す)
+    // ---------------------------------------------------------------------
+    private int meshIndex(int slot, VfxRender render)
+    {
+        var path = render.Mesh;
+        for (int i = 0; i < _meshPaths.Length; i++)
+        {
+            if (_meshPaths[i] != null && _meshSubIdx[i] == render.SubMesh && string.Equals(_meshPaths[i], path, StringComparison.OrdinalIgnoreCase))
+            {
+                if (slot >= 0) _slotMesh[slot] = (sbyte)i;
+                return i;
+            }
+        }
+        var index = -1;
+        for (int i = 0; i < _meshPaths.Length && index < 0; i++)
+            if (_meshPaths[i] == null || !meshUsedByOther(i, slot)) index = i;
+        if (index < 0)
+        {
+            if (!_meshWarned) Console.WriteLine($"[VFX] Too many mesh types. Only {NativeMethods.MaxVfxMeshes} meshes can be used at the same time.");
+            _meshWarned = true;
+            return 0;
+        }
+        _meshPaths[index]  = path;
+        _meshSubIdx[index] = render.SubMesh;
+        _meshModels[index] = NativeMethods.InvalidHandle;
+        _meshSubs[index]   = 0;
+        try
+        {
+            var model = _assets.LoadModel(path);
+            if (model.IsValid)
+            {
+                _meshModels[index] = model.Handle;
+                _meshSubs[index]   = (uint)Math.Clamp(render.SubMesh, 0, Math.Max(0, model.SubMeshCount - 1));
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VFX] Failed to load the mesh {path} : {ex.Message}");
+        }
+        if (slot >= 0) _slotMesh[slot] = (sbyte)index;
+        return index;
+    }
+
+    private bool meshUsedByOther(int index, int slot)
+    {
+        for (int s = 0; s < _slotCount; s++)
+            if (s != slot && _states[s] != SlotState.Free && _slotMesh[s] == index) return true;
+        return false;
+    }
+
+    private void sendMeshes()
+    {
+        var any = false;
+        for (int s = 0; s < _slotCount && !any; s++) any = _states[s] != SlotState.Free && _slotMesh[s] >= 0;
+        if (!any)
+        {
+            if (_meshesSent) NativeMethods.Renderer_SetVfxMeshes(null, null, 0);
+            _meshesSent = false;
+            return;
+        }
+        fixed (uint* models = _meshModels)
+        fixed (uint* subs = _meshSubs)
+        {
+            NativeMethods.Renderer_SetVfxMeshes(models, subs, (uint)NativeMethods.MaxVfxMeshes);
+        }
+        _meshesSent = true;
     }
 
     // vfxDraw.shader の RenderBits
-    private uint renderBits(VfxEmitter emitter)
+    //   v5.3 VX3 : Ribbon は 12bit = UV を繰り返す / 13〜21bit = 繰り返す点の数 / 22〜23bit = 帯の横の向き (列 / 行 / コマを混ぜる は使わない)
+    //              Mesh は 12bit = 不透明 / 13〜14bit = メッシュの番号 / 15bit = 光を当てない / 22〜23bit = 向き
+    private uint renderBits(VfxEmitter emitter, int slot)
     {
         var render = emitter.Render;
         uint texture = TextureNone;
@@ -715,6 +910,26 @@ internal sealed unsafe class VisualEffectSystem : ISystem
             }
         }
         var soft = (uint)Math.Clamp((int)MathF.Round(render.SoftDistance * 10.0f), 0, 15);
+        if (render.Type == VfxRenderType.Ribbon)
+        {
+            return texture
+                 | (render.RibbonUV == VfxRibbonUV.Repeat ? 1u << 12 : 0u)
+                 | ((uint)Math.Clamp(render.RibbonTilePoints, 1, 511) << 13)
+                 | (((uint)render.RibbonFacing & 3u) << 22)
+                 | (render.Blend == VfxBlend.Additive ? 1u << 24 : 0u)
+                 | (((uint)render.Shape & 3u) << 26)
+                 | (soft << 28);
+        }
+        if (render.Type == VfxRenderType.Mesh)
+        {
+            var mesh = (uint)meshIndex(slot, render);
+            return texture
+                 | (render.Blend == VfxBlend.Opaque ? 1u << 12 : 0u)
+                 | ((mesh & 3u) << 13)
+                 | (render.Unlit ? 1u << 15 : 0u)
+                 | (((uint)render.MeshOrientation & 3u) << 22)
+                 | (render.Blend == VfxBlend.Additive ? 1u << 24 : 0u);
+        }
         return texture
              | ((uint)(Math.Clamp(render.Columns, 1, 32) - 1) << 12)
              | ((uint)(Math.Clamp(render.Rows, 1, 32) - 1) << 17)

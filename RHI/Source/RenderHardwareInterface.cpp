@@ -451,6 +451,11 @@ namespace RHI
         if (_isInitialized) _commandContext->SetVfxPreview(preview);
     }
 
+    void RenderHardwareInterface::SetVfxMeshes(const VfxMeshRange* meshes, uint32_t count)
+    {
+        if (_isInitialized) _commandContext->SetVfxMeshes(meshes, count);
+    }
+
     uint32_t RenderHardwareInterface::GetMaxSampleCount() const
     {
         return _isInitialized ? _commandContext->GetMaxSampleCount() : 1;

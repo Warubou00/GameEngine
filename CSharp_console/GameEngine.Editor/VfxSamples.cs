@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text;
+using System.Text.Json.Nodes;
 using GameEngine.Imaging;
 using GameEngine.Imaging.Codecs;
 
@@ -15,6 +16,12 @@ namespace GameEngine.Editor;
 //       Sparks (はぜる : 4.6 秒のループの中の Bursts / 重力 / 深度で跳ねる)
 //       パラメーター : Intensity (火の強さ。出す数に掛かる) / FlameColor (炎の色)
 //   Assets/Scenes/vfx_campfire.scene.json : 地面 / 薪 / 石 / 暗い空 / 火の明かり (PointLight) / 焚き火 (VisualEffect)
+//   v5.3 VX3 :
+//     SwordTrail.vfx.json : 剣の軌跡 (Ribbon。動いた 1 m に 40 点、帯の横 = エミッターの Z 軸 (刃の向き)、色のグラデーション) + 火花
+//     Lightning.vfx.json  : 電撃のビーム (Shape Beam + Ribbon。終わりの点 = パラメーター Target (World)、太い / 細い枝の 2 本 + 根元の光)
+//     Debris.vfx.json     : 破片 (Mesh の粒 : builtin:Cube、不透明、回る、深度で跳ねる)
+//     Assets/Scenes/vfx_trail_beam.scene.json : 振る剣 (VfxSwing) / テスラコイルの電撃 (VfxLightning) / 破片
+//     Scripts/VfxDemo.cs (正本は Project/Scripts。エディターに埋め込んで写す)
 // ==========================================================================
 internal static class VfxSamples
 {
@@ -22,6 +29,14 @@ internal static class VfxSamples
     public const string FlamePath    = Folder + "/Flame.png";
     public const string CampfirePath = Folder + "/Campfire.vfx.json";
     public const string ScenePath    = "Assets/Scenes/vfx_campfire.scene.json";
+    // v5.3 VX3
+    public const string SwordTrailPath = Folder + "/SwordTrail.vfx.json";
+    public const string LightningPath  = Folder + "/Lightning.vfx.json";
+    public const string DebrisPath     = Folder + "/Debris.vfx.json";
+    public const string TrailScenePath = "Assets/Scenes/vfx_trail_beam.scene.json";
+    public const string Script         = "Scripts/VfxDemo.cs";   // プロジェクトのフォルダから
+    public const string SwingType      = "GameEngine_console.VfxSwing";
+    public const string LightningType  = "GameEngine_console.VfxLightning";
 
     /// <summary>見本を書く (ある物も書き直す)。戻り値 = 書いたファイルのアセットのパス</summary>
     public static List<string> Write(AssetDatabase database, AssetManager assets)
@@ -102,7 +117,178 @@ internal static class VfxSamples
 
         text(ScenePath, SceneSerializer.Save(world, entities));
         database.Refresh();
+
+        writeTrailBeam(database, assets, text, written);
         return written;
+    }
+
+    // ---------------------------------------------------------------------
+    // v5.3 VX3 : 剣の軌跡 / 電撃のビーム / 破片 と、その見本のシーン
+    // ---------------------------------------------------------------------
+    private static void writeTrailBeam(AssetDatabase database, AssetManager assets, Action<string, string> text, List<string> written)
+    {
+        text(SwordTrailPath, CreateSwordTrail().ToJson());
+        text(LightningPath, CreateLightning().ToJson());
+        text(DebrisPath, CreateDebris().ToJson());
+        database.Refresh();
+        foreach (var path in new[] { SwordTrailPath, LightningPath, DebrisPath }) assets.ReloadVisualEffect(path);
+
+        var world = new World();
+        var cube = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Cube));
+        var cylinder = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Cylinder));
+        var plane = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Plane));
+        var sphere = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Sphere));
+        var entities = new List<Entity>();
+        Entity make(string name, Transform transform, Entity parent = default)
+        {
+            var e = world.CreateEntity(name);
+            if (!parent.IsNull) transform.Parent = parent;
+            world.Add(e, transform);
+            entities.Add(e);
+            return e;
+        }
+        var camera = make("Main Camera", Transform.LookingAt(new Vector3(0, 2.0f, -4.6f), new Vector3(0, 0.8f, 0.3f)));
+        world.Add(camera, new Camera { FieldOfView = 55, ClearFlags = CameraClearFlags.SolidColor, BackgroundColor = new Vector3(0.015f, 0.02f, 0.05f), Exposure = 0.9f });
+        var moon = make("Moon", Transform.LookingAt(new Vector3(-5, 9, -6), Vector3.Zero));
+        world.Add(moon, new DirectionalLight { Color = new Vector3(0.5f, 0.6f, 0.9f), Intensity = 0.35f });
+        var ground = make("Ground", new Transform(Vector3.Zero) { Scale = new Vector3(30, 1, 30) });
+        world.Add(ground, new MeshRenderer(plane));
+
+        // 剣 : 柄 (VfxSwing で振る) → 刃 (箱) と軌跡 (刃の真ん中。帯の横 = Z 軸 = 刃の向き、幅 = 刃の半分)
+        var pivot = make("Sword Pivot", new Transform(new Vector3(-1.4f, 1.1f, 0.2f)));
+        var hilt = make("Hilt", new Transform(new Vector3(0, 0, 0.05f)) { Scale = new Vector3(0.05f, 0.05f, 0.2f) }, pivot);
+        world.Add(hilt, new MeshRenderer(cylinder));
+        var blade = make("Blade", new Transform(new Vector3(0, 0, 0.62f)) { Scale = new Vector3(0.06f, 0.015f, 0.9f) }, pivot);
+        world.Add(blade, new MeshRenderer(cube));
+        var trail = make("Sword Trail", new Transform(new Vector3(0, 0, 0.67f)), pivot);
+        world.Add(trail, new VisualEffect(assets.LoadVisualEffect(SwordTrailPath)) { Seed = 3 });
+
+        // テスラコイル : 柱の上から地面の点へ電撃 (VfxLightning が Target を動かす)
+        var coil = make("Tesla Coil", new Transform(new Vector3(1.6f, 0.9f, 1.4f)) { Scale = new Vector3(0.18f, 0.9f, 0.18f) });
+        world.Add(coil, new MeshRenderer(cylinder));
+        var top = make("Coil Top", new Transform(new Vector3(1.6f, 1.9f, 1.4f)) { Scale = new Vector3(0.32f) });
+        world.Add(top, new MeshRenderer(sphere));
+        var bolt = make("Lightning", new Transform(new Vector3(1.6f, 1.9f, 1.4f)));
+        world.Add(bolt, new VisualEffect(assets.LoadVisualEffect(LightningPath)) { Seed = 5 });
+        var strike = make("Strike Point", new Transform(new Vector3(1.6f, 0.02f, 0.4f)));
+        world.Add(strike, new PointLight { Color = new Vector3(0.45f, 0.6f, 1.0f), Intensity = 3.0f, Range = 3.0f });
+
+        // 破片 : 2 秒ごとに箱の破片が飛び散る (不透明の Mesh。地面 (深度) で跳ねる)
+        var debris = make("Debris", new Transform(new Vector3(0.2f, 0.3f, 1.6f)));
+        world.Add(debris, new VisualEffect(assets.LoadVisualEffect(DebrisPath)) { Seed = 9 });
+        var pedestal = make("Pedestal", new Transform(new Vector3(0.2f, 0.1f, 1.6f)) { Scale = new Vector3(0.5f, 0.2f, 0.5f) });
+        world.Add(pedestal, new MeshRenderer(cube));
+
+        var scene = JsonNode.Parse(SceneSerializer.Save(world, entities))!;
+        foreach (var e in scene["entities"]!.AsArray())
+        {
+            var name = e?["name"]?.GetValue<string>();
+            if (name == "Sword Pivot") e!["components"]!.AsArray().Add(new JsonObject { ["type"] = SwingType, ["Speed"] = 0.45f, ["Angle"] = 100.0f, ["Tilt"] = 20.0f });
+            if (name == "Lightning")
+                e!["components"]!.AsArray().Add(new JsonObject
+                {
+                    ["type"] = LightningType, ["Center"] = new JsonArray(1.6f, 0.02f, 0.4f), ["Radius"] = 1.1f, ["Speed"] = 0.15f,
+                });
+        }
+        text(TrailScenePath, scene.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+
+        // スクリプト : プロジェクトの Scripts へ (同じ中身なら書かない : 書くとスクリプトのビルドが走るので)
+        var scriptFile = Path.Combine(database.ProjectRoot, Script);
+        var scriptText = ScriptText;
+        if (Directory.Exists(Path.GetDirectoryName(scriptFile)) && scriptText.Length > 0 && (!File.Exists(scriptFile) || File.ReadAllText(scriptFile) != scriptText))
+        {
+            File.WriteAllText(scriptFile, scriptText, new UTF8Encoding(false));
+            written.Add(Script);
+        }
+        database.Refresh();
+    }
+
+    /// <summary>見本のスクリプトの中身 (エディターに埋め込んだ Project/Scripts/VfxDemo.cs)</summary>
+    public static string ScriptText
+    {
+        get
+        {
+            using var stream = typeof(VfxSamples).Assembly.GetManifestResourceStream("Samples/VfxDemo.cs");
+            if (stream == null) return "";
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
+    }
+
+    /// <summary>剣の軌跡 (Ribbon + 火花)</summary>
+    public static VisualEffectAsset CreateSwordTrail()
+    {
+        var asset = new VisualEffectAsset();
+        asset.Parameters.Add(new VfxParameter { Name = "TrailColor", Type = VfxParameterType.Color, Value = new Vector4(1.2f, 1.6f, 3.0f, 1.0f) });
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Trail",
+            Spawn = new VfxSpawn { Rate = 0.0f, PerDistance = 40.0f },
+            Initialize = new VfxInitialize { Shape = VfxShape.Point, Speed = 0.0f, Lifetime = 0.28f, Size = 0.45f, Color = new VfxColor { Param = "TrailColor", Value = Vector4.One } },
+            Update = new VfxUpdate
+            {
+                ColorOverLife = new VfxGradient((0, new Vector4(1.4f, 1.4f, 1.4f, 0.9f)), (0.35f, new Vector4(1, 1, 1, 0.55f)), (1, new Vector4(0.6f, 0.5f, 1.0f, 0))),
+            },
+            Render = new VfxRender { Type = VfxRenderType.Ribbon, RibbonFacing = VfxRibbonFacing.EmitterZ, Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Additive, SoftDistance = 0.0f },
+        });
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Sparks",
+            Spawn = new VfxSpawn { Rate = 0.0f, PerDistance = 5.0f },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Box, BoxSize = new Vector3(0.01f, 0.01f, 0.45f), Direction = Vector3.UnitY, Spread = 60.0f, Speed = new VfxFloat(0.3f, 1.2f), Lifetime = new VfxFloat(0.3f, 0.6f),
+                Size = new VfxFloat(0.008f, 0.016f), Color = new VfxColor(new Vector4(2.0f, 2.4f, 4.0f, 1.0f)),
+            },
+            Update = new VfxUpdate { Gravity = new VfxVector3(new Vector3(0, -3.0f, 0)), Drag = 1.0f, ColorOverLife = VfxGradient.FadeOut() },
+            Render = new VfxRender { Shape = VfxSpriteShape.Spark, Blend = VfxBlend.Additive, Facing = VfxFacing.Velocity, StretchScale = 0.04f },
+        });
+        return asset;
+    }
+
+    /// <summary>電撃のビーム (太い Bolt + 細い Branch + 根元の Glow)。終わりの点 = パラメーター Target (World)</summary>
+    public static VisualEffectAsset CreateLightning()
+    {
+        var asset = new VisualEffectAsset();
+        asset.Parameters.Add(new VfxParameter { Name = "Target", Type = VfxParameterType.Vector3, Value = new Vector4(0.0f, 0.0f, 2.0f, 0.0f) });
+        asset.Parameters.Add(new VfxParameter { Name = "BoltColor", Type = VfxParameterType.Color, Value = new Vector4(1.5f, 2.3f, 6.0f, 1.0f) });
+        VfxEmitter beam(string name, float rate, int segments, float jitter, float size, float lifeMin, float lifeMax, float alpha) => new()
+        {
+            Name = name,
+            Spawn = new VfxSpawn { Rate = rate },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Beam, BeamEnd = new VfxVector3 { Param = "Target", Value = new Vector3(0, 0, 2) }, BeamSpace = VfxBeamSpace.World,
+                BeamSegments = segments, BeamJitter = jitter, Speed = 0.0f, Lifetime = new VfxFloat(lifeMin, lifeMax), Size = size,
+                Color = new VfxColor { Param = "BoltColor", Value = Vector4.One },
+            },
+            Update = new VfxUpdate { ColorOverLife = new VfxGradient((0, new Vector4(1, 1, 1, alpha)), (1, new Vector4(0.6f, 0.7f, 1.0f, 0.0f))) },
+            Render = new VfxRender { Type = VfxRenderType.Ribbon, Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Additive, SoftDistance = 0.0f },
+        };
+        asset.Emitters.Add(beam("Bolt", 14.0f, 20, 0.22f, 0.035f, 0.07f, 0.12f, 1.0f));
+        asset.Emitters.Add(beam("Branch", 9.0f, 12, 0.45f, 0.014f, 0.04f, 0.07f, 0.7f));
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Glow",
+            Spawn = new VfxSpawn { Rate = 24.0f },
+            Initialize = new VfxInitialize { Shape = VfxShape.Sphere, Radius = 0.05f, Speed = 0.0f, Lifetime = new VfxFloat(0.15f, 0.25f), Size = new VfxFloat(0.22f, 0.34f), Color = new VfxColor(new Vector4(0.5f, 0.8f, 2.0f, 0.6f)) },
+            Update = new VfxUpdate { ColorOverLife = VfxGradient.FadeOut() },
+            Render = new VfxRender { Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Additive, SoftDistance = 0.1f },
+        });
+        return asset;
+    }
+
+    /// <summary>破片 (Mesh の粒 : builtin:Cube。2 秒ごとに 24 個)</summary>
+    public static VisualEffectAsset CreateDebris()
+    {
+        var asset = new VisualEffectAsset();
+        var debris = VfxEditor.CreateTemplate("Debris");
+        debris.Initialize.Direction = Vector3.UnitY;
+        debris.Initialize.VelocityMode = VfxVelocityMode.Direction;
+        debris.Initialize.Spread = 50.0f;
+        debris.Initialize.Speed = new VfxFloat(2.5f, 4.5f);
+        asset.Emitters.Add(debris);
+        return asset;
     }
 
     /// <summary>焚き火のアセット (エミッター 4 つ)</summary>

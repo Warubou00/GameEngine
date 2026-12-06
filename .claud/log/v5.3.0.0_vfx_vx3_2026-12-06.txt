@@ -1,0 +1,58 @@
+v5.3.0.0 VFX VX3 (Mesh / Ribbon / Trail / Beam) 2026-12-06
+ブランチ : feature/v52-vfx-vx2 の作業ツリーの上 (develop 01bbf6e = v5.2.0.0 の後)
+設計 : .claud/log/v6.0.0.0_vfx_design_2026-12-05.txt の VX3
+
+■ やったこと
+C++ (RHI / Renderer)
+  - rhiTypes.h : VfxEmitterData を 256 → 272 バイト (RenderType 0 Sprite / 1 Ribbon / 2 Mesh、RibbonBase、RibbonShift (log2 の輪の大きさ)、RenderExtra (予備))。
+    MAX_VFX_RIBBON_SLOTS (65536) / MAX_VFX_MESHES (4) / MAX_VFX_MESH_PARTICLES (65536)、VfxMeshRange、VfxFrameSettings.RibbonSlots。
+  - vfxSim.shader : Emit でリボンの粒に生まれた番号 (State = birth << 2 | 切れ目) と向きの軸 (8 面体 16 bit × 2) を入れる。
+    形 SHAPE_BEAM (8) : birth % (区切り + 1) が線の上の位置、birth / (区切り + 1) が何本目、真ん中ほど大きい横の揺れ、同じ本は同じ寿命。
+    Simulate でリボンの粒を g_Ribbon (u9、1 点 48 バイト) の輪に書く (スプライトの一覧には入れない)、メッシュの粒を g_MeshList (u10) へ。
+    Finish でメッシュの種類ごとの間接の引数。VisibleCount はスプライトだけ。
+  - vfxDraw.shader : VSVfxRibbon (DrawIndexedInstanced(6, RibbonSlots)。隣の点と番号が続き印が同じなら四角でつなぐ。カメラ向き / 生まれた時の軸、UV Stretch / Repeat、
+    Wrap のサンプラー)、VSVfxMesh / PSVfxMesh (g_MegaVB の頂点を引く。向き Random / Velocity / Up、Unlit、Opaque)。
+  - CommandContext_Vfx.cpp / Pipeline : リボンとメッシュの PSO、描く順 メッシュ (シーンの深度に書く。半分の解像度の時は PS で深度を比べて捨てる) → スプライト → リボン、
+    プレビューの窓でも同じ (プレビューの深度)。SetVfxMeshes / Renderer_SetVfxMeshes(models, subMeshes, count)。
+C# ランタイム
+  - VisualEffectAsset : VfxRender.Type / RibbonFacing / RibbonUV / RibbonTilePoints / RibbonMaxPoints / Mesh / SubMesh / MeshOrientation / Unlit、VfxBlend.Opaque、
+    VfxShape.Beam と VfxInitialize.BeamEnd / BeamSpace / BeamSegments / BeamJitter。形の版は 1 のまま (無い値は既定)。
+  - VisualEffectSystem : リボンの輪を 16 点の塊のビットマップで取る (2 の累乗の大きさ、揃えた位置。自動 = (Rate + PerDistance × 15) × 寿命 × 1.25 + Bursts + 2、16〜4096)、
+    スロットを返す時に輪も返す。メッシュの表 (4 種類、他のスロットが使っていない時だけ入れ替える)、ビームは 1 回に出す数を (区切り + 1) 倍。
+    Alpha のスプライトだけ並べ替える。Graphics.Vfx.RibbonSlots / MeshTypes。
+エディター
+  - VFX Editor : Renderer のモジュール (Type、Mesh の選び (builtin とプロジェクトのモデル)、リボン / メッシュの値)、Shape の Beam の値、
+    + Emitter に Trail / Beam / Debris、問題の赤 (Beam のパラメーター / 無いメッシュ / メッシュでない Opaque)。シーンとプレビューの Beam の形の線。
+  - VFX Profiler にリボンの点の枠 / メッシュの種類。
+  - 見本 (Assets > Create VFX Samples) : SwordTrail.vfx.json (刃の向き EmitterZ のリボン + 火花)、Lightning.vfx.json (World の Beam 2 本 Bolt / Branch を Target に結ぶ + 光)、
+    Debris.vfx.json (Cube のメッシュの粒)、シーン vfx_trail_beam.scene.json と Scripts/VfxDemo.cs (VfxSwing で剣を振る / VfxLightning で落ちる所を動かす)。
+  - テスト vfx-render (11) を全体に入れた。撮影 vfx-render-view。vfx-bench に「200 lightning (ribbon)」「40k mesh particles」。
+  - マニュアル「リボン / 軌跡 / ビーム / メッシュ」、リファレンスの VFX の記事に VX3。
+
+■ 設計から変えた所
+  - リボンの点の並べ替えは GPU で並べず、生まれた番号で輪の位置を決める (並べ替え無し。輪は 2 の累乗)。帯は 1 つのエミッターの中だけでつながる。
+  - メッシュの粒は他の粒と前後を並べない (深度に書くので不透明は正しい。半透明のメッシュ同士は並べない)。メッシュの種類は同時に 4 つまで。
+  - リボンの幅は粒の Size、ねじれ (向きの回転) は無し。ビームの端の点は 1 つ (枝は別のエミッターで作る)。
+  - 光を受けるのはメッシュの簡単な上からの光だけ (本当の光は VX4)。
+
+■ 途中で分かったこと
+  - sln の Release は x64/Release に出すが、NativeEngine.targets は RHI/x64/Release など各プロジェクトのフォルダから写す。
+    sln だけ作り直すと bin の DLL が古いまま (Renderer_SetVfxMeshes が無い EntryPointNotFoundException、古い 256 バイトの形で粒が 0)。
+    C++ を変えたら vcxproj を直接 (RHI / Renderer) 作ってから C# を作る。
+  - リボンの輪の点には毎回 +1 のスタンプを書き、描く時に今の値と同じ点だけをつなぐ (死んだ粒の古い点を輪から消す手間が要らない)。
+  - 止まっている軌跡 (PerDistance だけ) は何も出ない = 輪も空。テストは「動いている / 止まっている」の両方を見る。
+
+■ 結果
+  - vfx-bench (RTX 2070、Release、同じプロジェクトの写しで Package v5.2.0.0 と交互) :
+      焚き火 100 個   v5.2 CPU 0.12〜0.13 / GPU 更新 0.072〜0.076 / 描画 0.030〜0.031 ms → v5.3 0.13 / 0.076〜0.077 / 0.031〜0.032 ms
+      焚き火 1000 個  v5.2 CPU 1.06〜1.33 / GPU 更新 0.280〜0.302 / 描画 0.089〜0.090 ms → v5.3 1.33〜1.37 / 0.282〜0.286 / 0.102 ms
+      20 万粒 (ノイズ / 並べ替え) はほぼ同じ (GPU 更新 0.17 / 0.35 ms、描画 0.15 ms)
+      新 : 稲妻 200 個 CPU 0.23〜0.25 / GPU 更新 0.05 / 描画 0.045 ms、メッシュの粒 4 万個 GPU 更新 0.056 / 描画 0.91 ms
+      エミッターの多い時の描画 +0.012 ms (272 バイトの並びの分と見ている)。v5.3 の 1 回目は写しを初めて開いた時の物が残っていた (エミッター 800) ので外した。
+  - 区画 vfx-render : pass 11 / fail 0 (続けて 3 回)。vfx-all (vfx + vfx-editor + vfx-render) : pass 48 / fail 0。
+  - 全体のテスト : pass 1248 / fail 1 ([sprites] a ray hits the sprite quad : 前からの物。直していない)。
+    1 回目は vfx-render の 2 つが全体の時だけ落ちた : vfx-editor の片付けの RequestNewScene が「保存しますか」で止まり、置いた物の粒が残っていた
+    (ResolvePrompt(DontSave) を足した)。軌跡の数も実時間で動かしていたのでフレームの速さで変わった (1 フレーム 0.1 m に直した)。
+    Debris は 2 秒ごとの破裂で 0 の時があるので、1 回でなく一番多い時の数で見る。
+  - 目で見た確認 (PrintWindow、vfx-render-view) : 剣の刃の軌跡の帯、コイルから地面への折れ曲がった稲妻 (主と枝) と光、飛び散る破片の箱が出る。
+  - 確認スクリプト : PazzleGame / AssetCheckProject は該当なし。

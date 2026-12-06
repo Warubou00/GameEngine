@@ -317,6 +317,29 @@ internal sealed partial class EditorTest
         heavy.Changed();
         foreach (var s in measure("200k particles (sorted)", 120)) yield return s;
         World.DestroyEntity(big);
+
+        // v5.3 VX3 : リボン (稲妻 200 個) とメッシュの粒 (4 万個)
+        var lightning = assets.LoadVisualEffect(VfxSamples.LightningPath);
+        var bolts = new List<Entity>();
+        for (int i = 0; i < 200; i++)
+        {
+            var e = World.CreateEntity("_VfxBenchBolt");
+            World.Add(e, new Transform(new Vector3(i % 20 * 2.0f - 20, 0, i / 20 * 2.0f)));
+            World.Add(e, new VisualEffect(lightning) { Seed = i + 1 });
+            bolts.Add(e);
+        }
+        foreach (var s in measure("200 lightning (ribbon)", 120)) yield return s;
+        foreach (var e in bolts) World.DestroyEntity(e);
+        var meshes = VisualEffectAsset.FromJson("""
+        { "Emitters": [ { "Spawn": { "Rate": 20000 }, "Initialize": { "Shape": "Box", "BoxSize": [15, 0.5, 15], "Lifetime": 2, "Speed": [1, 3], "Size": [0.08, 0.16] },
+                          "Update": { "Gravity": [0, -2, 0] },
+                          "Render": { "Type": "Mesh", "Mesh": "builtin:Cube", "Blend": "Opaque" } } ] }
+        """);
+        var debris = World.CreateEntity("_VfxBenchMesh");
+        World.Add(debris, new Transform(new Vector3(0, 2, 10)));
+        World.Add(debris, new VisualEffect(meshes));
+        foreach (var s in measure("40k mesh particles", 120)) yield return s;
+        World.DestroyEntity(debris);
         _app.ProfilerWindows.ShowGpu = showGpu;
         _app.RequestNewScene();
         for (int i = 0; i < 3; i++) yield return 0;

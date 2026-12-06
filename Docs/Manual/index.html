@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v5.2.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v5.3.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    5.2.0.0 / 2026-12-06 / 27 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    5.3.0.0 / 2026-12-06 / 27 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v5.2.0.0</div>
+  <div class="ver">エディター マニュアル v5.3.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -128,6 +128,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#vfx-use">エフェクトを出す</a></li>
     <li class="sub"><a href="#vfx-asset">.vfx.json の中身</a></li>
     <li class="sub"><a href="#vfx-samples">VFX の見本</a></li>
+    <li class="sub"><a href="#vfx-render-types">リボン / 軌跡 / ビーム / メッシュ</a></li>
     <li class="sub"><a href="#vfx-editor">VFX Editor</a></li>
     <li class="sub"><a href="#vfx-profiler">VFX Profiler</a></li>
     <li class="head">組み込みのコンポーネント</li>
@@ -176,7 +177,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v5.2.0.0 ・ 2026-12-06 に作成 ・ 組み込みのコンポーネント 27 個</p>
+<p class="lead">Tsumugi Engine v5.3.0.0 ・ 2026-12-06 に作成 ・ 組み込みのコンポーネント 27 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -549,9 +550,9 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <table>
 <tr><th>段</th><th>主な値</th></tr>
 <tr><td>Spawn</td><td>Rate (1 秒の数) / PerDistance (動いた 1 m の数) / Duration・Loop / Delay / Bursts (時刻・数・回数・間隔)</td></tr>
-<tr><td>Initialize</td><td>Shape (Point / Sphere / Shell / Box / Disc / Cone / Line / Ring) と大きさ、VelocityMode (Direction / Outward)、Speed / Direction / Spread、Lifetime、Size / AspectRatio、Color (2 色の間の乱数)、Rotation / AngularVelocity、InheritVelocity</td></tr>
+<tr><td>Initialize</td><td>Shape (Point / Sphere / Shell / Box / Disc / Cone / Line / Ring / Beam) と大きさ、VelocityMode (Direction / Outward)、Speed / Direction / Spread、Lifetime、Size / AspectRatio、Color (2 色の間の乱数)、Rotation / AngularVelocity、InheritVelocity</td></tr>
 <tr><td>Update</td><td>Gravity / Drag / Turbulence / Noise (強さ・細かさ・流れ)、SizeOverLife (曲線)、ColorOverLife (グラデーション)、Collision (深度で Bounce / Kill / Stick)</td></tr>
-<tr><td>Render</td><td>Texture (Columns × Rows のコマ送り。FlipbookMode OverLife / Fps、FrameBlend で間をなめらかに)、画像が無い時の Shape (SoftCircle / Spark / Ring / Square)、Blend (Additive / Alpha (後ろから順に並べて描く))、Facing (Camera / Velocity (速さの向きに伸ばす) / Horizontal / Vertical)、SoftDistance (地面との境をぼかす)</td></tr>
+<tr><td>Render</td><td>Type (Sprite / Ribbon / Mesh。<a href="#vfx-render-types">下</a>)、Texture (Columns × Rows のコマ送り。FlipbookMode OverLife / Fps、FrameBlend で間をなめらかに)、画像が無い時の Shape (SoftCircle / Spark / Ring / Square)、Blend (Additive / Alpha (後ろから順に並べて描く) / Opaque (メッシュだけ))、Facing (Camera / Velocity (速さの向きに伸ばす) / Horizontal / Vertical)、SoftDistance (地面との境をぼかす)</td></tr>
 </table>
 <p>アセットの Parameters (名前 / 型 Float・Vector3・Color・Bool / 既定値) に書いた名前は、値の所に <code>{"Param": "Intensity", "Min": 20, "Max": 30}</code> (数ならパラメーターの値 × Min〜Max) や <code>{"Param": "FlameColor"}</code> と書いて使います。エミッターの <code>EnabledParam</code> に Bool のパラメーターを書くと、そのエミッターを入 / 切できます。</p>
 <p>決まり (v5.1) : 粒は世界の座標で動きます (物を動かしても出た粒はついて来ない)。物の大きさ (Scale) は使いません。全部のエフェクトで粒は合わせて 26 万個まで (<code>engine.Graphics.Vfx.Capacity</code>)、エミッターは 4096 個までです。Particle Emitter の粒とは混ぜて並べないので、半透明同士が重なると VFX が手前に描かれます。</p>
@@ -566,12 +567,28 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <tr><td>Sparks</td><td>4.6 秒のループの中の Bursts (ときどきはぜる) / 重力 / Collision = Bounce (地面で跳ねる)</td></tr>
 </table>
 
+<h3 id="vfx-render-types">リボン / 軌跡 / ビーム / メッシュ (v5.3)</h3>
+<p>Render の <b>Type</b> で粒の描き方を選びます (VFX Editor では Renderer のモジュール)。</p>
+<table>
+<tr><th>Type</th><th>描き方</th><th>主な値</th></tr>
+<tr><td>Sprite</td><td>今までどおり、1 粒 = 四角 1 枚</td><td>(v5.1 の値)</td></tr>
+<tr><td>Ribbon</td><td>同じエミッターの粒を<b>生まれた順</b>に帯でつなぐ。幅は粒の Size、色は粒の色</td><td>RibbonFacing (Camera : いつも画面を向く / EmitterX・Y・Z : 生まれた時のエミッターの軸の向きに広げる (剣の刃の向きなど))、RibbonUV (Stretch : 帯全体に 1 回 / Repeat : RibbonTilePoints 点ごとに繰り返す)、RibbonMaxPoints (つなぐ点の数の枠。0 = 出す数と寿命から自動)</td></tr>
+<tr><td>Mesh</td><td>粒ごとにモデルを描く (シーンの深度と前後が正しい)</td><td>Mesh (<code>builtin:Cube</code> / <code>builtin:Sphere</code> … かプロジェクトのモデル)、SubMesh、MeshOrientation (Random : ばらばらに回る / Velocity : 速さの向き / Up : 上向き)、Unlit (光を受けない)、Blend = Opaque で不透明 (Additive / Alpha は半透明)</td></tr>
+</table>
+<ul>
+<li><b>軌跡 (Trail)</b> : Spawn の <b>PerDistance</b> (動いた 1 m ごとに出す) と Type = Ribbon を合わせると、動いた跡に帯が残ります。止まっている間は何も出ません。</li>
+<li><b>ビーム (Beam)</b> : Initialize の Shape = <b>Beam</b> は、出した 1 回分 (BeamSegments + 1 個) の粒を始め (エミッターの位置) から <b>BeamEnd</b> まで並べます。BeamSpace = Local (エミッターからのずれ) / World (ワールドの位置。パラメーターで的を渡す時)、<b>BeamJitter</b> で真ん中ほど大きく横に揺らす (稲妻)。Ribbon で描くと 1 本の線になります。BeamEnd に Vector3 のパラメーターを結ぶと、コードの <code>SetVector</code> で的を動かせます。</li>
+<li>並べ方 : 描き方ごとに描く順が決まっています。メッシュ (深度に書く) → スプライト (Alpha は後ろから順) → リボン。リボン同士・メッシュ同士は並べません。</li>
+<li>決まり (v5.3) : リボンの点は全部で 65536 個、メッシュの粒は 65536 個、メッシュの種類は同時に 4 つまで。帯は 1 つのエミッターの中だけでつながります。</li>
+</ul>
+<p>見本 : <b>Assets &gt; Create VFX Samples</b> で <code>SwordTrail.vfx.json</code> (振る剣の刃の軌跡 + 火花)、<code>Lightning.vfx.json</code> (コイルから地面への稲妻。主の線 Bolt と枝 Branch の 2 つのビーム + 光)、<code>Debris.vfx.json</code> (飛び散る石のメッシュ) と、シーン <code>Assets/Scenes/vfx_trail_beam.scene.json</code> (スクリプト <code>Scripts/VfxDemo.cs</code> が剣を振り、稲妻の落ちる所を動かす) もできます。VFX Editor の <b>+ Emitter</b> には Trail / Beam / Debris の形も足しました。</p>
+
 <h3 id="vfx-editor">VFX Editor (v5.2)</h3>
 <p>VFX は窓で作れます。Project で <code>.vfx.json</code> を<b>ダブルクリック</b>するか、Inspector の <b>Open in VFX Editor</b> / <b>Edit</b>、または <b>View &gt; VFX Editor</b> (選んでいる物の Visual Effect のアセット) で開きます。変えた値はすぐプレビューとシーンの同じ VFX に出て、0.75 秒後に自動でファイルへ保存されます (Ctrl+S ですぐ保存。再生中は保存しません)。</p>
 <table>
 <tr><th>場所</th><th>できること</th></tr>
 <tr><td>上 : Parameters</td><td>パラメーターの名前 / 型 (Float / Vector3 / Color / Bool) / 既定値。<b>+ Parameter</b> で足す、x で消す。値の欄の <b>▼</b> からパラメーターに結ぶ (Float なら「パラメーター × 最小〜最大」)</td></tr>
-<tr><td>左上 : エミッター</td><td>チェックで入 / 切。クリックで選ぶ、ダブルクリックで名前を変える、ドラッグで順を替える。右クリックで Rename / Duplicate / Move Up・Down / Delete。<b>+ Emitter</b> で見本の形 (Empty / Fire / Smoke / Sparks) から足す</td></tr>
+<tr><td>左上 : エミッター</td><td>チェックで入 / 切。クリックで選ぶ、ダブルクリックで名前を変える、ドラッグで順を替える。右クリックで Rename / Duplicate / Move Up・Down / Delete。<b>+ Emitter</b> で見本の形 (Empty / Fire / Smoke / Sparks / Trail / Beam / Debris) から足す</td></tr>
 <tr><td>左下 : モジュール</td><td>選んだエミッターの Spawn (青) / Initialize (緑) / Update (黄) / Render (桃) の段。切れるモジュール (Bursts / Turbulence / Curl Noise / Size over Life / Color over Life / Collision / Flipbook) はチェックで切り、<b>+ Module</b> で入れる (切って入れ直すと前の値に戻る)。足りないパラメーターを使っている物などは<b>赤</b> (マウスを乗せると理由)</td></tr>
 <tr><td>右 : 値</td><td>選んだモジュールの値。曲線はクリックで点を足す / ドラッグで動かす / 右クリックで消す、▼ で形 (Linear / Grow / Shrink / Hill)。グラデーションは帯の下をクリックで足す、▲ をドラッグ / 右クリックで消す、色は強さ (×) も付けられる</td></tr>
 <tr><td>下 : プレビュー</td><td>この窓だけに出す (シーンには映らない)。<b>‖ / ▶</b> 止める・動かす、<b>|&gt;</b> 1 フレーム (1/60 秒)、<b>↺</b> 最初から、Speed 0.1〜4 倍、Loop (出し終えたら最初から)、Seed (同じ種なら毎回同じ動き)、<b>Heat</b> (重なりの多い所ほど明るい。重さの見当)、Shapes (出す形の線)、Grid。右ドラッグで回す / 中ドラッグで動かす / ホイールで寄る / F で戻す。Collision の粒は床で跳ねる</td></tr>
@@ -579,7 +596,7 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <p>元に戻す (Ctrl+Z / Ctrl+Y) はこの窓の中だけで効きます (シーンの Undo とは別)。シーンビューで Visual Effect の物を選ぶと、出す形の線 (VFX Editor で選んでいるエミッターは明るく) と、左下に <b>▶ / ■ / ↺ / Edit</b> と粒の数が出ます (再生中でなくても動きます)。</p>
 
 <h3 id="vfx-profiler">VFX Profiler (v5.2)</h3>
-<p><b>View &gt; Analysis &gt; VFX Profiler</b> : 生きている粒 / 容量、画面に映った数、エミッター、エフェクトの数、CPU の時間、GPU の時間 (VFX Update / 描画) と、その移り変わりのグラフ。下の表は動いているエフェクト (持ち主 / アセット / 粒 / 時間 / 状態 / 位置) で、見出しで並べ替え、行をクリックで持ち主を選びます (<code>Vfx.PlayAt</code> と VFX Editor のプレビューは持ち主なし)。開いている間だけ GPU の時間を計ります。</p>
+<p><b>View &gt; Analysis &gt; VFX Profiler</b> : 生きている粒 / 容量、画面に映った数 (スプライトだけ)、エミッター、エフェクトの数、リボンの点の枠 / メッシュの種類 (v5.3)、CPU の時間、GPU の時間 (VFX Update / 描画) と、その移り変わりのグラフ。下の表は動いているエフェクト (持ち主 / アセット / 粒 / 時間 / 状態 / 位置) で、見出しで並べ替え、行をクリックで持ち主を選びます (<code>Vfx.PlayAt</code> と VFX Editor のプレビューは持ち主なし)。開いている間だけ GPU の時間を計ります。</p>
 
 <!-- ======================================================================= -->
 <h2 id="components">組み込みのコンポーネント</h2>
@@ -1281,7 +1298,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v5.2.0.0 ・ Docs/Manual/make_manual.py が 2026-12-06 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v5.3.0.0 ・ Docs/Manual/make_manual.py が 2026-12-06 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

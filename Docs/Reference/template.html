@@ -1079,9 +1079,9 @@ Audio.PauseAll("UI", "Music");</code></pre>
    テストは <code>engine.Audio.MasterVolume = 0</code> で外に音を出さず、ボイスの位置 / 音量 / バスのメーターで確かめる (メーターはバスの音量の後)</p>
 </article>
 
-<article data-id="vfx" data-title="VFX (v5.1)">
+<article data-id="vfx" data-title="VFX (v5.1〜5.3)">
 <h2>VFX (v5.1。UE の Niagara / Unity の VFX Graph に近い物の 1 段目)</h2>
-<p class="lead">C# の <a href="#/t/GameEngine.VisualEffectSystem">VisualEffectSystem</a> がエミッターごとの「このフレームに出す数」と値 (256 バイトの <code>VfxEmitterData</code>) を決めて送り、C++ (RHI) の計算シェーダーが共有の粒の池で出す / 動かす / 消す / 並べる / 描く。粒は GPU にしか無い。外のライブラリは使わない。v1.x の GPU パーティクル (ParticleEmitter) の道はそのまま (VFX が無い時は描画のパスも増えない)。</p>
+<p class="lead">C# の <a href="#/t/GameEngine.VisualEffectSystem">VisualEffectSystem</a> がエミッターごとの「このフレームに出す数」と値 (272 バイトの <code>VfxEmitterData</code>。v5.2 までは 256) を決めて送り、C++ (RHI) の計算シェーダーが共有の粒の池で出す / 動かす / 消す / 並べる / 描く。粒は GPU にしか無い。外のライブラリは使わない。v1.x の GPU パーティクル (ParticleEmitter) の道はそのまま (VFX が無い時は描画のパスも増えない)。</p>
 <h3>C++ (RHI / Renderer)</h3>
 <ul>
   <li><code>RHI/Source/Shader/vfxSim.shader</code> : CSVfxBegin (数を数える / 出す数を容量で切る / 間接の引数) → CSVfxEmit (1 スレッド 1 個。スレッド → エミッターは SpawnOffset の二分探索。乱数は <code>pcgHash(Seed ^ pcgHash(SpawnBase + i))</code> で決まる) → CSVfxSimulate (力 / ノイズ / 深度の当たり / 寿命) → 見える物の一覧と、Alpha の物は並べ替え (<code>recordParticleSort</code> を GPU パーティクルと共有)</li>
@@ -1102,9 +1102,9 @@ handle.SetFloat("Count", 2);
 campfire.SetFloat("Intensity", 0.3f);</code></pre>
 <h3>広げる時</h3>
 <ul>
-  <li>値を足す : <code>VfxEmitterData</code> (C# の NativeMethods と C++ の rhiTypes.h、256 バイトのまま) の空きに足し、<code>fillData</code> と両方のシェーダーを直す。並びを変えたら RHI と Renderer を作り直す</li>
+  <li>値を足す : <code>VfxEmitterData</code> (C# の NativeMethods と C++ の rhiTypes.h、272 バイト。<code>static_assert</code> で確かめる) の空きに足し、<code>fillData</code> と両方のシェーダーを直す。並びを変えたら RHI と Renderer を作り直す</li>
   <li>出す形を足す : <code>VfxShape</code> と <code>spawnOffset</code> (vfxSim.shader) に同じ番号で足す</li>
-  <li>この先 (VX3 以降) : グラフ / メッシュの粒 / リボン / 事前の再生 (Prewarm) / シーク</li>
+  <li>この先 (VX4 以降) : 光を受ける粒 / ゆがみ / グラフ / 事前の再生 (Prewarm) / シーク</li>
 </ul>
 <h3>VFX Editor (v5.2 VX2)</h3>
 <ul>
@@ -1114,7 +1114,16 @@ campfire.SetFloat("Intensity", 0.3f);</code></pre>
   <li>C++ : <code>Renderer_SetVfxPreview(VfxPreviewView*)</code> (160 バイト。窓のカメラ / 番号 / 床 / 表示の形)。DrawPreview の中で窓のカメラの FrameData を作り、深度を外して描く (ソフト無し)。窓は同時に 1 つ (最後に Submit した物)</li>
   <li><a href="#/t/GameEngine.Vfx">Vfx</a>.GetEffects(list) : 動いているエフェクトの <a href="#/t/GameEngine.VfxEffectInfo">VfxEffectInfo</a> (持ち主 / アセット / 位置 / 時間 / 粒 / プレビューか) の一覧 (VFX Profiler)</li>
 </ul>
-<p>確認 : <code>--editor-test --editor-test-section vfx</code> (読み書き / 決まった種 / パラメーター / 止める / PlayAt / 変換 / 見本)、<code>vfx-editor</code> (開く / エミッターとモジュールの操作 / 元に戻す / 自動保存 / プレビューの止める・1 フレーム・速さ・種 / 熱の色 / Profiler / シーンビュー / 閉じる)、重さは <code>vfx-bench</code> (焚き火 100 / 1000 個、20 万粒。全体のテストに入らない)、撮影 <code>vfx-view</code> / <code>vfx-editor-view</code></p>
+<h3>リボン / ビーム / メッシュ (v5.3 VX3)</h3>
+<ul>
+  <li><code>VfxEmitterData</code> に <code>RenderType</code> (0 Sprite / 1 Ribbon / 2 Mesh)、<code>RibbonBase</code> / <code>RibbonShift</code> (リボンの点の輪の始めと log2 の大きさ)、<code>RenderExtra</code> (予備)。<code>VfxFrameSettings.RibbonSlots</code> (使っている輪の端)、<code>VfxConstants.RibbonStamp</code> (毎回 +1)</li>
+  <li>リボン : CSVfxEmit が粒の State に生まれた番号 (<code>birth &lt;&lt; 2</code>) と切れ目の印、Reserved に向きの軸 (8 面体の 16 bit × 2) を入れる。CSVfxSimulate が生きているリボンの粒を <code>g_Ribbon</code> (u9、1 点 48 バイト、65536 点) の <code>RibbonBase + (birth &amp; (大きさ - 1))</code> に書き、スプライトの一覧には入れない。<code>VSVfxRibbon</code> は <code>DrawIndexedInstanced(6, RibbonSlots)</code> で隣の点 (番号が続き、同じ印、切れ目でない) と四角をつなぐ。輪は C# の <code>VisualEffectSystem</code> が 16 点の塊のビットマップで、2 の累乗の大きさ・揃えた位置に取り、スロットを返す時に返す</li>
+  <li>ビーム : 形 <code>SHAPE_BEAM</code> (8)。<code>ShapeSize</code> = 端の点、<code>ShapeAngle</code> = 区切りの数、<code>ShapeRadius</code> = 揺れ。<code>birth % (区切り + 1)</code> が線の上の位置、<code>birth / (区切り + 1)</code> が何本目 (同じ本の寿命は同じ、始めの点で切る)。C# は 1 回に出す数を (区切り + 1) 倍にする</li>
+  <li>メッシュ : 粒の番号を <code>g_MeshList</code> (u10、65536 個) へ、CSVfxFinish が種類ごとの間接の引数 (インスタンスの数) を書く。<code>Renderer_SetVfxMeshes(models, subMeshes, count)</code> (4 種類まで) が <code>g_MegaVB</code> の頂点 / 番号の範囲 (<code>VfxMeshRange</code>) を渡し、<code>VSVfxMesh</code> / <code>PSVfxMesh</code> がシーンの深度に書きながら描く (半分の解像度の時は深度で捨てる)</li>
+  <li>描く順 : <code>drawVfxList</code> の中でメッシュ → スプライト → リボン。Alpha のスプライトだけ並べ替える (<code>VFX_EMITTER_ALPHA</code>)。<code>VisibleCount</code> はスプライトの数</li>
+  <li>C# : <a href="#/t/GameEngine.VfxRender">VfxRender</a>.Type / RibbonFacing / RibbonUV / RibbonTilePoints / RibbonMaxPoints / Mesh / SubMesh / MeshOrientation / Unlit、<a href="#/t/GameEngine.VfxInitialize">VfxInitialize</a>.BeamEnd / BeamSpace / BeamSegments / BeamJitter、<code>VfxBlend.Opaque</code>。.vfx.json の形の版は 1 のまま (無い値は既定)。<code>Graphics.Vfx.RibbonSlots</code> / <code>MeshTypes</code></li>
+</ul>
+<p>確認 : <code>--editor-test --editor-test-section vfx</code> (読み書き / 決まった種 / パラメーター / 止める / PlayAt / 変換 / 見本)、<code>vfx-render</code> (読み書き / 動く軌跡と止まった軌跡 / 輪を返す / ビームの数 / メッシュ / 見本とシーン / 形 / 赤の印)、<code>vfx-editor</code> (開く / エミッターとモジュールの操作 / 元に戻す / 自動保存 / プレビューの止める・1 フレーム・速さ・種 / 熱の色 / Profiler / シーンビュー / 閉じる)、重さは <code>vfx-bench</code> (焚き火 100 / 1000 個、20 万粒、稲妻 200 個、メッシュの粒 4 万個。全体のテストに入らない)、撮影 <code>vfx-view</code> / <code>vfx-editor-view</code> / <code>vfx-render-view</code></p>
 </article>
 
 <article data-id="test" data-title="テストを書く">

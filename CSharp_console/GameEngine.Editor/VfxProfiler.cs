@@ -6,7 +6,7 @@ namespace GameEngine.Editor;
 
 // ==========================================================================
 // v5.2 VX2 : VFX のプロファイラー (View > Analysis > VFX Profiler)
-//   - 上 : 生きている粒 / 容量、映った数、エミッター (スロット)、エフェクトの数、LUT の行、CPU の時間、GPU の時間 (VFX Update / 描画のパス)
+//   - 上 : 生きている粒 / 容量、映った数、エミッター (スロット)、エフェクトの数、LUT の行、リボンの点の枠 / メッシュの種類 (v5.3)、CPU の時間、GPU の時間 (VFX Update / 描画のパス)
 //   - グラフ : 生きている粒と GPU の時間 (最近 HistorySize 回)
 //   - エフェクトの表 : 持ち主 / アセット / 粒 / 時間 / 状態 / 位置。行をクリックで持ち主を選ぶ (Vfx.PlayAt / プレビューは持ち主なし)
 //   開いている間は描画パスの GPU の時間を計る (GPU Usage の窓と同じ。閉じている間は何もしない)
@@ -71,7 +71,7 @@ internal sealed class VfxProfiler
         ImGui.SameLine();
         ImGui.ProgressBar(Math.Clamp(vfx.AliveCount / (float)capacity, 0, 1), new Vector2(140, 0), $"{100.0 * vfx.AliveCount / capacity:0.0} %");
         ImGui.SameLine();
-        ImGui.Text($"  Visible {vfx.VisibleCount:N0}   Emitters {vfx.EmitterCount}   Effects {vfx.EffectCount}   LUT rows {vfx.LutRows}");
+        ImGui.Text($"  Visible {vfx.VisibleCount:N0}   Emitters {vfx.EmitterCount}   Effects {vfx.EffectCount}   LUT rows {vfx.LutRows}   Ribbon slots {vfx.RibbonSlots:N0}   Mesh types {vfx.MeshTypes}");
         ImGui.Text($"CPU {vfx.CpuMilliseconds:0.000} ms   GPU update {ms(_updateMs)}   GPU draw {ms(_drawMs)}");
         if (!vfx.Active) { ImGui.SameLine(); ImGui.TextDisabled("  (no VFX this frame)"); }
         if (!vfx.StatsValid) { ImGui.SameLine(); ImGui.TextDisabled("  (GPU counts not ready)"); }

@@ -458,6 +458,12 @@ extern "C"
 	}
 
 	// v5.2 VX2 : VFX Editor のプレビューの窓のカメラ (毎フレーム。null / PreviewView = 0 で無し)
+	// v5.3 VX3 : Mesh の粒のメッシュ (models[i] のサブメッシュ subMeshes[i]。RenderBits のメッシュの番号 = i)
+	RENDERER_API void Renderer_SetVfxMeshes(const uint32_t* models, const uint32_t* subMeshes, uint32_t count)
+	{
+		if (g_renderer) g_renderer->SetVfxMeshes(models, subMeshes, count);
+	}
+
 	RENDERER_API void Renderer_SetVfxPreview(const RHI::VfxPreviewView* preview)
 	{
 		if (g_renderer) g_renderer->SetVfxPreview(preview ? *preview : RHI::VfxPreviewView());

@@ -154,6 +154,8 @@ namespace RHI
 			for (auto& pso : _vfxPipelines) pso.reset();   // v5.1 VX1
 			_vfxRootSignature.reset();
 			_vfxDrawShaders.reset();
+			_vfxRibbonShaders.reset();   // v5.3 VX3
+			_vfxMeshShaders.reset();
 			_skinPipeline.reset();
 			_skinRootSignature.reset();
 			_particleDrawSignature.reset();
@@ -1662,12 +1664,13 @@ namespace RHI
             params[VFX_PARAM_LUT].Descriptor.Flags                    = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
             const unsigned int uavs[] = { PARTICLE_PARAM_PARTICLES_IN, PARTICLE_PARAM_PARTICLES_OUT, PARTICLE_PARAM_SORTED,
                                           PARTICLE_PARAM_KEYS, PARTICLE_PARAM_COUNTERS, PARTICLE_PARAM_ARGS,
-                                          PARTICLE_PARAM_SORT_BINS, PARTICLE_PARAM_DRAW_DATA, VFX_PARAM_ALIVE };
+                                          PARTICLE_PARAM_SORT_BINS, PARTICLE_PARAM_DRAW_DATA, VFX_PARAM_ALIVE,
+                                          VFX_PARAM_RIBBON, VFX_PARAM_MESH_LIST };   // v5.3 VX3 : u9 / u10
             for (UINT i = 0; i < _countof(uavs); ++i)
             {
                 auto& param = params[uavs[i]];
                 param.ParameterType             = D3D12_ROOT_PARAMETER_TYPE_UAV;
-                param.Descriptor.ShaderRegister = i;   // u0〜u8
+                param.Descriptor.ShaderRegister = i;   // u0〜u10
                 param.Descriptor.Flags          = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
             }
             params[PARTICLE_PARAM_DEPTH].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -1780,6 +1783,69 @@ namespace RHI
             desc.DSVFormat        = DXGI_FORMAT_UNKNOWN;
             desc.SampleDesc.Count = (std::max)(1u, sampleCount);
             return createPso(key, L"Vfx", desc);
+        }
+
+        // ==============================================================
+        // v5.3 VX3 : Ribbon / Mesh の粒の PSO (vfxDraw.shader。乗算済みアルファ)
+        //   Ribbon : 深度なし・両面 (GetVfxDrawPso と同じ)。Mesh : 裏を捨てる。dsvFormat があれば深度で比べて書く (不透明のメッシュ)
+        // ==============================================================
+        ID3D12PipelineState* Pipeline::makeVfxExtraPso(std::unique_ptr<ParticleDrawShaders>& shaders, bool& failed, const char* vs, const char* ps,
+                                                       uint64_t seed, const wchar_t* name, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount,
+                                                       uint32_t sampleCount, DXGI_FORMAT dsvFormat, bool cullBack)
+        {
+            if (failed || rtvCount == 0 || rtvCount > RHI::MAX_PASS_COLOR_TARGETS) return nullptr;
+            uint64_t key = fnv1a(&sampleCount, sizeof(sampleCount), seed);
+            key = hashFormats(key, rtvFormats, rtvCount, dsvFormat);
+            auto found = _psoMap.find(key);
+            if (found != _psoMap.end()) return found->second.Get();
+
+            if (!shaders)
+            {
+                auto compiled = std::make_unique<ParticleDrawShaders>();
+                if (!_shaderCompiler->Compile(VFX_DRAW_SHADER_PATH, vs, Shader::Stage::Vertex, compiled->Vs) ||
+                    !_shaderCompiler->Compile(VFX_DRAW_SHADER_PATH, ps, Shader::Stage::Pixel, compiled->Ps))
+                {
+                    Core::Logger::Log((std::string("[Pipeline] Failed compile VFX draw shader : ") + vs).c_str());
+                    failed = true;
+                    return nullptr;
+                }
+                shaders = std::move(compiled);
+            }
+
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = makeBaseDesc(_rootSignature->Get());
+            desc.VS = shaders->Vs.View();
+            desc.PS = shaders->Ps.View();
+            desc.InputLayout = { nullptr, 0 };
+            desc.RasterizerState.CullMode = cullBack ? D3D12_CULL_MODE_BACK : D3D12_CULL_MODE_NONE;
+            const bool depth = dsvFormat != DXGI_FORMAT_UNKNOWN;
+            desc.DepthStencilState.DepthEnable    = depth ? TRUE : FALSE;
+            desc.DepthStencilState.DepthWriteMask = depth ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
+            desc.DepthStencilState.DepthFunc      = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+            auto& target = desc.BlendState.RenderTarget[0];
+            target.BlendEnable    = TRUE;
+            target.SrcBlend       = D3D12_BLEND_ONE;
+            target.DestBlend      = D3D12_BLEND_INV_SRC_ALPHA;
+            target.BlendOp        = D3D12_BLEND_OP_ADD;
+            target.SrcBlendAlpha  = D3D12_BLEND_ONE;
+            target.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+            target.BlendOpAlpha   = D3D12_BLEND_OP_ADD;
+            desc.NumRenderTargets = rtvCount;
+            for (uint32_t i = 0; i < rtvCount; ++i) desc.RTVFormats[i] = rtvFormats[i];
+            desc.DSVFormat        = dsvFormat;
+            desc.SampleDesc.Count = (std::max)(1u, sampleCount);
+            return createPso(key, name, desc);
+        }
+
+        ID3D12PipelineState* Pipeline::GetVfxRibbonPso(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount)
+        {
+            return makeVfxExtraPso(_vfxRibbonShaders, _vfxRibbonFailed, "VSVfxRibbon", "PSVfx", 0x7B1B0A53ull, L"VfxRibbon",
+                                   rtvFormats, rtvCount, sampleCount, DXGI_FORMAT_UNKNOWN, false);
+        }
+
+        ID3D12PipelineState* Pipeline::GetVfxMeshPso(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount, DXGI_FORMAT dsvFormat)
+        {
+            return makeVfxExtraPso(_vfxMeshShaders, _vfxMeshFailed, "VSVfxMesh", "PSVfxMesh", 0x3E5D1C77ull, L"VfxMesh",
+                                   rtvFormats, rtvCount, sampleCount, dsvFormat, true);
         }
 
         RHI_RESULT Pipeline::MakeCustomPipeline(const std::wstring& vsPath, const std::string& vsEntry, const std::wstring& psPath, const std::string& psEntry)
