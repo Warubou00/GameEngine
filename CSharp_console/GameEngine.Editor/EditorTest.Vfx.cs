@@ -265,6 +265,15 @@ internal sealed partial class EditorTest
         // v5.8 VX8 : 今までの行はカリングを切って測る (v5.7 と同じ仕事で比べる)。カリングの行は最後
         var oldCulling = settings.Culling;
         settings.Culling = false;
+        // ゲームのスクリプトの読み直し (Game.dll を作り直した時) はシーンを JSON にして作り直すので、持っている Entity は古くなる。
+        // 消す時は名前で今の物を探す (以前は作った時の Entity で消していたので、ベンチの途中で読み直すと作り直された物が残り、
+        //  そのスロットが戻らなかった : "the slots of 100 destroyed campfires come back (800 left)")
+        var loadsAtStart = _app.Scripts.LoadCount;
+        List<Entity> benchEntities(string name) => World.Entities.Where(e => World.Has<EntityInfo>(e) && World.Get<EntityInfo>(e).Name == name).ToList();
+        void destroyBench()
+        {
+            foreach (var e in World.Entities.Where(e => World.Has<EntityInfo>(e) && World.Get<EntityInfo>(e).Name.StartsWith("_VfxBench")).ToList()) World.DestroyEntity(e);
+        }
 
         IEnumerable<int> measure(string label, int frames)
         {
@@ -301,7 +310,7 @@ internal sealed partial class EditorTest
                 list.Add(e);
             }
             foreach (var s in measure($"{count} campfires", 120)) yield return s;
-            foreach (var e in list) World.DestroyEntity(e);
+            destroyBench();
             // 粒が消えてスロットと容量が戻るまで (寿命 4.2 秒 + 0.25 秒。フレームの数でなく時間で待つ)
             var wait = System.Diagnostics.Stopwatch.StartNew();
             while (settings.EmitterCount > 0 && wait.Elapsed.TotalSeconds < 10) yield return 0;
@@ -320,7 +329,7 @@ internal sealed partial class EditorTest
         heavy.Emitters[0].Render.Blend = VfxBlend.Alpha;
         heavy.Changed();
         foreach (var s in measure("200k particles (sorted)", 120)) yield return s;
-        World.DestroyEntity(big);
+        destroyBench();
 
         // v5.3 VX3 : リボン (稲妻 200 個) とメッシュの粒 (4 万個)
         var lightning = assets.LoadVisualEffect(VfxSamples.LightningPath);
@@ -333,7 +342,7 @@ internal sealed partial class EditorTest
             bolts.Add(e);
         }
         foreach (var s in measure("200 lightning (ribbon)", 120)) yield return s;
-        foreach (var e in bolts) World.DestroyEntity(e);
+        destroyBench();
         var meshes = VisualEffectAsset.FromJson("""
         { "Emitters": [ { "Spawn": { "Rate": 20000 }, "Initialize": { "Shape": "Box", "BoxSize": [15, 0.5, 15], "Lifetime": 2, "Speed": [1, 3], "Size": [0.08, 0.16] },
                           "Update": { "Gravity": [0, -2, 0] },
@@ -343,7 +352,7 @@ internal sealed partial class EditorTest
         World.Add(debris, new Transform(new Vector3(0, 2, 10)));
         World.Add(debris, new VisualEffect(meshes));
         foreach (var s in measure("40k mesh particles", 120)) yield return s;
-        World.DestroyEntity(debris);
+        destroyBench();
 
         // v5.4 VX4 : 光を受ける煙 / 衝撃波 (歪み) / ShaderGraph の光の玉 を 200 個ずつ
         foreach (var (path, label) in new[] { (VfxSamples.LitSmokePath, "200 lit smoke"), (VfxSamples.ShockwavePath, "200 shockwaves (distortion)"), (VfxSamples.OrbsPath, "200 orbs (shader graph)") })
@@ -358,7 +367,7 @@ internal sealed partial class EditorTest
                 list.Add(e);
             }
             foreach (var s in measure(label, 120)) yield return s;
-            foreach (var e in list) World.DestroyEntity(e);
+            destroyBench();
         }
 
         // v5.5 VX5 : 自分のモジュール (VFX のグラフ) : 字に集まる粒 20 個 (約 17 万粒。グラフのカーネル + 自分の値 + 点の表)
@@ -376,7 +385,7 @@ internal sealed partial class EditorTest
             var warm = System.Diagnostics.Stopwatch.StartNew();
             while (warm.Elapsed.TotalSeconds < 4.0) yield return 0;   // 寿命いっぱいまで増やす
             foreach (var s in measure("20 gather letters (graph)", 120)) yield return s;
-            foreach (var e in list) World.DestroyEntity(e);
+            destroyBench();
         }
 
         // v5.6 VX6 : 当たりと力 : 屋根の雨 20 個 (箱の Collider 40 個 + 深度、約 10 万粒) / 像にまとわりつく粒 10 個 (SDF 10 個 + ベクトル場、約 13 万粒)
@@ -401,7 +410,7 @@ internal sealed partial class EditorTest
             var warm = System.Diagnostics.Stopwatch.StartNew();
             while (warm.Elapsed.TotalSeconds < 3.0) yield return 0;
             foreach (var s in measure("20 rain on roofs (colliders)", 120)) yield return s;
-            foreach (var e in list) World.DestroyEntity(e);
+            destroyBench();
         }
         {
             var sdf = assets.LoadSdf(VfxSamples.StatueSdfPath);
@@ -423,7 +432,7 @@ internal sealed partial class EditorTest
             var warm = System.Diagnostics.Stopwatch.StartNew();
             while (warm.Elapsed.TotalSeconds < 4.0) yield return 0;
             foreach (var s in measure("10 cling statues (SDF)", 120)) yield return s;
-            foreach (var e in list) World.DestroyEntity(e);
+            destroyBench();
         }
         // v5.7 VX7 : 子のイベント (1 秒に 60 万個死んで、子を 1 個ずつ) と、無い時 / 花火 20 個 / Seek (5 秒 = 150 刻み)
         foreach (var linked in new[] { false, true })
@@ -446,7 +455,7 @@ internal sealed partial class EditorTest
             foreach (var s in measure(linked ? "600k/s deaths + child events" : "600k/s deaths (no events)", 120)) { events.Add(settings.EventsGpu); yield return s; }
             events.Sort();
             if (linked) Console.WriteLine($"[Bench] vfx child events per frame median {events[events.Count / 2]}, dropped {settings.EventsDropped}");
-            foreach (var e in list) World.DestroyEntity(e);
+            destroyBench();
         }
         {
             var fireworks = assets.LoadVisualEffect(VfxSamples.FireworksPath);
@@ -464,7 +473,7 @@ internal sealed partial class EditorTest
             var seekCpu = new List<double>();
             for (int k = 0; k < 8; k++)
             {
-                World.Get<VisualEffect>(list[k]).Seek(5.0f);
+                World.Get<VisualEffect>(benchEntities("_VfxBenchFireworks")[k]).Seek(5.0f);   // 読み直しの後も今の物
                 double maxUpdate = 0;
                 for (int f = 0; f < 6; f++)
                 {
@@ -480,7 +489,7 @@ internal sealed partial class EditorTest
             seekCpu.Sort();
             Console.WriteLine($"[Bench] vfx seek 5 s ({settings.SeekSteps} steps, fireworks) GPU update median {seekUpdate[seekUpdate.Count / 2]:F3} ms (max {seekUpdate[^1]:F3}), CPU median {seekCpu[seekCpu.Count / 2]:F3} ms");
             check(settings.SeekSteps == 150 && seekUpdate[seekUpdate.Count / 2] < 16.0, $"[vfx-bench] Seek(5 s) re-simulates in {settings.SeekSteps} steps under 16 ms of GPU ({seekUpdate[seekUpdate.Count / 2]:F2} ms)");
-            foreach (var e in list) World.DestroyEntity(e);
+            destroyBench();
         }
 
         // v5.8 VX8 : カリング (焚き火 1000 個 : 全部見える = 範囲を測る分 / 半分がカメラの後ろ = 止めた分)
@@ -503,12 +512,14 @@ internal sealed partial class EditorTest
             if (!behind) culledInView = settings.CulledEffects;
             check(behind ? settings.CulledEffects - culledInView >= 495 && settings.CulledEffects - culledInView <= 500 : settings.CulledEffects < 20,
                   $"[vfx-bench] culling : {settings.CulledEffects} of 1000 campfires culled ({(behind ? "half behind the camera" : "all in view")})");
-            foreach (var e in list) World.DestroyEntity(e);
+            destroyBench();
             var wait = System.Diagnostics.Stopwatch.StartNew();
             while (settings.EmitterCount > 0 && wait.Elapsed.TotalSeconds < 10) yield return 0;
         }
         settings.Culling = oldCulling;
         _app.ProfilerWindows.ShowGpu = showGpu;
+        if (_app.Scripts.LoadCount != loadsAtStart)
+            Console.WriteLine($"[Bench] warning : Game.dll was reloaded {_app.Scripts.LoadCount - loadsAtStart} time(s) during the bench (the scripts were rebuilt). The rows around it are not comparable");
         _app.RequestNewScene();
         for (int i = 0; i < 3; i++) yield return 0;
     }

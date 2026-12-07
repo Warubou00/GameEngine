@@ -1,0 +1,47 @@
+v6.0.0.0 : スクリプトの読み直しと VFX のスロット (vfx-bench の "the slots of N destroyed campfires come back" が FAIL) の調査と直し
+日付 : 2026-12-07
+
+■ 症状
+  OLD / NEW のエディターが同じプロジェクトの写しを交互に使うと、版を替えるたびに Scripts/VfxDemo.cs が書き直され、
+  vfx-bench の途中で Game.dll のビルドと読み直し ("[Scripts] Reloaded : N entities kept") が起きる。その後
+  "[vfx-bench] the slots of 100 destroyed campfires come back (800 left after 10.0 s)"、1000 個では 4096 残る。
+
+■ 原因 (エンジンではなく、ベンチのテストのハンドル)
+  EditorApp.ReloadScripts はシーンを JSON にして World.Clear → 新しい Game.dll → JSON から作り直す。
+  - World.Clear で前の物は DestroyEntity → VisualEffect の pool.Removed → retireInstance でスロットを止め、寿命の後に返す (正しい)
+  - 作り直した物は新しい Entity (世代が上がる)。VisualEffectSystem は新しいインスタンスとして新しいスロットで出し直す (二重にならない)
+  - vfxBench は作った時の Entity を List に持ち、それで DestroyEntity していた → 読み直しの後は古いハンドルなので何も消えず、
+    作り直された焚き火 100 個 (400 スロット) が残った。読み直しの時に前の 400 スロットは止め中だったので、作り直した物は 400〜799 を使い、
+    送る数 (EmitterCount = 一番大きいスロット + 1) が 800 のまま。1000 個の段は 4000 + 400 > 4096 で上限の 4096。
+  テスト vfx-reload で確かめた : 読み直しの後 20 個のまま / 前のハンドルは IsAlive = false / 前のスロットは寿命の後に戻り使い回される /
+  今の物を消すと 4.4 秒で全部戻る。エンジン (VisualEffectSystem / 読み直しの流れ) は変えていない。
+
+■ 直したこと (テストだけ)
+  GameEngine.Editor/EditorTest.Vfx.cs (vfxBench)
+    - 消す時は名前 (_VfxBench で始まる物) で今の物を探して消す (destroyBench)。Seek は名前で今の花火を探す (benchEntities)
+    - ベンチの途中で Game.dll が読み直されたら "[Bench] warning : Game.dll was reloaded ..." を出す (その前後の行は比べられない)
+  GameEngine.Editor/EditorTest.VfxReload.cs (新規) : --editor-test-section vfx-reload (6 項目 + 2)
+    1. 焚き火 20 個を再生 → ReloadScripts : 作り直した 20 個は新しい Entity、前の Entity は古い / エフェクトは 20 (持ち主も 20、重ならない) / また再生する
+    2. 前の Entity で消しても作り直した物は残る
+    3. 前のスロットは寿命の後に戻る : 20 個足しても送る数が増えない (160 のまま)
+    4. 今の物を名前で消す → スロットが全部戻る (0)
+  GameEngine.Editor/EditorTest.cs : vfx-reload の節、vfx-all と全体の確認 (vfxSamples の後) に入れる
+
+■ 気付いたこと (直していない)
+  - 読み直しの直後は、前の粒が寿命まで残ったまま新しい焚き火が出し直すので、数秒は粒が多く見える (消した時と同じ止め方。二重のエフェクトではない)
+  - 止め中のスロットの後ろに新しいスロットを取るので、送る数 (EmitterCount) がしばらく倍になる。前の物が戻った後も、後ろの物が生きている間は詰めない
+
+■ 確認
+  vfx-reload : 8 / 0
+  vfx-bench : 23 / 0
+  vfx-all : 147 / 0 (vfx-reload 7 項目を含む)
+  全体 : 1351 / 1 (落ちたのは前からの [sprites] a ray hits the sprite quad だけ)
+
+■ 別の不具合 (前からある。直していない。後の作業に)
+  1. GPU が止まる (DXGI_ERROR_DEVICE_HUNG 0x887A0006) : vfx-samples の後 (vfx_demo の 30 ほどのエミッターが止め中 = Retiring) に
+     VfxSamples.Write で見本のアセット (グラフ / SDF / メッシュ / 音など) を書き直すと、次のフレームで device removed になった (2 回とも同じ所で起きた)。
+     vfx-reload で Write をスロットが戻った後にすると起きない。止め中のスロットが、書き直しで差し替わった / 捨てられたリソース
+     (グラフのカーネル / 点の表 / SDF の体積 / メッシュの表 / LUT の行 など) を指したまま GPU で回っているのが怪しい。
+     エディターで再生中 / 消した直後に VFX のアセットを保存しても起きうる。
+  2. vfx 節の 6. 見本で FireworkBoom.wav の書き込みが IOException (ユーザー マップ セクションで開かれたファイル) で落ちる事が 3 回中 2 回あった。
+     その時エンジンのプロセスは他に無かった (他のプロセス (ウイルス対策 / 検索) が開いている?)。VfxSamples.writeEvents の File.WriteAllBytes。
