@@ -360,6 +360,26 @@ internal static unsafe class NativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern uint Renderer_GetVfxEvents(VfxEventRecord* events, uint capacity, out VfxEventStats stats);
 
+    // v5.8 VX8 : 画面の外 / 範囲を測る (RHI::VFX_EMITTER_HIDDEN / BOUNDS)
+    public const uint VfxEmitterHidden    = 256;     // 描かない (動きはそのまま)
+    public const uint VfxEmitterBounds    = 512;     // 生きている粒の範囲を測る (Renderer_GetVfxEmitterBounds)
+
+    /// <summary>v5.8 VX8 : エミッターごとの粒の範囲 (FRAME_COUNT フレーム前。6 float = 最小 xyz / 最大 xyz。粒が無い / 測っていない時は 最小 &gt; 最大)。写した数</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_GetVfxEmitterBounds(float* bounds, uint count);
+
+    /// <summary>v5.8 VX8 : VFX のグラフのカーネルを作り、コンパイルした物 (DXIL) も返す (bytecode が null なら返さない)。size = 要る大きさ</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_CreateVfxKernelEx(byte* source, byte* bytecode, uint capacity, out uint size, byte* error, uint errorCapacity);
+
+    /// <summary>v5.8 VX8 : コンパイルした物 (DXIL) からカーネルを作る (DXC を使わない。書き出したゲーム)</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_CreateVfxKernelBytecode(byte* bytecode, uint size, byte* error, uint errorCapacity);
+
+    /// <summary>v5.8 VX8 : カーネルのキャッシュの鍵 (vfxSim.shader + グラフの HLSL + コンパイラーの FNV-1a 64bit。0 = 読めない)</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern ulong Renderer_GetVfxKernelKey(byte* source);
+
     // v5.6 VX6 : 当たりの相手 (C++ の RHI::VFX_COLLIDE_*) / 世界の表の上限 (RHI::MAX_VFX_*)
     public const uint VfxCollideDepth     = 1;
     public const uint VfxCollideColliders = 2;

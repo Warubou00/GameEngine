@@ -32,6 +32,12 @@ public sealed class VisualEffectAsset
     public int Version = FormatVersion;
     public List<VfxParameter> Parameters = new();
     public List<VfxEmitter> Emitters = new();
+    /// <summary>v5.8 VX8 : 範囲 / 画面の外 / 距離の段 (LOD) / 重要度。null = 既定 (範囲は GPU で測る、画面の外で止める、距離では切らない。JSON にも書かない)</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VfxCulling? Culling;
+
+    /// <summary>v5.8 VX8 : 使う設定 (Culling が null なら既定の物)</summary>
+    [JsonIgnore] public VfxCulling CullingOrDefault => Culling ?? VfxCulling.Default;
 
     /// <summary>アセットのパス (読んだ物 / 保存した物。作っただけの物は null)</summary>
     [JsonIgnore] public string? Path { get; internal set; }
@@ -192,7 +198,7 @@ public sealed class VisualEffectAsset
     public void SetJson(string json)
     {
         var o = FromJson(json);
-        Version = o.Version; Parameters = o.Parameters; Emitters = o.Emitters;
+        Version = o.Version; Parameters = o.Parameters; Emitters = o.Emitters; Culling = o.Culling;
         Changed();
     }
 
@@ -208,6 +214,26 @@ public sealed class VisualEffectAsset
         Emitters.RemoveAll(e => e == null);
         foreach (var p in Parameters) p.Name ??= "";
         foreach (var e in Emitters) e.Normalize();
+        Culling?.Normalize();
+    }
+
+    /// <summary>v5.8 VX8 : エミッターの出す形の大きさの目安 (範囲を測る前 / 出している所の箱の半分。m)</summary>
+    internal float SpawnExtent()
+    {
+        var extent = 0.0f;
+        foreach (var e in Emitters)
+        {
+            var i = e.Initialize;
+            var r = i.Shape switch
+            {
+                VfxShape.Box  => i.BoxSize.Length(),
+                VfxShape.Line => MathF.Max(i.Radius, i.Length * 0.5f),
+                VfxShape.Beam => i.BeamSpace == VfxBeamSpace.Local ? i.BeamEnd.Value.Length() : 0.0f,   // World の終わりは測った範囲で
+                _ => i.Radius,
+            };
+            extent = MathF.Max(extent, MathF.Max(0.0f, r) + MathF.Max(0.0f, i.Size.Max));
+        }
+        return extent;
     }
 
     public override string ToString() => Path ?? "(visual effect)";
@@ -248,6 +274,12 @@ public sealed class VfxEmitter
 
     /// <summary>v5.7 VX7 : 子のエミッターへのイベントは 4 つまで (エミッターのデータの場所)</summary>
     public const int MaxChildLinks = 4;
+    /// <summary>v5.8 VX8 : この品質の段より下 (Graphics.Vfx.Quality) では出さない (既定 Low = いつも出す。JSON は既定なら書かない)</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public VfxQuality MinQuality;
+    /// <summary>v5.8 VX8 : 距離の段 (LOD) がこの番号以上で出さない (0 = いつも出す。1 = 一番近い段だけ出す)</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int DisableAtLod;
 
     internal void Normalize()
     {
@@ -306,6 +338,9 @@ public sealed class VfxEmitter
             Update.Forces.ConformToSdf = Math.Clamp(finite(Update.Forces.ConformToSdf), 0.0f, 10000.0f);
         }
         Initialize.BeamJitter   = MathF.Max(0.0f, finite(Initialize.BeamJitter));
+        // v5.8 VX8
+        if (!Enum.IsDefined(MinQuality)) MinQuality = VfxQuality.Low;
+        DisableAtLod = Math.Clamp(DisableAtLod, 0, VfxCulling.MaxLodLevels);
         // v5.7 VX7
         if (Events != null)
         {
@@ -642,4 +677,88 @@ public sealed class VfxRender
     public float DistortionStrength = 0.5f;
     /// <summary>自分のシェーダー (Assets/....shadergraph.json / .hlsl。空 = 使わない)。Sprite / Ribbon だけ。粒の色 / 寿命 / 乱数は Particle のノードで読む</summary>
     public string Shader = "";
+}
+
+// ==========================================================================
+// v5.8 VX8 : 範囲 / 画面の外 / 距離の段 (LOD) / 重要度 (アセットごと)。品質の段は Graphics.Vfx.Quality とエミッターの MinQuality
+// ==========================================================================
+public enum VfxQuality : uint
+{
+    Low    = 0,
+    Medium = 1,
+    High   = 2,
+    Epic   = 3,
+}
+
+/// <summary>範囲 (画面の外か / 距離 / 重要度に使う箱) の決め方</summary>
+public enum VfxBoundsMode : uint
+{
+    Auto  = 0,   // GPU が粒の位置から測る (2〜3 フレーム遅れ)。出している間は出す所の箱も足す
+    Fixed = 1,   // 書いた箱 (エフェクトの位置と回転から見た中心と大きさ)
+}
+
+/// <summary>画面の外 (どのカメラの錐台にも入らない) / 遠すぎる / 予算を超えた時</summary>
+public enum VfxCullAction : uint
+{
+    Pause          = 0,   // 時間と粒を止めて描かない (戻ると続き)
+    KeepSimulating = 1,   // 動かし続けて描かないだけ
+    Kill           = 2,   // 粒を消し、出さない (時間は進む。戻るとその時間から出す)
+}
+
+public sealed class VfxLodLevel
+{
+    /// <summary>この距離 (m。カメラから範囲まで) から、この段</summary>
+    public float Distance = 20.0f;
+    /// <summary>出す数の倍率 (0〜1)</summary>
+    public float SpawnScale = 0.5f;
+    /// <summary>光を受けるエミッター (Lit) を Unlit で描く</summary>
+    public bool  Unlit;
+}
+
+public sealed class VfxCulling
+{
+    public const int MaxLodLevels = 4;
+    internal static readonly VfxCulling Default = new();
+
+    public VfxBoundsMode Bounds = VfxBoundsMode.Auto;
+    /// <summary>Fixed の箱 (エフェクトの位置と回転から見た中心 / 大きさ)</summary>
+    public Vector3 Center = new(0.0f, 1.0f, 0.0f);
+    public Vector3 Size   = new(2.0f, 2.0f, 2.0f);
+    public VfxCullAction WhenCulled = VfxCullAction.Pause;
+    /// <summary>この距離 (m) より遠いと止める (WhenCulled)。0 = 距離では止めない</summary>
+    public float CullDistance;
+    /// <summary>距離の段 (近い順。LOD 0 = 最初の Distance より近い所)。4 つまで</summary>
+    public List<VfxLodLevel> Levels = new();
+    /// <summary>予算を超えた時に残す順 (大きい物ほど残る。重要度 = 優先度 × 範囲の大きさ ÷ 距離)</summary>
+    public float Priority = 1.0f;
+
+    /// <summary>値を正しい範囲に直す (読んだ時 / エディターが変えた時)</summary>
+    public void Normalize()
+    {
+        if (!Enum.IsDefined(Bounds)) Bounds = VfxBoundsMode.Auto;
+        if (!Enum.IsDefined(WhenCulled)) WhenCulled = VfxCullAction.Pause;
+        if (!isFinite(Center)) Center = Vector3.Zero;
+        Size = isFinite(Size) ? Vector3.Max(Size, Vector3.Zero) : new Vector3(2.0f);
+        CullDistance = float.IsFinite(CullDistance) ? MathF.Max(0.0f, CullDistance) : 0.0f;
+        Priority = float.IsFinite(Priority) ? Math.Clamp(Priority, 0.0f, 1000.0f) : 1.0f;
+        Levels ??= new();
+        Levels.RemoveAll(l => l == null);
+        if (Levels.Count > MaxLodLevels) Levels.RemoveRange(MaxLodLevels, Levels.Count - MaxLodLevels);
+        foreach (var l in Levels)
+        {
+            l.Distance   = float.IsFinite(l.Distance) ? MathF.Max(0.0f, l.Distance) : 0.0f;
+            l.SpawnScale = float.IsFinite(l.SpawnScale) ? Math.Clamp(l.SpawnScale, 0.0f, 1.0f) : 1.0f;
+        }
+        Levels.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+    }
+
+    private static bool isFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+
+    /// <summary>距離 (m) → 段の番号 (0 = 一番近い)。bias は Graphics.Vfx.LodBias (大きいほど遠くまで細かい)</summary>
+    public int LodOf(float distance, float bias = 1.0f)
+    {
+        var lod = 0;
+        for (int i = 0; i < Levels.Count; i++) if (distance >= Levels[i].Distance * bias) lod = i + 1;
+        return lod;
+    }
 }

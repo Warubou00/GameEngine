@@ -958,6 +958,7 @@ public sealed class Engine : IDisposable
         SceneManager.Current = Scenes;
         _particleSystem   = new ParticleSystem(World, Graphics.Particles);
         _visualEffectSystem = new VisualEffectSystem(World, Graphics.Vfx, Assets);   // v5.1 VX1
+        _visualEffectSystem.Cameras = _cameraSystem;   // v5.8 VX8 : 錐台 / 距離 (CameraSystem が先に動く)
 
         // カメラを動かす System は既定で入れておく (コンポーネントを付けた物だけが動く)
         AddSystem(new FreeCameraSystem());

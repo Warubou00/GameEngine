@@ -525,6 +525,37 @@ extern "C"
 		return rhi->GetVfxEvents(outEvents, capacity, outStats);
 	}
 
+	// v5.8 VX8 : エミッターごとの粒の範囲 (FRAME_COUNT フレーム前。6 float ずつ)。写した数を返す
+	RENDERER_API uint32_t Renderer_GetVfxEmitterBounds(float* outBounds, uint32_t count)
+	{
+		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
+		return rhi ? rhi->GetVfxEmitterBounds(outBounds, count) : 0u;
+	}
+
+	// v5.8 VX8 : カーネルを作り、DXIL も返す (bytecode が null / capacity が足りない時は bytecodeSize に大きさだけ)
+	RENDERER_API uint32_t Renderer_CreateVfxKernelEx(const char* source, uint8_t* bytecode, uint32_t capacity, uint32_t* bytecodeSize, char* error, uint32_t errorCapacity)
+	{
+		if (bytecodeSize) *bytecodeSize = 0;
+		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
+		if (!rhi || !source) return 0;
+		return rhi->CreateVfxKernelEx(source, bytecode, capacity, bytecodeSize, error, errorCapacity);
+	}
+
+	// v5.8 VX8 : DXIL からカーネルを作る (書き出したゲーム。DXC を使わない)
+	RENDERER_API uint32_t Renderer_CreateVfxKernelBytecode(const uint8_t* bytecode, uint32_t size, char* error, uint32_t errorCapacity)
+	{
+		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
+		if (!rhi || !bytecode) return 0;
+		return rhi->CreateVfxKernelFromBytecode(bytecode, size, error, errorCapacity);
+	}
+
+	// v5.8 VX8 : カーネルのキャッシュの鍵 (0 = 読めない)
+	RENDERER_API uint64_t Renderer_GetVfxKernelKey(const char* source)
+	{
+		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
+		return rhi && source ? rhi->GetVfxKernelKey(source) : 0ull;
+	}
+
 	RENDERER_API void Renderer_SetVfxPreview(const RHI::VfxPreviewView* preview)
 	{
 		if (g_renderer) g_renderer->SetVfxPreview(preview ? *preview : RHI::VfxPreviewView());

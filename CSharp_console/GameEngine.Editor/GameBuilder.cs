@@ -17,6 +17,9 @@ namespace GameEngine.Editor;
 //          .NET は使わない物 (WPF / 言語ごとの文字 / デバッグの道具) を入れない (TrimDotnet)。exe のアイコンは Project Settings の Icon
 // ==========================================================================
 
+// v5.8 VX8 : Build Game で VFX のエミッターを外す品質の段 (None = 外さない / Low = Low だけ残す ...)
+internal enum VfxStripQuality { None, Low, Medium, High }
+
 // 書き出しの設定 (プロジェクトのフォルダの BuildSettings.json に覚える)
 internal sealed class BuildSettings
 {
@@ -34,6 +37,7 @@ internal sealed class BuildSettings
     public bool         IncludeDotnet { get; set; } = true;   // .NET (動かすだけの物) を exe の隣の dotnet に入れるか (.NET を入れていない PC でも動く。約 100 MB)
     public bool         PackAssets    { get; set; } = true;   // v1.3 : アセット / シェーダー / Game.dll を Data.pak にまとめる (小さく、外から読みにくく)
     public CutsceneQuality CutsceneQuality { get; set; } = CutsceneQuality.Default;   // v3.2 CS2 : カットシーンを bin にする品質
+    public VfxStripQuality VfxStripQuality { get; set; } = VfxStripQuality.None;      // v5.8 VX8 : この品質の段より上のエミッターを入れない (None = 全部入れる)
     public bool         TrimDotnet    { get; set; } = true;   // v1.3 : .NET から使わない物 (WPF / 言語ごとの文字 / デバッグの道具) を外す
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -66,6 +70,9 @@ internal sealed class BuildResult
     public long    CutsceneJsonBytes, CutsceneBinaryBytes;   //           元の .cutscene.json の合計 / .cutscene.bin の合計
     public int     SoundCount, SoundConverted;               // v4.3 SD3 : 入れた音の数 / 形を変えた (MS-ADPCM / モノラル) 数
     public long    SoundOriginalBytes, SoundBuiltBytes;      //            音の元の大きさの合計 / 書き出した大きさの合計
+    public int     VfxCount, VfxStrippedEmitters;            // v5.8 VX8 : bin にした VFX の数 / 品質で外したエミッターの数
+    public long    VfxJsonBytes, VfxBinaryBytes;             //            元の .vfx.json の合計 / .vfx.bin の合計
+    public int     VfxKernels, VfxKernelsCompiled;           //            入れたグラフのカーネル (DXIL) の数 / そのうち書き出しでコンパイルした数
     public List<string> SoundLines = new();                  //            音ごとの結果 (パス : 形 元 -> 後)
     public string? IconFile;                     // exe に付けたアイコン (Project Settings の Icon。無ければ null)
     public double  CompileMs, CopyMs, TotalMs;
@@ -241,6 +248,51 @@ internal sealed class GameBuilder
                 result.CutsceneJsonBytes += new FileInfo(source).Length;
                 result.CutsceneBinaryBytes += binary.Length;
             }
+            // v5.8 VX8 : VFX も bin (VfxBinary : 詰めて混ぜ、書き換えを確かめる) にして .vfx.bin で書く。VfxStripQuality より上のエミッターは外す
+            else if (AssetDatabase.KindOf(asset) == AssetKind.VisualEffect && asset.EndsWith(VisualEffectAsset.Extension, StringComparison.OrdinalIgnoreCase))
+            {
+                byte[] binary;
+                int stripped;
+                VfxQuality? strip = settings.VfxStripQuality switch
+                {
+                    VfxStripQuality.Low => VfxQuality.Low,
+                    VfxStripQuality.Medium => VfxQuality.Medium,
+                    VfxStripQuality.High => VfxQuality.High,
+                    _ => null,
+                };
+                try { binary = VfxBinary.Encode(VfxBinary.FromBytes(File.ReadAllBytes(source), asset), strip, out stripped); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
+                {
+                    return fail($"Cannot convert {asset} to binary : {ex.Message}");
+                }
+                target = VfxBinary.BinaryPathOf(target);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.WriteAllBytes(target, binary);
+                result.VfxCount++;
+                result.VfxStrippedEmitters += stripped;
+                result.VfxJsonBytes += new FileInfo(source).Length;
+                result.VfxBinaryBytes += binary.Length;
+            }
+            // v5.8 VX8 : VFX のグラフはカーネル (DXIL) を Library/VfxKernels に作っておいて写す (ゲームは DXC を使わない)
+            else if (AssetDatabase.KindOf(asset) == AssetKind.VfxGraph)
+            {
+                var kernels = Path.Combine(_database.ProjectRoot, "Library", "VfxKernels");
+                (ulong Key, bool FromCache, string? Error) kernel;
+                try { kernel = VfxGraphAsset.PrecompileKernel(File.ReadAllText(source, System.Text.Encoding.UTF8), kernels); }
+                catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
+                {
+                    kernel = (0, false, ex.Message);
+                }
+                var file = Path.Combine(kernels, $"{kernel.Key:x16}.bin");
+                if (kernel.Key != 0 && File.Exists(file))
+                {
+                    copyFile(file, Path.Combine(data, "Library", "VfxKernels", Path.GetFileName(file)));
+                    result.VfxKernels++;
+                    if (!kernel.FromCache) result.VfxKernelsCompiled++;
+                }
+                else result.Warnings.Add($"{asset} : VFX kernel not prebuilt ({kernel.Error ?? "no cache file"}). The game compiles it at run time");
+                copyFile(source, target);
+            }
             // v4.3 SD3 : 音は取り込みの設定 (buildFormat / forceMono) で WAV を MS-ADPCM / モノラルにする (拡張子 / パスは同じ)
             else if (AssetDatabase.KindOf(asset) == AssetKind.Sound)
             {
@@ -348,6 +400,9 @@ internal sealed class GameBuilder
         if (result.UserDataCount > 0)   // v2.0 UD3
             Console.WriteLine($"[Build] UserData : {result.UserDataCount} files to binary, {result.UserDataJsonBytes} -> {result.UserDataBinaryBytes} bytes " +
                               $"({100.0 * result.UserDataBinaryBytes / Math.Max(1, result.UserDataJsonBytes):F0} %)");
+        if (result.VfxCount > 0 || result.VfxKernels > 0)   // v5.8 VX8
+            Console.WriteLine($"[Build] VFX : {result.VfxCount} files to binary ({settings.VfxStripQuality}, {result.VfxStrippedEmitters} emitters stripped), {result.VfxJsonBytes} -> {result.VfxBinaryBytes} bytes, " +
+                              $"{result.VfxKernels} graph kernels ({result.VfxKernelsCompiled} compiled now)");
         if (result.CutsceneCount > 0)   // v3.2 CS2
             Console.WriteLine($"[Build] Cutscenes : {result.CutsceneCount} files to binary ({settings.CutsceneQuality}), {result.CutsceneJsonBytes} -> {result.CutsceneBinaryBytes} bytes " +
                               $"({100.0 * result.CutsceneBinaryBytes / Math.Max(1, result.CutsceneJsonBytes):F0} %)");

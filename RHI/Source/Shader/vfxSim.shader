@@ -89,6 +89,10 @@ static const uint VFX_EMITTER_TIME_SCALE = 32;
 static const uint PREVIEW_SLOT_BIT       = 0x80000000u;   // 描く一覧 (g_KeyList.y) の印 : プレビューの粒
 static const uint VFX_EMITTER_SEEK       = 64;    // v5.7 VX7 : Seek の刻みで動かすエミッター (RHI::VFX_EMITTER_SEEK)
 static const uint VFX_EMITTER_KILL       = 128;   // v5.7 VX7 : 粒をすぐ消す (イベントは起きない)
+static const uint VFX_EMITTER_HIDDEN     = 256;   // v5.8 VX8 : 描かない (画面の外 / 遠い / 予算。動きはそのまま)
+static const uint VFX_EMITTER_BOUNDS     = 512;   // v5.8 VX8 : 生きている粒の範囲を測る
+// v5.8 VX8 : g_EmitterAlive の後ろ半分 = エミッターごとの範囲 (uint × 6 : 最小 xyz / 最大 xyz を順序の付く uint にした物。RHI::MAX_VFX_EMITTERS から)
+static const uint VFX_BOUNDS_BASE        = 4096;
 
 // v5.7 VX7 : イベント (RHI::VfxEventKind / MAX_VFX_EVENTS / MAX_VFX_CPU_EVENTS)
 static const uint EVENT_BIRTH     = 0;
@@ -461,6 +465,52 @@ void countAlive(bool alive, uint emitter)
 #endif
 }
 
+// v5.8 VX8 : float → 大小の順が同じ uint (負は全部のビットを返す / 正は符号のビットを立てる)
+uint orderedBits(float v)
+{
+    const uint bits = asuint(v);
+    return (bits & 0x80000000u) != 0 ? ~bits : bits | 0x80000000u;
+}
+
+void boundsAtomic(uint emitter, float3 lo, float3 hi)
+{
+    const uint b = VFX_BOUNDS_BASE + emitter * 6;
+    InterlockedMin(g_EmitterAlive[b],     orderedBits(lo.x));
+    InterlockedMin(g_EmitterAlive[b + 1], orderedBits(lo.y));
+    InterlockedMin(g_EmitterAlive[b + 2], orderedBits(lo.z));
+    InterlockedMax(g_EmitterAlive[b + 3], orderedBits(hi.x));
+    InterlockedMax(g_EmitterAlive[b + 4], orderedBits(hi.y));
+    InterlockedMax(g_EmitterAlive[b + 5], orderedBits(hi.z));
+}
+
+// v5.8 VX8 : エミッターごとの粒の範囲。Wave の中のエミッターごとに 1 回ずつまとめて書く (Wave の前に return しないこと)
+//   以前は countAlive と同じく最初のエミッターだけまとめ、他の粒は 1 つずつ 6 回の Interlocked (焚き火 1000 個で GPU +0.04〜0.11 ms) だった。
+//   今はエミッターの数だけ回す (1 つの Wave の中は 1〜3 個がほとんど。多すぎる時は 8 回の後に残りを 1 つずつ)
+void measureBounds(bool measure, uint emitter, float3 position, float radius)
+{
+    const float3 lo = position - radius;
+    const float3 hi = position + radius;
+#if defined(__SHADER_TARGET_MAJOR) && __SHADER_TARGET_MAJOR >= 6
+    const float big = 3.0e38f;
+    bool pending = measure;
+    [loop]
+    for (uint wavePass = 0; wavePass < 8; ++wavePass)
+    {
+        if (!WaveActiveAnyTrue(pending)) break;
+        const uint key      = pending ? emitter : 0xFFFFFFFFu;
+        const uint firstKey = WaveActiveMin(key);
+        const bool same     = pending && key == firstKey;
+        const float3 waveLo = WaveActiveMin(same ? lo : big.xxx);
+        const float3 waveHi = WaveActiveMax(same ? hi : -big.xxx);
+        if (WaveIsFirstLane()) boundsAtomic(firstKey, waveLo, waveHi);
+        if (same) pending = false;
+    }
+    if (pending) boundsAtomic(emitter, lo, hi);
+#else
+    if (measure) boundsAtomic(emitter, lo, hi);
+#endif
+}
+
 // ==============================================================
 // v5.7 VX7 : イベントを書く (子のエミッター : リンクごとに 1 つ / CPU : 印があれば 1 つ)
 //   子のイベント : [0] = 位置 xyz / 子のエミッター、[1] = 受け継ぐ速さ xyz / (種 の上 24bit | 数 - 1)
@@ -513,7 +563,18 @@ void CSVfxInit()
 [numthreads(SIMULATE_GROUP, 1, 1)]
 void CSVfxClearCounts(uint3 id : SV_DispatchThreadID)
 {
-    if (id.x < g_EmitterCount) g_EmitterAlive[id.x] = 0;
+    if (id.x < g_EmitterCount)
+    {
+        g_EmitterAlive[id.x] = 0;
+        // v5.8 VX8 : 範囲 (最小は一番大きい値、最大は 0 = まだ無い)
+        const uint b = VFX_BOUNDS_BASE + id.x * 6;
+        g_EmitterAlive[b]     = 0xFFFFFFFFu;
+        g_EmitterAlive[b + 1] = 0xFFFFFFFFu;
+        g_EmitterAlive[b + 2] = 0xFFFFFFFFu;
+        g_EmitterAlive[b + 3] = 0u;
+        g_EmitterAlive[b + 4] = 0u;
+        g_EmitterAlive[b + 5] = 0u;
+    }
 }
 
 // ==============================================================
@@ -1087,7 +1148,7 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
                     const uint birth = p.State >> 2;
                     const uint next  = e.SpawnBase + e.SpawnCount;
                     const uint capacity = 1u << e.RibbonShift;
-                    if (e.RibbonShift > 0 && drawColor.a > 0.0f && next - 1u - birth < capacity)
+                    if (e.RibbonShift > 0 && drawColor.a > 0.0f && next - 1u - birth < capacity && (e.Flags & VFX_EMITTER_HIDDEN) == 0)
                     {
                         const uint ribbonSlot = e.RibbonBase + (birth & (capacity - 1u));
                         const uint flags = ((p.State & 2u) != 0 ? RIBBON_BREAK : 0u) | (preview ? RIBBON_PREVIEW : 0u) | (e.RibbonShift << 4) | (drawExtra << 16);
@@ -1115,8 +1176,15 @@ void CSVfxSimulate(uint3 id : SV_DispatchThreadID)
 
     // v5.3 VX3 : Ribbon は四角の一覧に入れない (上でリングに書いた)。Mesh は別の一覧 (並べない。深度で前後を決める)
     uint renderType = RENDER_SPRITE;
-    if (valid) renderType = g_Emitters[p.Emitter].RenderType;
+    uint emitterFlags = 0;
+    if (valid)
+    {
+        renderType   = g_Emitters[p.Emitter].RenderType;
+        emitterFlags = g_Emitters[p.Emitter].Flags;
+    }
     if (renderType == RENDER_RIBBON) visible = false;
+    if ((emitterFlags & VFX_EMITTER_HIDDEN) != 0) visible = false;   // v5.8 VX8 : 画面の外 / 遠い / 予算
+    measureBounds(alive && (emitterFlags & VFX_EMITTER_BOUNDS) != 0, p.Emitter, p.Position, max(max(p.Size.x, p.Size.y), 0.0f));   // v5.8 VX8
     const bool mesh   = visible && renderType == RENDER_MESH;
     const bool sprite = visible && !mesh;
 

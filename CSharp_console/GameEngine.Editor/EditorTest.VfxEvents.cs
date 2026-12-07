@@ -67,6 +67,8 @@ internal sealed partial class EditorTest
         var database = _app.Database;
         var assets = _app.Engine.Assets;
         var settings = _app.Engine.Graphics.Vfx;
+        var cullingBefore = settings.Culling;
+        settings.Culling = false;   // v5.8 VX8 : カメラの外に置いた物も止めない (v5.7 と同じ。カリングは vfx-lod で確かめる)
         _app.CloseToolWindowsForTest();
         _app.RequestNewScene();
         if (_app.PendingPrompt != null) _app.ResolvePrompt(UnsavedChoice.DontSave);
@@ -322,6 +324,7 @@ internal sealed partial class EditorTest
         if (File.Exists(meta)) File.Delete(meta);
         database.Refresh();
         Time.CaptureDeltaTime = 0.0f;
+        settings.Culling = cullingBefore;
     }
 
     private IEnumerable<int> vfxCutscene()

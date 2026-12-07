@@ -202,6 +202,7 @@ namespace RHI
             void SetVfxEmitters(const RHI::VfxEmitterData* emitters, uint32_t count, const RHI::VfxFrameSettings& settings);
             const RHI::VfxStats& GetVfxStats()const { return _vfxStats; }
             uint32_t GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const;
+            uint32_t GetVfxEmitterBounds(float* outBounds, uint32_t count)const;   // v5.8 VX8
             void SetVfxPreview(const RHI::VfxPreviewView& preview) { _vfxPreview = preview; }   // v5.2 VX2
             void SetVfxMeshes(const RHI::VfxMeshRange* meshes, uint32_t count);                    // v5.3 VX3 : Mesh の粒のメッシュ (毎フレーム)
             void SetVfxShader(uint32_t slot, uint32_t customShader, const float* params, uint32_t paramCount);   // v5.4 VX4 : 自分のシェーダーの粒
@@ -789,6 +790,9 @@ namespace RHI
             float                                                _vfxSeekDeltaTime   = 0.0f;
             bool                                                 _vfxHasEvents       = false;  // 子のエミッターのリンクがある
             bool                                                 _vfxHasNotify       = false;  // CPU へ送るイベントがある
+            bool                                                 _vfxHasBounds       = false;  // v5.8 VX8 : 範囲を測るエミッターがある
+            bool                                                 _vfxReadbackBounds[FRAME_COUNT] = {};
+            std::vector<float>                                   _vfxBoundsRead;       // v5.8 VX8 : 読み戻した範囲 (エミッター × 6)
             bool                                                 _vfxEventReadbackRecorded[FRAME_COUNT] = {};
             uint32_t                                             _vfxCustomFlags     = 0;
             uint32_t                                             _vfxCustomParamCount = 0;     // float4

@@ -75,6 +75,10 @@ internal sealed class VfxProfiler
         ImGui.Text($"CPU {vfx.CpuMilliseconds:0.000} ms   GPU update {ms(_updateMs)}   GPU draw {ms(_drawMs)}");
         if (!vfx.Active) { ImGui.SameLine(); ImGui.TextDisabled("  (no VFX this frame)"); }
         if (!vfx.StatsValid) { ImGui.SameLine(); ImGui.TextDisabled("  (GPU counts not ready)"); }
+        // v5.8 VX8 : カリング / 予算
+        if (vfx.Culling)
+            ImGui.Text($"Effects visible {vfx.VisibleEffects}   culled {vfx.CulledEffects}   budget {vfx.BudgetCulled}   PlayAt recycled {vfx.PlayAtRecycled}   bounds measured {vfx.BoundsMeasured}   quality {vfx.Quality}   cull CPU {vfx.CullMilliseconds:0.000} ms");
+        else ImGui.TextDisabled("Culling off (Graphics.Vfx.Culling)");
 
         if (_count > 0)
         {
@@ -92,7 +96,7 @@ internal sealed class VfxProfiler
         ImGui.SameLine();
         ImGui.TextDisabled($"{_effects.Count} effects");
         var rows = 0;
-        if (ImGui.BeginTable("##effects", 7, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.ScrollY | ImGuiTableFlags.Resizable | ImGuiTableFlags.Sortable))
+        if (ImGui.BeginTable("##effects", 9, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.ScrollY | ImGuiTableFlags.Resizable | ImGuiTableFlags.Sortable))
         {
             ImGui.TableSetupScrollFreeze(0, 1);
             ImGui.TableSetupColumn("Owner");
@@ -101,6 +105,8 @@ internal sealed class VfxProfiler
             ImGui.TableSetupColumn("Emitters");
             ImGui.TableSetupColumn("Time");
             ImGui.TableSetupColumn("State");
+            ImGui.TableSetupColumn("LOD");        // v5.8 VX8
+            ImGui.TableSetupColumn("Distance");   // v5.8 VX8
             ImGui.TableSetupColumn("Position");
             ImGui.TableHeadersRow();
             var list = sorted();
@@ -117,7 +123,11 @@ internal sealed class VfxProfiler
                 ImGui.TableNextColumn(); ImGui.Text($"{e.AliveCount:N0}");
                 ImGui.TableNextColumn(); ImGui.Text($"{e.Emitters}");
                 ImGui.TableNextColumn(); ImGui.Text($"{e.Time:0.00}");
-                ImGui.TableNextColumn(); ImGui.TextUnformatted(e.Paused ? "paused" : e.Playing ? "playing" : "fading");
+                ImGui.TableNextColumn();
+                if (e.State == VfxCullState.Visible) ImGui.TextUnformatted(e.Paused ? "paused" : e.Playing ? "playing" : "fading");
+                else ImGui.TextColored(new Vector4(0.6f, 0.6f, 0.65f, 1.0f), e.State == VfxCullState.Budget ? "budget" : "culled");
+                ImGui.TableNextColumn(); ImGui.Text(e.PreviewView != 0 ? "-" : $"{e.Lod}");
+                ImGui.TableNextColumn(); ImGui.Text(e.PreviewView != 0 || e.Distance <= 0.0f ? "-" : $"{e.Distance:0.0}");
                 ImGui.TableNextColumn(); ImGui.Text($"{e.Position.X:0.0}, {e.Position.Y:0.0}, {e.Position.Z:0.0}");
             }
             ImGui.EndTable();
@@ -152,6 +162,9 @@ internal sealed class VfxProfiler
             1 => (a, b) => string.CompareOrdinal(a.Asset?.Path, b.Asset?.Path),
             3 => (a, b) => a.Emitters.CompareTo(b.Emitters),
             4 => (a, b) => a.Time.CompareTo(b.Time),
+            5 => (a, b) => a.State.CompareTo(b.State),
+            6 => (a, b) => a.Lod.CompareTo(b.Lod),
+            7 => (a, b) => a.Distance.CompareTo(b.Distance),
             _ => (a, b) => a.AliveCount.CompareTo(b.AliveCount),
         };
         list.Sort(descending ? (a, b) => compare(b, a) : compare);

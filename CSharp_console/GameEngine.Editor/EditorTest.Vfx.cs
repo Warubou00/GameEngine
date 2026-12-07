@@ -262,6 +262,9 @@ internal sealed partial class EditorTest
         var showGpu = _app.ProfilerWindows.ShowGpu;
         _app.ProfilerWindows.ShowGpu = true;   // Profiler.PassTimingEnabled は毎フレーム ProfilerWindows が上書きする
         var passes = new List<PassTimingSample>();
+        // v5.8 VX8 : 今までの行はカリングを切って測る (v5.7 と同じ仕事で比べる)。カリングの行は最後
+        var oldCulling = settings.Culling;
+        settings.Culling = false;
 
         IEnumerable<int> measure(string label, int frames)
         {
@@ -479,6 +482,32 @@ internal sealed partial class EditorTest
             check(settings.SeekSteps == 150 && seekUpdate[seekUpdate.Count / 2] < 16.0, $"[vfx-bench] Seek(5 s) re-simulates in {settings.SeekSteps} steps under 16 ms of GPU ({seekUpdate[seekUpdate.Count / 2]:F2} ms)");
             foreach (var e in list) World.DestroyEntity(e);
         }
+
+        // v5.8 VX8 : カリング (焚き火 1000 個 : 全部見える = 範囲を測る分 / 半分がカメラの後ろ = 止めた分)
+        settings.Culling = true;
+        var culledInView = 0;
+        foreach (var behind in new[] { false, true })
+        {
+            var list = new List<Entity>();
+            for (int i = 0; i < 1000; i++)
+            {
+                var e = World.CreateEntity("_VfxBenchCull");
+                var back = behind && i % 2 == 1;
+                World.Add(e, new Transform(new Vector3(i % 40 * 2.0f - 40, 0, back ? -100.0f - i / 40 * 2.0f : i / 40 * 2.0f)));
+                World.Add(e, new VisualEffect(campfire) { Seed = i + 1 });
+                list.Add(e);
+            }
+            foreach (var s in measure(behind ? "1000 campfires culled half" : "1000 campfires culling on", 120)) yield return s;
+            Console.WriteLine($"[Bench] vfx culling : {settings.VisibleEffects} visible, {settings.CulledEffects} culled, {settings.BoundsMeasured} emitters measured, cull CPU {settings.CullMilliseconds:F3} ms");
+            // 格子の端の数個はカメラの外 (全部見える時の数を引く)
+            if (!behind) culledInView = settings.CulledEffects;
+            check(behind ? settings.CulledEffects - culledInView >= 495 && settings.CulledEffects - culledInView <= 500 : settings.CulledEffects < 20,
+                  $"[vfx-bench] culling : {settings.CulledEffects} of 1000 campfires culled ({(behind ? "half behind the camera" : "all in view")})");
+            foreach (var e in list) World.DestroyEntity(e);
+            var wait = System.Diagnostics.Stopwatch.StartNew();
+            while (settings.EmitterCount > 0 && wait.Elapsed.TotalSeconds < 10) yield return 0;
+        }
+        settings.Culling = oldCulling;
         _app.ProfilerWindows.ShowGpu = showGpu;
         _app.RequestNewScene();
         for (int i = 0; i < 3; i++) yield return 0;

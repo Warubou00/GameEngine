@@ -67,6 +67,7 @@ public sealed class AssetDatabase
         if (name.EndsWith(".mixer.json")) return AssetKind.AudioMixer;    // v4.4 (SD4) : オーディオミキサー
         if (name.EndsWith(".soundevent.json")) return AssetKind.SoundEvent;   // v4.5 (SD5) : 音のイベント
         if (name.EndsWith(".vfx.json")) return AssetKind.VisualEffect;   // v5.1 (VX1) : VFX
+        if (name.EndsWith(".vfx.bin")) return AssetKind.VisualEffect;    // v5.8 VX8 : 書き出したゲームの VFX (VfxBinary)
         if (name.EndsWith(".vfxgraph.json")) return AssetKind.VfxGraph;  // v5.5 (VX5) : VFX の自分のモジュール (式のグラフ)
         if (name.EndsWith(".sdf.json")) return AssetKind.Sdf;            // v5.6 (VX6) : SDF (VFX の粒が当たる形)
         if (name.EndsWith(".cutscene.json")) return AssetKind.Cutscene;   // v3.1 : カットシーン
@@ -328,7 +329,7 @@ public sealed class AssetDatabase
     {
         if (isFolder) return (fileName, "");
         //   v1.7 : .widget.json も (以前は無く、"New Widget.widget.json" の名前を変えると ".widget" が消えて Widget として読めなくなった)
-        foreach (var compound in new[] { ".scene.json", ".material.json", ".prefab.json", ".shadergraph.json", ".widget.json", ".collision.json", ".userdata.json", ".userdata.bin", ".mixer.json", ".soundevent.json", ".vfx.json", ".mod.fbx", ".skl.fbx", ".anm.fbx" })
+        foreach (var compound in new[] { ".scene.json", ".material.json", ".prefab.json", ".shadergraph.json", ".widget.json", ".collision.json", ".userdata.json", ".userdata.bin", ".mixer.json", ".soundevent.json", ".vfx.json", ".vfx.bin", ".mod.fbx", ".skl.fbx", ".anm.fbx" })
             if (fileName.EndsWith(compound, StringComparison.OrdinalIgnoreCase)) return (fileName[..^compound.Length], fileName[^compound.Length..]);
         var extension = Path.GetExtension(fileName);
         return (fileName[..^extension.Length], extension);

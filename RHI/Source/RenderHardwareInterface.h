@@ -139,6 +139,10 @@ namespace RHI
         void                   SetVfxVolumes(const uint32_t* data, uint32_t count)override;
         void                   SetVfxSeek(const uint32_t* slots, uint32_t slotCount, const VfxEmitterData* steps, uint32_t stepCount, float stepDeltaTime)override;   // v5.7 VX7
         uint32_t               GetVfxEvents(VfxEventRecord* outEvents, uint32_t capacity, VfxEventStats* outStats)const override;
+        uint32_t               GetVfxEmitterBounds(float* outBounds, uint32_t count)const override;   // v5.8 VX8
+        uint32_t               CreateVfxKernelEx(const char* source, uint8_t* bytecode, uint32_t capacity, uint32_t* bytecodeSize, char* error, uint32_t errorCapacity)override;
+        uint32_t               CreateVfxKernelFromBytecode(const uint8_t* bytecode, uint32_t size, char* error, uint32_t errorCapacity)override;
+        uint64_t               GetVfxKernelKey(const char* source)override;
         void WaitForGpu()override;
 
         void SetIndirectDrawEnabled(bool enabled)override;

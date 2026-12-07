@@ -31,6 +31,7 @@
 #include "DirectX12/Object/dx12_device.h"
 #include "DirectX12/Object/dx12_swapChain.h"
 #include "DirectX12/dx12_descriptorHeapManager.h"
+#include <cstring>
 #include "DXGI/adapter.h"
 // ========================================
 
@@ -511,6 +512,42 @@ namespace RHI
             return 0;
         }
         return _commandContext->GetVfxEvents(outEvents, capacity, outStats);
+    }
+
+    // v5.8 VX8 : 範囲 / カーネルの DXIL
+    uint32_t RenderHardwareInterface::GetVfxEmitterBounds(float* outBounds, uint32_t count) const
+    {
+        return _isInitialized ? _commandContext->GetVfxEmitterBounds(outBounds, count) : 0u;
+    }
+
+    uint32_t RenderHardwareInterface::CreateVfxKernelEx(const char* source, uint8_t* bytecode, uint32_t capacity, uint32_t* bytecodeSize, char* error, uint32_t errorCapacity)
+    {
+        if (bytecodeSize) *bytecodeSize = 0;
+        if (!_isInitialized || !source) { copyError("Renderer is not initialized", error, errorCapacity); return 0; }
+        std::string message;
+        std::vector<uint8_t> compiled;
+        const uint32_t kernel = _pipeline->CreateVfxKernel(source, message, &compiled);
+        copyError(message, error, errorCapacity);
+        if (kernel != 0)
+        {
+            if (bytecodeSize) *bytecodeSize = static_cast<uint32_t>(compiled.size());
+            if (bytecode && capacity >= compiled.size() && !compiled.empty()) std::memcpy(bytecode, compiled.data(), compiled.size());
+        }
+        return kernel;
+    }
+
+    uint32_t RenderHardwareInterface::CreateVfxKernelFromBytecode(const uint8_t* bytecode, uint32_t size, char* error, uint32_t errorCapacity)
+    {
+        if (!_isInitialized || !bytecode || size == 0) { copyError("Renderer is not initialized", error, errorCapacity); return 0; }
+        std::string message;
+        const uint32_t kernel = _pipeline->CreateVfxKernelFromBytecode(bytecode, size, message);
+        copyError(message, error, errorCapacity);
+        return kernel;
+    }
+
+    uint64_t RenderHardwareInterface::GetVfxKernelKey(const char* source)
+    {
+        return _isInitialized && source ? _pipeline->GetVfxKernelKey(source) : 0ull;
     }
 
     uint32_t RenderHardwareInterface::GetMaxSampleCount() const

@@ -637,6 +637,8 @@ namespace RHI
 		VFX_EMITTER_TIME_SCALE = 32,  // v5.2 : 粒の時間の速さ (Flags の上 16bit に half)
 		VFX_EMITTER_SEEK       = 64,  // v5.7 VX7 : Seek の刻み (SetVfxSeek) で動かすエミッター (刻みの間、他のエミッターの粒は止まる)
 		VFX_EMITTER_KILL       = 128, // v5.7 VX7 : 粒をすぐ消す (Seek の前の粒。イベントは起きない)
+		VFX_EMITTER_HIDDEN     = 256, // v5.8 VX8 : 描かない (画面の外 / 遠い / 予算。動きはそのまま)
+		VFX_EMITTER_BOUNDS     = 512, // v5.8 VX8 : 生きている粒の範囲を測る (GetVfxEmitterBounds)
 	};
 
 	// エミッター 1 個分 (C# の Native.VfxEmitterData / vfxSim.shader の struct Emitter と同じ並び : 256byte)
