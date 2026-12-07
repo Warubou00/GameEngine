@@ -1,0 +1,50 @@
+v6.0.0.0 VFX VX9 (見本とドキュメント : 見て回る見本 vfx_demo / カットシーンの見本の VFX トラック / マニュアルの VFX の章) 2026-12-07
+ブランチ : feature/v58-vfx-vx8 の作業ツリーの上 (develop 8abf94a = v5.8.0.0 の後)
+設計 : .claud/log/v6.0.0.0_vfx_design_2026-12-05.txt の VX9
+決めたこと (2026-12-07、ユーザーの答え。全部 推奨) :
+  - 1 つのシーンを見て回る (9 つの所、自動の見学 約 72 秒、WASD で歩く、T で見学に戻る、1〜9 でその所へ)
+  - 今の見本に足す (カットシーンの Opening に VFX トラック : 扉が開く時の砂ぼこり / 上がる光についていく光の粒。役は名前でつなぐ、今までのトラックは変えない)
+  - 入門と見本の節を足す (「最初のエフェクトを作る」、vfx_demo の表、今までの v5.1〜v5.8 の節は残して目次を章にまとめる)
+
+■ やったこと
+エンジン (ランタイム / C++ / シェーダー) : 変えていない
+見本
+  - VfxSamples.writeDemo : 今までの見本のシーン 6 つ (vfx_campfire / vfx_trail_beam / vfx_lit_distortion / vfx_gather_letters / vfx_collision_forces / vfx_events) の
+    JSON を読み、Main Camera / Moon / Sun / Ground / Director / Show Fireworks を除いて、半径 45 m の輪に 60 度ずつ外を向けて置く (根の物の位置と向き、
+    VfxLightning.Center も直す)。物の Id は新しい GUID。カメラ (VfxTour) / 月 / 広い地面 / 止まる所 Tour Stop 1〜9 (VfxTourStop : Index / Label) を足す。
+    = Assets/Scenes/vfx_demo.scene.json (67 個の物、エフェクト 12)。
+  - Project/Scripts/VfxDemo.cs に VfxTourStop / VfxTour / VfxTourSystem (Hold 5.5 秒 → Move 2.5 秒、smoothstep と遠い所は上を通る、Slerp。1〜9 / T / WASD QE。
+    着くと "[VfxTour] stop n : Label")。
+  - CutsceneSamples : DoorDust.vfx.json (Dust : Lit の煙 / Grit : 深度で跳ねる小石) / LightMotes.vfx.json (PerDistance で道に残る光の粒)。
+    シーンに Door Dust / Light Motes (PlayOnStart = false)。Opening に役 2 つ : Door Dust の VFX 200〜290、Light Motes の Transform (Spark と同じ 205 → 330) と VFX 205〜340。
+テスト
+  - vfx-samples (10) を vfx-all と全体に : 物の数 / 新しい Id / 止まる所 / 輪の置き場所 / 読める / 0.1 秒刻みで 1→9→1 / 近くは見え遠くは止まる / キー 5 と T /
+    Build Game (.vfx.bin 12、カーネルはキャッシュ) と書き出したゲームとエディターの再生が同じ Transform。撮影 vfx-demo-view (VFX_DEMO_VIEW_STOP)。
+  - cutscene-samples : 役 6 → 8、VFX トラックの区間 / 区間の前は出ない・中で出る・後で止まる / 光の粒が Spark についていく (4 つ足した)。
+ドキュメント
+  - マニュアル : 目次の VFX を 1 つの章 (見出し) に。「最初のエフェクトを作る」(作る → 置く → 直す → コードから出す → 書き出す、Space で前に出すコード) と
+    「見て回る見本 vfx_demo」(9 つの所の表とキー)、カットシーンの節に Opening の VFX。h2 を v5.1〜v6.0 に。
+  - リファレンス : 「見本 : 見て回る vfx_demo / カットシーンの VFX (v6.0 VX9)」。Engine.props 6.0.0.0。
+
+■ 設計から変えた所
+  - 見本の画像を新しく作らず、今までの見本のシーンを読んで輪に並べた (見本を直せば vfx_demo も同じに直る)。
+  - Build Game の比べは全体の比べの一覧に足さず、vfx-samples の中で vfx_demo だけを書き出して比べた (全体の区画の順で VFX の見本がまだ無い時があるため)。
+  - マニュアルのコードの例は「当たった所に出す」ではなく「Space で物の前に出す」(画面の点からの光線の API が無いので。当たった所は OnCollisionEnter と書いた)。
+
+■ 途中で分かったこと
+  - 止まった所ごとに近くのエフェクト (12 m の中) は全部見え、遠い物 (30 m より先) は全部止まった (カメラは輪の外を向くので、隣の所は後ろになる)。
+  - 0.1 秒刻みで 1 周 (10 回止まる) は 741 フレーム。
+
+■ 計測 (RTX 2070、Release、vfx-bench、同じプロジェクトの写し、v5.8.0.0 の Package と交互に 3 回ずつ)
+  行 : OLD (v5.8) / NEW (v6.0)、3 回の中央値の範囲 (ms)。エンジンは同じなので全部の行が ±5 % の中 (屋根の雨の GPU はもともとぶれる行)
+  焚き火 1000 個 (カリング切り)   CPU 1.42〜1.68 / 1.34〜1.59   更新 0.335〜0.342 / 0.336〜0.342   描画 0.103〜0.104 / 0.103〜0.104
+  20 万粒 (並べ替え)               更新 0.375〜0.378 / 0.371〜0.376
+  字に集まる粒 20 個               更新 0.342〜0.344 / 0.342〜0.344
+  焚き火 1000 個 カリング 半分が後ろ   更新 0.285〜0.293 / 0.291〜0.295   描画 0.061 / 0.060〜0.061
+  1 回目は OLD と NEW で同じプロジェクトの写しを使い、版を替えるたびに VfxDemo.cs が書き直されてベンチの途中でスクリプトのビルド + 読み直しが起き、
+  NEW の全部の行が遅く出た → 版ごとに写しを分け、1 回ずつ温めて測り直した (上の値)。
+  その時、スクリプトの読み直しで再生中の Visual Effect のスロットが戻らない事が分かった (v5.8 でも同じ。今回は直していない。別の作業)
+
+■ テスト
+  cutscene-samples 17 / 0、vfx-samples 10 / 0 (1 回目は確認の式の数え違い 1 つ = テストを直した)。
+  全体 : 1344 / 1 (sprites の ray = 前から)。

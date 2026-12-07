@@ -8,6 +8,7 @@ namespace GameEngine.Editor;
 //   2. 見本のシーンを再生 : フェードで始まる / Cam A / 字幕 / ショット (Cam Close) とクロスフェード / 扉と Spark (Spawn) / Cam B /
 //      最後 : CutsceneDemo に OnCutsceneFinished とイベント 4 つ / ゲームのカメラに戻る / Spark が消える
 //   3. R で最初から / Space で飛ばす (CutsceneDemo のキー)
+//   v6.0 VX9 : 役 Door Dust / Light Motes の VFX トラック (扉が開くと砂ぼこり、光の粒は Spark と同じ道を上がる。区間の外では出ない)
 //   cutscene-samples-view : 撮影用 (見本を再生して、CUTSCENE_SAMPLES_VIEW_FRAME のフレームで止める)
 // ==========================================================================
 internal sealed partial class EditorTest
@@ -25,8 +26,15 @@ internal sealed partial class EditorTest
               File.Exists(Path.Combine(database.ProjectRoot, CutsceneSamples.Script)) && File.ReadAllText(Path.Combine(database.ProjectRoot, CutsceneSamples.Script)) == CutsceneSamples.ScriptText,
               $"[cutscene-samples] samples written ({written.Count} files : 2 cutscenes / prefab / sound / scene, the script is in Scripts)");
         var opening = assets.LoadCutscene(CutsceneSamples.OpeningPath);
-        check(opening.Length == 360 && opening.Bindings.Count == 6 && opening.Tracks.Count == 6 && opening.FindBinding("Spark")?.Kind == CutsceneBindingKind.Spawn,
-              "[cutscene-samples] Opening : 12 s, 6 bindings (one spawn), 6 master tracks");
+        check(opening.Length == 360 && opening.Bindings.Count == 8 && opening.Tracks.Count == 6 && opening.FindBinding("Spark")?.Kind == CutsceneBindingKind.Spawn,
+              "[cutscene-samples] Opening : 12 s, 8 bindings (one spawn), 6 master tracks");
+        // v6.0 VX9 : VFX トラック (名前でつなぐシーンの物)
+        var dustTrack = opening.FindBinding("Door Dust")?.FindTrack<CutsceneVfxTrack>();
+        var motesB = opening.FindBinding("Light Motes");
+        check(dustTrack?.Sections is [CutsceneVfxSection { Start: 200, End: 290 }] && motesB?.FindTrack<CutsceneVfxTrack>()?.Sections is [CutsceneVfxSection { Start: 205, End: 340 }] &&
+              motesB.FindTrack<CutsceneTransformTrack>() != null && opening.FindBinding("Door Dust")!.ObjectName == "Door Dust" &&
+              database.Find(CutsceneSamples.DustPath)?.Kind == AssetKind.VisualEffect && database.Find(CutsceneSamples.MotesPath)?.Kind == AssetKind.VisualEffect,
+              "[cutscene-samples] v6.0 : VFX tracks (door dust 200-290, light motes 205-340 following the Spark's path)");
         // v5.0 : 役の 3D の音 (Hero の足音 : 歩き → 走り / Spark のうなり : フェード)
         var heroSteps = opening.FindBinding("Hero")!.Tracks.OfType<CutsceneAudioTrack>().FirstOrDefault();
         var sparkHum = opening.FindBinding("Spark")!.Tracks.OfType<CutsceneAudioTrack>().FirstOrDefault();
@@ -65,15 +73,28 @@ internal sealed partial class EditorTest
         check(_app.Engine.CutsceneStats.Camera == camera("Cam Close") && World.Get<Animator>(hero).IsCrossFading && o is { } &&
               _app.Engine.CutsceneOverlayStats.Subtitle.StartsWith("Closer"),
               $"[cutscene-samples-play] the close-up shot (its camera and subtitle) while the robot cross-fades from walk to run (weight {World.Get<Animator>(hero).CrossFadeWeight:F2})");
+        var dustEntity = findByName("Door Dust");
+        var motesEntity = findByName("Light Motes");
+        var vfxBefore = World.Get<VisualEffect>(dustEntity).IsPlaying || World.Get<VisualEffect>(motesEntity).IsPlaying;
         for (int i = 0; i < 50; i++) yield return 0;   // フレーム 215 : 扉が開き始め、Spark が出る
+        var dustNow = World.Get<VisualEffect>(dustEntity);
+        var motesNow = World.Get<VisualEffect>(motesEntity);
+        check(!vfxBefore && dustNow.IsPlaying && motesNow.IsPlaying && dustNow.AliveCount > 0 && motesNow.AliveCount > 0,
+              $"[cutscene-samples-play] v6.0 : the door dust and the light motes play from their VFX sections (dust {dustNow.AliveCount}, motes {motesNow.AliveCount} particles, not before {!vfxBefore})");
         var spark = findByName("Spark");
         var doorY = World.Get<Transform>(findByName("Door")).Position.Y;
         check(World.IsAlive(spark) && World.Has<PointLight>(spark) && World.IsActive(spark) && doorY > 1.2f,
               $"[cutscene-samples-play] the door opens and the spawned Spark (prefab with a point light) appears (alive {World.IsAlive(spark)}, light {World.IsAlive(spark) && World.Has<PointLight>(spark)}, active {World.IsActive(spark)}, door y {doorY:F2}, spawned {_app.Engine.CutsceneOverlayStats.Spawned})");
         for (int i = 0; i < 90; i++) yield return 0;   // フレーム 305
+        var motesY = World.Get<Transform>(motesEntity).Position.Y;
+        var sparkY = World.IsAlive(findByName("Spark")) ? World.Get<Transform>(findByName("Spark")).Position.Y : -1;
+        check(MathF.Abs(motesY - sparkY) < 0.05f && motesY > 4.0f && World.Get<VisualEffect>(motesEntity).IsPlaying,
+              $"[cutscene-samples-play] v6.0 : the light motes follow the Spark (y {motesY:F2} / {sparkY:F2})");
         check(_app.Engine.CutsceneStats.Camera == camera("Cam B") && World.Get<DirectionalLight>(findByName("Sun")).Intensity < 1.2f,
               $"[cutscene-samples-play] Cam B and the sun goes down (intensity {World.Get<DirectionalLight>(findByName("Sun")).Intensity:F2})");
         for (int i = 0; i < 60; i++) yield return 0;   // 最後を越える
+        check(!World.Get<VisualEffect>(motesEntity).IsPlaying && !World.Get<VisualEffect>(dustEntity).IsPlaying,
+              "[cutscene-samples-play] v6.0 : the VFX stop after their sections");
         // Director に届くのは全体のトラックと、ショットの全体のトラックのイベント (start / closeup / door / end)。"run" は Hero の役のトラックなので Hero に届く
         check(demoField("Finished") == 1 && demoField("Events") == 4 && _app.Engine.CutsceneStats.Camera == Entity.Null && !World.IsAlive(findByName("Spark")) &&
               !_app.Engine.CutsceneOverlayStats.Visible,

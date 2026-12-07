@@ -14,6 +14,8 @@ namespace GameEngine.Editor;
 //     Shot_Closeup.cutscene.json (4 秒) : Cam Close が近づく (Transform + Property : Camera.FieldOfView) / 字幕 / イベント
 //     Spark.prefab.json / Chime.wav (コードで作る音)
 //     v5.0 : RobotWalk.wav / RobotRun.wav (Hero の役の Audio トラック。3D で、ロボットの位置から足音) / SparkHum.wav (Spark の役。3D、フェード)
+//     v6.0 VX9 : DoorDust.vfx.json (扉が開く時の砂ぼこり) / LightMotes.vfx.json (上がる光についていく光の粒)。
+//       Opening の役 Door Dust / Light Motes (シーンの物。名前でつなぐ) に VFX トラック。Light Motes は Transform トラックで Spark と同じ道を上がる
 //   Assets/Scenes/cutscene_demo.scene.json : 地面 / 太陽 / ロボット (Robot.skl.fbx の骨と部品) / 扉 / カメラ 4 台 (ゲームのカメラ + カット用 3 台は無効) /
 //     Director (CutscenePlayer : Opening、CutsceneDemo)
 //   Scripts/CutsceneDemo.cs : イベントをログに出す / Space で飛ばす / R で最初から (正本は Project/Scripts。エディターに埋め込んで写す)
@@ -29,6 +31,8 @@ internal static class CutsceneSamples
     public const string WalkPath = Folder + "/RobotWalk.wav";   // v5.0
     public const string RunPath = Folder + "/RobotRun.wav";
     public const string HumPath = Folder + "/SparkHum.wav";
+    public const string DustPath = Folder + "/DoorDust.vfx.json";      // v6.0 VX9
+    public const string MotesPath = Folder + "/LightMotes.vfx.json";
     public const string Script = "Scripts/CutsceneDemo.cs";   // プロジェクトのフォルダから
     public const string DemoType = "GameEngine_console.CutsceneDemo";
     public const float FrameRate = 30;
@@ -61,6 +65,13 @@ internal static class CutsceneSamples
             File.WriteAllBytes(database.FullPath(path), SampleSounds.Wav(data, 1, SampleSounds.LowRate));
             written.Add(path);
         }
+
+        // v6.0 VX9 : 扉の砂ぼこり / 光の粒
+        text(DustPath, CreateDoorDust().ToJson());
+        text(MotesPath, CreateLightMotes().ToJson());
+        database.Refresh();
+        assets.ReloadVisualEffect(DustPath);
+        assets.ReloadVisualEffect(MotesPath);
 
         // 物は作業用の World で作り、シーン / プレハブの JSON にする (エンジンの World は触らない)
         var world = new World();
@@ -111,6 +122,11 @@ internal static class CutsceneSamples
         var camClose = make("Cam Close", Transform.LookingAt(new Vector3(2.5f, 1.6f, 0), new Vector3(0, 1.1f, 1)));
         world.Add(camClose, new Camera { FieldOfView = 50 });
         foreach (var c in new[] { camA, camB, camClose }) world.SetActive(c, false);
+        // v6.0 VX9 : カットシーンの VFX トラックで出すエフェクト (自分では始めない)
+        var dust = make("Door Dust", new Transform(new Vector3(0, 0.05f, 5.75f)));
+        world.Add(dust, new VisualEffect(assets.LoadVisualEffect(DustPath)) { PlayOnStart = false, Seed = 61 });
+        var motes = make("Light Motes", new Transform(new Vector3(0, 1.2f, 6.2f)));
+        world.Add(motes, new VisualEffect(assets.LoadVisualEffect(MotesPath)) { PlayOnStart = false, Seed = 67 });
 
         // ショット : アップ (4 秒)
         var shot = new Cutscene(ShotPath) { FrameRate = FrameRate, Length = 120 };
@@ -146,6 +162,11 @@ internal static class CutsceneSamples
         var hum = (CutsceneAudioSection)sparkB.AddAudioTrack("Hum").AddSpatialSection(205, 330, HumPath, 0.8f, 1.5f, 20).Sections[0];
         hum.FadeIn = 0.6f;
         hum.FadeOut = 1.0f;
+        // v6.0 VX9 : 扉が開く時の砂ぼこり / 上がる光についていく光の粒 (役は名前でつなぐ)
+        cs.AddBinding("Door Dust", new GameObject(world, dust)).AddVfxTrack().AddSection(200, 290);
+        var motesB = cs.AddBinding("Light Motes", new GameObject(world, motes));
+        motesB.AddTransformTrack().AddPositionKey(205, new Vector3(0, 1.2f, 6.2f)).AddPositionKey(330, new Vector3(0, 5.5f, 6.2f));
+        motesB.AddVfxTrack().AddSection(205, 340);
         cs.AddBinding("Sun", new GameObject(world, sun)).AddPropertyTrack<DirectionalLight>("Intensity").AddKey(0, 1.2f).AddKey(270, 1.2f).AddKey(360, 0.4f);
         cs.AddBinding("Cam A", new GameObject(world, camA));
         cs.AddBinding("Cam B", new GameObject(world, camB));
@@ -178,6 +199,70 @@ internal static class CutsceneSamples
         foreach (var path in new[] { ShotPath, OpeningPath }) assets.ReloadCutscene(path);
         database.Refresh();
         return written;
+    }
+
+    /// <summary>v6.0 VX9 : 扉の砂ぼこり : 開く時に床から 1 回 (煙 70 + 小石 40)。光を受ける煙</summary>
+    public static VisualEffectAsset CreateDoorDust()
+    {
+        var asset = new VisualEffectAsset();
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Dust",
+            Spawn = new VfxSpawn { Rate = 30.0f, Loop = false, Duration = 0.8f, Bursts = { new VfxBurst { Time = 0.0f, Count = 45 } } },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Box, BoxSize = new Vector3(1.6f, 0.1f, 0.4f), Direction = new Vector3(0, 0.6f, -0.8f), Spread = 50,
+                Speed = new VfxFloat(0.4f, 1.3f), Lifetime = new VfxFloat(1.6f, 2.6f), Size = new VfxFloat(0.25f, 0.45f),
+                Color = new Vector4(0.62f, 0.56f, 0.47f, 0.45f),
+            },
+            Update = new VfxUpdate
+            {
+                Gravity = new Vector3(0, 0.15f, 0), Drag = 1.6f,
+                SizeOverLife = new VfxCurve(VfxCurveMode.Smooth, (0, 0.6f), (1, 2.2f)),
+                ColorOverLife = new VfxGradient((0.0f, new Vector4(1, 1, 1, 0)), (0.15f, Vector4.One), (1.0f, new Vector4(1, 1, 1, 0))),
+            },
+            Render = new VfxRender { Shape = VfxSpriteShape.SoftCircle, Blend = VfxBlend.Alpha, Facing = VfxFacing.Camera, SoftDistance = 0.4f, Lighting = VfxLighting.Lit },
+        });
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Grit",
+            Spawn = new VfxSpawn { Rate = 0, Loop = false, Duration = 0.5f, Bursts = { new VfxBurst { Time = 0.0f, Count = 40 } } },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Box, BoxSize = new Vector3(1.5f, 0.05f, 0.2f), Direction = new Vector3(0, 0.8f, -0.6f), Spread = 35,
+                Speed = new VfxFloat(1.2f, 2.6f), Lifetime = new VfxFloat(0.6f, 1.0f), Size = new VfxFloat(0.02f, 0.04f),
+                Color = new Vector4(0.4f, 0.36f, 0.3f, 1.0f),
+            },
+            Update = new VfxUpdate { Gravity = new Vector3(0, -9.8f, 0), Collision = VfxCollisionMode.Bounce, Collide = new VfxCollide { With = VfxCollideWith.Depth, Radius = 0.02f } },
+            Render = new VfxRender { Shape = VfxSpriteShape.Square, Blend = VfxBlend.Alpha, Facing = VfxFacing.Camera, Lighting = VfxLighting.Lit },
+        });
+        asset.Changed();
+        return asset;
+    }
+
+    /// <summary>v6.0 VX9 : 光の粒 : 動いた道に残る (PerDistance) 暖かい色の光る粒。ゆっくり上へ漂って消える</summary>
+    public static VisualEffectAsset CreateLightMotes()
+    {
+        var asset = new VisualEffectAsset();
+        asset.Emitters.Add(new VfxEmitter
+        {
+            Name = "Motes",
+            Spawn = new VfxSpawn { Rate = 30.0f, PerDistance = 14.0f },
+            Initialize = new VfxInitialize
+            {
+                Shape = VfxShape.Sphere, Radius = 0.3f, VelocityMode = VfxVelocityMode.Outward, Speed = new VfxFloat(0.1f, 0.5f),
+                Lifetime = new VfxFloat(1.0f, 2.2f), Size = new VfxFloat(0.03f, 0.07f),
+                Color = new Vector4(1.0f, 0.8f, 0.45f, 1.0f), Color2 = new VfxColor(new Vector4(1.0f, 0.95f, 0.75f, 1.0f)),
+            },
+            Update = new VfxUpdate
+            {
+                Gravity = new Vector3(0, 0.35f, 0), Drag = 0.8f,
+                SizeOverLife = new VfxCurve(VfxCurveMode.Smooth, (0, 1), (1, 0)),
+            },
+            Render = new VfxRender { Shape = VfxSpriteShape.Spark, Blend = VfxBlend.Additive, Facing = VfxFacing.Camera, Intensity = 2.5f },
+        });
+        asset.Changed();
+        return asset;
     }
 
     /// <summary>見本のスクリプトの中身 (エディターに埋め込んだ Project/Scripts/CutsceneDemo.cs)</summary>

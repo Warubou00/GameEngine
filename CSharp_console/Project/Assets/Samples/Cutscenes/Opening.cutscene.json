@@ -8,7 +8,7 @@
     {
       "name": "Hero",
       "kind": "Scene",
-      "object": "a6009c8c-1ae5-45fc-acb4-0663f04cbe57",
+      "object": "7fb456a7-c3a2-4a7a-877d-74924ba21bf0",
       "objectName": "Hero",
       "tracks": [
         {
@@ -134,7 +134,7 @@
     {
       "name": "Door",
       "kind": "Scene",
-      "object": "758361df-6785-4142-b0c7-3258e47a6e14",
+      "object": "65ea0a73-c0b7-40d8-95d9-a186d5ef09a4",
       "objectName": "Door",
       "tracks": [
         {
@@ -322,9 +322,81 @@
       ]
     },
     {
+      "name": "Door Dust",
+      "kind": "Scene",
+      "object": "25d318b3-9897-4883-9765-e6b2b1adc0da",
+      "objectName": "Door Dust",
+      "tracks": [
+        {
+          "type": "Vfx",
+          "name": "VFX",
+          "sections": [
+            {
+              "start": 200,
+              "end": 290
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Light Motes",
+      "kind": "Scene",
+      "object": "fe8b68b6-877a-4ec6-bdb0-4f1e74e7ed0a",
+      "objectName": "Light Motes",
+      "tracks": [
+        {
+          "type": "Transform",
+          "name": "Transform",
+          "position": [
+            [
+              [
+                205,
+                0
+              ],
+              [
+                330,
+                0
+              ]
+            ],
+            [
+              [
+                205,
+                1.2
+              ],
+              [
+                330,
+                5.5
+              ]
+            ],
+            [
+              [
+                205,
+                6.2
+              ],
+              [
+                330,
+                6.2
+              ]
+            ]
+          ]
+        },
+        {
+          "type": "Vfx",
+          "name": "VFX",
+          "sections": [
+            {
+              "start": 205,
+              "end": 340
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "Sun",
       "kind": "Scene",
-      "object": "7f4e17d8-22a3-47a3-a53a-cf245476e86f",
+      "object": "eb96b4af-3a77-4eaf-b287-f6e73941b7d8",
       "objectName": "Sun",
       "tracks": [
         {
@@ -355,14 +427,14 @@
     {
       "name": "Cam A",
       "kind": "Scene",
-      "object": "a93caae7-553c-4b00-b7e2-0d82aa95565f",
+      "object": "fd9f9231-479f-41e0-8110-64710f493322",
       "objectName": "Cam A",
       "tracks": []
     },
     {
       "name": "Cam B",
       "kind": "Scene",
-      "object": "75ce2af3-120b-433d-a34c-f80dc60f57eb",
+      "object": "f74ecf3e-f654-44ac-9132-bb227365a649",
       "objectName": "Cam B",
       "tracks": []
     }
