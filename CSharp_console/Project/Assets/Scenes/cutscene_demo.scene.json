@@ -3,7 +3,7 @@
   "version": 1,
   "entities": [
     {
-      "id": "63657fbc-4173-46fc-b061-e5389c769b0b",
+      "id": "72e92cf5-c0ae-4ae0-bc33-fe79f871889d",
       "name": "Main Camera",
       "active": true,
       "components": [
@@ -72,7 +72,7 @@
       ]
     },
     {
-      "id": "7f4e17d8-22a3-47a3-a53a-cf245476e86f",
+      "id": "eb96b4af-3a77-4eaf-b287-f6e73941b7d8",
       "name": "Sun",
       "active": true,
       "components": [
@@ -109,7 +109,7 @@
       ]
     },
     {
-      "id": "853367f9-cd6e-42fe-a288-5b854211afba",
+      "id": "f39d8571-bb02-428f-83b7-76554996b1fc",
       "name": "Ground",
       "active": true,
       "components": [
@@ -146,7 +146,7 @@
       ]
     },
     {
-      "id": "758361df-6785-4142-b0c7-3258e47a6e14",
+      "id": "65ea0a73-c0b7-40d8-95d9-a186d5ef09a4",
       "name": "Door",
       "active": true,
       "components": [
@@ -183,7 +183,7 @@
       ]
     },
     {
-      "id": "b2d1f453-e9e4-4b5d-8e46-99fbd5fa879c",
+      "id": "68d86558-764e-445a-b1ce-5084511f582b",
       "name": "Door Frame L",
       "active": true,
       "components": [
@@ -220,7 +220,7 @@
       ]
     },
     {
-      "id": "fb75c262-e9ab-4cc0-b16a-8cd455981cd4",
+      "id": "d8ec7362-ede6-405a-ac46-c7e0ccc0fab6",
       "name": "Door Frame R",
       "active": true,
       "components": [
@@ -257,7 +257,7 @@
       ]
     },
     {
-      "id": "a6009c8c-1ae5-45fc-acb4-0663f04cbe57",
+      "id": "7fb456a7-c3a2-4a7a-877d-74924ba21bf0",
       "name": "Hero",
       "active": true,
       "components": [
@@ -300,7 +300,7 @@
       ]
     },
     {
-      "id": "133ab199-8083-4fdd-b680-005d3de7c169",
+      "id": "439b063a-3c5a-4330-a6f5-49c919a4b834",
       "name": "Robot",
       "active": true,
       "components": [
@@ -322,12 +322,12 @@
             1,
             1
           ],
-          "Parent": "a6009c8c-1ae5-45fc-acb4-0663f04cbe57"
+          "Parent": "7fb456a7-c3a2-4a7a-877d-74924ba21bf0"
         }
       ]
     },
     {
-      "id": "80aab327-e638-4957-b2d7-dea7c7b2f769",
+      "id": "3fa9c637-9846-455e-92a2-3def7889f234",
       "name": "Hips",
       "active": true,
       "components": [
@@ -349,12 +349,12 @@
             1,
             1
           ],
-          "Parent": "133ab199-8083-4fdd-b680-005d3de7c169"
+          "Parent": "439b063a-3c5a-4330-a6f5-49c919a4b834"
         }
       ]
     },
     {
-      "id": "5e9f288b-cfa4-425e-8d20-2cc82b41e6f1",
+      "id": "49c6b560-6e64-4506-8067-d8cf7786dd84",
       "name": "Spine",
       "active": true,
       "components": [
@@ -376,12 +376,12 @@
             1,
             1
           ],
-          "Parent": "80aab327-e638-4957-b2d7-dea7c7b2f769"
+          "Parent": "3fa9c637-9846-455e-92a2-3def7889f234"
         }
       ]
     },
     {
-      "id": "78f58f33-7b5a-41f6-99b8-8f2c65240cd9",
+      "id": "9bfc166c-869c-4a2d-b03c-b17a95e94a89",
       "name": "Head",
       "active": true,
       "components": [
@@ -403,12 +403,12 @@
             1,
             1
           ],
-          "Parent": "5e9f288b-cfa4-425e-8d20-2cc82b41e6f1"
+          "Parent": "49c6b560-6e64-4506-8067-d8cf7786dd84"
         }
       ]
     },
     {
-      "id": "61a77c98-8f7c-4391-863d-57dd8d1cb440",
+      "id": "fdae51d3-3cf9-40d2-acc2-8a2ced318c3c",
       "name": "ArmL",
       "active": true,
       "components": [
@@ -430,12 +430,12 @@
             1,
             1
           ],
-          "Parent": "5e9f288b-cfa4-425e-8d20-2cc82b41e6f1"
+          "Parent": "49c6b560-6e64-4506-8067-d8cf7786dd84"
         }
       ]
     },
     {
-      "id": "10e0684f-f95e-4063-a119-6f7c1468d784",
+      "id": "5ea262fc-0914-491d-90cf-36806883913d",
       "name": "ArmR",
       "active": true,
       "components": [
@@ -457,12 +457,12 @@
             1,
             1
           ],
-          "Parent": "5e9f288b-cfa4-425e-8d20-2cc82b41e6f1"
+          "Parent": "49c6b560-6e64-4506-8067-d8cf7786dd84"
         }
       ]
     },
     {
-      "id": "da6d046c-bdc3-4bd7-aa95-e22ea5f883ff",
+      "id": "1db69f1c-1d80-4437-b79b-78a89c6cf090",
       "name": "LegL",
       "active": true,
       "components": [
@@ -484,12 +484,12 @@
             1,
             1
           ],
-          "Parent": "80aab327-e638-4957-b2d7-dea7c7b2f769"
+          "Parent": "3fa9c637-9846-455e-92a2-3def7889f234"
         }
       ]
     },
     {
-      "id": "22f3c668-91c2-4d15-a2eb-d260255ff127",
+      "id": "01e1f11c-ec96-4840-9389-07fe367759c3",
       "name": "LegR",
       "active": true,
       "components": [
@@ -511,12 +511,12 @@
             1,
             1
           ],
-          "Parent": "80aab327-e638-4957-b2d7-dea7c7b2f769"
+          "Parent": "3fa9c637-9846-455e-92a2-3def7889f234"
         }
       ]
     },
     {
-      "id": "f491740b-284f-4bba-a962-6d32c8b3b16d",
+      "id": "f744e37c-f7eb-4757-9130-6284b96e533b",
       "name": "Pelvis",
       "active": true,
       "components": [
@@ -549,12 +549,12 @@
             1,
             1
           ],
-          "Parent": "80aab327-e638-4957-b2d7-dea7c7b2f769"
+          "Parent": "3fa9c637-9846-455e-92a2-3def7889f234"
         }
       ]
     },
     {
-      "id": "08f8b026-3940-4ce0-a1b5-9d81b7eadd78",
+      "id": "c1b16816-b28d-4a0c-be9d-f9c3631c0372",
       "name": "Torso",
       "active": true,
       "components": [
@@ -587,12 +587,12 @@
             1,
             1
           ],
-          "Parent": "5e9f288b-cfa4-425e-8d20-2cc82b41e6f1"
+          "Parent": "49c6b560-6e64-4506-8067-d8cf7786dd84"
         }
       ]
     },
     {
-      "id": "a7716c47-60fa-40f4-bb62-475c75978ada",
+      "id": "20f90237-8cd1-414c-b8c2-2d3b06f36553",
       "name": "HeadBox",
       "active": true,
       "components": [
@@ -625,12 +625,12 @@
             1,
             1
           ],
-          "Parent": "78f58f33-7b5a-41f6-99b8-8f2c65240cd9"
+          "Parent": "9bfc166c-869c-4a2d-b03c-b17a95e94a89"
         }
       ]
     },
     {
-      "id": "8d8ffaf9-5e3d-4f80-96ff-ae0be2a3bae7",
+      "id": "0e0af25c-b8dd-4835-92e0-8736f5f0b900",
       "name": "ArmLBox",
       "active": true,
       "components": [
@@ -663,12 +663,12 @@
             1,
             1
           ],
-          "Parent": "61a77c98-8f7c-4391-863d-57dd8d1cb440"
+          "Parent": "fdae51d3-3cf9-40d2-acc2-8a2ced318c3c"
         }
       ]
     },
     {
-      "id": "d7103f36-a8ba-4143-8c6e-11a2170f4e66",
+      "id": "62dd81c2-2d47-4cd3-8f14-2b284c4a6922",
       "name": "ArmRBox",
       "active": true,
       "components": [
@@ -701,12 +701,12 @@
             1,
             1
           ],
-          "Parent": "10e0684f-f95e-4063-a119-6f7c1468d784"
+          "Parent": "5ea262fc-0914-491d-90cf-36806883913d"
         }
       ]
     },
     {
-      "id": "2ba47f13-da14-4f7b-9cc8-f2eee162ba42",
+      "id": "de989f38-ba30-476c-aa22-1f29a4d0e970",
       "name": "LegLBox",
       "active": true,
       "components": [
@@ -739,12 +739,12 @@
             1,
             1
           ],
-          "Parent": "da6d046c-bdc3-4bd7-aa95-e22ea5f883ff"
+          "Parent": "1db69f1c-1d80-4437-b79b-78a89c6cf090"
         }
       ]
     },
     {
-      "id": "234c7e95-eb21-4533-9494-0deee70f4ec0",
+      "id": "d343ea25-adff-4bf1-ab54-224185c1dda0",
       "name": "LegRBox",
       "active": true,
       "components": [
@@ -777,12 +777,12 @@
             1,
             1
           ],
-          "Parent": "22f3c668-91c2-4d15-a2eb-d260255ff127"
+          "Parent": "01e1f11c-ec96-4840-9389-07fe367759c3"
         }
       ]
     },
     {
-      "id": "a93caae7-553c-4b00-b7e2-0d82aa95565f",
+      "id": "fd9f9231-479f-41e0-8110-64710f493322",
       "name": "Cam A",
       "active": false,
       "components": [
@@ -851,7 +851,7 @@
       ]
     },
     {
-      "id": "75ce2af3-120b-433d-a34c-f80dc60f57eb",
+      "id": "f74ecf3e-f654-44ac-9132-bb227365a649",
       "name": "Cam B",
       "active": false,
       "components": [
@@ -920,7 +920,7 @@
       ]
     },
     {
-      "id": "e8b07940-5be1-43f2-a0e0-b364902a2b22",
+      "id": "e060fc30-ff75-4d3a-addc-deabf316177f",
       "name": "Cam Close",
       "active": false,
       "components": [
@@ -989,7 +989,81 @@
       ]
     },
     {
-      "id": "7a9086d1-43fd-4674-8237-d43b88826746",
+      "id": "25d318b3-9897-4883-9765-e6b2b1adc0da",
+      "name": "Door Dust",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            0.05,
+            5.75
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        },
+        {
+          "type": "GameEngine.VisualEffect",
+          "Asset": {
+            "guid": "b9fbe2ea-d197-4258-b0e7-afee059223f7",
+            "path": "Assets/Samples/Cutscenes/DoorDust.vfx.json"
+          },
+          "PlayOnStart": false,
+          "Seed": 61,
+          "TimeScale": 1
+        }
+      ]
+    },
+    {
+      "id": "fe8b68b6-877a-4ec6-bdb0-4f1e74e7ed0a",
+      "name": "Light Motes",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            1.2,
+            6.2
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        },
+        {
+          "type": "GameEngine.VisualEffect",
+          "Asset": {
+            "guid": "31cde77d-86ab-4345-a385-d661f7cb6525",
+            "path": "Assets/Samples/Cutscenes/LightMotes.vfx.json"
+          },
+          "PlayOnStart": false,
+          "Seed": 67,
+          "TimeScale": 1
+        }
+      ]
+    },
+    {
+      "id": "466f7ae9-8573-4e16-ba36-4b8ab695ed2d",
       "name": "Director",
       "active": true,
       "components": [

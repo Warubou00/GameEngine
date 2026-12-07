@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v5.8.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v6.0.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    5.8.0.0 / 2026-12-07 / 29 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    6.0.0.0 / 2026-12-07 / 29 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v5.8.0.0</div>
+  <div class="ver">エディター マニュアル v6.0.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -124,11 +124,22 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#audio-assets">音のファイルと取り込み</a></li>
     <li class="sub"><a href="#audio-mixer">ミキサー / 音のイベント</a></li>
     <li class="sub"><a href="#audio-samples">音の見本</a></li>
-    <li><a href="#vfx">VFX (エフェクト)</a></li>
-    <li class="sub"><a href="#vfx-use">エフェクトを出す</a></li>
+    <li class="head">VFX (エフェクト)</li>
+    <li><a href="#vfx">VFX のあらまし</a></li>
+    <li class="sub"><a href="#vfx-first">最初のエフェクトを作る</a></li>
+    <li class="sub"><a href="#vfx-demo">見て回る見本 (vfx_demo)</a></li>
+    <li><a href="#vfx-use">エフェクトを出す</a></li>
     <li class="sub"><a href="#vfx-asset">.vfx.json の中身</a></li>
-    <li class="sub"><a href="#vfx-samples">VFX の見本</a></li>
+    <li class="sub"><a href="#vfx-samples">VFX の見本 (焚き火)</a></li>
+    <li><a href="#vfx-render-types">見た目</a></li>
     <li class="sub"><a href="#vfx-render-types">リボン / 軌跡 / ビーム / メッシュ</a></li>
+    <li class="sub"><a href="#vfx-look">光 / 歪み / 自分のシェーダー</a></li>
+    <li><a href="#vfx-graph">動き</a></li>
+    <li class="sub"><a href="#vfx-graph">VFX のグラフ</a></li>
+    <li class="sub"><a href="#vfx-collision">当たりと力</a></li>
+    <li class="sub"><a href="#vfx-events">イベント / カットシーン</a></li>
+    <li><a href="#vfx-lod">たくさん出す / 書き出し</a></li>
+    <li><a href="#vfx-editor">道具</a></li>
     <li class="sub"><a href="#vfx-editor">VFX Editor</a></li>
     <li class="sub"><a href="#vfx-profiler">VFX Profiler</a></li>
     <li class="head">組み込みのコンポーネント</li>
@@ -179,7 +190,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v5.8.0.0 ・ 2026-12-07 に作成 ・ 組み込みのコンポーネント 29 個</p>
+<p class="lead">Tsumugi Engine v6.0.0.0 ・ 2026-12-07 に作成 ・ 組み込みのコンポーネント 29 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -528,7 +539,7 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <p>キー : W A S D / 矢印で歩く (自動の見学が止まる) / T 自動の見学に戻す / M BGM の昼 ⇔ 夜 / V 声 / P か Esc 一時停止のメニュー。ミキサーは <code>Audio.UseMixer</code> でこのシーンの再生の間だけ使います (プロジェクトの設定は変えません)。Build Game で書き出すと、噴水と BGM (長い WAV) は ADPCM になり、音の合計は約 30 % になります。カットシーンの見本 (Create Cutscene Samples) にも、ロボットの足音と光のうなりの 3D の音が入りました (v5.0)。</p>
 
 <!-- ======================================================================= -->
-<h2 id="vfx">VFX (エフェクト。v5.1)</h2>
+<h2 id="vfx">VFX (エフェクト。v5.1〜v6.0)</h2>
 <p>火 / 煙 / 火花 / 魔法のようなエフェクトは、物に付ける <a href="#comp-VisualEffect">Visual Effect</a> と、アセットの <b>VFX</b> (<code>.vfx.json</code>) で作ります。粒は GPU の上だけで生まれて動いて消えるので、数万〜20 万個でも軽く動きます (C# は毎フレーム「何個出すか」を送るだけ)。外のライブラリは使いません。今までの <a href="#comp-ParticleEmitter">Particle Emitter</a> もそのまま使えます。</p>
 <ul>
 <li>1 つの VFX は <b>エミッター</b> (炎 / 火の粉 / 煙 …) の集まりで、エミッターは決まった 4 つの段 (Spawn 出し方 / Initialize 生まれた時 / Update 毎フレーム / Render 見た目) の値でできています。</li>
@@ -536,6 +547,52 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <li><b>Seed</b> (種) を決めると、同じ時間には同じ粒が同じ所に出ます (0 なら毎回変わる)。</li>
 <li>様子はエディターの下の行の <code>VFX ...</code> (粒の数 / エミッター / エフェクトの数) と、プロファイラーの GPU の <code>VFX Update</code> / <code>Particles</code> で見られます。</li>
 </ul>
+<p>この章の順 : まず <a href="#vfx-first">最初のエフェクトを作る</a> で作る → 置く → 直す → コードから出す → 書き出すの流れを通し、<a href="#vfx-demo">見て回る見本</a> で何ができるかを見てから、使いたい機能の節 (見た目 / 動き / たくさん出す / 道具) を読んでください。</p>
+
+<h3 id="vfx-first">最初のエフェクトを作る (v6.0)</h3>
+<p>当たった所に光る火花を出すまでを、5 つの手順で通します。</p>
+<table>
+<tr><th>手順</th><th>すること</th><th>見る所</th></tr>
+<tr><td>1. 作る</td><td>Project の <code>Assets</code> で右クリック &gt; <b>Create &gt; Visual Effect</b>。名前を <code>Hit</code> にします (<code>Hit.vfx.json</code>。火花の VFX が入っています)</td><td>Inspector の <b>▶ Preview</b> でシーンビューの真ん中に出ます</td></tr>
+<tr><td>2. 置く</td><td><code>Hit.vfx.json</code> を Hierarchy かシーンビューへドラッグします (Visual Effect の付いた物ができる)</td><td>物の Inspector の ▶ / ■ / ↺ で、再生しなくても確かめられます</td></tr>
+<tr><td>3. 直す</td><td><code>Hit.vfx.json</code> をダブルクリックして <a href="#vfx-editor">VFX Editor</a> を開きます。Spawn Rate を 0 にして <b>Bursts</b> を入れ (Time 0 / Count 40)、Initialize の Speed を 3〜6、Color を橙に、Update の <b>Gravity</b> を (0, -9.8, 0)、<b>Collision</b> を Bounce に。Ctrl+S で保存します</td><td>下のプレビューがすぐ変わります。置いた物も保存した時に新しい中身になります</td></tr>
+<tr><td>4. コードから出す</td><td>置いた物は消して、スクリプトから出します (下のコード : <kbd>Space</kbd> で物の前に出す。当たった所なら <code>OnCollisionEnter</code> の接点に出す)。物を作らず、出し終えると自動で片付きます</td><td>再生して確かめる。<b>View &gt; Analysis &gt; VFX Profiler</b> で粒とエフェクトの数</td></tr>
+<tr><td>5. 書き出す</td><td><b>File &gt; Build Game</b>。VFX は <code>.vfx.bin</code> になり、VFX のグラフのカーネルもキャッシュから入ります (<a href="#vfx-lod">書き出し</a>)</td><td>書き出したゲームの <code>Player.log</code> に読めなかった VFX が出ないこと</td></tr>
+</table>
+<pre><code>public struct Gun : IComponent
+{
+    public VisualEffectAsset? HitEffect;   // Inspector で Hit.vfx.json を選ぶ (ドラッグでも)
+}
+
+[GameSystem]
+public sealed class GunSystem : Behaviour&lt;Gun&gt;
+{
+    protected override void Update(ref Gun gun)
+    {
+        if (!Input.GetKeyDown(Keys.Space) || gun.HitEffect == null) return;
+        var t = Transform;                                         // この物の 2 m 前に出す
+        var at = t.Position + Vector3.Transform(Vector3.UnitZ, t.Rotation) * 2.0f;
+        Vfx.PlayAt(gun.HitEffect, at);                             // 1 回だけ出す (出し終えると片付く)
+    }
+}</code></pre>
+<p>ほかにも : 物に付けた Visual Effect は <code>GetComponent&lt;VisualEffect&gt;().Play()</code> / <code>Stop()</code>、値は <code>SetFloat("Intensity", 2)</code> などで変えられます (<a href="#vfx-use">エフェクトを出す</a>)。カットシーンで出すなら Cutscene Editor の役の <b>Add Track &gt; VFX</b> です (<a href="#vfx-events">イベント / カットシーン</a>)。</p>
+
+<h3 id="vfx-demo">見て回る見本 : vfx_demo (v6.0)</h3>
+<p><b>Assets &gt; Create VFX Samples</b> で、今までの見本のシーン 6 つを 1 つにまとめた <code>Assets/Scenes/vfx_demo.scene.json</code> もできます (半径 45 m の輪に、外を向けて置いた物)。再生するとカメラが 9 つの所を順に回ります (1 つ 5.5 秒止まって 2.5 秒で次へ、全部で約 72 秒、最後の次は最初へ)。画面の外のエフェクトは止まるので (<a href="#vfx-lod">カリング</a>)、全部を置いても軽く動きます。</p>
+<table>
+<tr><th>所</th><th>見る物</th><th>使っている機能</th><th>元のシーン</th></tr>
+<tr><td>1</td><td>焚き火 (炎 / 火の粉 / 煙 / はぜる火花)</td><td>コマ送り (FrameBlend) / Facing / Alpha の並べ替え / Collision = Bounce</td><td>vfx_campfire</td></tr>
+<tr><td>2</td><td>剣の軌跡</td><td>Ribbon (EmitterX の向き)</td><td>vfx_trail_beam</td></tr>
+<tr><td>3</td><td>稲妻と破片</td><td>Beam (Target をスクリプトで動かす) / Mesh の粒</td><td>vfx_trail_beam</td></tr>
+<tr><td>4</td><td>光る煙</td><td>Lighting = Lit / 法線マップ / 点の光</td><td>vfx_lit_distortion</td></tr>
+<tr><td>5</td><td>衝撃波と光の玉</td><td>Blend = Distortion / ShaderGraph の粒</td><td>vfx_lit_distortion</td></tr>
+<tr><td>6</td><td>字に集まる粒</td><td>VFX のグラフ (Point Cache / Set・Get Attribute / Curl Noise)</td><td>vfx_gather_letters</td></tr>
+<tr><td>7</td><td>屋根の雨</td><td>Collide With = Colliders / 力の場 (風)</td><td>vfx_collision_forces</td></tr>
+<tr><td>8</td><td>像に集まる光</td><td>VFX Collision Volume (SDF) / Conform to SDF</td><td>vfx_collision_forces</td></tr>
+<tr><td>9</td><td>花火 (破裂の音) と雨のしぶき</td><td>イベント (On Death / On Collision の子のエミッター / 音)</td><td>vfx_events</td></tr>
+</table>
+<p>キー : <kbd>1</kbd>〜<kbd>9</kbd> その所へ / <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> (矢印) で歩く、<kbd>Q</kbd> / <kbd>E</kbd> で下 / 上 (歩くと自動の見学が止まる) / <kbd>T</kbd> 自動の見学に戻る。止まる所は物 <b>Tour Stop 1〜9</b> (コンポーネント <code>VfxTourStop</code> : Index / Label) で、カメラの <code>VfxTour</code> (AutoTour / Hold / Move / WalkSpeed) が回ります。止まる所を動かす / 足すと見学の道も変わります (スクリプトは <code>Scripts/VfxDemo.cs</code>)。</p>
+<p>カットシーンの見本 (<b>Assets &gt; Create Cutscene Samples</b>) の Opening にも VFX トラックが入りました (v6.0) : 扉が開く時の砂ぼこり (<code>DoorDust.vfx.json</code>、光を受ける煙と小石) と、上がる光についていく光の粒 (<code>LightMotes.vfx.json</code>。PerDistance で動いた道に残る)。役は名前でつなぐシーンの物 <b>Door Dust</b> / <b>Light Motes</b> です。</p>
 
 <h3 id="vfx-use">エフェクトを出す</h3>
 <table>
@@ -1111,7 +1168,7 @@ player.Play(Assets.LoadCutscene("Assets/Cutscenes/Opening.cutscene.json"));
 protected override void OnCutsceneEvent(ref Director d, in CutsceneEvent e) { if (e.Name == "Explosion") ... }
 protected override void OnCutsceneFinished(ref Director d, Cutscene cutscene) { ... }</code></pre>
 <p>時間は再生中だけ進みます (一時停止中は止まります)。Audio のトラックの音は、区間の途中から再生した時 / Seek の後も区間の中の位置から鳴り、Pause で一時停止して Resume で続きから鳴ります。<b>Speed</b> は音の速さ (高さ) にも掛かります (v4.1)。役の下の Audio トラックの区間で <b>Spatial</b> を付けると、その役の位置で 3D に鳴ります (v4.2。<b>Min Distance</b> / <b>Max Distance</b>。ドップラーは無し。全体のトラックでは 2D)。v4.6 : 区間に <b>Offset</b> (音の中の始まり) / <b>Fade In</b> / <b>Fade Out</b> / 音量の曲線 / <b>Output</b> (バス。空ならミキサーの既定) / <b>Event</b> (音のイベント。区間に入るたびに選び、音量とピッチを揺らす。Layer は最初の 1 つ) が付き、音の位置がカットシーンの時間から 0.06 秒より離れると (重いフレームなどで) 合わせ直します。カメラの切り替えの区間は、そのカメラだけを画面全体に写します (普段は無効にしておいたカメラでも写せます)。カットシーンは Project の Create &gt; Cutscene で作り、ダブルクリック (またはこのコンポーネントの <b>Open Cutscene Editor</b>) で Cutscene Editor の窓で編集します。<code>.cutscene.json</code> を Hierarchy / シーンビューへドラッグすると、このコンポーネントを持つ物ができます。Hierarchy の物を窓の木へドラッグすると「役」になります。</p>
-<p>v3.4 から : 大きいカットシーンはショット (別のカットシーン) に分けて <b>Shots</b> トラックで並べられます (ショットのカメラの区間は親より強い)。プレハブから再生の間だけ物を出す <b>Spawn</b> の役、<b>Animation</b> の区間を重ねたクロスフェード、<b>Sprite Animation</b> / <b>Fade</b> (画面の色) / <b>Subtitles</b> (字幕) のトラックがあります。v5.7 : 役の Visual Effect を区間の間だけ出す <b>VFX</b> トラック (<a href="#vfx-events">イベント</a>)。フェード / 字幕は UI の一番手前に出ます (編集中の確認ではシーンビューに出ます)。ポストエフェクトは Volume の <b>Weight</b> を Property トラックで動かします。</p>
+<p>v3.4 から : 大きいカットシーンはショット (別のカットシーン) に分けて <b>Shots</b> トラックで並べられます (ショットのカメラの区間は親より強い)。プレハブから再生の間だけ物を出す <b>Spawn</b> の役、<b>Animation</b> の区間を重ねたクロスフェード、<b>Sprite Animation</b> / <b>Fade</b> (画面の色) / <b>Subtitles</b> (字幕) のトラックがあります。v5.7 : 役の Visual Effect を区間の間だけ出す <b>VFX</b> トラック (<a href="#vfx-events">イベント</a>。見本の Opening の扉の砂ぼこりと光の粒 (v6.0) が例です)。フェード / 字幕は UI の一番手前に出ます (編集中の確認ではシーンビューに出ます)。ポストエフェクトは Volume の <b>Weight</b> を Property トラックで動かします。</p>
 <p><b>見本 (v4.0)</b> : Assets &gt; Create Cutscene Samples で <code>Assets/Samples/Cutscenes</code> (Opening / Shot_Closeup / Spark のプレハブ / 音) と <code>Assets/Scenes/cutscene_demo.scene.json</code>、<code>Scripts/CutsceneDemo.cs</code> ができます。シーンを開いて再生すると、黒から出てロボットが扉へ歩き、アップのショット (歩きから走りへのクロスフェード)、扉が開いて光が上がり、黒で終わります。再生中は Space で飛ばす / R で最初から / P で一時停止。Director を選んで Open Cutscene Editor で中身を見られます。</p>
 <p>書き出したゲームでは、カットシーンは <code>.cutscene.bin</code> (小さく詰め、書き換えを検出する形) になります。Build Game の <b>Cutscene Quality</b> で、キーをそのまま入れる (Lossless) / ほとんど変わらないキーを間引く (Default) / さらに値を 16 bit にする (Compact) を選べます。スクリプトやシーンからは今まで通り <code>.cutscene.json</code> のパスで読めます (v3.2)。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
@@ -1397,7 +1454,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v5.8.0.0 ・ Docs/Manual/make_manual.py が 2026-12-07 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v6.0.0.0 ・ Docs/Manual/make_manual.py が 2026-12-07 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

@@ -1,0 +1,281 @@
+{
+  "Version": 1,
+  "Parameters": [],
+  "Emitters": [
+    {
+      "FrameCount": 1,
+      "Name": "Dust",
+      "Enabled": true,
+      "EnabledParam": "",
+      "Spawn": {
+        "Rate": 30,
+        "PerDistance": 0,
+        "Duration": 0.8,
+        "Loop": false,
+        "Delay": 0,
+        "Bursts": [
+          {
+            "Time": 0,
+            "Count": 45,
+            "Cycles": 1,
+            "Interval": 1
+          }
+        ]
+      },
+      "Initialize": {
+        "Shape": "Box",
+        "Radius": 0.1,
+        "Angle": 25,
+        "Thickness": 1,
+        "BoxSize": [
+          1.6,
+          0.1,
+          0.4
+        ],
+        "Length": 1,
+        "Direction": [
+          0,
+          0.6,
+          -0.8
+        ],
+        "Spread": 50,
+        "VelocityMode": "Direction",
+        "Speed": [
+          0.4,
+          1.3
+        ],
+        "Lifetime": [
+          1.6,
+          2.6
+        ],
+        "Size": [
+          0.25,
+          0.45
+        ],
+        "AspectRatio": 1,
+        "Color": [
+          0.62,
+          0.56,
+          0.47,
+          0.45
+        ],
+        "Color2": null,
+        "Rotation": 0,
+        "AngularVelocity": 0,
+        "InheritVelocity": 0,
+        "BeamEnd": [
+          0,
+          0,
+          2
+        ],
+        "BeamSpace": "Local",
+        "BeamSegments": 12,
+        "BeamJitter": 0.1
+      },
+      "Update": {
+        "Gravity": [
+          0,
+          0.15,
+          0
+        ],
+        "Drag": 1.6,
+        "Turbulence": 0,
+        "NoiseStrength": 0,
+        "NoiseFrequency": 1,
+        "NoiseScroll": 0,
+        "SizeOverLife": {
+          "Mode": "Smooth",
+          "Keys": [
+            [
+              0,
+              0.6
+            ],
+            [
+              1,
+              2.2
+            ]
+          ]
+        },
+        "ColorOverLife": {
+          "Keys": [
+            [
+              0,
+              1,
+              1,
+              1,
+              0
+            ],
+            [
+              0.15,
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              1,
+              1,
+              1,
+              0
+            ]
+          ]
+        },
+        "Collision": "None",
+        "Restitution": 0.4
+      },
+      "Render": {
+        "Texture": "",
+        "Shape": "SoftCircle",
+        "Blend": "Alpha",
+        "Facing": "Camera",
+        "Columns": 1,
+        "Rows": 1,
+        "Frames": 0,
+        "FlipbookMode": "None",
+        "FlipbookRate": 1,
+        "RandomStartFrame": false,
+        "FrameBlend": false,
+        "SoftDistance": 0.4,
+        "StretchScale": 0.05,
+        "Type": "Sprite",
+        "RibbonFacing": "Camera",
+        "RibbonUV": "Stretch",
+        "RibbonTilePoints": 8,
+        "RibbonMaxPoints": 0,
+        "Mesh": "builtin:Cube",
+        "SubMesh": 0,
+        "MeshOrientation": "Random",
+        "Unlit": false,
+        "Lighting": "Lit",
+        "NormalMap": "",
+        "LightWrap": 0.33,
+        "Intensity": 1,
+        "DistortionStrength": 0.5,
+        "Shader": ""
+      }
+    },
+    {
+      "FrameCount": 1,
+      "Name": "Grit",
+      "Enabled": true,
+      "EnabledParam": "",
+      "Spawn": {
+        "Rate": 0,
+        "PerDistance": 0,
+        "Duration": 0.5,
+        "Loop": false,
+        "Delay": 0,
+        "Bursts": [
+          {
+            "Time": 0,
+            "Count": 40,
+            "Cycles": 1,
+            "Interval": 1
+          }
+        ]
+      },
+      "Initialize": {
+        "Shape": "Box",
+        "Radius": 0.1,
+        "Angle": 25,
+        "Thickness": 1,
+        "BoxSize": [
+          1.5,
+          0.05,
+          0.2
+        ],
+        "Length": 1,
+        "Direction": [
+          0,
+          0.8,
+          -0.6
+        ],
+        "Spread": 35,
+        "VelocityMode": "Direction",
+        "Speed": [
+          1.2,
+          2.6
+        ],
+        "Lifetime": [
+          0.6,
+          1
+        ],
+        "Size": [
+          0.02,
+          0.04
+        ],
+        "AspectRatio": 1,
+        "Color": [
+          0.4,
+          0.36,
+          0.3,
+          1
+        ],
+        "Color2": null,
+        "Rotation": 0,
+        "AngularVelocity": 0,
+        "InheritVelocity": 0,
+        "BeamEnd": [
+          0,
+          0,
+          2
+        ],
+        "BeamSpace": "Local",
+        "BeamSegments": 12,
+        "BeamJitter": 0.1
+      },
+      "Update": {
+        "Gravity": [
+          0,
+          -9.8,
+          0
+        ],
+        "Drag": 0,
+        "Turbulence": 0,
+        "NoiseStrength": 0,
+        "NoiseFrequency": 1,
+        "NoiseScroll": 0,
+        "SizeOverLife": null,
+        "ColorOverLife": null,
+        "Collision": "Bounce",
+        "Restitution": 0.4,
+        "Collide": {
+          "With": "Depth",
+          "Friction": 0.1,
+          "Radius": 0.02
+        }
+      },
+      "Render": {
+        "Texture": "",
+        "Shape": "Square",
+        "Blend": "Alpha",
+        "Facing": "Camera",
+        "Columns": 1,
+        "Rows": 1,
+        "Frames": 0,
+        "FlipbookMode": "None",
+        "FlipbookRate": 1,
+        "RandomStartFrame": false,
+        "FrameBlend": false,
+        "SoftDistance": 0.3,
+        "StretchScale": 0.05,
+        "Type": "Sprite",
+        "RibbonFacing": "Camera",
+        "RibbonUV": "Stretch",
+        "RibbonTilePoints": 8,
+        "RibbonMaxPoints": 0,
+        "Mesh": "builtin:Cube",
+        "SubMesh": 0,
+        "MeshOrientation": "Random",
+        "Unlit": false,
+        "Lighting": "Lit",
+        "NormalMap": "",
+        "LightWrap": 0.33,
+        "Intensity": 1,
+        "DistortionStrength": 0.5,
+        "Shader": ""
+      }
+    }
+  ]
+}

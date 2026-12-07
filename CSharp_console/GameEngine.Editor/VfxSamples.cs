@@ -45,6 +45,9 @@ namespace GameEngine.Editor;
 //     RainSplash.vfx.json  : 雨 (地面に当たると消える) が当たった時 (Collision) にしぶき (Splash) を 4 個
 //     FireworksShow.cutscene.json : VFX トラックの見本 (16 秒。花火を 0〜8 秒 / 9〜15 秒 (エフェクトの 1.5 秒から) で見せる。Seek で同じ見た目)
 //     Assets/Scenes/vfx_events.scene.json : 夜の地面 / 花火 / 雨のしぶき / カットシーンで出す花火 (Show Fireworks + Director)
+//   v6.0 VX9 (見て回る見本) :
+//     Assets/Scenes/vfx_demo.scene.json : 上の 6 つのシーン (カメラ / 光 / 地面 / カットシーンを除く) を半径 45 m の輪に置き、
+//                                         9 つの止まる所 (VfxTourStop) をカメラの VfxTour が順に回る (Scripts/VfxDemo.cs)
 // ==========================================================================
 internal static class VfxSamples
 {
@@ -85,6 +88,10 @@ internal static class VfxSamples
     public const string RainSplashPath   = Folder + "/RainSplash.vfx.json";
     public const string ShowCutscenePath = Folder + "/FireworksShow.cutscene.json";
     public const string EventsScenePath  = "Assets/Scenes/vfx_events.scene.json";
+    // v6.0 VX9 : 見て回る見本
+    public const string DemoScenePath    = "Assets/Scenes/vfx_demo.scene.json";
+    public const string TourType         = "GameEngine_console.VfxTour";
+    public const string TourStopType     = "GameEngine_console.VfxTourStop";
 
     /// <summary>見本を書く (ある物も書き直す)。戻り値 = 書いたファイルのアセットのパス</summary>
     public static List<string> Write(AssetDatabase database, AssetManager assets)
@@ -171,7 +178,119 @@ internal static class VfxSamples
         writeGatherLetters(database, assets, text, written);
         writeCollisionForces(database, assets, text, written);
         writeEvents(database, assets, text, written);
+        writeDemo(database, assets, text, written);   // v6.0 VX9 : 上の見本のシーンを全部使う (最後に)
         return written;
+    }
+
+    // ---------------------------------------------------------------------
+    // v6.0 VX9 : 見て回る見本 vfx_demo。今までの見本のシーン 6 つを、半径 45 m の輪に外を向けて置き (カメラ / 光 / 地面 / カットシーンは除く)、
+    //   見学で止まる所 (VfxTourStop) を 9 つ、カメラに VfxTour。物の Id は新しく作り直す (元のシーンと同じ Id にしない)
+    // ---------------------------------------------------------------------
+    public const float DemoRadius = 45.0f;
+    private static readonly string[] s_demoSkip = { "Main Camera", "Moon", "Sun", "Ground", "Director", "Show Fireworks" };
+
+    /// <summary>見学で止まる所 : 元のシーン (DemoScenes の番号) の中のカメラの位置と見る所</summary>
+    public static readonly (int Scene, Vector3 Camera, Vector3 Look, string Label)[] DemoStops =
+    {
+        (0, new Vector3(0, 1.4f, -4.2f),  new Vector3(0, 0.8f, 0),     "Campfire : flipbook flames, embers and smoke"),
+        (1, new Vector3(-1.6f, 1.7f, -2.4f), new Vector3(-1.4f, 1.1f, 0.4f), "Sword trail : Ribbon"),
+        (1, new Vector3(1.6f, 2.0f, -2.6f),  new Vector3(1.1f, 1.0f, 1.2f),  "Lightning (Beam) and debris (Mesh)"),
+        (2, new Vector3(-1.8f, 1.8f, -2.6f), new Vector3(-1.5f, 1.4f, 1.4f), "Lit smoke : lights and a normal map"),
+        (2, new Vector3(1.5f, 1.9f, -3.0f),  new Vector3(1.5f, 0.8f, 1.1f),  "Shockwave (Distortion) and magic orbs (Shader Graph)"),
+        (3, new Vector3(0, 1.7f, -5.2f),  new Vector3(0, 1.6f, 0),     "Gather letters : VFX Graph"),
+        (4, new Vector3(-1.4f, 2.4f, -4.2f), new Vector3(-1.7f, 2.0f, 0.8f), "Rain on roofs : Colliders and wind"),
+        (4, new Vector3(2.2f, 2.0f, -2.8f),  new Vector3(2.0f, 1.45f, 0.8f), "Particles cling to a statue : SDF"),
+        (5, new Vector3(0, 2.2f, -13.0f), new Vector3(0, 5.0f, 0),     "Fireworks with sound (Events) and rain splashes"),
+    };
+
+    /// <summary>輪に置く元のシーン (この順に 60 度ずつ)</summary>
+    public static string[] DemoScenes => new[] { ScenePath, TrailScenePath, LitScenePath, LettersScenePath, ForcesScenePath, EventsScenePath };
+
+    /// <summary>n 番目のシーンの置き場所 (輪の上、外 (+Z) を向く)</summary>
+    public static (Vector3 Position, Quaternion Rotation) DemoStation(int index)
+    {
+        var angle = index * MathF.Tau / 6.0f;
+        return (new Vector3(MathF.Sin(angle), 0, MathF.Cos(angle)) * DemoRadius, Quaternion.CreateFromYawPitchRoll(angle, 0, 0));
+    }
+
+    private static void writeDemo(AssetDatabase database, AssetManager assets, Action<string, string> text, List<string> written)
+    {
+        // 輪の真ん中の物 : カメラ (見学) / 月 / 広い地面 / 止まる所
+        var world = new World();
+        var plane = assets.LoadModel(Primitives.PathOf(PrimitiveShape.Plane));
+        var entities = new List<Entity>();
+        Entity make(string name, Transform transform)
+        {
+            var e = world.CreateEntity(name);
+            world.Add(e, transform);
+            entities.Add(e);
+            return e;
+        }
+        var stops = DemoStops.Select(s =>
+        {
+            var (at, rotation) = DemoStation(s.Scene);
+            return (Camera: at + Vector3.Transform(s.Camera, rotation), Look: at + Vector3.Transform(s.Look, rotation), s.Label);
+        }).ToArray();
+        var camera = make("Main Camera", Transform.LookingAt(stops[0].Camera, stops[0].Look));
+        world.Add(camera, new Camera { FieldOfView = 55, FarClip = 1000, ClearFlags = CameraClearFlags.SolidColor, BackgroundColor = new Vector3(0.015f, 0.02f, 0.05f), Exposure = 0.9f });
+        var moon = make("Moon", Transform.LookingAt(new Vector3(-30, 60, -20), Vector3.Zero));
+        world.Add(moon, new DirectionalLight { Color = new Vector3(0.5f, 0.6f, 0.9f), Intensity = 0.3f });
+        var ground = make("Ground", new Transform(Vector3.Zero) { Scale = new Vector3(130, 1, 130) });
+        world.Add(ground, new MeshRenderer(plane));
+        for (int i = 0; i < stops.Length; i++) make($"Tour Stop {i + 1}", Transform.LookingAt(stops[i].Camera, stops[i].Look));
+
+        var scene = JsonNode.Parse(SceneSerializer.Save(world, entities))!;
+        var list = scene["entities"]!.AsArray();
+        foreach (var e in list)
+        {
+            var name = e?["name"]?.GetValue<string>() ?? "";
+            if (name == "Main Camera") e!["components"]!.AsArray().Add(new JsonObject { ["type"] = TourType, ["AutoTour"] = true, ["Hold"] = 5.5f, ["Move"] = 2.5f, ["WalkSpeed"] = 6.0f });
+            if (name.StartsWith("Tour Stop ", StringComparison.Ordinal))
+            {
+                var index = int.Parse(name["Tour Stop ".Length..]);
+                e!["components"]!.AsArray().Add(new JsonObject { ["type"] = TourStopType, ["Index"] = index, ["Label"] = stops[index - 1].Label });
+            }
+        }
+
+        // 今までの見本のシーンを置く (根の物は位置と向きを輪の上へ。子は親についていく)
+        var scenes = DemoScenes;
+        for (int s = 0; s < scenes.Length; s++)
+        {
+            var (at, rotation) = DemoStation(s);
+            var source = JsonNode.Parse(File.ReadAllText(database.FullPath(scenes[s]), Encoding.UTF8))!["entities"]!.AsArray();
+            var ids = new Dictionary<string, string>();
+            foreach (var e in source) ids[e!["id"]!.GetValue<string>()] = Guid.NewGuid().ToString();
+            foreach (var e in source)
+            {
+                var name = e!["name"]?.GetValue<string>() ?? "";
+                if (s_demoSkip.Contains(name)) continue;
+                var copy = e.DeepClone()!;
+                copy["id"] = ids[e["id"]!.GetValue<string>()];
+                foreach (var c in copy["components"]!.AsArray())
+                {
+                    var type = c!["type"]?.GetValue<string>();
+                    if (type == "GameEngine.Transform")
+                    {
+                        var parent = c["Parent"]?.GetValue<string>();
+                        if (parent != null) { c["Parent"] = ids.TryGetValue(parent, out var p) ? p : null; continue; }
+                        var position = vector(c["Position"]!);
+                        var r = c["Rotation"]!.AsArray();
+                        var q = new Quaternion((float)r[0]!, (float)r[1]!, (float)r[2]!, (float)r[3]!);
+                        c["Position"] = array(at + Vector3.Transform(position, rotation));
+                        var turned = Quaternion.Normalize(rotation * q);
+                        c["Rotation"] = new JsonArray(turned.X, turned.Y, turned.Z, turned.W);
+                    }
+                    else if (type == LightningType)   // 稲妻の落ちる円の真ん中はワールドの位置
+                        c["Center"] = array(at + Vector3.Transform(vector(c["Center"]!), rotation));
+                }
+                list.Add(copy);
+            }
+        }
+        text(DemoScenePath, scene.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        database.Refresh();
+
+        static Vector3 vector(JsonNode node) { var a = node.AsArray(); return new Vector3((float)a[0]!, (float)a[1]!, (float)a[2]!); }
+        static JsonArray array(Vector3 v) => new(v.X, v.Y, v.Z);
     }
 
     // ---------------------------------------------------------------------

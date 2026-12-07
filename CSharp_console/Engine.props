@@ -92,12 +92,15 @@
          5.8.0.0 : VFX VX8 (大きな数と書き出し : 範囲 Auto (GPU で測る) / Fixed、画面の外 Pause / KeepSimulating / Kill、距離の段 (LOD)、品質の段、
                    予算 (MaxParticles / MaxEffects と重要度)、Vfx.PlayAt の上限、Project Settings の VFX、
                    書き出し .vfx.bin (VFX Strip Quality) とグラフのカーネルの DXIL のキャッシュ Library/VfxKernels (ゲームは DXC を使わない)、テスト vfx-lod / vfx-build)
+         6.0.0.0 : VFX VX9 (見本とドキュメント : 見て回る見本 vfx_demo (今までの見本 6 つを輪に置き、9 つの所を自動で回る。VfxTour / VfxTourStop、1〜9 / WASD / T)、
+                   カットシーンの見本の Opening に VFX トラック (扉の砂ぼこり / 上がる光についていく光の粒)、マニュアルの VFX の章 (最初のエフェクトを作る / 見本の表)、
+                   テスト vfx-samples (見学の順 / カリング / Build Game と同じ動き)) = v6.0 VFX の完成
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>5.8.0.0</EngineVersion>
+    <EngineVersion>6.0.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>
