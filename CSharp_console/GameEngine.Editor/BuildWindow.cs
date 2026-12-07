@@ -141,6 +141,12 @@ internal sealed class BuildWindow
         if (ImGui.Combo("Cutscene Quality", ref quality, "Lossless\0Default\0Compact\0")) { Settings.CutsceneQuality = (CutsceneQuality)quality; changed = true; }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("How cutscenes (.cutscene.json) are written into the game (.cutscene.bin).\nLossless : every key as it is\nDefault : drop keys that change the curve less than the tolerance\nCompact : Default + 16-bit values (smallest, tiny errors)");
 
+        // v5.8 VX8 : VFX のエミッターを外す品質の段
+        var strip = (int)Settings.VfxStripQuality;
+        ImGui.SetNextItemWidth(160);
+        if (ImGui.Combo("VFX Strip Quality", ref strip, "None\0Low\0Medium\0High\0")) { Settings.VfxStripQuality = (VfxStripQuality)strip; changed = true; }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Leave out VFX emitters whose Min Quality is above this tier (.vfx.bin).\nNone : keep every emitter (Graphics.Vfx.Quality still decides at run time)\nLow : keep only Low emitters ... High : drop only Epic emitters");
+
         // ---------- シーン ----------
         ImGui.SeparatorText("Scenes (the first one starts)");
         changed |= drawScenes();

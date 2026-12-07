@@ -380,7 +380,9 @@ namespace RHI
             // ---------- v5.5 VX5 : 自分のモジュール (VFX Graph) のカーネル ----------
             // source = C# の VfxGraph が作った関数 (VfxGraphInit / VfxGraphUpdate)。vfxSim.shader の後ろに付け、VFX_CUSTOM で CSVfxCustom をコンパイルする
             // 別のスレッドから呼んでよい (シェーダーのコンパイラーは 1 つずつ。PSO は直接作る)。番号は 1〜 (0 = 失敗。error にコンパイラーの文)
-            uint32_t             CreateVfxKernel(const std::string& source, std::string& error);
+            uint32_t             CreateVfxKernel(const std::string& source, std::string& error, std::vector<uint8_t>* bytecode = nullptr);
+            uint32_t             CreateVfxKernelFromBytecode(const uint8_t* bytecode, size_t size, std::string& error);   // v5.8 VX8 : DXC を使わない
+            uint64_t             GetVfxKernelKey(const std::string& source);                                              // v5.8 VX8 : キャッシュの鍵
             void                 DestroyVfxKernel(uint32_t kernel);   // GPU が使い終わるまで残す (TickVfxKernels を FRAME_COUNT 回より後に消す)
             ID3D12PipelineState* GetVfxKernel(uint32_t kernel);
             void                 TickVfxKernels();                     // 毎フレーム 1 回 (消すのを待っている物を進める)

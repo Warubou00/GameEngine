@@ -119,7 +119,20 @@ namespace RHI
 			// 読み戻し : 数 (v5.7 から 11 個 44byte。以前は 6 個 24byte) を先頭 64byte に、その後ろにエミッターごとの数
 			constexpr UINT64 VFX_READBACK_COUNTERS = 44;
 			constexpr UINT64 VFX_READBACK_ALIVE    = 64;
-			constexpr UINT64 VFX_READBACK_STRIDE   = VFX_READBACK_ALIVE + sizeof(uint32_t) * RHI::MAX_VFX_EMITTERS;
+			// v5.8 VX8 : エミッターごとの範囲 (uint × 6。_vfxAlive の後ろ = vfxSim.shader の VFX_BOUNDS_BASE)
+			constexpr UINT64 VFX_BOUNDS_OFFSET     = sizeof(uint32_t) * RHI::MAX_VFX_EMITTERS;
+			constexpr UINT64 VFX_BOUNDS_STRIDE     = sizeof(uint32_t) * 6;
+			constexpr UINT64 VFX_READBACK_BOUNDS   = VFX_READBACK_ALIVE + sizeof(uint32_t) * RHI::MAX_VFX_EMITTERS;
+			constexpr UINT64 VFX_READBACK_STRIDE   = VFX_READBACK_BOUNDS + VFX_BOUNDS_STRIDE * RHI::MAX_VFX_EMITTERS;
+
+			// 順序の付く uint → float (vfxSim.shader の orderedBits の逆)
+			float vfxOrderedFloat(uint32_t u)
+			{
+				const uint32_t bits = (u & 0x80000000u) != 0 ? (u & 0x7FFFFFFFu) : ~u;
+				float f;
+				std::memcpy(&f, &bits, sizeof(f));
+				return f;
+			}
 
 			uint32_t vfxNextPowerOfTwo(uint32_t value)
 			{
@@ -174,7 +187,7 @@ namespace RHI
 			if (!make(_vfxArgs,      VFX_ARGS_SIZE, uav, L"VfxArgs"))                         return false;
 			if (!make(_vfxEmitters,  sizeof(RHI::VfxEmitterData) * RHI::MAX_VFX_EMITTERS, D3D12_RESOURCE_FLAG_NONE, L"VfxEmitters")) return false;
 			if (!make(_vfxSortBins,  sizeof(uint32_t) * Pipeline::PARTICLE_SORT_BUCKETS, uav, L"VfxSortBins")) return false;
-			if (!make(_vfxAlive,     sizeof(uint32_t) * RHI::MAX_VFX_EMITTERS, uav, L"VfxEmitterAlive")) return false;
+			if (!make(_vfxAlive,     sizeof(uint32_t) * RHI::MAX_VFX_EMITTERS * 7, uav, L"VfxEmitterAlive")) return false;   // v5.8 VX8 : 後ろに範囲 (× 6)
 			if (!make(_vfxRibbon,    RHI::MAX_VFX_RIBBON_SLOTS * VFX_RIBBON_STRIDE, uav, L"VfxRibbon")) return false;        // v5.3 VX3
 			if (!make(_vfxMeshList,  RHI::MAX_VFX_MESH_PARTICLES * sizeof(uint32_t) * 2, uav, L"VfxMeshList")) return false;
 			if (!make(_vfxEvents,    VFX_EVENTS_BYTES, uav, L"VfxEvents")) return false;   // v5.7 VX7
@@ -224,6 +237,7 @@ namespace RHI
 			for (uint32_t i = 0; i < FRAME_COUNT; ++i)
 			{
 				_vfxReadbackRecorded[i] = false;
+				_vfxReadbackBounds[i]   = false;   // v5.8 VX8
 				_vfxSpawnHistory[i]     = 0;
 				_vfxEventReadbackRecorded[i] = false;
 			}
@@ -358,6 +372,7 @@ namespace RHI
 			_vfxEverUpdated = false;
 			_vfxStats       = RHI::VfxStats();
 			_vfxAliveRead.clear();
+			_vfxBoundsRead.clear();   // v5.8 VX8
 		}
 
 		// ==============================================================
@@ -391,8 +406,10 @@ namespace RHI
 			_vfxHasMesh  = false;
 			_vfxHasEvents = false;
 			_vfxHasNotify = false;
+			_vfxHasBounds = false;
 			for (auto& emitter : _vfxEmitterData)
 			{
+				if ((emitter.Flags & RHI::VFX_EMITTER_BOUNDS) != 0) _vfxHasBounds = true;   // v5.8 VX8
 				// v5.7 VX7 : イベント (子のエミッターのリンク / CPU へ)
 				for (uint32_t link : emitter.EventLinks) if ((link & 0xFFFFu) != 0) _vfxHasEvents = true;
 				if (emitter.EventNotify != 0) _vfxHasNotify = true;
@@ -495,6 +512,15 @@ namespace RHI
 			for (uint32_t i = 0; i < RHI::MAX_VFX_MESHES; ++i) _vfxMeshes[i] = i < _vfxMeshCount ? meshes[i] : RHI::VfxMeshRange();
 		}
 
+		// v5.8 VX8 : エミッターごとの粒の範囲 (6 float。測っていない / 粒が無い時は 最小 > 最大)
+		uint32_t CommandContext::GetVfxEmitterBounds(float* outBounds, uint32_t count)const
+		{
+			if (!outBounds) return 0;
+			const uint32_t n = (std::min)(count, static_cast<uint32_t>(_vfxBoundsRead.size() / 6));
+			if (n > 0) std::memcpy(outBounds, _vfxBoundsRead.data(), sizeof(float) * 6 * n);
+			return n;
+		}
+
 		uint32_t CommandContext::GetVfxEmitterAlive(uint32_t* outCounts, uint32_t count)const
 		{
 			if (!outCounts) return 0;
@@ -523,8 +549,9 @@ namespace RHI
 			{
 				const uint32_t emitters = _vfxReadbackEmitters[_frameIndex];
 				void* mapped = nullptr;
+				const bool bounds = _vfxReadbackBounds[_frameIndex];
 				const D3D12_RANGE readRange = { VFX_READBACK_STRIDE * _frameIndex,
-				                                VFX_READBACK_STRIDE * _frameIndex + VFX_READBACK_ALIVE + sizeof(uint32_t) * emitters };
+				                                VFX_READBACK_STRIDE * _frameIndex + (bounds ? VFX_READBACK_BOUNDS + VFX_BOUNDS_STRIDE * emitters : VFX_READBACK_ALIVE + sizeof(uint32_t) * emitters) };
 				if (SUCCEEDED(_vfxReadback->Get()->Map(0, &readRange, &mapped)))
 				{
 					const uint8_t*  base     = static_cast<const uint8_t*>(mapped) + readRange.Begin;
@@ -536,6 +563,20 @@ namespace RHI
 					_vfxStats.Frame    = _vfxReadbackFrame[_frameIndex];
 					_vfxAliveRead.resize(emitters);
 					if (emitters > 0) std::memcpy(_vfxAliveRead.data(), base + VFX_READBACK_ALIVE, sizeof(uint32_t) * emitters);
+					// v5.8 VX8 : 範囲 (測っていないフレームは空 = 全部 最小 > 最大)
+					_vfxBoundsRead.assign(static_cast<size_t>(emitters) * 6, 0.0f);
+					for (uint32_t e = 0; e < emitters; ++e)
+					{
+						float* out = &_vfxBoundsRead[static_cast<size_t>(e) * 6];
+						const uint32_t* u = bounds ? reinterpret_cast<const uint32_t*>(base + VFX_READBACK_BOUNDS + VFX_BOUNDS_STRIDE * e) : nullptr;
+						if (!u || u[0] == 0xFFFFFFFFu || u[3] == 0u)
+						{
+							out[0] = out[1] = out[2] = 1.0f;
+							out[3] = out[4] = out[5] = -1.0f;
+							continue;
+						}
+						for (int k = 0; k < 6; ++k) out[k] = vfxOrderedFloat(u[k]);
+					}
 					// v5.7 VX7 : イベントの数 (COUNTER_EVENTS 28 / DROPPED 32 / CPU_EVENTS 36 / EVENT_SPAWNED 40)
 					_vfxEventStats.Events       = (std::min)(counters[7], RHI::MAX_VFX_EVENTS);
 					_vfxEventStats.Dropped      = counters[8];
@@ -929,7 +970,12 @@ namespace RHI
 			{
 				cmdList->CopyBufferRegion(_vfxReadback->Get(), VFX_READBACK_STRIDE * _frameIndex + VFX_READBACK_ALIVE, _vfxAlive.Resource->Get(), 0,
 					sizeof(uint32_t) * emitterCount);
+				// v5.8 VX8 : 範囲 (測るエミッターがある時だけ)
+				if (_vfxHasBounds)
+					cmdList->CopyBufferRegion(_vfxReadback->Get(), VFX_READBACK_STRIDE * _frameIndex + VFX_READBACK_BOUNDS, _vfxAlive.Resource->Get(), VFX_BOUNDS_OFFSET,
+						VFX_BOUNDS_STRIDE * emitterCount);
 			}
+			_vfxReadbackBounds[_frameIndex] = emitterCount > 0 && _vfxHasBounds;
 			// v5.7 VX7 : CPU へのイベント
 			if (events && _vfxHasNotify && _vfxEventReadback)
 			{

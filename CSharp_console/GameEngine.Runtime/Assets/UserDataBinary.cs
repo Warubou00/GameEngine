@@ -34,7 +34,10 @@ public static class UserDataBinary
     private const byte TagNull = 0, TagFalse = 1, TagTrue = 2, TagInt = 3, TagFloat = 4, TagDouble = 5, TagString = 6, TagArray = 7, TagObject = 8, TagNumberText = 9;
 
     /// <summary>bin のファイルか (先頭の印を見る)</summary>
-    public static bool IsBinary(ReadOnlySpan<byte> data) => data.Length >= HeaderSize && data[..Magic.Length].SequenceEqual(Magic);
+    public static bool IsBinary(ReadOnlySpan<byte> data) => IsBinary(data, Magic);
+
+    // v5.8 VX8 : 同じ形で、先頭の印だけ違う物 (VfxBinary の "TSMGVFX\0")
+    internal static bool IsBinary(ReadOnlySpan<byte> data, byte[] magic) => data.Length >= HeaderSize && data[..magic.Length].SequenceEqual(magic);
 
     /// <summary>.userdata.json のパス → 書き出したゲームの .userdata.bin のパス</summary>
     public static string BinaryPathOf(string jsonPath) =>
@@ -49,7 +52,9 @@ public static class UserDataBinary
     // ---------------------------------------------------------------------
 
     /// <summary>UserData の JSON を bin にする。quality : Brotli の詰め方 (0〜11)。壊れた JSON は例外</summary>
-    public static byte[] Encode(string json, int quality = 11)
+    public static byte[] Encode(string json, int quality = 11) => Encode(json, quality, Magic);
+
+    internal static byte[] Encode(string json, int quality, byte[] magic)
     {
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
         var strings = new List<string>();
@@ -80,7 +85,7 @@ public static class UserDataBinary
 
         var salt = RandomNumberGenerator.GetBytes(16);
         var result = new byte[HeaderSize + payload.Length];
-        Magic.CopyTo(result, 0);
+        magic.CopyTo(result, 0);
         BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(8), FormatVersion);
         BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(10), flags);
         salt.CopyTo(result, 12);
@@ -191,9 +196,11 @@ public static class UserDataBinary
     // ---------------------------------------------------------------------
 
     /// <summary>bin を JSON (UserData のファイルと同じ形) に戻す。形が違う / 書き換えられている / 壊れている時は InvalidDataException</summary>
-    public static string Decode(byte[] data)
+    public static string Decode(byte[] data) => Decode(data, Magic);
+
+    internal static string Decode(byte[] data, byte[] magic)
     {
-        if (!IsBinary(data)) throw new InvalidDataException("Not a UserData binary file.");
+        if (!IsBinary(data, magic)) throw new InvalidDataException("Not a UserData binary file.");
         var version = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(8));
         if (version != FormatVersion) throw new InvalidDataException($"Unsupported UserData binary version {version}.");
         var flags = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(10));

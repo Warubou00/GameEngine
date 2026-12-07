@@ -288,6 +288,13 @@ namespace RHI
 		// v5.7 VX7 : Seek の刻み (次の UpdateVfx の前に回す。steps = [刻み][slotCount]) / CPU へのイベント (FRAME_COUNT フレーム前。写した数を返す)
 		virtual void     SetVfxSeek(const uint32_t* slots, uint32_t slotCount, const VfxEmitterData* steps, uint32_t stepCount, float stepDeltaTime) = 0;
 		virtual uint32_t GetVfxEvents(VfxEventRecord* outEvents, uint32_t capacity, VfxEventStats* outStats)const = 0;
+		// v5.8 VX8 : エミッターごとの粒の範囲 (FRAME_COUNT フレーム前。6 float = 最小 xyz / 最大 xyz。無い時は 最小 > 最大)。写した数を返す
+		virtual uint32_t GetVfxEmitterBounds(float* outBounds, uint32_t count)const = 0;
+		// v5.8 VX8 : カーネルを作り、コンパイルした物 (DXIL) も返す (bytecode が null / 小さい時は大きさだけ) / DXIL から作る (DXC を使わない) /
+		//            キャッシュの鍵 (vfxSim.shader + source + 入り口 + 版 + コンパイラー の FNV-1a。0 = 読めない)
+		virtual uint32_t CreateVfxKernelEx(const char* source, uint8_t* bytecode, uint32_t capacity, uint32_t* bytecodeSize, char* error, uint32_t errorCapacity) = 0;
+		virtual uint32_t CreateVfxKernelFromBytecode(const uint8_t* bytecode, uint32_t size, char* error, uint32_t errorCapacity) = 0;
+		virtual uint64_t GetVfxKernelKey(const char* source) = 0;
 
 		// ======================================================================
 		// プロファイラー (ImGui のウィンドウ。F1 キーでも表示 / 非表示を切り替えられる)

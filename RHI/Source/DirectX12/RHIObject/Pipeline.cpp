@@ -1753,24 +1753,62 @@ namespace RHI
         // v5.5 VX5 : 自分のモジュール (VFX Graph) のカーネル
         // ==============================================================
 
-        uint32_t Pipeline::CreateVfxKernel(const std::string& source, std::string& error)
+        // vfxSim.shader (構造体 / 乱数 / CSVfxCustom) + グラフの関数。毎回ファイルから読む (シェーダーを直して読み直した時も合うように)
+        static bool composeVfxKernel(const std::string& source, std::string& full, std::string& error)
         {
-            if (!_shaderCompiler || !_device) { error = "Pipeline is not initialized"; return 0; }
-            ID3D12RootSignature* rootSignature = GetVfxRootSignature();
-            if (!rootSignature) { error = "VFX is not available"; return 0; }
-            // vfxSim.shader (構造体 / 乱数 / CSVfxCustom) + グラフの関数。毎回ファイルから読む (シェーダーを直して読み直した時も合うように)
             std::ifstream file(VFX_SIM_SHADER_PATH, std::ios::binary);
-            if (!file) { error = "vfxSim.shader not found"; return 0; }
-            std::string full = "#define VFX_CUSTOM 1\n";
+            if (!file) { error = "vfxSim.shader not found"; return false; }
+            full = "#define VFX_CUSTOM 1\n";
             full.append((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
             full += "\n";
             full += source;
+            return true;
+        }
+
+        uint32_t Pipeline::CreateVfxKernel(const std::string& source, std::string& error, std::vector<uint8_t>* bytecode)
+        {
+            if (!_shaderCompiler || !_device) { error = "Pipeline is not initialized"; return 0; }
+            if (!GetVfxRootSignature()) { error = "VFX is not available"; return 0; }
+            std::string full;
+            if (!composeVfxKernel(source, full, error)) return 0;
             Shader::CompiledShader cs;
             if (!_shaderCompiler->CompileSource(full, L"VfxGraph", "CSVfxCustom", Shader::Stage::Compute, cs, &error)) return 0;
+            if (bytecode) *bytecode = cs.Bytecode;   // v5.8 VX8 : C# が Library/VfxKernels に書く
+            return CreateVfxKernelFromBytecode(cs.Bytecode.data(), cs.Bytecode.size(), error);
+        }
+
+        // v5.8 VX8 : キャッシュの鍵 (合わせたソース + 入り口 + Shader Model + 版の印)。vfxSim.shader が変わると鍵も変わる
+        uint64_t Pipeline::GetVfxKernelKey(const std::string& source)
+        {
+            std::string full, error;
+            if (!composeVfxKernel(source, full, error)) return 0;
+            uint64_t hash = fnv1a(full.data(), full.size());
+            static const char Entry[] = "CSVfxCustom";
+            hash = fnv1a(Entry, sizeof(Entry) - 1, hash);
+            if (_shaderCompiler)
+            {
+                const std::string& model = _shaderCompiler->GetShaderModel();
+                hash = fnv1a(model.data(), model.size(), hash);
+            }
+#if defined(_DEBUG)
+            static const char Tag[] = "debug";
+#else
+            static const char Tag[] = "release";
+#endif
+            hash = fnv1a(Tag, sizeof(Tag) - 1, hash);
+            return hash == 0 ? 1 : hash;
+        }
+
+        uint32_t Pipeline::CreateVfxKernelFromBytecode(const uint8_t* bytecode, size_t size, std::string& error)
+        {
+            if (!_device) { error = "Pipeline is not initialized"; return 0; }
+            ID3D12RootSignature* rootSignature = GetVfxRootSignature();
+            if (!rootSignature) { error = "VFX is not available"; return 0; }
+            if (!bytecode || size == 0) { error = "The VFX kernel bytecode is empty"; return 0; }
 
             D3D12_COMPUTE_PIPELINE_STATE_DESC psoDesc = {};
             psoDesc.pRootSignature = rootSignature;
-            psoDesc.CS             = cs.View();
+            psoDesc.CS             = { bytecode, size };
             Microsoft::WRL::ComPtr<ID3D12PipelineState> pso;
             // PSO はデバイスから直接作る (PipelineCache は 1 つのスレッドから使う前提のため)。ID3D12Device はスレッドをまたいで使える
             if (FAILED(_device->GetDevice()->GetDevice()->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&pso))))

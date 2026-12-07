@@ -1,0 +1,64 @@
+v5.8.0.0 VFX VX8 (大きな数と書き出し : 範囲 / カリング / LOD / 予算 / .vfx.bin / カーネルのキャッシュ) 2026-12-07
+ブランチ : feature/v57-vfx-vx7 の作業ツリーの上 (develop 49b9e5b = v5.7.0.0 の後)
+設計 : .claud/log/v6.0.0.0_vfx_design_2026-12-05.txt の VX8
+決めたこと (2026-12-07、ユーザーの答え。全部 推奨) :
+  - 今までのエフェクトも画面の外では Pause (WhenCulled の既定 = Pause)
+  - 範囲の既定 = Auto (GPU で測る)
+  - グラフのカーネルの DXIL = Library/VfxKernels/<鍵>.bin のキャッシュ (Build Game が写す)。.vfx.bin はエフェクトだけ
+
+■ やったこと
+C++ (RHI / Renderer) / シェーダー
+  - VFX_EMITTER_HIDDEN 256 (描かない : Simulate が描く一覧とリボンに入れない) / VFX_EMITTER_BOUNDS 512 (範囲を測る)。
+  - g_EmitterAlive を 7 倍に : 後ろ (VFX_BOUNDS_BASE 4096 + エミッター × 6) に範囲 (順序の付く uint の Interlocked Min / Max)。ClearCounts で空にする。
+    Simulate が生きている粒の位置 ± 大きさを Wave の中のエミッターごとにまとめて書く (8 回まで、残りは 1 つずつ)。
+  - 測るエミッターがあるフレームだけ範囲を読み戻す (_vfxHasBounds / _vfxReadbackBounds)。Renderer_GetVfxEmitterBounds (無い物は 最小 > 最大)。
+  - カーネルのキャッシュ : composeVfxKernel、Renderer_GetVfxKernelKey (合わせたソース + 入り口 + Shader Model + Release / Debug の FNV-1a)、
+    Renderer_CreateVfxKernelEx (コンパイルして DXIL も返す)、Renderer_CreateVfxKernelBytecode (DXIL から PSO。DXC を使わない)。
+C# ランタイム
+  - VisualEffectAsset.Culling (VfxCulling? : Bounds Auto / Fixed + Center / Size、WhenCulled Pause / KeepSimulating / Kill、CullDistance、Levels (VfxLodLevel
+    Distance / SpawnScale / Unlit、4 つまで)、Priority)、VfxEmitter.MinQuality (VfxQuality Low〜Epic) / DisableAtLod。既定の値は書かない (v5.7 のファイルと同じ)。
+  - VisualEffectSystem.Culling.cs : 毎フレーム進める前に cull。CameraSystem の行列から錐台、一番近いカメラから範囲までの距離。
+    Pause = 時間と粒を止める (TIME_SCALE) + HIDDEN / KeepSimulating = HIDDEN / Kill = KILL + 出さない。LOD = 出す数 × SpawnScale (端数は次へ) と Unlit。
+    品質の段 / DisableAtLod は emitterAllowed。予算 = 重要度 (Priority × (対角 + 1) ÷ max(距離, 1)) の低い順に止める。Vfx.PlayAt の同じアセットの上限 (古い物から)。
+    カットシーンの VFX トラックの区間の中 (SeedOverride) は Pause の代わりに KeepSimulating (時間がずれない)。プレビューは止めない。
+  - Graphics.Vfx : Culling (既定 true) / Quality (High) / LodBias / MaxParticles (100 万) / MaxEffects / MaxPlayAtPerAsset、結果 VisibleEffects / CulledEffects /
+    BudgetCulled / PlayAtRecycled / BoundsMeasured / CullMilliseconds。ProjectSettings.Vfx (VfxProjectValues)。VfxEffectInfo に State / Lod / Distance / 範囲。
+  - VfxBinary (.vfx.bin、UserDataBinary と同じ形で印 TSMGVFX\0、strip でエミッターを外す + 子へのつながりも外す)。UserDataBinary に印を渡す internal の形。
+    AssetManager.LoadVisualEffect は .vfx.json が無ければ .vfx.bin。AssetDatabase で .vfx.bin = VisualEffect。
+  - VfxGraphAsset : Library/VfxKernels のキャッシュから作る / 無ければコンパイルして書く (LastFromCache / KernelKey)、PrecompileKernel (Build Game)。
+    最初のカーネルで "[VFX] Graph kernel : パス (from cache / compiled, ms)"。テストの SourceFilter の物はキャッシュに書かない。
+エディター
+  - Build Game : .vfx.json → .vfx.bin (VFX Strip Quality None / Low / Medium / High)、使うグラフのカーネルを作って Library/VfxKernels を写す。結果の行 "[Build] VFX : ..."。
+  - VFX Editor : 上に Culling / LOD の欄 (Customize / Bounds / Set Fixed from scene / When Culled / Cull Distance / Priority / + LOD Level / Use Default)、
+    Spawn Rate のモジュールに Min Quality / Disable at LOD。
+  - シーンビュー : 選んだエフェクトの範囲の箱 (緑 = 見える / 灰 = 止めた)、左下の行に (culled) / (budget) / LOD。VFX Profiler : 上の行にカリングの数と cull CPU、表に State / LOD / Distance。
+  - テスト vfx-lod (17) / vfx-build (8) を vfx-all と全体に。vfx-collision / vfx-events はカメラの外に置くので Culling = false で測る (終わりに戻す)。
+    vfx-bench : 今までの行は Culling = false (v5.7 と同じ仕事)、最後に「焚き火 1000 個 カリング (全部見える / 半分が後ろ)」。
+  - マニュアル「たくさん出す : 画面の外 / 距離の段 / 予算 / 書き出し (v5.8)」、リファレンス「カリング / LOD / 予算 / 書き出し (v5.8 VX8)」。Engine.props 5.8.0.0。
+
+■ 設計から変えた所
+  - 止めるかどうかはエフェクトごと (エミッターごとではない)。カメラは描くカメラ全部 (エディターではシーンビューのカメラ)。
+  - 予算で KeepSimulating は止まらないので Pause にする。予算で Kill の物は上限の近くで出たり消えたりする (ドキュメントに書いた)。
+  - .vfx.bin は UserData と同じ形 (別の形を作らない)。カーネルは .vfx.bin に入れず Library/VfxKernels (違う GPU で Shader Model が変わるとその場でコンパイル)。
+
+■ 途中で分かったこと
+  - 全体のテストで vfx-cutscene の 3 つが落ちた : カットシーンの VFX トラックのエフェクトがカメラの外で Pause になり、カットシーンの時間とずれた。
+    区間の中の物は KeepSimulating にして直した (テストではなくエンジンの直し)。
+  - 範囲を測るのに最初は countAlive と同じ「最初のエミッターだけまとめる」形にしたら、焚き火 1000 個 (4000 エミッター) で GPU +0.04〜0.11 ms。
+    Wave の中のエミッターごとに回す形にして +0.07 ms で安定。
+  - vfx-bench の NEW の 1 回目が 2 回とも途中で終わった : ログに "Paused (minimized)" → 235 秒後に閉じた (PC を使っている人の操作。エンジンの問題ではない)。その回は数えていない。
+  - Bash の heredoc は \ を壊す (\\0 が本当の NUL になった) → Python のスクリプトは Write で作る。Reference/template.html には前から NUL が 1 つある (TSMGCUT の説明。今回は触っていない)。
+
+■ 計測 (RTX 2070、Release、vfx-bench、同じプロジェクトの写し、v5.7.0.0 の Package と交互)
+  行 : OLD (v5.7) / NEW の CPU、GPU 更新、描画 (ms)
+  焚き火 1000 個 (カリング切り)   CPU 1.34〜1.37 / 1.45〜1.52   更新 0.331〜0.333 / 0.336〜0.340   描画 0.102〜0.104 / 0.104
+  20 万粒 (ノイズ)                 更新 0.187〜0.191 / 0.199〜0.203 (+6 %、Simulate がエミッターの印を読む分)
+  20 万粒 (並べ替え)               更新 0.362〜0.365 / 0.377〜0.380 (+4 %)
+  Seek 5 秒                        更新 3.06〜3.34 / 3.30〜3.39
+  新 焚き火 1000 個 カリング (全部見える)   CPU 1.45〜1.56、更新 0.408〜0.409 (範囲を測る分 +0.07 ms)、描画 0.103〜0.104、cull CPU 0.09〜0.10 ms
+  新 焚き火 1000 個 半分が後ろ               CPU 1.36〜1.42、更新 0.287〜0.289、描画 0.060〜0.061 (止めた分だけ軽い)
+  (1 回目の計測の他の行 : 稲妻 / 光る煙 / 衝撃波 / 光の玉 / 字 / 雨 / 像 / イベント / 花火も v5.7 と ±5 % の中)
+
+■ テスト
+  vfx-lod 17 / 0、vfx-build 8 / 0、vfx-collision 16 / 0、vfx-events 13 / 0、vfx-cutscene 7 / 0、audio 26 / 0。
+  全体 (直す前) : 1327 / 5 (sprites の ray = 前から / audio の LowPass = 単独では通る / vfx-cutscene 3 = 上で直した)。全体 (直した後) : 1331 / 1 (sprites の ray = 前から)。

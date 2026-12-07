@@ -13,7 +13,7 @@ public sealed partial class AssetManager
         (path, var file) = resolve(path);
         if (_vfxGraphs.TryGetValue(path, out var cached)) return cached;
         if (!File.Exists(file)) throw new FileNotFoundException($"Failed to load VFX graph: {path}", path);
-        var asset = new VfxGraphAsset(path);
+        var asset = new VfxGraphAsset(path) { KernelCacheFolder = VfxKernelCacheFolder };   // v5.8 VX8
         asset.SetJson(File.ReadAllText(file, System.Text.Encoding.UTF8));
         _vfxGraphs.Add(path, asset);
         return asset;
@@ -58,6 +58,9 @@ public sealed partial class AssetManager
     }
 
     public IEnumerable<VfxGraphAsset> LoadedVfxGraphs => _vfxGraphs.Values;
+
+    /// <summary>v5.8 VX8 : グラフのカーネル (DXIL) のキャッシュ (Library/VfxKernels/鍵.bin。Build Game が写す)</summary>
+    internal string? VfxKernelCacheFolder => _database != null ? System.IO.Path.Combine(_database.ProjectRoot, "Library", "VfxKernels") : null;
 
     /// <summary>アセットのパス → 読むファイル (Point Cache の画像など)</summary>
     public string ResolveFile(string path) => resolve(path).File;

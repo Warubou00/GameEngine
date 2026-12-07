@@ -37,8 +37,14 @@ public sealed class VfxGraphAsset : IDisposable
     /// <summary>最後のコンパイルの時間 (別のスレッド。ms) / 回数</summary>
     public double LastCompileMs { get; private set; }
     public int CompileCount { get; private set; }
+    /// <summary>v5.8 VX8 : 最後のカーネルを Library/VfxKernels のキャッシュ (DXIL) から作った (DXC を使っていない)</summary>
+    public bool LastFromCache { get; private set; }
+    /// <summary>v5.8 VX8 : 最後のカーネルのキャッシュの鍵 (0 = まだ / 作れない)</summary>
+    public ulong KernelKey { get; private set; }
+    /// <summary>v5.8 VX8 : カーネルのキャッシュのフォルダ (AssetManager が決める。null = 使わない)</summary>
+    internal string? KernelCacheFolder { get; set; }
 
-    private Task<(uint Kernel, string? Error, double Ms)>? _task;
+    private Task<(uint Kernel, string? Error, double Ms, bool FromCache, ulong Key)>? _task;
     private (string Source, VfxGraph.Layout Layout, ShaderGraphResult Result)? _running;   // コンパイル中の物
     private (string Source, VfxGraph.Layout Layout, ShaderGraphResult Result)? _queued;    // コンパイル中に変わった物 (終わったら次に)
     private string _kernelSource = "";
@@ -86,32 +92,100 @@ public sealed class VfxGraphAsset : IDisposable
     {
         _running = request;
         var source = request.Source;
-        var task = Task.Run(() => compile(source));
+        var folder = SourceFilter == null ? KernelCacheFolder : null;   // テストの書き換えたソースはキャッシュに書かない
+        var task = Task.Run(() => compile(source, folder));
         _task = task;
         s_tasks[task] = 0;
         task.ContinueWith(t => s_tasks.TryRemove(t, out _), TaskScheduler.Default);
     }
 
     // 別のスレッド
-    private static unsafe (uint Kernel, string? Error, double Ms) compile(string source)
+    //   v5.8 VX8 : 鍵 (vfxSim.shader + HLSL + Shader Model) の DXIL が Library/VfxKernels にあれば、それから作る (DXC を使わない。書き出したゲームはこれ)。
+    //   無ければコンパイルして、出来た DXIL を書いておく (書けなくても続ける)
+    private const int MaxKernelBytes = 4 * 1024 * 1024;
+    private static unsafe (uint Kernel, string? Error, double Ms, bool FromCache, ulong Key) compile(string source, string? cacheFolder)
     {
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
         var bytes = Encoding.UTF8.GetBytes(source + "\0");
         var error = new byte[8192];
+        ulong key;
+        fixed (byte* s = bytes) key = NativeMethods.Renderer_GetVfxKernelKey(s);
+        var cacheFile = cacheFolder != null && key != 0 ? System.IO.Path.Combine(cacheFolder, $"{key:x16}.bin") : null;
         uint kernel;
+        if (cacheFile != null && File.Exists(cacheFile))
+        {
+            byte[]? cached = null;
+            try { cached = File.ReadAllBytes(cacheFile); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            if (cached is { Length: > 0 })
+            {
+                fixed (byte* c = cached)
+                fixed (byte* e = error)
+                    kernel = NativeMethods.Renderer_CreateVfxKernelBytecode(c, (uint)cached.Length, e, (uint)error.Length);
+                if (kernel != 0) return (kernel, null, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds, true, key);
+                Console.WriteLine($"[VFX] Kernel cache not usable : {cacheFile} ({messageOf(error)})");
+            }
+        }
+        var code = new byte[256 * 1024];
+        uint size;
         fixed (byte* s = bytes)
+        fixed (byte* c = code)
         fixed (byte* e = error)
-            kernel = NativeMethods.Renderer_CreateVfxKernel(s, e, (uint)error.Length);
+            kernel = NativeMethods.Renderer_CreateVfxKernelEx(s, c, (uint)code.Length, out size, e, (uint)error.Length);
+        if (kernel != 0 && size > code.Length && size <= MaxKernelBytes)
+        {
+            // 大きいカーネル : もう 1 度 (コンパイラーのキャッシュから読むので速い)
+            NativeMethods.Renderer_DestroyVfxKernel(kernel);
+            code = new byte[size];
+            fixed (byte* s = bytes)
+            fixed (byte* c = code)
+            fixed (byte* e = error)
+                kernel = NativeMethods.Renderer_CreateVfxKernelEx(s, c, (uint)code.Length, out size, e, (uint)error.Length);
+        }
+        if (kernel != 0 && cacheFile != null && size > 0 && size <= code.Length)
+        {
+            try
+            {
+                Directory.CreateDirectory(cacheFolder!);
+                var temp = cacheFile + ".tmp";
+                File.WriteAllBytes(temp, code.AsSpan(0, (int)size).ToArray());
+                File.Move(temp, cacheFile, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[VFX] Kernel cache not written : {cacheFile} ({ex.Message})");
+            }
+        }
+        var message = messageOf(error);
+        return (kernel, kernel != 0 ? null : message.Length > 0 ? message : "The VFX kernel was not created",
+                System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds, false, key);
+    }
+
+    /// <summary>
+    /// v5.8 VX8 : Build Game : グラフ (.vfxgraph.json の中身) のカーネルを作って Library/VfxKernels に置く (どのスレッドからでも)。
+    /// 戻り値の Key = キャッシュのファイルの名前 (0 = 作れない。理由は Error)
+    /// </summary>
+    public static (ulong Key, bool FromCache, string? Error) PrecompileKernel(string json, string cacheFolder)
+    {
+        var (result, _) = VfxGraph.Generate(VfxGraph.FromJson(json));
+        if (result.Error != null) return (0, false, result.Error);
+        var (kernel, error, _, fromCache, key) = compile(result.Source, cacheFolder);
+        if (kernel == 0) return (0, false, error);
+        NativeMethods.Renderer_DestroyVfxKernel(kernel);
+        return (key, fromCache, null);
+    }
+
+    private static string messageOf(byte[] error)
+    {
         var length = Array.IndexOf(error, (byte)0);
-        var message = Encoding.UTF8.GetString(error, 0, length < 0 ? error.Length : length).Trim();
-        return (kernel, kernel != 0 ? null : message.Length > 0 ? message : "The VFX kernel was not created", System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        return Encoding.UTF8.GetString(error, 0, length < 0 ? error.Length : length).Trim();
     }
 
     /// <summary>終わったコンパイルを受け取る (メインのスレッド)。戻り値 = カーネルを差し替えた</summary>
     public bool Poll(AssetManager? assets = null)
     {
         if (_task == null || !_task.IsCompleted) return false;
-        var (kernel, error, ms) = _task.Result;
+        var (kernel, error, ms, fromCache, key) = _task.Result;
         var request = _running!.Value;
         _task = null;
         _running = null;
@@ -128,6 +202,9 @@ public sealed class VfxGraphAsset : IDisposable
             if (Kernel != 0) NativeMethods.Renderer_DestroyVfxKernel(Kernel);
             Kernel = kernel;
             KernelVersion++;
+            LastFromCache = fromCache;   // v5.8 VX8
+            KernelKey = key;
+            if (CompileCount == 1) Console.WriteLine($"[VFX] Graph kernel : {Path} ({(fromCache ? "from cache" : "compiled")}, {ms:F0} ms)");
             _kernelSource = request.Source;
             RunningLayout = request.Layout;
             Points = request.Layout.PointCaches.Select(p => loadPoints(assets, p)).ToArray();

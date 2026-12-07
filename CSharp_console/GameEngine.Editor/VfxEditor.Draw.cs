@@ -43,6 +43,7 @@ public sealed partial class VfxEditor
         drawMenuBar();
         if (_app.IsPlaying) ImGui.TextColored(new Vector4(1.0f, 0.75f, 0.3f, 1.0f), "Playing : changes are not saved (the file values come back on Stop).");
         drawParameters();
+        drawCulling();   // v5.8 VX8
 
         var avail = ImGui.GetContentRegionAvail();
         _previewHeight = Math.Clamp(_previewHeight, 120f, Math.Max(120f, avail.Y - 160f));
@@ -141,6 +142,99 @@ public sealed partial class VfxEditor
             v.X = b ? 1.0f : 0.0f;
             return true;
         }
+    }
+
+    // ---------- v5.8 VX8 : 範囲 / カリング / LOD (エフェクトごと) ----------
+
+    private void drawCulling()
+    {
+        var asset = Asset!;
+        var c = asset.Culling;
+        var label = c == null ? "Culling / LOD (default)" : $"Culling / LOD ({c.Bounds}, {c.WhenCulled}, {c.Levels.Count} levels)";
+        if (!ImGui.CollapsingHeader($"{label}###vfxCulling")) return;
+        if (c == null)
+        {
+            ImGui.TextDisabled("Default : Auto bounds (measured on the GPU), Pause when off screen, no LOD levels.");
+            if (ImGui.SmallButton("Customize")) { asset.Culling = new VfxCulling(); Touch(); }
+            return;
+        }
+        var changed = false;
+        ImGui.PushID("culling");
+        ImGui.SetNextItemWidth(160);
+        changed |= enumCombo("Bounds", ref c.Bounds);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Auto : the GPU measures where the particles are (2-3 frames late, plus the spawn area while playing).\nFixed : this box around the effect (cheaper, no measuring).");
+        if (c.Bounds == VfxBoundsMode.Fixed)
+        {
+            ImGui.SetNextItemWidth(260);
+            changed |= ImGui.DragFloat3("Center", ref c.Center, 0.05f);
+            ImGui.SetNextItemWidth(260);
+            changed |= ImGui.DragFloat3("Size", ref c.Size, 0.05f, 0.0f, 10000.0f);
+        }
+        if (ImGui.SmallButton("Set Fixed from scene"))
+        {
+            if (measuredBounds(asset) is { } box)
+            {
+                c.Bounds = VfxBoundsMode.Fixed;
+                c.Center = box.Center;
+                c.Size = box.Size;
+                changed = true;
+            }
+            else _cullingMessage = "No playing instance of this effect with measured bounds in the scene.";
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use the bounds measured from an instance of this effect in the scene (Auto, playing).");
+        if (_cullingMessage != null) { ImGui.SameLine(); ImGui.TextDisabled(_cullingMessage); }
+        ImGui.SetNextItemWidth(160);
+        changed |= enumCombo("When Culled", ref c.WhenCulled);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Pause : stop time and particles, not drawn (resumes as it was)\nKeep Simulating : only not drawn\nKill : remove the particles and stop spawning");
+        ImGui.SetNextItemWidth(160);
+        changed |= ImGui.DragFloat("Cull Distance (0 = none)", ref c.CullDistance, 0.5f, 0.0f, 100000.0f);
+        ImGui.SetNextItemWidth(160);
+        changed |= ImGui.DragFloat("Priority", ref c.Priority, 0.05f, 0.0f, 1000.0f);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Importance in the budget (Graphics.Vfx.MaxParticles / MaxEffects) = Priority x size / distance.\nThe least important effects stop first.");
+        var remove = -1;
+        for (int i = 0; i < c.Levels.Count; i++)
+        {
+            var level = c.Levels[i];
+            ImGui.PushID(i);
+            ImGui.Text($"LOD {i + 1}");
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(110);
+            changed |= ImGui.DragFloat("Distance", ref level.Distance, 0.5f, 0.0f, 100000.0f);
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(110);
+            changed |= ImGui.SliderFloat("Spawn Scale", ref level.SpawnScale, 0.0f, 1.0f);
+            ImGui.SameLine();
+            changed |= ImGui.Checkbox("Unlit", ref level.Unlit);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("x")) remove = i;
+            ImGui.PopID();
+        }
+        if (remove >= 0) { c.Levels.RemoveAt(remove); changed = true; }
+        if (c.Levels.Count < VfxCulling.MaxLodLevels && ImGui.SmallButton("+ LOD Level"))
+        {
+            var last = c.Levels.Count > 0 ? c.Levels[^1].Distance : 0.0f;
+            c.Levels.Add(new VfxLodLevel { Distance = last + 20.0f });
+            changed = true;
+        }
+        ImGui.SameLine();
+        if (ImGui.SmallButton("Use Default")) { asset.Culling = null; changed = true; }
+        ImGui.PopID();
+        if (changed) { asset.Culling?.Normalize(); _cullingMessage = null; Touch(); }
+    }
+
+    private string? _cullingMessage;
+
+    // シーンで動いているこのエフェクトの測った範囲 (位置からのずれ。回転は見ない)
+    private static (Vector3 Center, Vector3 Size)? measuredBounds(VisualEffectAsset asset)
+    {
+        var list = new List<VfxEffectInfo>();
+        Vfx.GetEffects(list);
+        foreach (var e in list)
+        {
+            if (e.PreviewView != 0 || !ReferenceEquals(e.Asset, asset) || !e.BoundsValid) continue;
+            return ((e.BoundsMin + e.BoundsMax) * 0.5f - e.Position, e.BoundsMax - e.BoundsMin);
+        }
+        return null;
     }
 
     // ---------- エミッターとモジュールのスタック ----------
@@ -308,6 +402,12 @@ public sealed partial class VfxEditor
                 changed |= stringCombo("Enabled Param (Bool)", ref e.EnabledParam, asset.Parameters.Where(p => p.Type == VfxParameterType.Bool).Select(p => p.Name));
                 changed |= ImGui.Checkbox("Spawn from Event", ref spawn.FromEvent);   // v5.7 VX7
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Spawn only from another emitter's Events (Rate / Per Distance / Bursts are not used).");
+                // v5.8 VX8 : 品質の段 / LOD で切る
+                ImGui.SetNextItemWidth(160);
+                changed |= enumCombo("Min Quality", ref e.MinQuality);
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Spawn only when Graphics.Vfx.Quality is this tier or higher\n(Build Game can also leave it out with VFX Strip Quality).");
+                ImGui.SetNextItemWidth(160);
+                changed |= ImGui.SliderInt("Disable at LOD (0 = never)", ref e.DisableAtLod, 0, VfxCulling.MaxLodLevels);
                 break;
             case VfxModule.SpawnBursts:
             {

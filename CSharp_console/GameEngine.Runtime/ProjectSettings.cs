@@ -42,6 +42,10 @@ public sealed class ProjectSettings
     [Tooltip("Audio mixer asset (.mixer.json). Empty = the default buses (Master > Music / SFX / Voice / UI / Reverb)")]
     [AssetPath(AssetKind.AudioMixer)] public string Mixer = "";
 
+    // v5.8 VX8 : VFX の LOD / カリング / 予算 / 品質の段 (engine.Graphics.Vfx)
+    [Header("VFX")]
+    public VfxProjectValues Vfx = new();
+
     [Header("Layers")]
     [Tooltip("Collider.Layer の名前 (空の所は Layer N と出る)")]
     public string[] LayerNames = defaultLayerNames();
@@ -102,6 +106,7 @@ public sealed class ProjectSettings
         Time.MaxFixedSteps  = Math.Clamp(MaxFixedSteps, 1, 20);
         engine.Audio.MaxRealVoices = MaxRealVoices;
         engine.Audio.Mixer = string.IsNullOrWhiteSpace(Mixer) ? null : engine.Assets.TryLoadAudioMixer(Mixer);   // v4.4 (読めなければ既定)
+        Vfx.Apply(engine.Graphics.Vfx);   // v5.8 VX8
         var solver = engine.Physics.Solver;
         var p = Physics;
         if (solver.Gravity != p.Gravity)                             solver.Gravity = p.Gravity;
@@ -200,4 +205,32 @@ public struct PhysicsProjectValues
     [Tooltip("Physics worker threads (-1 = auto : logical cores - 1, up to 3)")]
     [Range(-1, 16)] public int WorkerCount = -1;
     public PhysicsProjectValues() { }
+}
+
+// v5.8 VX8 : VFX の設定の値 (engine.Graphics.Vfx と同じ既定)
+public struct VfxProjectValues
+{
+    [Tooltip("Stop effects that are off screen / farther than their Cull Distance / over the budget (as the asset's When Culled)")]
+    public bool       Culling = true;
+    [Tooltip("Emitters whose Min Quality is above this do not spawn")]
+    public VfxQuality Quality = VfxQuality.High;
+    [Tooltip("Multiplies Cull Distance and the LOD distances (2 = detailed twice as far)")]
+    [Range(0.1f, 10.0f)] public float LodBias = 1.0f;
+    [Tooltip("Budget : live particles of the visible effects (0 = no limit). Over it, the least important effects stop")]
+    [Range(0, 4_000_000)] public int MaxParticles = 1_000_000;
+    [Tooltip("Budget : running effects (0 = no limit)")]
+    [Range(0, 4096)] public int MaxEffects = 0;
+    [Tooltip("Vfx.PlayAt : effects of the same asset at once (0 = no limit). The oldest one stops first")]
+    [Range(0, 1024)] public int MaxPlayAtPerAsset = 0;
+    public VfxProjectValues() { }
+
+    public readonly void Apply(VfxSettings settings)
+    {
+        settings.Culling = Culling;
+        settings.Quality = Enum.IsDefined(Quality) ? Quality : VfxQuality.High;
+        settings.LodBias = float.IsFinite(LodBias) ? Math.Clamp(LodBias, 0.01f, 100.0f) : 1.0f;
+        settings.MaxParticles = Math.Max(0, MaxParticles);
+        settings.MaxEffects = Math.Max(0, MaxEffects);
+        settings.MaxPlayAtPerAsset = Math.Max(0, MaxPlayAtPerAsset);
+    }
 }
