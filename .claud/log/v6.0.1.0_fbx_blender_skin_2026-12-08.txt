@@ -1,0 +1,61 @@
+v6.0.1.0 : Blender で書き出した FBX のスキンを正しく曲げる / SampleProject の fbx_girl のシーン (2026-12-08)
+==========================================================================
+
+■ 頼まれた事
+  Package/Project/SampleProject/Assets/Models/fbx/sampleGirl に用意した Blender 書き出しの FBX
+  (Girl.mod.fbx / Girl.skl.fbx / Girl.anm.fbx) を、シーン上でアニメーションまで確認できるようにする
+
+■ 調べた事
+  - 3 つとも FBX 7.4。エンジンの FBX リーダーで読める
+      skl : 骨 22 (Armature + Hips〜Toes。Axes up +Y / front +Z、Unit 100 cm)
+      anm : 1.292 s (31 フレーム 24 fps)、曲線 198、骨 22
+      mod : メッシュ 1 (Mesh_0_Lite)、15.4 万三角形、マテリアル 1、スキン 1 (骨 21。名前は全部スケルトンにある)
+  - エディターで .skl.fbx を落とした時と同じ配置 (AnimationRig.Build と同じ計算) のシーンを作って開くと、メッシュが大きく崩れた
+  - 原因 : クラスタの Transform の意味の違い
+      FBX SDK : Transform = 休みの姿勢のメッシュの世界の行列、TransformLink = 骨の世界の行列
+      Blender : Transform = メッシュ × 骨⁻¹ (逆バインド行列そのもの)、TransformLink = 骨の世界の行列
+    エンジンは C⁻¹ × Transform × TransformLink⁻¹ × C を逆バインド行列にしていたので、Blender の物は骨の逆行列が 2 回掛かった
+  - 数値の確認 (scratch のプログラム、休みの姿勢で 逆バインド × 骨 × メッシュ⁻¹ が単位行列になるか) :
+      21 クラスタ全部が Blender の形。今までの計算の誤差 最大 2.0 → Transform をそのまま使うと 0.0000
+
+■ 変えた事
+  1. CSharp_console/GameEngine.Runtime/Assets/Fbx/FbxModelImporter.cs (importSkin)
+     - クラスタごとに、Transform がメッシュのノードの世界の行列と違い、メッシュの世界の行列 × TransformLink⁻¹ と同じなら
+       Blender の形として Transform をそのまま逆バインド行列に使う (C⁻¹ × Transform × C)。それ以外は今までどおり
+     - 比べ方 nearlyEqual : 誤差 1e-4 × 値の大きさ (FBX は cm のことが多いので大きさに合わせる)
+     - 読み込みの時だけの計算 (クラスタごとに 1 回)。描画 / 毎フレームの重さは変わらない
+  2. CSharp_console/Engine.props : 版 6.0.1.0 と履歴
+  3. Package/Project/SampleProject/Assets/Scenes/fbx_girl.scene.json (Package の中。リポジトリには入らない)
+     - Sun / Main Camera (0, 1.2, -3.6) / Ground / Girl (Animator : Girl.skl.fbx + Girl.anm.fbx、Loop / Playing)
+       + 骨 22 のエンティティ + Mesh_0_Lite (MeshRenderer Girl.mod.fbx#Mesh_0_Lite + Girl_Materials/Material.001、SkinnedMesh)
+     - 中身はエディターの「.skl.fbx をシーンに落とす」と同じ (骨は休みの姿勢、スキンのメッシュは Girl の子)
+     - 最初は Girl を 180 度回したが背中が見えたので、回さない (正面が -Z = カメラの方)
+
+■ 既存の FBX の確認 (スキンのクラスタの形を数えた)
+  - CSharp_console/Project と Package の見本 Arm.mod.fbx : SDK の形 3 / Blender 0 → 今までと同じ計算
+  - Box / Crate / Panel / Robot : スキンなし
+  - D:\TumugiEngineProject\PazzleGame / AssetCheck : .mod.fbx なし
+  - Girl.mod.fbx : Blender 21 → 直った
+
+■ ビルド
+  - GameEngine.sln Debug x64 : 成功 (C++ は変えていない)
+  - GameEngine_console.sln / GameEngine.Editor.csproj Debug x64 : 成功。警告は前からある物だけ (CS8602 / CS8604 / CS8778)
+
+■ 目で見た確認 (エディター 6.0.1.0 Debug、SampleProject の fbx_girl、ウィンドウだけを PrintWindow で撮った)
+  - 直す前 : 腕が羽のように上に伸び、体が潰れていた
+  - 直した後 : 休みの姿勢で正しい形、テクスチャも出る。Inspector に Bones 22 / 22、Scene 1.29 s / 22 / 22 tracks used
+  - Play : 歩くアニメーションが動く (Time 0.871 → 0.156 でループ、足が交互に出る)。正面がカメラを向く
+
+■ テスト
+  - 全体 (--editor-test、Release のエディター) : 1351 / 1 (sprites の 1 つは前から。v6.0.0.0 と同じ)
+    FBX の確認 (AN1〜AN5 : 読み込み / 骨 / スキンの重み / GPU スキニング / プレビュー) は全部 PASS (見本 Arm は SDK の形なので今までと同じ計算)
+  - 最初に Debug のエディターで回した時は 1346 / 6 だった。これは手順の誤りで、エンジンの不具合ではない :
+      vfx-build / vfx-samples-build : カーネルのキャッシュの鍵に debug / release の印が入る (仕様)。Debug のエディターが作ったキャッシュは
+                                      Release で書き出したゲームと鍵が合わない → Release のエディターで PASS
+      audio-stream (CPU 3 %) / vfx-collision (SDF 2000 ms) : 時間の確認。Debug は遅いので超えた → Release で PASS
+      help (マニュアルの版) : make_manual.py を回していなかった → Docs/Manual / Docs/Reference を作り直して PASS
+  - テストが書き直した見本 (CSharp_console/Project/Assets の Samples / Scenes、ProjectVersion.txt) は git checkout で戻した
+
+■ できていない所
+  - Blender の形の見分けは数値で比べる。2 つの形が同じ値になる時 (骨もメッシュも原点で単位行列など) は今までの計算 (どちらでも同じ結果)
+  - Girl のマテリアルは Image_0 の 1 枚だけ (metallic / roughness / normal の画像は使っていない。今までの仕組みのまま)
