@@ -1,0 +1,73 @@
+# Tsumugi FBX IO (Blender add-on) tests - BA1
+#   1. synthetic : build an armature + skinned mesh + action in Blender, export with the add-on,
+#                  read the files with the engine's FBX importer (FbxCheck) and compare skinned vertices
+#   BA3 import   : import the synthetic files with the add-on (model + 3 clips + a 30 fps scene), export again, compare
+#   2. roundtrip : import an existing .mod.fbx / .anm.fbx with the add-on, export again, compare with the original
+#                  (default: the Girl sample in Package/Project/SampleProject, which is not in git; skipped if missing)
+# Needs: Blender 5.x, the Release editor build (FbxCheck references its GameEngine.Runtime.dll), dotnet SDK.
+#   powershell -ExecutionPolicy Bypass -File Tools\Blender\tests\run_tests.ps1
+param(
+    [string]$Blender = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe",
+    [string]$Out = (Join-Path $env:TEMP "tsumugi_fbx_io_tests"),
+    [string]$RoundTripDir = (Join-Path $PSScriptRoot "..\..\..\Package\Project\SampleProject\Assets\Models\fbx\sampleGirl"),
+    [string]$RoundTripBase = "Girl",
+    [string]$RoundTripAnm = "Girl.anm.fbx"
+)
+$ErrorActionPreference = "Stop"
+$failed = 0
+
+$check = Join-Path $PSScriptRoot "FbxCheck"
+& dotnet build $check -c Release -nologo -v q | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "FbxCheck build failed" }
+$checkDll = Join-Path $check "bin\Release\net9.0-windows\FbxCheck.dll"
+
+function Invoke-Blender([string]$script, [string[]]$scriptArgs) {
+    $log = & $Blender -b --factory-startup -P (Join-Path $PSScriptRoot $script) -- @scriptArgs 2>&1 | Out-String
+    $line = ($log -split "`n" | Where-Object { $_ -match "BLENDER_TEST" } | Select-Object -Last 1)
+    Write-Host "  blender : $line"
+    if ($line -notmatch "BLENDER_TEST PASS") { Write-Host $log; return $false }
+    return $true
+}
+
+# 1. synthetic
+Write-Host "== synthetic"
+$synth = Join-Path $Out "synth"
+if (Test-Path $synth) { Remove-Item -Recurse -Force $synth }
+if (-not (Invoke-Blender "export_synthetic.py" @($synth))) { $failed++ }
+# BA2 : one expected_<clip>.json per clip (WaveMid = part of Wave, Bend = another action, Wave = whole action)
+foreach ($clip in @("WaveMid", "Bend", "Wave")) {
+    Write-Host "  -- clip $clip"
+    & dotnet $checkDll expect $synth Synth "Synth_$clip.anm.fbx" (Join-Path $synth "expected_$clip.json")
+    if ($LASTEXITCODE -ne 0) { $failed++ }
+}
+
+# BA3 : import the synthetic files with the add-on, export again, compare with the originals
+Write-Host "== import (synthetic)"
+$imp = Join-Path $Out "import"
+if (Test-Path $imp) { Remove-Item -Recurse -Force $imp }
+if (-not (Invoke-Blender "import_synthetic.py" @($synth, $imp))) { $failed++ }
+foreach ($clip in @("WaveMid", "Bend", "Wave")) {
+    Write-Host "  -- clip $clip"
+    & dotnet $checkDll compare $synth Synth "Synth_$clip.anm.fbx" $imp Synth "Synth_$clip.anm.fbx" 0 0.125 0.25 0.375 0.5
+    if ($LASTEXITCODE -ne 0) { $failed++ }
+}
+# 24 fps file imported into a 30 fps scene: same length in seconds; compare at times on both grids
+Write-Host "  -- clip Wave30 (24 fps -> 30 fps)"
+& dotnet $checkDll compare $synth Synth Synth_Wave.anm.fbx $imp Synth Synth_Wave30.anm.fbx 0 0.5 1.0
+if ($LASTEXITCODE -ne 0) { $failed++ }
+
+# 2. roundtrip
+Write-Host "== roundtrip ($RoundTripBase)"
+$mod = Join-Path $RoundTripDir "$RoundTripBase.mod.fbx"
+$anm = Join-Path $RoundTripDir $RoundTripAnm
+if ((Test-Path $mod) -and (Test-Path $anm)) {
+    $rt = Join-Path $Out "roundtrip"
+    if (Test-Path $rt) { Remove-Item -Recurse -Force $rt }
+    if (-not (Invoke-Blender "roundtrip.py" @($mod, $anm, $rt, $RoundTripBase, "RT"))) { $failed++ }
+    & dotnet $checkDll compare $RoundTripDir $RoundTripBase $RoundTripAnm $rt $RoundTripBase "$($RoundTripBase)_RT.anm.fbx" 0 0.25 0.5 0.75 1.0
+    if ($LASTEXITCODE -ne 0) { $failed++ }
+} else {
+    Write-Host "  skipped (not found: $mod)"
+}
+
+if ($failed -eq 0) { Write-Host "ALL PASS" } else { Write-Host "$failed FAILED"; exit 1 }

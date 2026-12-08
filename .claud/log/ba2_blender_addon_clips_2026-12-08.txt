@@ -1,0 +1,43 @@
+BA2 : Blender アドオン Tsumugi FBX IO (クリップの一覧)  2026-12-08
+ブランチ : feature/ba1-blender-addon (BA1 と同じブランチ。まだコミットしていない)。アドオン 0.1.0 → 0.2.0
+
+■ やった事
+  キャラクター (アーマチュア) ごとにクリップの一覧を持ち、1 クリップ = 1 ファイル <Base>_<Clip>.anm.fbx でまとめて書き出す
+  (エンジンは 1 ファイルの最初のアニメーションしか読まないため)。エンジン (C# / C++) は変えていない
+
+■ 変えたファイル (すべて Tools/Blender の下)
+  tsumugi_fbx_io/properties.py   TSUMUGI_Clip (名前 / アクション / 書くか / 範囲を自分で決めるか / 始め / 終わり) と clips / clip_index
+  tsumugi_fbx_io/export_ops.py   クリップの書き出し (export_clip / clip_specs / clip_spec)、アクションの F カーブ (4.4 からのレイヤー / スロット対応)、
+                                 assign_action (スロットも付ける)、確認を足した。operator 「この 1 本だけ」(export_clip)
+  tsumugi_fbx_io/clip_ops.py     (新) 一覧の操作 : 足す / 全部のアクションから足す / 消す / 上下 / 範囲をアクションから / 見る (Preview)
+  tsumugi_fbx_io/ui.py           一覧 (UIList : チェック / 名前 / 範囲) と、選んだクリップの設定 / Preview / この 1 本だけ書く
+  tsumugi_fbx_io/__init__.py, blender_manifest.toml   clip_ops の登録、版 0.2.0
+  tests/export_synthetic.py      BA2 のテストを足した (下)
+  tests/FbxCheck/Program.cs      期待値に clip があれば FBX のクリップの名前も比べる
+  tests/run_tests.ps1            クリップ 3 本 (WaveMid / Bend / Wave) をそれぞれ比べる
+
+■ 書き出しの動き
+  一覧が空 : BA1 と同じく今のアクション 1 本 (Clip Name 欄 or アクションの名前)
+  一覧あり : チェックしたクリップを上から順に。クリップごとに書き出しの間だけ
+     アクション (+ スロット。合う物が無ければ使える最初のスロット) / NLA を止める (use_nla = False。他のトラックを混ぜない) /
+     シーンの範囲 = クリップの範囲 (自分で決めていなければアクションの範囲) / シーンの名前 = クリップ名
+     を変え、終わったら全部元に戻す
+  シーンの名前を変えるのは、Blender が FBX のクリップ (AnimationStack) の名前にシーンの名前を使うため
+     (BA1 では全部 "Scene" だった → 今はクリップ名がエンジンの AnimationClip.Name になる)
+  確認 : エラー = クリップにアクションが無い / 名前が空 / 2 本が同じファイルになる (大文字小文字は区別しない) / チェックが 1 本も無い
+         注意 = アクションがこのアーマチュアの骨を 1 本も動かさない
+
+■ テストの結果 (run_tests.ps1。Blender 5.3、Release の Editor の Runtime)
+  Blender 側 22 項目 PASS : 全部のアクションから足す (2 回でも重ならない) / 並べ替え / 範囲の切り出しの範囲 / ファイル名 /
+     チェックを外した物は書かない / この 1 本だけは書く / 書いた後に シーンの名前・範囲・今のフレーム・選択・今のアクション・スロット・NLA が戻る /
+     名前の重複・アクション無し・チェック無しはエラー / 骨を動かさないアクションは注意 / 消してもアクションは残る / Preview / 画面の draw
+  NLA に Bend を置いた状態で Wave を書いても、Wave だけの値になる (混ざれば期待値と合わない)
+  FbxCheck : WaveMid (Wave の 7〜19) 15 / 0、Bend 15 / 0、Wave 15 / 0 (クリップ名 / 24 fps / 長さ / 休みと 5 つの時間で頂点が最大 0.001 mm)
+  Girl の書き出し直し 22 / 0 (BA1 と同じ。クリップ名が "RT" になった)
+  拡張機能 : 0.2.0 の zip を validate 成功、別の設定フォルダに入れて有効にでき、operator 8 つ / UIList / clips が登録される
+
+■ できていない所 (正直に)
+  - クリップごとの fps は持たない (シーンの fps のまま)。fps を変えると Blender のアクションの時間も変わるため
+  - Blender の本物の画面での操作はしていない (draw を代わりの layout で通しただけ)
+  - 書き出した物をエディターに置いて目で見る確認はしていない (エンジンの読み込みのコードで数値を比べた)
+  - シーンの名前を一時的に変える。同じ名前のシーンが別にあると Blender が .001 を付けるので、FBX のクリップ名に .001 が付く (ファイル名は正しい)

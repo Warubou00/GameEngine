@@ -97,12 +97,14 @@
                    テスト vfx-samples (見学の順 / カリング / Build Game と同じ動き)) = v6.0 VFX の完成
          6.0.1.0 : Blender で書き出した FBX のスキン (クラスタの Transform が「メッシュ × 骨⁻¹」の形) を正しく曲げる
                    (以前は骨の逆行列が 2 回掛かって形が崩れた)、見本 SampleProject の fbx_girl のシーン
+         6.1.0.0 : Blender アドオン Tsumugi FBX IO (Tools/Blender。.mod / .skl / .anm.fbx の書き出し / 読み込み、クリップの一覧 (1 クリップ = 1 ファイル)、
+                   チェックと直すボタン)。Package の Tools/Blender に zip、マニュアルの章。エンジンのコードは変えていない
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>6.0.1.0</EngineVersion>
+    <EngineVersion>6.1.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

@@ -1,0 +1,56 @@
+BA1 : Blender アドオン Tsumugi FBX IO (書き出し)  2026-12-08
+ブランチ : feature/ba1-blender-addon (develop 8942f00 から)
+
+■ やった事
+  Blender (4.4 以上 / 5.3 で確認) から、エンジンの xxx.mod.fbx / xxx.skl.fbx / xxx_<クリップ>.anm.fbx を
+  決まった設定で書き出すアドオン。エンジン (C# / C++) は変えていない
+
+■ 足したファイル (すべて Tools/Blender の下)
+  tsumugi_fbx_io/__init__.py            アドオンの登録 (bl_info は古い入れ方用)
+  tsumugi_fbx_io/blender_manifest.toml  拡張機能の情報 (id tsumugi_fbx_io, 0.1.0)
+  tsumugi_fbx_io/fbx_settings.py        書き出しの設定 (3 種類で共通。ここ以外で決めない)
+  tsumugi_fbx_io/properties.py          アーマチュアに付ける設定 (Object.tsumugi : 名前 / フォルダ / 変形の骨だけ / クリップ名 / 間引き)
+  tsumugi_fbx_io/export_ops.py          書き出しと確認 (operator 4 つ : 全部 / Model / Skeleton / Anim)
+  tsumugi_fbx_io/ui.py                  3D ビューのサイドバー「Tsumugi」タブ
+  make_addon_zip.py                     zip を作る (dist/tsumugi_fbx_io-0.1.0.zip。dist は git に入れない)
+  tests/export_synthetic.py             テスト 1 (Blender で骨 3 本 + 変形しない骨 + スキン + アクションを作って書き出し、期待値を書く)
+  tests/roundtrip.py                    テスト 2 (今ある mod / anm を読んで書き出し直す)
+  tests/FbxCheck/                       エンジンの FBX 読み込み (GameEngine.Runtime.dll) で読んで曲げた頂点を比べる C# のコンソール
+  tests/run_tests.ps1                   テストをまとめて動かす
+  .gitignore                            dist/ と __pycache__/
+
+■ 決めた設定 (fbx_settings.py) と理由
+  単位 FBX_SCALE_UNITS : 4 つの設定を書いて比べた。どれもエンジンでは 1 m = 1 になるが、
+     NONE / CUSTOM はノードに大きさ 100 が乗る (骨の根が 100 倍)。UNITS は UnitScaleFactor 100 + 大きさ 1 (Girl もこの形)
+  軸 前 -Z / 上 Y : Blender の (x, y, z) → エンジンの (x, z, y)。Blender で -Y を向くキャラクターはエンジンで -Z を向く
+  先端の骨を付けない / 空間の焼き込みを使わない / アニメーションは 1 本だけ (エンジンは最初の 1 本しか読まない)
+  mod / skl は休みの姿勢 (pose_position = REST) で書く。anm はアクションの範囲をシーンの範囲にして毎フレーム焼き込む
+  書き出しの間だけ 選択 / モード / シーンの範囲 / 今のフレーム / 休みの姿勢 を変え、必ず元に戻す (テストで確認)
+
+■ 書く前の確認
+  エラー (書かない) : 名前が空 / mod なのにメッシュが無い / 部品の名前に # / anm なのにアクションが無い
+  注意 : 隠れていて入らない物 / 5 本以上の骨の重みがある頂点の数 / アーマチュアの大きさが軸ごとに違う
+
+■ テストの結果 (run_tests.ps1。Blender 5.3、Release の Editor の Runtime)
+  1. 合成 : Blender 側 PASS (ファイル名 / 状態が戻る / アクション無しはエラー / 5 本の重みは注意 / 画面の draw)
+     FbxCheck 14 / 0 : 骨 Rig, Root, Spine, Arm (変形しない Ctrl_IK は入らない) / 先端の骨無し / 24 fps / 1.000 s /
+     休みの姿勢と 5 つの時間で、曲げた頂点が Blender の計算と最大 0.001 mm
+  2. Girl の書き出し直し : FbxCheck 22 / 0 : 骨 21 本 / 1.292 s @ 24 / 休みと 5 つの時間で 骨の位置と 76,275 点が最大 0.001 mm
+  3. 拡張機能 : `blender --command extension validate` 成功。別の設定フォルダに install-file して有効にでき、
+     operator / パネル / Object.tsumugi が登録される
+
+■ 分かった事 (BA3 で使う)
+  .anm.fbx にはバインドの姿勢が無いので、Blender で読むと「書き出した時の姿勢」が休みの姿勢になる。
+  そのアクションを mod のアーマチュアにそのまま付けると骨の基準がずれる (Girl で最大 70 cm)。
+  テストでは骨の世界の姿勢を毎フレーム写して焼き直した (tests/roundtrip.py の retarget)。BA3 の読み込みに同じ物を入れる
+
+■ できていない所 (正直に)
+  - クリップの名前 (FBX の AnimationStack の名前) は Blender のシーンの名前になる ("Scene")。ファイル名にはクリップ名が入る
+  - 実際のエディターで書き出した物を置いて目で見る確認はしていない (エンジンの読み込みのコードで数値を比べた)
+  - Blender の画面 (パネル) は、本物の画面では描いていない (draw を代わりの layout で通しただけ)
+  - エンジンの版は上げていない (エンジンと Package は変わっていない。Package に入れるのは BA4 の予定)
+
+■ 使い方
+  python Tools/Blender/make_addon_zip.py
+  Blender : Edit > Preferences > Get Extensions > 右上の v > Install from Disk... で dist の zip
+  アーマチュア (かそのメッシュ) を選ぶ → N キーのサイドバー「Tsumugi」→ フォルダを決めて Export All
