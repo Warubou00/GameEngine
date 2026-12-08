@@ -221,22 +221,41 @@ public static class FbxModelImporter
     //   休みの姿勢の逆行列 (エンジンの空間) = C⁻¹ × Transform × TransformLink⁻¹ × C
     //   (Transform = 休みの姿勢のメッシュの世界の行列、TransformLink = 休みの姿勢の骨の世界の行列。部品の頂点は p × C のノードの空間)
     //   頂点ごとに重い 4 本 (足して 1 にする)。骨の無い頂点は「動かない骨」(一番後ろの単位行列) に付ける
+    //   v6.0.1 : Blender の書き出しは Transform に「メッシュ × 骨⁻¹」(= 逆行列そのもの) を書く。
+    //     Transform がメッシュのノードの世界の行列と違い、メッシュ × TransformLink⁻¹ と同じなら、Transform をそのまま逆行列に使う
+    //     (以前は Blender の FBX でも TransformLink⁻¹ を掛けたので、骨の逆行列が 2 回掛かって形が崩れた)
     // ---------------------------------------------------------------------
     private static Matrix4x4 matrix(double[]? m) => m == null || m.Length < 16 ? Matrix4x4.Identity : new Matrix4x4(
         (float)m[0], (float)m[1], (float)m[2], (float)m[3], (float)m[4], (float)m[5], (float)m[6], (float)m[7],
         (float)m[8], (float)m[9], (float)m[10], (float)m[11], (float)m[12], (float)m[13], (float)m[14], (float)m[15]);
+
+    // 2 つの行列がほぼ同じか (誤差は値の大きさに合わせる。FBX の単位は cm のことが多い)
+    private static bool nearlyEqual(Matrix4x4 a, Matrix4x4 b)
+    {
+        var scale = 1.0f;
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 4; c++)
+                scale = MathF.Max(scale, MathF.Max(MathF.Abs(a[r, c]), MathF.Abs(b[r, c])));
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 4; c++)
+                if (MathF.Abs(a[r, c] - b[r, c]) > 1e-4f * scale) return false;
+        return true;
+    }
 
     private static void importSkin(FbxScene scene, FbxModelData data)
     {
         var space = FbxAnimationImporter.SpaceMatrix(scene);
         Matrix4x4.Invert(space, out var spaceInverse);
         var boneIndex = new Dictionary<long, int>();
+        var globals = new Dictionary<long, Matrix4x4>();
         var influences = new Dictionary<(long Mesh, int ControlPoint), List<(int Bone, float Weight)>>();
         foreach (var mesh in data.Sources.Select(s => s.Mesh).Distinct())
         {
             if (!scene.Objects.TryGetValue(mesh, out var geometry)) continue;
             var skin = geometry.Children.Select(c => c.Child).FirstOrDefault(c => c.Kind == "Deformer" && c.SubKind == "Skin");
             if (skin == null) continue;
+            var meshModel = geometry.Parents.Select(p => p.Parent).FirstOrDefault(p => p.Kind == "Model");
+            var meshGlobal = meshModel != null ? FbxTransforms.Global(meshModel, globals) : Matrix4x4.Identity;
             foreach (var cluster in skin.Children.Select(c => c.Child).Where(c => c.Kind == "Deformer" && c.SubKind == "Cluster"))
             {
                 var bone = cluster.Children.Select(c => c.Child).FirstOrDefault(c => c.Kind == "Model");
@@ -249,7 +268,9 @@ public static class FbxModelImporter
                     boneIndex[bone.Id] = b;
                     data.SkinBones.Add(bone.Name);
                     Matrix4x4.Invert(matrix(cluster.Node.ChildArray<double>("TransformLink")), out var linkInverse);
-                    data.SkinInverseBind.Add(spaceInverse * matrix(cluster.Node.ChildArray<double>("Transform")) * linkInverse * space);
+                    var transform = matrix(cluster.Node.ChildArray<double>("Transform"));
+                    var blenderStyle = !nearlyEqual(transform, meshGlobal) && nearlyEqual(transform, meshGlobal * linkInverse);
+                    data.SkinInverseBind.Add(spaceInverse * (blenderStyle ? transform : transform * linkInverse) * space);
                     data.SkinBoneRadius.Add(0);
                 }
                 for (int i = 0; i < indexes.Length && i < weights.Length; i++)
