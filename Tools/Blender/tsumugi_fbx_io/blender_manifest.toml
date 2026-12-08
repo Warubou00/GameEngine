@@ -1,0 +1,15 @@
+schema_version = "1.0.0"
+
+id = "tsumugi_fbx_io"
+version = "1.0.0"
+name = "Tsumugi FBX IO"
+tagline = "Import/export Tsumugi Engine .mod / .skl / .anm FBX files"
+maintainer = "Tsumugi Engine"
+type = "add-on"
+
+blender_version_min = "4.4.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Read and write .mod.fbx / .skl.fbx / .anm.fbx files"

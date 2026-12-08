@@ -1,0 +1,46 @@
+# ==========================================================================
+# Tsumugi FBX IO : Tsumugi Engine の xxx.mod.fbx / xxx.skl.fbx / xxx.anm.fbx を Blender から書き出す / 読み込む
+#   BA1 : 決まった設定での書き出し (モデル / スケルトン / 今のアクション 1 本)
+#   BA2 : クリップの一覧 (1 クリップ = 1 ファイル。範囲で切り出し / まとめて書き出し)
+#   BA3 : 読み込み (モデル / スケルトン / 何本ものアニメーションを今のアーマチュアのクリップに)。File > Import とサイドバー
+#   BA4 : チェックの画面 (結果の一覧と直すボタン)
+#   入れ方 : Blender 5.x は Edit > Preferences > Get Extensions > Install from Disk でこのフォルダの zip を選ぶ
+#            (blender_manifest.toml があるので拡張機能として入る。bl_info は古い入れ方用)
+# ==========================================================================
+
+bl_info = {
+    "name": "Tsumugi FBX IO",
+    "author": "Tsumugi Engine",
+    "version": (1, 0, 0),
+    "blender": (4, 4, 0),
+    "location": "View3D > Sidebar > Tsumugi, File > Import",
+    "description": "Import / export .mod.fbx / .skl.fbx / .anm.fbx for Tsumugi Engine",
+    "category": "Import-Export",
+}
+
+if "bpy" in locals():   # Blender の「スクリプトの読み直し」
+    import importlib
+    importlib.reload(fbx_settings)
+    importlib.reload(properties)
+    importlib.reload(export_ops)
+    importlib.reload(clip_ops)
+    importlib.reload(check_ops)
+    importlib.reload(retarget)
+    importlib.reload(import_ops)
+    importlib.reload(ui)
+
+import bpy
+
+from . import fbx_settings, properties, export_ops, clip_ops, check_ops, retarget, import_ops, ui
+
+_modules = (properties, export_ops, clip_ops, check_ops, import_ops, ui)
+
+
+def register():
+    for m in _modules:
+        m.register()
+
+
+def unregister():
+    for m in reversed(_modules):
+        m.unregister()

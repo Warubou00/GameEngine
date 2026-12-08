@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- BA1 : Blender アドオンが書いた FBX を、エンジンの FBX 読み込み (GameEngine.Runtime) で読んで確かめる -->
+  <!--   Runtime は先に Release の Editor をビルドしておく (その bin の GameEngine.Runtime.dll を使う。C++ の DLL は要らない) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="GameEngine.Runtime">
+      <HintPath>$(MSBuildThisFileDirectory)..\..\..\..\CSharp_console\GameEngine.Editor\bin\x64\Release\net9.0-windows\GameEngine.Runtime.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+</Project>

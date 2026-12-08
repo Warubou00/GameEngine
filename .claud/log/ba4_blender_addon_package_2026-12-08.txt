@@ -1,0 +1,40 @@
+BA4 : Blender アドオン Tsumugi FBX IO (チェックの画面 / マニュアル / Package / 版 6.1.0.0)  2026-12-08
+ブランチ : feature/ba1-blender-addon (BA1〜BA3 と同じ。まだコミットしていない)。アドオン 0.3.0 → 1.0.0、エンジン 6.0.1.0 → 6.1.0.0
+
+■ やった事
+  1. チェックの画面 : サイドバー「Tsumugi Export」の子のパネル「Check」。Check のボタン / 書き出しの時に確認して結果をアーマチュアに残し、一覧で出す
+     (毎回の描画では数えない。Girl の 7.6 万頂点の重みを毎回数えると重いため)。直すボタン 2 つ (Ctrl+Z で戻せる)
+       - Replace # with _ : 部品の名前の # (エンジンの xxx.mod.fbx#部品 の区切り) を _ に
+       - Limit to 4 and normalize : 変形する骨のグループを重い 4 本にして足して 1 に (Blender の Limit Total + Normalize All)
+     export_ops.check_items が (重さ, 文, 直し方) を返し、書き出しの確認 (check) と画面が同じ物を使う
+  2. マニュアル : Docs/Manual/template.html に章「Blender アドオン : Tsumugi FBX IO (v6.1)」(入れ方 / 書き出す / クリップ / 読み込む / チェック /
+     決まりとできない事) と目次「ツール」。make_manual.py で index.html を作り直した
+  3. 版 : Engine.props 6.1.0.0 (履歴に 1 行)。make_reference.py で Docs/Reference を作り直した
+  4. Package : Tools/make_package.py が Package/Tools/Blender に zip を作る (make_addon_zip.py --out。エディターの版と関係ないので一番新しい zip だけ)、README に行
+  5. リリースノート .claud/rereasenote/rereasenote_v6.1.0.0.md
+
+■ 変えたファイル
+  Tools/Blender/tsumugi_fbx_io/check_ops.py (新) / export_ops.py (check_items、export_kinds の on_check) / properties.py (TSUMUGI_CheckItem、check_results / checked) /
+  ui.py (TSUMUGI_PT_check) / __init__.py / blender_manifest.toml (1.0.0)
+  Tools/Blender/make_addon_zip.py (--out)、Tools/Blender/tests/export_synthetic.py (BA4 のテスト)
+  Tools/make_package.py、CSharp_console/Engine.props、Docs/Manual/template.html、Docs/Manual/index.html、Docs/Reference/index.html
+
+■ テストの結果
+  アドオン run_tests.ps1 : ALL PASS (Blender 側に BA4 の項目 : 書き出しが結果を残す / 5 本の重みの注意と直す (点 4 が 4 本・合計 1.0000) /
+     # の名前はエラーで書き出しが止まり結果が残る / 直すと Bo_dy / 長い文を折る / 「No problems」/「Not checked yet」)
+  1.0.0 の zip : validate 成功、別の設定フォルダに入れて有効にでき、operator と 2 つのパネルが登録される
+  エディター (Release) : help 18 / 0 (マニュアル v6.1.0.0 が開く)、全体 --editor-test 1351 / 1 (sprites は前から。v6.0.1.0 と同じ)
+     全体のテストが見本のアセット / シーン / ProjectVersion.txt を書き換えたので git checkout で戻した
+  エンジンのソースは 8942f00 から変わっていない (git diff --name-only で Runtime / Editor / Player / C++ に差が無い)
+
+■ Package
+  ビルド (C++ 5 つ / Editor / Launcher / Player の Release) は成功。写す所で止まった :
+  Package\Luncher\GameEngine.Launcher.exe (開いているランチャー) が Package\Luncher\dotnet\host\fxr\9.0.12\hostfxr.dll を使っていて消せない。
+  ランチャーを閉じてから `python Tools/make_package.py --skip-build` で続きをした (68 秒、成功) :
+    Package/Editor/TsumugiEngine_v6.1.0.0 (Editor / Player / Shader / dotnet。マニュアル v6.1.0.0 に Blender の章)、前の版のフォルダは残る、
+    Luncher を作り直し (Data は残る)、SampleProject は残す (csproj だけ新しく)、Package/Tools/Blender/tsumugi_fbx_io-1.0.0.zip (10 ファイル)、README に Tools の行
+
+■ できていない所 (正直に)
+  - 本物の Blender の画面での操作はしていない (パネルの draw は代わりの layout で通した)
+  - 書き出した物をエディターに置いて目で見る確認はしていない
+  - アーマチュアの大きさが軸ごとに違う時の直すボタンは作っていない (アニメーションの位置の値も変わるので自動にしない。Ctrl+A > Scale を案内)

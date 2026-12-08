@@ -142,6 +142,14 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li><a href="#vfx-editor">道具</a></li>
     <li class="sub"><a href="#vfx-editor">VFX Editor</a></li>
     <li class="sub"><a href="#vfx-profiler">VFX Profiler</a></li>
+    <li class="head">ツール</li>
+    <li><a href="#blender">Blender アドオン (FBX)</a></li>
+    <li class="sub"><a href="#blender-install">入れ方</a></li>
+    <li class="sub"><a href="#blender-export">書き出す</a></li>
+    <li class="sub"><a href="#blender-clips">アニメーションを何本も</a></li>
+    <li class="sub"><a href="#blender-import">読み込む</a></li>
+    <li class="sub"><a href="#blender-check">チェック</a></li>
+    <li class="sub"><a href="#blender-rules">決まりとできない事</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
 <!--COMPONENT_NAV-->
@@ -687,6 +695,69 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 
 <h3 id="vfx-profiler">VFX Profiler (v5.2)</h3>
 <p><b>View &gt; Analysis &gt; VFX Profiler</b> : 生きている粒 / 容量、画面に映った数 (スプライトだけ)、エミッター、エフェクトの数、リボンの点の枠 / メッシュの種類 (v5.3)、CPU の時間、GPU の時間 (VFX Update / 描画) と、その移り変わりのグラフ。下の表は動いているエフェクト (持ち主 / アセット / 粒 / 時間 / 状態 / LOD / 距離 / 位置。v5.8 : 状態の culled / budget は止めた物) で、見出しで並べ替え、行をクリックで持ち主を選びます (<code>Vfx.PlayAt</code> と VFX Editor のプレビューは持ち主なし)。開いている間だけ GPU の時間を計ります。</p>
+
+<!-- ======================================================================= -->
+<h2 id="blender">Blender アドオン : Tsumugi FBX IO (v6.1)</h2>
+<p>Blender (4.4 以上。5.3 で確認) から、エンジンのモデル <code>.mod.fbx</code>・骨 <code>.skl.fbx</code>・アニメーション <code>.anm.fbx</code> を決まった設定で書き出し、また読み込むアドオンです。キャラクター 1 体 = アーマチュア 1 つが書き出しの単位で、設定 (名前 / 書き出し先 / クリップの一覧) は <code>.blend</code> に残ります。エンジンは 1 つの <code>.anm.fbx</code> の最初のアニメーションしか読まないので、<b>1 クリップ = 1 ファイル</b> (<code>&lt;名前&gt;_&lt;クリップ&gt;.anm.fbx</code>) にします。</p>
+
+<h3 id="blender-install">入れ方</h3>
+<ol>
+<li>Package の <code>Tools\Blender\tsumugi_fbx_io-&lt;版&gt;.zip</code> を使います (リポジトリでは <code>python Tools/Blender/make_addon_zip.py</code> で <code>Tools/Blender/dist</code> にできます)。</li>
+<li>Blender の <b>Edit &gt; Preferences &gt; Get Extensions</b> の右上の <b>v</b> &gt; <b>Install from Disk...</b> で zip を選びます (拡張機能として入ります)。</li>
+<li>3D ビューで <b>N</b> を押し、サイドバーの <b>Tsumugi</b> タブを開きます。読み込みは <b>File &gt; Import &gt; Tsumugi ...</b> からもできます。</li>
+</ol>
+
+<h3 id="blender-export">書き出す</h3>
+<p>アーマチュア (かそのメッシュ) を選び、<b>Name</b> (空ならアーマチュアの名前) と書き出し先のフォルダ (例 : プロジェクトの <code>Assets/Models/Hero</code>) を決めて <b>Export All</b> を押します。エディターはファイルが変わると読み直すので、開いたままでも新しい形になります。</p>
+<table>
+<tr><th>ファイル</th><th>中身</th></tr>
+<tr><td><code>Hero.mod.fbx</code></td><td>アーマチュアの子のメッシュ (骨に付けた部品も) と、Armature モディファイアでこのアーマチュアを使うメッシュ + アーマチュア。休みの姿勢、アニメーションなし</td></tr>
+<tr><td><code>Hero.skl.fbx</code></td><td>アーマチュアだけ (休みの姿勢)。シーンへドラッグすると骨の物と <a href="#comp-Animator">Animator</a> ができる</td></tr>
+<tr><td><code>Hero_Walk.anm.fbx</code></td><td>クリップ 1 本 (範囲を毎フレーム焼き込む。IK などの効果も入る)</td></tr>
+</table>
+<p><b>Deform Bones Only</b> (既定 ON) は変形しない骨 (IK / 操作用) を入れません。<b>Model / Skeleton / Anims</b> のボタンで 1 種類ずつ書けます。書き出しの間だけ選択・シーンの範囲・今のアクションなどを変え、終わったら元に戻します。</p>
+
+<h3 id="blender-clips">アニメーションを何本も (クリップの一覧)</h3>
+<p>サイドバーの <b>Clips</b> の一覧に、書き出すクリップを並べます。行ごとに 書くか (チェック)・名前・範囲 を持ちます。</p>
+<table>
+<tr><th>ボタン</th><th>すること</th></tr>
+<tr><td>+ / -</td><td>今のアクションのクリップを足す / 選んだクリップを一覧から消す (アクションは残る)</td></tr>
+<tr><td>Add All Actions (↓ の付いた箱)</td><td>このアーマチュアの骨を動かすアクションを全部足す (もう一覧にある物は足さない)</td></tr>
+<tr><td>▲ / ▼</td><td>並べ替え (書き出す順)</td></tr>
+<tr><td>Custom Range</td><td>アクションの一部だけを書く (例 : 1 本の長いアクションの 7〜19 を WaveMid に)。↻ でアクションの範囲に戻す</td></tr>
+<tr><td>Preview Clip</td><td>そのクリップのアクションと範囲をシーンに付けて、ビューで見る</td></tr>
+<tr><td>Export This Clip</td><td>選んだ 1 本だけ書く (チェックを外していても)</td></tr>
+</table>
+<p>一覧が空の時は、今のアクション 1 本を書きます (クリップ名は Clip の欄か、アクションの名前)。書き出す時は NLA を止めるので、他のアクションは混ざりません。エンジンでのクリップの名前 (<code>AnimationClip.Name</code>) はクリップ名になります。ゲームの中での切り替えは <code>Animator.CrossFade(clip, 0.2f)</code> です。</p>
+
+<h3 id="blender-import">読み込む</h3>
+<ul>
+<li><b>Model / Skeleton</b> : <code>.mod.fbx</code> / <code>.skl.fbx</code> を読み、アーマチュアに名前 (ファイル名) と書き出し先 (ファイルのフォルダ) を入れます。そのまま Export All で同じファイルに書き戻せます。</li>
+<li><b>Anims</b> : アーマチュアを選んでから、<code>.anm.fbx</code> を何ファイルでも選びます。<code>Hero_Walk.anm.fbx</code> は <b>Walk</b> のクリップになり、同じ名前のクリップがあれば入れ替えます (読み直し)。クリップはいつも 1 フレーム目から始まります。</li>
+<li><code>.anm.fbx</code> には休みの姿勢が入っていないので、アクションをそのまま付けると骨がずれます。アドオンは骨の世界の姿勢をフレームごとに写して、今のアーマチュアの新しいアクションに焼きます (ファイルに無い骨は休みの姿勢のまま。注意が出ます)。</li>
+<li>ファイルとシーンの fps が違う時は、秒が同じになるように取り直します (24 fps の 1 秒 → 30 fps のシーンで 31 フレーム)。Blender の FBX 読み込みが変えたシーンの fps は元に戻します。</li>
+</ul>
+
+<h3 id="blender-check">チェック</h3>
+<p><b>Check</b> の子のパネルで、書き出す前の確認をまとめて見られます (書き出しの時も同じ確認をして、結果がここに残ります)。エラーがあると書き出しません。</p>
+<table>
+<tr><th>内容</th><th>重さ</th><th>直すボタン</th></tr>
+<tr><td>部品 (メッシュ) の名前に <code>#</code> がある (エンジンは <code>xxx.mod.fbx#部品</code> と使う)</td><td>エラー</td><td>Replace # with _</td></tr>
+<tr><td>1 頂点に 5 本以上の骨の重み (エンジンは重い 4 本だけ使う)</td><td>注意</td><td>Limit to 4 and normalize (Blender の Limit Total + Normalize All)</td></tr>
+<tr><td>メッシュが無い / 名前が空 / クリップにアクションが無い / 2 本のクリップが同じファイルになる / チェックしたクリップが無い</td><td>エラー</td><td>なし</td></tr>
+<tr><td>隠れていて入らない物 / 骨を動かさないアクション / アーマチュアの大きさが軸ごとに違う</td><td>注意</td><td>なし (大きさは Ctrl+A &gt; Scale)</td></tr>
+</table>
+<p>直すボタンは Ctrl+Z で元に戻せます。</p>
+
+<h3 id="blender-rules">決まりとできない事</h3>
+<ul>
+<li>単位 : Blender の 1 m = エンジンの 1。軸 : 前 -Z / 上 Y で書くので、Blender で -Y を向くキャラクターはエンジンで -Z を向きます。骨の先の <code>_end</code> の骨は書きません。</li>
+<li>スキン (曲がるメッシュ) はエンジンでは部品 (<code>Hero.mod.fbx#Body</code>) として置いた時に効きます。部品の名前はメッシュの物の名前です。</li>
+<li>クリップごとの fps は持ちません (シーンの fps)。</li>
+<li>読み込みの付け替えは骨の世界の姿勢を写すので、骨の長さが違うアーマチュアに読むと、子の骨は元の位置へ動きます (同じ骨組みなら正しく動きます)。</li>
+<li>エンジンの見本 (Assets &gt; Create FBX Samples) の <code>Arm_Wave.anm.fbx</code> / <code>Robot_Walk.anm.fbx</code> は Blender の FBX 読み込みが読めません (「読めなかった」と出て、何も残しません)。モデルは読めます。Blender で書いた FBX は往復できます。</li>
+<li>テスト : <code>Tools/Blender/tests/run_tests.ps1</code> (Blender をバックグラウンドで動かして書き出し / 読み込みをし、エンジンの FBX の読み込みで骨と頂点を比べます)。</li>
+</ul>
 
 <!-- ======================================================================= -->
 <h2 id="components">組み込みのコンポーネント</h2>

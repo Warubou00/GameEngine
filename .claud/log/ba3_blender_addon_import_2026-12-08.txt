@@ -1,0 +1,57 @@
+BA3 : Blender アドオン Tsumugi FBX IO (読み込み)  2026-12-08
+ブランチ : feature/ba1-blender-addon (BA1 / BA2 と同じ。まだコミットしていない)。アドオン 0.2.0 → 0.3.0
+
+■ やった事
+  .mod.fbx / .skl.fbx を読み込み、.anm.fbx (何ファイルでも) を今のアーマチュアのクリップとして読み込む。
+  File > Import と、サイドバー「Tsumugi」の Import の行から。エンジン (C# / C++) は変えていない
+
+■ 変えたファイル (すべて Tools/Blender の下)
+  tsumugi_fbx_io/retarget.py     (新) 付け替え : 読んだ anm のアーマチュアの骨の世界の姿勢を、今のアーマチュアの新しいアクションに焼く
+  tsumugi_fbx_io/import_ops.py   (新) 読み込み (import_model / import_animation) と operator 3 つ、File > Import の項目
+  tsumugi_fbx_io/fbx_settings.py 読み込みの設定 import_args (骨の向きは書き出しと同じ。軸 / 単位はファイルに任せる)
+  tsumugi_fbx_io/ui.py           Import の行 (Model / Skeleton / Anims。Anims はアーマチュアを選んでいる時だけ)
+  tsumugi_fbx_io/__init__.py, blender_manifest.toml   登録、版 0.3.0
+  tests/import_synthetic.py      (新) BA3 のテスト
+  tests/roundtrip.py             テストの中の付け替えをやめ、アドオンの読み込みを使う
+  tests/FbxCheck/Program.cs      compare : fps が違ってもよい (長さの秒で比べる)
+  tests/run_tests.ps1            読み込み → 書き出し直し → 比べる を足した
+
+■ 読み込みの動き
+  モデル / スケルトン : Blender の FBX 読み込みで読み、アーマチュアに 名前 = ファイル名 (Girl.mod.fbx → Girl) / 書き出し先 = ファイルのフォルダ
+     → そのまま Export All で同じファイルに書き戻せる
+  アニメーション : ファイルごとに 1. 一時的に読む 2. 付け替え 3. 一時的に読んだ物 (物 / アーマチュア / アクション) を消す 4. クリップの一覧へ
+     クリップ名 = <Base>_<Clip>.anm.fbx の <Clip> (Base が違えば .anm.fbx の前の全部)。同じ名前のクリップがあればアクションを入れ替える (読み直し)
+     アクションはいつも 1 フレーム目から。アーマチュアにアクションが無ければ付ける。選択 / アクティブ / 今のフレームは元に戻す
+  付け替え : .anm.fbx にはバインドの姿勢が無く、読むと「書き出した時の姿勢」が休みの姿勢になる (BA1 で分かった。そのまま付けると 70 cm ずれた)
+     → 毎フレーム 読んだアーマチュアだけを計算し、骨ごとに matrix_basis = 休みの相対⁻¹ × M_親⁻¹ × M_骨 を数式で出して F カーブに直接書く
+     回転は骨の回し方 (四元数 / オイラー) のまま。読んだアーマチュアの物自体が動いていれば、物の 位置 / 回転 / 大きさ にも焼く
+     ファイルに無い骨は休みの姿勢のまま (注意を出す)、ファイルにしか無い骨は捨てる (注意を出す)
+  fps : Blender の FBX 読み込みはシーンの fps をファイルの値に書き換える → 読んだ後で必ず元に戻す。
+     ファイルとシーンの fps が違う時は秒が同じになるように取り直す (24 fps の 1 秒 → 30 fps で 31 フレーム。注意を出す)
+  読めない時 : Blender の読み込みが途中で止まっても、途中まで作った物を消して「読めなかった (理由)」を出す
+
+■ 途中で直した事
+  - ignore_leaf_bones を使っていた → 名前に関係なく鎖の一番先の骨 (Arm) が消えた。使わない
+  - Blender の書き出しはフレームの番号のままの時間を書くので、読むと 2 / 8 フレーム目から始まった → 付け替えでいつも 1 から
+  - 一時的に読んだアクションが users を見ていて残った → 読み込みで増えたアクションは全部消す
+  - 読み直しで新しいアクションが Wave.001 になった → 前の物を消した後で Wave に戻す
+
+■ テストの結果 (run_tests.ps1。Blender 5.3、Release の Editor の Runtime) : ALL PASS
+  合成の書き出し (BA1 / BA2) : Blender 22 項目 PASS、FbxCheck WaveMid / Bend / Wave 各 15 / 0
+  読み込み (import_synthetic.py) : Blender 側 PASS (名前 / フォルダ / シーンの fps が戻る / アクティブ / 骨 3 本 / 3 本を一度に読む /
+     クリップ名と範囲 (1-13, 1-13, 1-25) / 一時的な物が残らない / アクション 3 つだけ / 選択が戻る / 読み直しで入れ替わる /
+     30 fps のシーンで 1-31 と注意 / ファイルに無い骨は注意で曲線無し / 無いファイル・壊れたファイルはエラーで何も残らない /
+     スケルトンの読み込み / Import のボタンと File > Import の 3 項目)
+  読み込み → 書き出し直し → 元と比べる (FbxCheck compare) : WaveMid / Bend / Wave 各 22 / 0 (骨と頂点が最大 0.001 mm)、
+     30 fps に読んだ Wave 18 / 0 (長さ 1.000 s、両方の刻みに乗る 0 / 0.5 / 1.0 秒で 0.000 mm)
+  Girl をアドオンで読み込み → 書き出し直し : 22 / 0 (BA1 でテストの中に書いた付け替えと同じ結果を、アドオンの物で)
+  拡張機能 : 0.3.0 の zip を validate 成功、別の設定フォルダに入れて有効にでき、operator と File > Import が出る
+
+■ できていない所 (正直に)
+  - エンジンのサンプル作成コード (Editor/Fbx/FbxSamples.cs) が書いた Arm_Wave.anm.fbx / Robot_Walk.anm.fbx は、
+    Blender 付属の FBX 読み込みが中で止まる (AssertionError)。アドオンでは直せない (Blender の物)。今は「読めなかった」と出して何も残さない。
+    モデル (Arm.mod.fbx / Robot.mod.fbx) は読める。Blender で書いた FBX (Girl / アドオンの書き出し) は往復できる
+  - 付け替えは「骨の世界の姿勢を写す」なので、骨の長さが違うアーマチュアに読むと子の骨が元の位置へ動く (同じ骨組みなら正しい)。
+    骨の継承の設定が既定 (回転 / 大きさを全部受け継ぐ) でない骨は考えていない
+  - 長いアニメーションの速さは測っていない (Girl 22 本 × 32 フレームで、読み込み全体は 1 秒ほど)
+  - Blender の本物の画面での操作 (ファイルの選択画面など) はしていない

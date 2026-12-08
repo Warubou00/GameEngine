@@ -10,6 +10,7 @@
 #     Luncher/                        ランチャー (GameEngine.Launcher.exe) + dotnet (.NET の動かすだけの物)
 #     Editor/<エンジン名>_v<版>/      Editor (エディター) / Shader / Player (ゲームの書き出しに使う) / dotnet (.NET SDK : ゲームのコードのビルド)
 #     Project/SampleProject/          見本のプロジェクト (CSharp_console/Project の Assets / Scripts / 設定)
+#     Tools/Blender/                  Blender アドオン Tsumugi FBX IO の zip (v6.1。Tools/Blender/make_addon_zip.py で作る。前の zip は消す)
 #     README.txt
 #   エンジンの名前と版は CSharp_console/Engine.props (EngineName / EngineVersion)
 #   .NET は、この PC に入っている物 (C:\Program Files\dotnet) から要る分だけ写す (ダウンロードはしない)
@@ -201,6 +202,14 @@ def main():
         n = copy_tree(os.path.join(CS, "Project"), sample, project_skip)
         print(f"SampleProject : {n} files")
 
+    # ---------- Tools/Blender (v6.1) ----------
+    #   Blender アドオンはエディターの版と関係なく使えるので、版ごとに分けず一番新しい zip だけ置く
+    blender_tools = os.path.join(out, "Tools", "Blender")
+    if os.path.isdir(blender_tools):
+        shutil.rmtree(blender_tools)
+    run([sys.executable, os.path.join(ROOT, "Tools", "Blender", "make_addon_zip.py"), "--out", blender_tools])
+    print(f"Tools/Blender : {', '.join(sorted(os.listdir(blender_tools)))}")
+
     write_text(os.path.join(out, "README.txt"), f"""{name} {version}
 
 Visual Studio / .NET / DirectX の SDK を入れていない PC でも動くようにまとめた物です。
@@ -213,6 +222,8 @@ Visual Studio / .NET / DirectX の SDK を入れていない PC でも動くよ�
   Editor\\{folder_name}\\Player           File > Build Game で書き出すゲームの元
   Editor\\{folder_name}\\dotnet           .NET SDK (ゲームのコード Scripts\\*.cs のビルドに使う)
   Project\\SampleProject                   見本のプロジェクト
+  Tools\\Blender\\tsumugi_fbx_io-*.zip     Blender アドオン (.mod / .skl / .anm.fbx の書き出し / 読み込み)。
+                                          Blender の Edit > Preferences > Get Extensions > Install from Disk で入れる (マニュアルの「Blender アドオン」)
 
 必要な物
   Windows 10 / 11 (64 bit)、DirectX 12 に対応した GPU
@@ -225,7 +236,7 @@ Visual Studio / .NET / DirectX の SDK を入れていない PC でも動くよ�
 """)
 
     print(f"\n{out}")
-    for sub in ["Luncher", "Editor", "Project"]:
+    for sub in ["Luncher", "Editor", "Project", "Tools"]:
         print(f"  {sub:8} {folder_size(os.path.join(out, sub)) / 1024 / 1024:8.1f} MB")
     print(f"  ({time.time() - start:.0f} s)")
 
