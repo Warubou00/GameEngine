@@ -4,6 +4,9 @@
 #   BA2 : クリップの一覧 (1 クリップ = 1 ファイル。範囲で切り出し / まとめて書き出し)
 #   BA3 : 読み込み (モデル / スケルトン / 何本ものアニメーションを今のアーマチュアのクリップに)。File > Import とサイドバー
 #   BA4 : チェックの画面 (結果の一覧と直すボタン)
+#   HB1 : 髪のボーン (髪のメッシュの毛束ごとに鎖のボーンを作る)
+#   HB2 : 髪のボーンの重み / Reweight / Remove / Check の警告
+#   HB3 : 面の印 (つながった髪) / UV で根元 / カーブから骨。HB4 : パネルの仕上げ、1.1.0
 #   入れ方 : Blender 5.x は Edit > Preferences > Get Extensions > Install from Disk でこのフォルダの zip を選ぶ
 #            (blender_manifest.toml があるので拡張機能として入る。bl_info は古い入れ方用)
 # ==========================================================================
@@ -11,10 +14,10 @@
 bl_info = {
     "name": "Tsumugi FBX IO",
     "author": "Tsumugi Engine",
-    "version": (1, 0, 0),
+    "version": (1, 1, 0),
     "blender": (4, 4, 0),
     "location": "View3D > Sidebar > Tsumugi, File > Import",
-    "description": "Import / export .mod.fbx / .skl.fbx / .anm.fbx for Tsumugi Engine",
+    "description": "Import / export .mod.fbx / .skl.fbx / .anm.fbx for Tsumugi Engine, and make hair bones",
     "category": "Import-Export",
 }
 
@@ -27,13 +30,16 @@ if "bpy" in locals():   # Blender の「スクリプトの読み直し」
     importlib.reload(check_ops)
     importlib.reload(retarget)
     importlib.reload(import_ops)
+    importlib.reload(hair_build)
+    importlib.reload(hair_weights)
+    importlib.reload(hair_ops)
     importlib.reload(ui)
 
 import bpy
 
-from . import fbx_settings, properties, export_ops, clip_ops, check_ops, retarget, import_ops, ui
+from . import fbx_settings, properties, export_ops, clip_ops, check_ops, retarget, import_ops, hair_build, hair_weights, hair_ops, ui
 
-_modules = (properties, export_ops, clip_ops, check_ops, import_ops, ui)
+_modules = (properties, export_ops, clip_ops, check_ops, import_ops, hair_ops, ui)
 
 
 def register():

@@ -1,0 +1,46 @@
+HB2 : 髪のボーンの重み / Reweight / Remove / Check の警告 / エンジンのスキンで確認  2026-12-10
+ブランチ : feature/hb1-hair-bones (HB1 と同じ。まだコミットしていない)。版はまだ変えない (HB4)
+
+■ やった事
+  1. 重み (tsumugi_fbx_io/hair_weights.py、新しいファイル)
+     - 頂点ごとに自分の毛束の鎖の骨だけへ。位置 u = 根元からの面の上の距離 / 毛束の長さ。鎖の骨の真ん中どうしの間で隣り合う 2 本に分ける
+     - 根元 (最初の骨の真ん中より手前) は親の骨を Root Blend の割合まで混ぜる (1 = 根元の段は親の骨だけ = 頭から浮かない)
+     - 最後の骨の真ん中より先は最後の骨だけ。1 頂点 2 本まで、合計 1 (1 本を 0.001 で丸め、もう 1 本は 1 から引く)
+     - 短くて毛束にならなかった塊は親の骨に 1。書く前に髪の頂点を変形する骨のグループから外す (前の重みと混ざらない)。骨でないグループは残す
+     - 前の髪の骨のグループは丸ごと消してから書く (本数を減らした時に古いグループが残らない)
+     - Armature モディファイアを一番上に足し、親子をアーマチュアに (形は動かさない)。骨の子 (BONE) だったら物の子に直す (2 回動かないように)
+  2. hair_ops.py : Generate が重みも (Weights のチェック、Root Blend)。
+     - Reweight : 骨はそのままで重みだけ。毛束を見つけ直し、根元が一番近い鎖に合わせる (合わない毛束は親の骨に付けて注意を出す)
+     - Remove : 髪の骨と、そのグループと、根元に混ぜた親の骨の重みを消す (手で足した子の骨は残った先祖へ)
+       根元の段は髪の骨の重みが無い (親の骨だけ) ので、毛束を見つけ直してその頂点も親の骨から外す (テストで見つけた)
+     - bone_chains(arm, id) : 印の骨を鎖ごとに
+  3. Check (export_ops.check_items / check_ops)
+     - 髪の骨があるのに重みが無い / アーマチュアを使っていなくて書き出しに入らないメッシュ → 注意と直すボタン「Reweight the hair」
+     - 骨が 256 本より多い → 注意 (髪の骨の数も出す)
+  4. 画面 : Hair Bones パネルに Weights / Root Blend と Reweight / Remove のボタン。F9 にも Weights / Root Blend
+  5. テスト : hair_synthetic.py に HB2 の項目、hair_export.py (新) で書き出してエンジンと比べる、run_tests.ps1 に項目
+
+■ 変えたファイル
+  Tools/Blender/tsumugi_fbx_io/hair_weights.py (新) / hair_ops.py / hair_build.py (捨てた島の頂点も返す) / properties.py (weights / root_blend) /
+  ui.py / export_ops.py (hair_without_weights、FIX_HAIR_WEIGHTS、MANY_BONES) / check_ops.py (fix_hair_weights) / __init__.py
+  Tools/Blender/tests/hair_synthetic.py / hair_export.py (新) / run_tests.ps1
+
+■ テストの結果
+  hair_synthetic.py : PASS
+    - すべての頂点で重みの合計 1、2 本まで、自分の鎖と Head だけ。板の根元の段 = Head 1、毛先の段 = 最後の骨 1、小さな三角 = Head 1
+    - 前の重み (Root) が髪から外れ、Mask (骨でない) は残る。モディファイアが一番上、親子、形が動かない (1e-5 m)
+    - Blender で Head を回すと根元が頭と一緒に動く (0.1 mm 以内)、髪の骨を曲げると髪が動く
+    - 2 本にした時に古いグループが残らない。骨を手で動かして Reweight → どの頂点も同じ骨のまま
+    - 重みを消す → Check が注意 → 直すボタンで戻り注意が消える。骨を 1000 本近くにすると「many bones」の注意
+    - Remove : 骨とグループが消え、Head の重みは短い塊だけ、Ribbon / Hair_Custom は Head の子に。2 回目はエラー
+    - Weights を切ると重み無し + Check の注意。骨の子だったメッシュは物の子に直り、形は動かない
+  hair_export.py + FbxCheck expect : 15 / 0。619 頂点、59 本の骨、Head を回して髪の骨を曲げる Sway (1 秒)。
+    エンジンのスキンと Blender の形の差は休みの姿勢・5 つの時刻とも 0.001 mm
+  速さ : 24 万頂点 200 本 800 本の骨で、重みまで 3.6 秒 (最初は 8 秒。グループを毎回名前で探していた所と、重みの丸めの幅 1e-4 → 1e-3 で書く回数を減らした)
+  run_tests.ps1 : ALL PASS (synthetic / import / hair bones / hair export / Girl の往復)
+  zip : hair_weights.py も入り、validate 成功。エンジンのソースは変えていない
+
+■ まだの事
+  HB3 : Edit モードで選んだ面を 1 本の毛束に / カーブから骨だけ / 板の UV の向き
+  HB4 : パネルの仕上げ、マニュアル、リリースノート、版、Package
+  本物の Blender の画面ではまだ触っていない

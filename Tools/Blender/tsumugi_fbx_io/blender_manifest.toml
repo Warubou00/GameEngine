@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 
 id = "tsumugi_fbx_io"
-version = "1.0.0"
+version = "1.1.0"
 name = "Tsumugi FBX IO"
-tagline = "Import/export Tsumugi Engine .mod / .skl / .anm FBX files"
+tagline = "Tsumugi Engine .mod / .skl / .anm FBX IO and hair bones"
 maintainer = "Tsumugi Engine"
 type = "add-on"
 

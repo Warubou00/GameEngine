@@ -149,6 +149,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#blender-clips">アニメーションを何本も</a></li>
     <li class="sub"><a href="#blender-import">読み込む</a></li>
     <li class="sub"><a href="#blender-check">チェック</a></li>
+    <li class="sub"><a href="#blender-hair">髪のボーン</a></li>
     <li class="sub"><a href="#blender-rules">決まりとできない事</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
@@ -697,7 +698,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <p><b>View &gt; Analysis &gt; VFX Profiler</b> : 生きている粒 / 容量、画面に映った数 (スプライトだけ)、エミッター、エフェクトの数、リボンの点の枠 / メッシュの種類 (v5.3)、CPU の時間、GPU の時間 (VFX Update / 描画) と、その移り変わりのグラフ。下の表は動いているエフェクト (持ち主 / アセット / 粒 / 時間 / 状態 / LOD / 距離 / 位置。v5.8 : 状態の culled / budget は止めた物) で、見出しで並べ替え、行をクリックで持ち主を選びます (<code>Vfx.PlayAt</code> と VFX Editor のプレビューは持ち主なし)。開いている間だけ GPU の時間を計ります。</p>
 
 <!-- ======================================================================= -->
-<h2 id="blender">Blender アドオン : Tsumugi FBX IO (v6.1)</h2>
+<h2 id="blender">Blender アドオン : Tsumugi FBX IO (v6.1、髪のボーン v6.2)</h2>
 <p>Blender (4.4 以上。5.3 で確認) から、エンジンのモデル <code>.mod.fbx</code>・骨 <code>.skl.fbx</code>・アニメーション <code>.anm.fbx</code> を決まった設定で書き出し、また読み込むアドオンです。キャラクター 1 体 = アーマチュア 1 つが書き出しの単位で、設定 (名前 / 書き出し先 / クリップの一覧) は <code>.blend</code> に残ります。エンジンは 1 つの <code>.anm.fbx</code> の最初のアニメーションしか読まないので、<b>1 クリップ = 1 ファイル</b> (<code>&lt;名前&gt;_&lt;クリップ&gt;.anm.fbx</code>) にします。</p>
 
 <h3 id="blender-install">入れ方</h3>
@@ -746,8 +747,36 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <tr><td>1 頂点に 5 本以上の骨の重み (エンジンは重い 4 本だけ使う)</td><td>注意</td><td>Limit to 4 and normalize (Blender の Limit Total + Normalize All)</td></tr>
 <tr><td>メッシュが無い / 名前が空 / クリップにアクションが無い / 2 本のクリップが同じファイルになる / チェックしたクリップが無い</td><td>エラー</td><td>なし</td></tr>
 <tr><td>隠れていて入らない物 / 骨を動かさないアクション / アーマチュアの大きさが軸ごとに違う</td><td>注意</td><td>なし (大きさは Ctrl+A &gt; Scale)</td></tr>
+<tr><td>髪のボーンがあるのに、そのメッシュに重みが無い / アーマチュアを使っていなくて書き出しに入らない (<a href="#blender-hair">髪のボーン</a>)</td><td>注意</td><td>Reweight the hair</td></tr>
+<tr><td>骨が 256 本より多い (骨ごとに毎フレーム行列を作るので重くなる)</td><td>注意</td><td>なし (髪のボーンの本数を減らす)</td></tr>
 </table>
 <p>直すボタンは Ctrl+Z で元に戻せます。</p>
+
+<h3 id="blender-hair">髪のボーン (v6.2)</h3>
+<p>髪のメッシュを選んで <b>Generate Hair Bones</b> を押すと、毛束ごとに 根元 → 毛先 の鎖のボーンを作り、重みも付けます。サイドバー <b>Tsumugi</b> の <b>Hair Bones</b> のパネル (メッシュ / カーブを選ぶと出る。最初は閉じている) で使います。作った骨はキャラクターのアーマチュアに入るので、そのまま <b>Export All</b> でエンジンへ書き出せます。エンジンには髪を自動で揺らす機能 (スプリングボーン) はまだ無いので、動きはアニメーションで付けます。</p>
+<ol>
+<li><b>Armature</b> にキャラクターのアーマチュア、<b>Parent</b> に頭の骨 (例 : <code>Head</code>) を選びます。アーマチュアを空にすると、新しく <code>HairRig</code> と骨 <code>Hair_Root</code> を作ります。</li>
+<li>髪のメッシュ (何個でも) を選んで <b>Generate Hair Bones</b> を押します。直後に左下の「最後の操作」(F9) で本数などを変えると、その場で作り直します。</li>
+<li>もう一度押すと、前にそのメッシュから作った骨だけを置き換えます (手で足した骨は残り、その子の骨は同じ名前の新しい骨へ付け直します)。メッシュの名前を変えても同じ骨を置き換えます。</li>
+</ol>
+<table>
+<tr><th>設定</th><th>意味</th></tr>
+<tr><td>Root</td><td>根元の決め方。<b>Parent Bone</b> : 毛束の両端のうち親の骨の真ん中に近い端 (親の骨が無ければ髪の真ん中) / <b>3D Cursor</b> : 3D カーソルに近い端 / <b>UV Top</b>・<b>UV Bottom</b> : UV の V が大きい・小さい端 (板の髪。UV の無いメッシュは頭に近い端)</td></tr>
+<tr><td>Min Strand Length</td><td>これより短い塊は毛束にしない (重みは親の骨に 1。小さな飾りなど)</td></tr>
+<tr><td>Merge Distance</td><td>これより近い塊どうしを 1 本の毛束にする (1 本が数個の部品に分かれている時。0 = しない)</td></tr>
+<tr><td>Root Tolerance</td><td>端からこの割合 (毛束の長さに対して) までの頂点を根元 / 毛先とする (板の端の辺の両方の角、筒の輪)</td></tr>
+<tr><td>Bones : Count / Length</td><td>毛束ごとに同じ本数 / 1 本の長さで決める (長い毛束ほど多い。Min / Max)</td></tr>
+<tr><td>Prefix</td><td>骨の名前 <code>&lt;Prefix&gt;_&lt;F/B/L/R&gt;&lt;番号&gt;_&lt;鎖の番号&gt;</code>。F/B/L/R は頭から見た根元の向き (前 = -Y、L = +X)</td></tr>
+<tr><td>Weights / Root Blend</td><td>重みも付けるか / 根元を親の骨にどれだけ付けるか (1 = 根元の段は親の骨だけ = 頭から浮かない。最初の骨の真ん中で 0 になる)</td></tr>
+</table>
+<ul>
+<li><b>毛束の見つけ方</b> : つながった塊が 1 本の毛束です。芯は根元からの面の上の距離で頂点を輪切りにした中心なので、曲がった毛束や筒の髪でも芯が外へ出ません。骨の Z 軸は頭の外を向きます。</li>
+<li><b>重み</b> : 頂点ごとに自分の毛束の骨だけに、隣り合う 2 本まで (合計 1)。付ける前に、その頂点を他の骨のグループから外します (骨でないグループは残る)。Armature モディファイアを一番上に足し、メッシュをアーマチュアの子にします (形は動かしません。骨の子だった時はアーマチュアの子に直します)。</li>
+<li><b>Reweight</b> : 骨を手で動かした後に、骨はそのままで重みだけを付け直します。<b>Remove</b> : そのメッシュの髪の骨と重みを消します。</li>
+<li><b>つながった髪</b> (髪全体が 1 つの塊) : Edit モードで 1 本分の面を選んで <b>Mark</b> を押すと、その面が 1 本の毛束になります (面の属性 <code>tsumugi_strand</code>)。印が 1 つでもあれば印の面だけが毛束になり、ほかの面 (頭頂の帯など) は親の骨に付きます。<b>Clear</b> で選んだ面 (何も選ばなければ全部) の印を外し、<b>Select Unmarked</b> でまだ印の無い面を選べます。</li>
+<li><b>カーブ</b> : ヘアーカーブ (Curves) は 1 本 = 1 毛束で最初の点が根元、カーブ (Curve) はスプライン 1 本 = 1 毛束で頭に近い端が根元です (ベベルで筒にしていても同じ)。カーブには骨だけを作ります (重みは付けません)。</li>
+<li>速さの目安 : 24 万頂点・200 本の髪で、骨と重みまで約 4 秒。</li>
+</ul>
 
 <h3 id="blender-rules">決まりとできない事</h3>
 <ul>
@@ -756,7 +785,8 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>クリップごとの fps は持ちません (シーンの fps)。</li>
 <li>読み込みの付け替えは骨の世界の姿勢を写すので、骨の長さが違うアーマチュアに読むと、子の骨は元の位置へ動きます (同じ骨組みなら正しく動きます)。</li>
 <li>エンジンの見本 (Assets &gt; Create FBX Samples) の <code>Arm_Wave.anm.fbx</code> / <code>Robot_Walk.anm.fbx</code> は Blender の FBX 読み込みが読めません (「読めなかった」と出て、何も残しません)。モデルは読めます。Blender で書いた FBX は往復できます。</li>
-<li>テスト : <code>Tools/Blender/tests/run_tests.ps1</code> (Blender をバックグラウンドで動かして書き出し / 読み込みをし、エンジンの FBX の読み込みで骨と頂点を比べます)。</li>
+<li>髪のボーン : 枝分かれした塊 (Y の字) も 1 本の鎖になり、芯が枝の間を通ります (枝ごとに Mark で分けてください)。</li>
+<li>テスト : <code>Tools/Blender/tests/run_tests.ps1</code> (Blender をバックグラウンドで動かして書き出し / 読み込み / 髪のボーンを作り、エンジンの FBX の読み込みで骨と頂点を比べます)。</li>
 </ul>
 
 <!-- ======================================================================= -->

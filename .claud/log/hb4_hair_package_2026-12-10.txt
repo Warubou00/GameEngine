@@ -1,0 +1,32 @@
+HB4 : 髪のボーンの仕上げ (パネル / マニュアル / 版 6.2.0.0 / アドオン 1.1.0 / Package)  2026-12-10
+ブランチ : feature/hb1-hair-bones (HB1〜HB3 と同じ。まだコミットしていない)。アドオン 1.0.0 → 1.1.0、エンジン 6.1.0.0 → 6.2.0.0
+
+■ やった事
+  1. パネル「Hair Bones」の仕上げ : Armature / Strands / Bones / Weights の囲みに分けた。注意の文 :
+     親の骨の名前が無い (赤) / 親の骨が空 (鎖が頭についていかない) / UV Top・Bottom なのに UV が無い / カーブで UV を選んだ。
+     作った骨の数に印。カーブは「1 本 = 1 毛束 (骨だけ)」、メッシュは面の印の説明 / ボタン
+  2. アドオン 1.1.0 (blender_manifest.toml / bl_info)、tagline と説明に hair bones
+  3. マニュアル (Docs/Manual/template.html) : 章の題に「髪のボーン v6.2」、節「髪のボーン (v6.2)」(使い方 / 設定の表 / 毛束・重み・Reweight・Remove・
+     つながった髪の印・カーブ・速さ)、チェックの表に 2 行、決まりに Y の字の枝、目次。make_manual.py / make_reference.py で作り直した
+  4. 版 : Engine.props 6.2.0.0 と履歴の行
+  5. Package : python Tools/make_package.py (ビルドから。256 秒、成功) :
+     Package/Editor/TsumugiEngine_v6.2.0.0 (前の版は残す)、Luncher を作り直し、SampleProject は残す、Package/Tools/Blender/tsumugi_fbx_io-1.1.0.zip
+  6. リリースノート .claud/rereasenote/rereasenote_v6.2.0.0.md
+
+■ 変えたファイル
+  Tools/Blender/tsumugi_fbx_io/ui.py / __init__.py / blender_manifest.toml、Tools/Blender/tests/hair_inputs.py (パネルの注意の文)
+  CSharp_console/Engine.props、Docs/Manual/template.html、Docs/Manual/index.html、Docs/Reference/index.html
+
+■ テストの結果
+  アドオン run_tests.ps1 (Package のビルドの後、Release のエディターの GameEngine.Runtime.dll で) : ALL PASS
+  エディター (Release) : --editor-test --editor-test-section help 18 / 0 (マニュアル v6.2.0.0)、全体 --editor-test 1350 / 2。sprites の 1 つは前から (v6.1.0.0 と同じ)。もう 1 つは [audio] the first LowPass / HighPass rebuilds the voice at the same position (5.010 → 5.010 s。差がわずかに負になった本当の時間の揺れ)。audio の節だけを 3 回流し直すとどれも 26 / 0。エンジンのコードは e136475 から変えていない
+  エンジンのソースは e136475 から変わっていない (git diff --name-only で Runtime / Editor / Player / C++ に差が無い)
+
+■ 間違えた事
+  ヘルプのテストを最初 --editor-test を付けずに --editor-test-section help だけで起動した。テストにならずエディターが普通に開いたままになったので、
+  そのプロセス (自分で起動した物) を止めて付け直した。その時に見本のプロジェクトの ProjectVersion.txt が 6.2.0.0 に書き換わった (git checkout で戻した。全体のテストが書き換えた見本のアセット / シーンも同じく戻した)
+
+■ できていない所 (正直に)
+  - 本物の Blender の画面での操作 (パネルのクリック / F9 の画面 / Edit モードで面を選んで Mark) はしていない
+    (Blender のバックグラウンドで operator と描画の関数を動かし、エンジンの FBX の読み込みで頂点を比べた)
+  - エンジンに髪を揺らす機能 (スプリングボーン) は無い。カーブは骨だけ

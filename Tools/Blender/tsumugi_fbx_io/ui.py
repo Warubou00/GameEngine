@@ -3,6 +3,7 @@
 #   アーマチュア (か、それを使うメッシュ) を選ぶと出る
 #   BA2 : クリップの一覧 (チェック / 名前 / アクション / 範囲) と、選んだクリップの設定
 #   BA4 : チェックの子のパネル (結果の一覧と直すボタン。結果は Check / 書き出しの時に作る)
+#   HB1 : 髪のボーンのパネル (メッシュを選んだ時)
 #   BA3 : 読み込みのボタン (アーマチュアを選んでいなくてもモデル / スケルトンは読める。アニメーションは選んだアーマチュアへ)
 # ==========================================================================
 import os
@@ -11,7 +12,7 @@ import bpy
 
 import textwrap
 
-from . import check_ops, export_ops
+from . import check_ops, export_ops, hair_ops
 
 
 class TSUMUGI_UL_clips(bpy.types.UIList):
@@ -146,7 +147,111 @@ class TSUMUGI_PT_check(bpy.types.Panel):
                 box.operator("tsumugi.fix", text=check_ops.FIX_LABELS.get(r.fix, "Fix"), icon="TOOL_SETTINGS").fix = r.fix
 
 
-classes = (TSUMUGI_UL_clips, TSUMUGI_PT_export, TSUMUGI_PT_check)
+class TSUMUGI_PT_hair(bpy.types.Panel):
+    """HB1 : 髪のメッシュ / カーブ (HB3) を選ぶと出る。毛束ごとに鎖のボーンを作る"""
+    bl_label = "Hair Bones"
+    bl_idname = "TSUMUGI_PT_hair"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Tsumugi"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    @classmethod
+    def poll(cls, context):
+        o = context.active_object
+        return o is not None and o.type in hair_ops.HAIR_TYPES
+
+    def draw(self, context):
+        layout = self.layout
+        obj = context.active_object
+        s = obj.tsumugi_hair
+        is_mesh = obj.type == "MESH"
+        layout.label(text=obj.name, icon="MESH_DATA" if is_mesh else "CURVE_DATA")
+
+        # 付ける先
+        box = layout.box()
+        box.label(text="Armature", icon="ARMATURE_DATA")
+        col = box.column(align=True)
+        col.prop(s, "armature", text="")
+        if s.armature is None:
+            col.label(text="A new armature HairRig is made", icon="INFO")
+        else:
+            col.prop_search(s, "parent_bone", s.armature.data, "bones", text="Parent")
+            if s.parent_bone and s.parent_bone not in s.armature.data.bones:
+                col.label(text=f"No bone '{s.parent_bone}'", icon="CANCEL")
+            elif not s.parent_bone:
+                col.label(text="No parent: the chains do not follow the head", icon="ERROR")
+        box.prop(s, "root_reference", text="Root")
+        if s.root_reference in {"UV_TOP", "UV_BOTTOM"}:
+            if not is_mesh:
+                box.label(text="UV is for meshes (curves: head distance)", icon="INFO")
+            elif obj.data.uv_layers.active is None:
+                box.label(text="No UV map: the end nearer the head is the root", icon="ERROR")
+
+        # 毛束
+        box = layout.box()
+        box.label(text="Strands", icon="OUTLINER_OB_CURVES")
+        if is_mesh:
+            self.draw_marks(box, obj)
+        else:
+            box.label(text="One curve = one strand (bones only, no weights)", icon="INFO")
+        col = box.column(align=True)
+        col.prop(s, "min_length")
+        if is_mesh:
+            col.prop(s, "merge_distance")
+        col.prop(s, "root_tolerance")
+
+        # 骨
+        box = layout.box()
+        box.label(text="Bones", icon="BONE_DATA")
+        col = box.column(align=True)
+        col.row(align=True).prop(s, "bone_mode", expand=True)
+        if s.bone_mode == "COUNT":
+            col.prop(s, "bone_count")
+        else:
+            col.prop(s, "bone_length")
+            row = col.row(align=True)
+            row.prop(s, "min_bones")
+            row.prop(s, "max_bones")
+        box.prop(s, "prefix")
+
+        # 重み
+        if is_mesh:
+            box = layout.box()
+            row = box.row()
+            row.prop(s, "weights")
+            sub = row.row()
+            sub.enabled = s.weights
+            sub.prop(s, "root_blend", slider=True)
+
+        layout.operator("tsumugi.hair_generate", icon="BONE_DATA")
+        row = layout.row(align=True)
+        if is_mesh:
+            row.operator("tsumugi.hair_reweight", icon="MOD_VERTEX_WEIGHT")
+        row.operator("tsumugi.hair_remove", icon="TRASH", text="Remove")
+        if s.armature is not None and s.hair_id:
+            n = len(hair_ops.hair_bones(s.armature, s.hair_id))
+            if n:
+                layout.label(text=f"{n} hair bones in {s.armature.name}", icon="CHECKMARK")
+
+    def draw_marks(self, layout, obj):
+        """HB3 : 面の印 (つながった髪のメッシュ用)"""
+        box = layout.box()
+        if obj.mode == "EDIT":
+            box.label(text="Strands from selected faces", icon="FACESEL")
+            row = box.row(align=True)
+            row.operator("tsumugi.hair_mark_strand", text="Mark")
+            row.operator("tsumugi.hair_clear_strand", text="Clear")
+            box.operator("tsumugi.hair_select_unmarked")
+        else:
+            n = hair_ops.marked_strands(obj)
+            if n:
+                box.label(text=f"{n} marked strands (unmarked faces follow the parent)", icon="FACESEL")
+            else:
+                box.label(text="Strands = separate pieces (mark faces in Edit Mode)", icon="FACESEL")
+
+
+classes = (TSUMUGI_UL_clips, TSUMUGI_PT_export, TSUMUGI_PT_check, TSUMUGI_PT_hair)
 
 
 def register():

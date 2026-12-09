@@ -2,6 +2,9 @@
 #   1. synthetic : build an armature + skinned mesh + action in Blender, export with the add-on,
 #                  read the files with the engine's FBX importer (FbxCheck) and compare skinned vertices
 #   BA3 import   : import the synthetic files with the add-on (model + 3 clips + a 30 fps scene), export again, compare
+#   HB1 hair     : make hair bones from a synthetic hair mesh (strips / curl / split strand / tiny piece), check chains
+#   HB3 hair     : face marks (connected hair), UV root (hair cards), Curves / Curve objects (bones only)
+#   HB2 hair     : weights / reweight / remove / check; export and compare the engine's skinning (FbxCheck expect)
 #   2. roundtrip : import an existing .mod.fbx / .anm.fbx with the add-on, export again, compare with the original
 #                  (default: the Girl sample in Package/Project/SampleProject, which is not in git; skipped if missing)
 # Needs: Blender 5.x, the Release editor build (FbxCheck references its GameEngine.Runtime.dll), dotnet SDK.
@@ -54,6 +57,20 @@ foreach ($clip in @("WaveMid", "Bend", "Wave")) {
 # 24 fps file imported into a 30 fps scene: same length in seconds; compare at times on both grids
 Write-Host "  -- clip Wave30 (24 fps -> 30 fps)"
 & dotnet $checkDll compare $synth Synth Synth_Wave.anm.fbx $imp Synth Synth_Wave30.anm.fbx 0 0.5 1.0
+if ($LASTEXITCODE -ne 0) { $failed++ }
+
+# HB1 : hair bones (Blender only)
+Write-Host "== hair bones (synthetic)"
+if (-not (Invoke-Blender "hair_synthetic.py" @())) { $failed++ }
+# HB3 : face marks on connected hair, UV root, hair curves / curves
+Write-Host "== hair bones (inputs)"
+if (-not (Invoke-Blender "hair_inputs.py" @())) { $failed++ }
+# HB2 : export the hair with its bones and weights, bend it, compare the engine's skinning with Blender
+Write-Host "== hair bones (export, engine skinning)"
+$hair = Join-Path $Out "hair"
+if (Test-Path $hair) { Remove-Item -Recurse -Force $hair }
+if (-not (Invoke-Blender "hair_export.py" @($hair))) { $failed++ }
+& dotnet $checkDll expect $hair HairTest HairTest_Sway.anm.fbx (Join-Path $hair "expected_Sway.json")
 if ($LASTEXITCODE -ne 0) { $failed++ }
 
 # 2. roundtrip

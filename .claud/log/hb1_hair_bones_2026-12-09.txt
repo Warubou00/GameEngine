@@ -1,0 +1,48 @@
+HB1 : Blender アドオン Tsumugi FBX IO に髪のボーン (毛束ごとの鎖のボーンを作る)  2026-12-09
+ブランチ : feature/hb1-hair-bones (develop e136475 から。まだコミットしていない)。版はまだ変えない (HB4 でアドオン 1.1.0 / エンジン 6.2.0.0)
+
+■ やった事
+  1. 毛束と芯の線 (tsumugi_fbx_io/hair_build.py、新しいファイル。画面やモードに触らない計算だけ)
+     - 毛束 = つながった頂点の塊 (島)。Merge Distance 以内に近い島どうしは 1 本にまとめる (間に見えない辺を足すので根元からの距離もつながる)
+     - 両端 = 面の上の距離で一番離れた 2 点。頭の中心 (親の骨の真ん中 / 3D カーソル / 無ければメッシュの真ん中) に近い方が根元
+       (頭に一番近い頂点を根元にする最初の案は、頭の横を垂れる髪で途中の頂点が選ばれるのでやめた)
+     - 根元と毛先の頂点たち = 端から芯の向きに沿って Root Tolerance × 長さ以内 (板の端の辺の両方の角 / 筒の輪全体)
+     - 芯の線 = 根元の頂点たちからの面の上の最短距離 (Dijkstra) で 32 に輪切りにした区間ごとの中心。ならして長さを等間隔に取り直す
+     - ボーンの数 = Count (毛束ごとに同じ数) か Length (1 本の長さ。Min / Max)。Min Strand Length より短い島は捨てる
+  2. ボーンを作る (tsumugi_fbx_io/hair_ops.py、新しいファイル)
+     - 付ける先 = 設定のアーマチュア / 親の骨。アーマチュアが無ければ HairRig と Hair_Root の骨を作る
+     - 鎖の最初の骨は親の骨の子 (つなげない)、2 本目からは前の骨につなげる。骨の Z 軸は頭の中心から外へ (align_roll)
+     - 名前 <Prefix>_<F/B/L/R><番号>_<鎖の番号>。向きはアーマチュアの空間で頭の中心から見た根元の向き (前 = -Y)、向きの中は角度の順
+     - 作った骨に印 tsumugi_hair = メッシュの hair_id。作り直しは印の骨だけを消す (手で足した骨は残し、その子の骨は同じ名前の新しい骨か残った親へ付け直す)
+       メッシュの名前を変えても同じ骨を作り直す。複製したメッシュは別の印になる (元の骨を消さない)
+     - Edit モードのメッシュでも動く (Object モードにして読み、元に戻す)。選び方 / アクティブ / アーマチュアの見え方も戻す
+     - operator tsumugi.hair_generate (UNDO、F9 で値を変えて作り直せる)。渡されない値はメッシュの設定から、使った値はメッシュの設定へ書き戻す
+       選んだメッシュすべてに同じ値で作る
+  3. 設定 (properties.py) : Object.tsumugi_hair (TSUMUGI_HairSettings : アーマチュア / 親の骨 / 根元の基準 / 数の値 / hair_id)。
+     数の値は hair_param_props() で設定と operator の両方に同じ物を入れる
+  4. 画面 (ui.py) : サイドバー「Tsumugi」に「Hair Bones」パネル (メッシュを選んだ時。最初は閉じている)。作った骨の数を出す
+  5. テスト : Tools/Blender/tests/hair_synthetic.py (新)、run_tests.ps1 に hair bones の項目
+
+■ 変えたファイル
+  Tools/Blender/tsumugi_fbx_io/hair_build.py (新) / hair_ops.py (新) / properties.py / ui.py / __init__.py
+  Tools/Blender/tests/hair_synthetic.py (新) / run_tests.ps1
+
+■ テストの結果
+  hair_synthetic.py : PASS
+    合成の髪 (メッシュ +1 m、アーマチュア +0.5 m) : 板 12 本 (頭の横を垂れる) / 半円のカールの筒 / 2 mm の隙間で 2 つに分かれた板 / 3 mm の三角
+    - 14 本 56 本の骨、捨てた 1 (三角)。板 : 根元 5 mm / 芯 2 mm / 段の高さ 6 mm 以内、向き F/L/B/R が角度どおり、Z 軸が外向き (内積 > 0.9)
+    - カール : 骨の継ぎ目がすべて曲線から 12 mm 以内、根元と毛先 6 mm 以内 (毛先を一番遠い頂点にしていた時は輪の片側に 7 mm ずれた → 端の頂点たちの中心に直した)
+    - 分かれた板は 1 本 (毛先 z 1.348)。親子 / つなぎ / 名前 / 変形する骨
+    - 作り直し : 名前が同じ、Hair_Custom と、鎖の骨の子 Ribbon が残る。Count 2 → 28 本、Length 10 cm → 42 本、Max 2 / Min 3
+    - 名前を変えたメッシュ、複製したメッシュ (別の印で 14 本、名前の重なり無し)、operator (Edit モードに戻る / 設定に書き戻す / 値なし)
+    - 無い親の骨 → エラーで骨は変わらない。アーマチュア無し → HairRig + Hair_Root。パネルと F9 の画面を代わりの layout で描く
+  速さ : 24 万頂点 (200 本 × 1200 頂点) で 1.9 秒
+  run_tests.ps1 : ALL PASS (synthetic / import / hair bones / Girl の往復)
+  zip (make_addon_zip.py) : hair_build.py / hair_ops.py が入り、Blender の extension validate 成功
+  エンジンのソースは変えていない
+
+■ まだの事 (HB2〜HB4)
+  HB2 : 重み (自分の毛束の骨だけ、隣り合う 2 本、根元に親の骨を混ぜる)、Reweight / Remove、Check の警告、FbxCheck でエンジンと比べる
+  HB3 : Edit モードで選んだ面を 1 本の毛束に / カーブから骨だけ / 板の UV の向き
+  HB4 : パネルの仕上げ、マニュアル、リリースノート、版、Package
+  画面 (本物の Blender の UI) ではまだ触っていない
