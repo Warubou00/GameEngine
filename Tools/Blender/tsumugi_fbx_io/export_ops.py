@@ -214,6 +214,9 @@ def check(arm, kinds, view_layer, specs=None):
 
 FIX_PART_NAME = "PART_NAME"     # 部品の名前の # を _ に
 FIX_INFLUENCES = "INFLUENCES"   # 1 頂点の骨の重みを 4 本までにして足して 1 に
+FIX_HAIR_WEIGHTS = "HAIR_WEIGHTS"   # HB2 : 髪の骨に重みが無いメッシュの重みを付け直す (Reweight)
+MANY_BONES = 256   # これより多いと注意 (エンジンに上限は無いが、骨ごとに毎フレーム行列を作って送る)
+HAIR_TAG = "tsumugi_hair"   # hair_ops.TAG と同じ (作った髪の骨の印)
 
 
 def check_items(arm, kinds, view_layer, specs=None):
@@ -243,6 +246,13 @@ def check_items(arm, kinds, view_layer, specs=None):
             over = _count_over_influences(o, deform)
             if over:
                 warning(f"'{o.name}' : {over} vertices have more than {MAX_INFLUENCES} bone weights (the engine keeps the {MAX_INFLUENCES} heaviest)", FIX_INFLUENCES)
+        for o, reason in hair_without_weights(arm, meshes):
+            warning(f"'{o.name}' : {reason}", FIX_HAIR_WEIGHTS)
+        bones_n = sum(1 for b in arm.data.bones if b.use_deform or not arm.tsumugi.deform_only)
+        if bones_n > MANY_BONES:
+            hair_n = sum(1 for b in arm.data.bones if b.get(HAIR_TAG))
+            warning(f"{bones_n} bones{f' ({hair_n} hair bones)' if hair_n else ''} : many bones make skinning slower "
+                    f"(fewer hair bones per strand: Hair Bones > Count / Length)")
     if "ANIMATION" in kinds:
         if specs is None:
             specs = clip_specs(arm)
@@ -269,6 +279,23 @@ def check_items(arm, kinds, view_layer, specs=None):
     if abs(s.x - s.y) > 1e-4 or abs(s.y - s.z) > 1e-4:
         warning(f"The armature '{arm.name}' has a non-uniform scale (apply it with Ctrl+A > Scale)")
     return items
+
+
+def hair_without_weights(arm, meshes):
+    """髪の骨がこのアーマチュアにあるのに、重みが無い / 書き出しに入らないメッシュ。戻り値 = [(メッシュ, 説明)]"""
+    found = []
+    collected = set(meshes)
+    for o in bpy.data.objects:
+        if o.type != "MESH" or o.tsumugi_hair.armature is not arm or not o.tsumugi_hair.hair_id:
+            continue
+        names = {b.name for b in arm.data.bones if b.get(HAIR_TAG) == o.tsumugi_hair.hair_id}
+        if not names:
+            continue
+        if not any(g.name in names for g in o.vertex_groups):
+            found.append((o, "the hair bones have no weights on this mesh (Reweight)"))
+        elif o not in collected:
+            found.append((o, "has hair bones but does not use the armature, so it is not exported (Reweight)"))
+    return found
 
 
 def _count_over_influences(obj, deform_bones):

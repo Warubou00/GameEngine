@@ -3,12 +3,13 @@
 #   Check : 書き出す前の確認 (export_ops.check_items) をまとめてして、結果をアーマチュアに残す (画面はそれを出すだけ)
 #           mod / skl はいつも、anm はクリップか今のアクションがある時だけ見る
 #   直す : 部品の名前の # → _ / 1 頂点の骨の重みを 4 本までにして足して 1 に (Blender の Limit Total + Normalize All と同じ)
+#          HB2 : 髪の骨に重みが無いメッシュを Reweight
 #          どちらも元に戻せる (UNDO)。直した後はもう一度チェックする
 #   書き出しの operator も、書く前の確認の結果をここに残す (エラーで止まった時に画面で見られる)
 # ==========================================================================
 import bpy
 
-from . import export_ops
+from . import export_ops, hair_ops
 
 
 def check_kinds(arm):
@@ -65,8 +66,20 @@ def fix_influences(context, arm):
     return n
 
 
-FIXERS = {export_ops.FIX_PART_NAME: fix_part_names, export_ops.FIX_INFLUENCES: fix_influences}
-FIX_LABELS = {export_ops.FIX_PART_NAME: "Replace # with _", export_ops.FIX_INFLUENCES: "Limit to 4 and normalize"}
+def fix_hair_weights(context, arm):
+    """HB2 : 髪の骨に重みが無いメッシュを Reweight (モディファイアと親子も付ける)"""
+    meshes, _ = export_ops.collect_meshes(arm, context.view_layer)
+    n = 0
+    for o, _ in export_ops.hair_without_weights(arm, meshes):
+        hair_ops.reweight(context, o)
+        n += 1
+    return n
+
+
+FIXERS = {export_ops.FIX_PART_NAME: fix_part_names, export_ops.FIX_INFLUENCES: fix_influences,
+          export_ops.FIX_HAIR_WEIGHTS: fix_hair_weights}
+FIX_LABELS = {export_ops.FIX_PART_NAME: "Replace # with _", export_ops.FIX_INFLUENCES: "Limit to 4 and normalize",
+              export_ops.FIX_HAIR_WEIGHTS: "Reweight the hair"}
 
 
 # ---------------------------------------------------------------------

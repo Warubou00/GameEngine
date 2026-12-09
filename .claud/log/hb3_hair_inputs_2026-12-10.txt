@@ -1,0 +1,38 @@
+HB3 : 髪のボーンの元を増やす (面の印 / UV で根元 / カーブ)  2026-12-10
+ブランチ : feature/hb1-hair-bones (HB1 / HB2 と同じ。まだコミットしていない)。版はまだ変えない (HB4)
+
+■ やった事
+  1. 面の印 (髪全体が 1 つにつながったメッシュ用)
+     - 面の INT 属性 tsumugi_strand。0 以外の同じ番号のつながった面 = 1 本の毛束 (同じ番号でも離れた面は別の毛束)
+     - 印が 1 つでもあれば印の面だけが毛束。ほかの頂点は毛束にしない (重みは親の骨に 1)。印が無ければ今までどおり島
+     - 毛束の距離は印の面の辺だけをたどる (隣の毛束や帯へ回り込まない)。境目の頂点は印の面の毛束に入る
+     - Edit モードの operator : Mark Strand (選んだ面に新しい番号) / Clear Mark (選んだ面、何も選んでいなければ全部) / Select Unmarked
+       (Select Unmarked は先に全部外してから選ぶ。1 つずつ選ぶ / 外すと、外した面と共有の頂点が外れて隣の面の選択も消えた)
+     - パネル : Edit モードでは印のボタン、Object モードでは印の数 (無ければ「島が毛束」の説明)
+  2. 根元の決め方に UV Top / UV Bottom (板の髪) : 毛束の両端のうち UV の V が大きい / 小さい端が根元 (頂点の V = 使う面の角の平均)
+     UV の無いメッシュは頭の中心に近い端 (AUTO と同じ)。向きの名前とボーンの向きは今までどおり親の骨の中心から
+  3. カーブ : 骨だけ (重み / モディファイア / 親子は付けない。Reweight は出さない、Remove は使える)
+     - ハードのカーブ (Curves) : 1 本 = 1 毛束、最初の点が根元 (頭から生える側。頭から遠くても)
+     - カーブ (Curve) : 評価したメッシュ (ベベルなら筒) を、メッシュと同じ方法で。スプライン 1 本 = 1 毛束、頭に近い端が根元
+     - 親の骨が無い時の頭の中心はバウンディングボックスの真ん中 (メッシュでもカーブでも)
+  4. hair_build.find_strands(obj, ..., root_mode) が 3 つの元をまとめる。strand() は root_key (頂点 → 小さいほど根元) を受け取る
+
+■ 変えたファイル
+  Tools/Blender/tsumugi_fbx_io/hair_build.py / hair_ops.py / properties.py (root_reference に UV_TOP / UV_BOTTOM) / ui.py
+  Tools/Blender/tests/hair_inputs.py (新) / hair_synthetic.py (パネルの代わりの物に draw_marks) / run_tests.ps1
+
+■ テストの結果
+  hair_inputs.py : PASS
+    A. 頭頂の帯 + 板 6 枚が 1 つの島 : 印無し 1 本 → 属性で 5 枚 + Edit モードの Mark Strand で 1 枚 → Select Unmarked が帯の 12 面だけを選ぶ →
+       Edit モードのまま Generate (モードが戻る) で 6 本、根元 6 mm / 毛先 z 1.35 以内、重み (合計 1 / 2 本まで / 自分の鎖)、帯は Head 1。
+       6 枚に同じ印 → 6 本。1 枚の印を外す → 5 本、外した板は Head 1。全部外す → 1 本に戻る。何も選ばずに Mark → エラー
+    B. 頭に近い端が毛先の板 : AUTO = 上 (1.60)、UV Top = 下 (V 大 1.30)、UV Bottom = 上、UV を逆にした UV Top = 上、UV 無し = 上
+    C. Curves 4 本 (1 本は最初の点が下) : 4 本 × 3 骨、根元はどれも最初の点 (0.1 mm 以内)。モディファイア / 親子無し、Remove できる
+    D. Curve (POLY 3 本) : ベベル無し / 有り (筒) とも 3 本、根元 z 1.65 / 毛先 1.35
+    パネル (メッシュ / Curves / Curve / Edit モード)、骨の名前の重なり無し
+  run_tests.ps1 : ALL PASS (synthetic / import / hair synthetic / hair inputs / hair export (エンジンのスキン 15 / 0) / Girl の往復)
+  速さ : 24 万頂点で 3.4 秒 (変わらず)。zip : validate 成功。エンジンのソースは変えていない
+
+■ まだの事
+  HB4 : パネルの仕上げ、マニュアル、リリースノート、版 (アドオン 1.1.0 / エンジン 6.2.0.0)、Package
+  本物の Blender の画面ではまだ触っていない
