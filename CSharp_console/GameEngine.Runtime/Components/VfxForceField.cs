@@ -38,6 +38,9 @@ public struct VfxForceField : IComponent
     [Range(0.0f, 1.0f)] public float Falloff;
     /// <summary>渦 : 軸へ引く強さ (m/s^2)</summary>
     [Range(0.0f, 200.0f)] public float Pull;
+    /// <summary>v6.5 BP3 : 揺れもの (BonePhysics の髪 / スカート) にも効かせる</summary>
+    [Tooltip("v6.5 : 揺れもの (Bone Physics) にも効かせる")]
+    public bool AffectsBonePhysics;
 
     public VfxForceField()
     {
@@ -48,6 +51,7 @@ public struct VfxForceField : IComponent
         Size = new Vector3(10.0f, 10.0f, 10.0f);
         Falloff = 0.0f;
         Pull = 0.0f;
+        AffectsBonePhysics = true;
     }
 
     /// <summary>その位置の加速度 (vfxSim.shader の forceFieldAcceleration と同じ計算。テスト / 確認用)</summary>

@@ -319,6 +319,18 @@ extern "C"
 		return (instance && out) ? instance->GetColliders(out, capacity) : 0;
 	}
 
+	// v6.5 BP3 : 揺れものに効く風 (VfxForceField。毎フレーム。64 個まで)
+	PHYSICS_API void Physics_BoneSimSetWind(const Physics::BoneSimWind* winds, uint32_t count)
+	{
+		g_boneSim.SetWind(winds, count);
+	}
+
+	// v6.5 BP3 : 並列の追加のスレッドの数 (-1 = 自動)
+	PHYSICS_API void Physics_BoneSimSetWorkers(int32_t count)
+	{
+		g_boneSim.SetWorkers(count);
+	}
+
 	PHYSICS_API void Physics_BoneSimGetStats(Physics::BoneSimStats* out)
 	{
 		g_boneSim.GetStats(out);

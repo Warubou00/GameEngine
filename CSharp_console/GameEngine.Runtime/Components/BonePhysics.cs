@@ -9,6 +9,8 @@ namespace GameEngine;
 //   スクリプトから : ref var bp = ref world.Get<BonePhysics>(entity); bp.Reset();   (構造体なので ref で取ること)
 //   v6.4 BP2 : ExtraColliders (シーンの物の 球 / カプセルの Collider も当たりにする)、Teleport() (形を保って移す)。
 //              再生を始めた / 止めた時、物が有効に戻った時 (サブシーンの切り替え) は Reset する (ResetOnEnable)
+//   v6.5 BP3 : 風 (VFX Force Field の AffectsBonePhysics)、距離の LOD (アセットの LodDistance)、画面の外で止める (CullOffScreen)、
+//              カットシーンの Seek / 確認のスクラブで Reset
 // ==========================================================================
 [ComponentInfo(DisplayName = "Bone Physics", Category = "Animation")]
 public struct BonePhysics : IComponent
@@ -24,6 +26,8 @@ public struct BonePhysics : IComponent
     public bool SimulateInEditMode;
     [Tooltip("v6.4 : シーンの物の Collider (球 / カプセル) も当たりにする (手に持った物、椅子 …)")]
     public Entity[] ExtraColliders;
+    [Range(0, 5), Tooltip("v6.5 : 風 (VFX Force Field) の倍率 (0 = 受けない)")]
+    public float WindScale = 1;
 
     // BonePhysicsSystem が書く物 (保存しない)
     internal bool   ResetRequested;
@@ -50,6 +54,8 @@ public struct BonePhysics : IComponent
     /// <summary>v6.4 BP2 : 次のフレームで、基準の骨 (アセットの ReferenceBone。無ければこの物) が動いた分だけ揺れを一緒に移す (形と速さを保つ)。
     /// 距離 / 角度がアセットの TeleportDistance / TeleportAngle を超えた時は自動でする</summary>
     public void Teleport() => TeleportRequested = true;
+    /// <summary>v6.5 BP3 : Reset を頼んだまま、まだ解いていない (次に解く時に Reset する)</summary>
+    public readonly bool ResetPending => ResetRequested;
 
     /// <summary>見つけた鎖 / 粒 / 回す骨の数 (BonePhysicsSystem が結んだ後)</summary>
     public readonly int ChainCount => BoundChains;

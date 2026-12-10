@@ -400,7 +400,8 @@ internal static unsafe class PhysicsNativeMethods
         public float Friction;
         public uint  ColliderMask;
         public uint  Flags;          // 1 = 線分の当たり
-        public float Pad0, Pad1;
+        public float WindScale;      // v6.5 BP3
+        public float WindTurbulence; // v6.5 BP3
     }
 
     // 64 B (v6.4 BP2) : 当たり (骨の行列のローカル)
@@ -438,7 +439,24 @@ internal static unsafe class PhysicsNativeMethods
         public float Weight;
         public uint  MatrixOffset;
         public uint  RotationOffset;
-        public uint  Pad0, Pad1, Pad2;
+        public uint  RateDivisor;     // v6.5 BP3 : 1 = Rate のまま / 2 = 刻みの数を半分 (遠くの LOD)
+        public float WindScale;       // v6.5 BP3
+        public uint  Pad0;
+    }
+
+    // v6.5 BP3 : 風 (VfxForceField)。64 B
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BoneSimWind
+    {
+        public uint    Kind;
+        public uint    Shape;
+        public float   Strength;
+        public float   Radius;
+        public Vector3 Position;
+        public float   Falloff;
+        public Quaternion Rotation;
+        public Vector3 Size;
+        public float   Pull;
     }
 
     // 32 B
@@ -452,7 +470,7 @@ internal static unsafe class PhysicsNativeMethods
         public float Milliseconds;
         public uint  Contacts;    // v6.4 BP2
         public uint  Teleports;   // v6.4 BP2
-        public uint  Pad0;
+        public uint  Workers;     // v6.5 BP3 : 並列の追加のスレッドの数
     }
 
     public const uint BoneSimFlagReset = 1;
@@ -486,4 +504,11 @@ internal static unsafe class PhysicsNativeMethods
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern uint Physics_BoneSimGetColliders(uint handle, float* output, uint capacity);
+
+    // v6.5 BP3
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Physics_BoneSimSetWind(BoneSimWind* winds, uint count);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Physics_BoneSimSetWorkers(int count);
 }

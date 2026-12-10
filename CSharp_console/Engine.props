@@ -107,12 +107,15 @@
          6.4.0.0 : Bone Physics BP2 (当たり : 骨に付いた 球 / カプセル / 平面、内側、粒の間の線分、摩擦、シーンの Collider (ExtraColliders)。
                    角度の制限、横の拘束 (スカートの輪 : 自動の並び / Loop / Shear / 手で書いた組)、慣性 (移動 / 回転)、
                    テレポート (KeepShape / Reset、Teleport())、再生の開始・停止とサブシーンの切り替えで Reset。テスト bonephysics2)
+         6.5.0.0 : Bone Physics BP3 (風 : VFX Force Field の AffectsBonePhysics、グループの WindScale / WindTurbulence。距離の LOD (LodDistance :
+                   刻みを半分 / Weight を下げて止める)、画面の外で止める (CullOffScreen)、カットシーンの Seek / スクラブで Reset、
+                   C++ でインスタンスごとに並列 (JobSystem)、当たりの候補を刻みごとに絞る。テスト bonephysics3、100 体 1.5 ms)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>6.4.0.0</EngineVersion>
+    <EngineVersion>6.5.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

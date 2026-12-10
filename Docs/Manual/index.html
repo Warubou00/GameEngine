@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v6.4.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v6.5.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    6.4.0.0 / 2026-12-10 / 30 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    6.5.0.0 / 2026-12-11 / 30 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v6.4.0.0</div>
+  <div class="ver">エディター マニュアル v6.5.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -155,6 +155,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li><a href="#bonephysics">Bone Physics (骨の揺れ)</a></li>
     <li class="sub"><a href="#bonephysics-asset">.bonephysics.json</a></li>
     <li class="sub"><a href="#bonephysics-collision">当たり / 横 / 慣性 (v6.4)</a></li>
+    <li class="sub"><a href="#bonephysics-wind">風 / LOD / 画面の外 (v6.5)</a></li>
     <li class="sub"><a href="#bonephysics-rules">決まりとできない事</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
@@ -205,7 +206,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v6.4.0.0 ・ 2026-12-10 に作成 ・ 組み込みのコンポーネント 30 個</p>
+<p class="lead">Tsumugi Engine v6.5.0.0 ・ 2026-12-11 に作成 ・ 組み込みのコンポーネント 30 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -834,7 +835,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 </ul>
 
 <!-- ======================================================================= -->
-<h2 id="bonephysics">Bone Physics : 髪 / スカート / リボンの骨の揺れ (v6.3〜v6.4)</h2>
+<h2 id="bonephysics">Bone Physics : 髪 / スカート / リボンの骨の揺れ (v6.3〜v6.5)</h2>
 <p>スキンのキャラクターの骨の鎖 (髪・スカート・リボンなど) を、アニメーションの姿勢の上で物理で揺らします。粒と拘束で解く XPBD (C++ の Physics.dll) で、アニメーションの後・描画の前に骨の回転を書き換えます。設定は <code>.bonephysics.json</code> のアセットに書き、キャラクターの根元の物 (骨を子に持つ物) に <b>BonePhysics</b> のコンポーネントを付けて、そのアセットを選びます。</p>
 <ol>
 <li>Project でアセットのフォルダに <code>Hero.bonephysics.json</code> を作り、下の例のように鎖を書きます (編集の窓はまだありません (v6.6 の予定)。テキストで書きます。保存すると Project が読み直します)。</li>
@@ -849,8 +850,9 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <tr><td>Reset On Enable</td><td>オンにした時に止まった垂れた姿勢から始める</td></tr>
 <tr><td>Simulate In Edit Mode</td><td>編集中も揺らす</td></tr>
 <tr><td>Extra Colliders</td><td>(v6.4) シーンの物の <b>Collider</b> (Sphere / Capsule) も当たりにする (手に持った物、椅子など)。Collider の大きさを変えるとすぐ効きます</td></tr>
+<tr><td>Wind Scale</td><td>(v6.5) この物の風 (VFX Force Field) の倍率 (0 = 受けない)</td></tr>
 </table>
-<p>スクリプトから : <code>world.Get&lt;BonePhysics&gt;(e).Reset()</code> で揺れを消して垂れた姿勢から始めます。<code>Teleport()</code> (v6.4) は次のフレームの基準の骨の動きと一緒に揺れを移します (形と速さは保つ。ワープの後に)。<code>ChainCount</code> / <code>BoneCount</code> / <code>Warning</code> で結べた鎖と注意を見られます。再生を始めた / 止めた時と、物が有効に戻った時 (サブシーンの切り替え) は自動で Reset します。</p>
+<p>スクリプトから : <code>world.Get&lt;BonePhysics&gt;(e).Reset()</code> で揺れを消して垂れた姿勢から始めます。<code>Teleport()</code> (v6.4) は次のフレームの基準の骨の動きと一緒に揺れを移します (形と速さは保つ。ワープの後に)。<code>ChainCount</code> / <code>BoneCount</code> / <code>Warning</code> で結べた鎖と注意を見られます。再生を始めた / 止めた時と、物が有効に戻った時 (サブシーンの切り替え) は自動で Reset します。<code>ResetPending</code> (v6.5) は Reset を頼んだまま、まだ解いていない時に true です。</p>
 
 <h3 id="bonephysics-asset">.bonephysics.json の中身</h3>
 <pre><code>{
@@ -901,14 +903,34 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>横の拘束はスカートの鎖どうしが離れすぎる / 重なるのを抑えます。何本も輪にした時は 1 サブステップに数回解きます。</li>
 </ul>
 
+<h3 id="bonephysics-wind">風 / 距離の LOD / 画面の外 / カットシーン / 並列 (v6.5)</h3>
+<pre><code>"Settings": { ..., "LodDistance": [20, 50], "CullOffScreen": true },
+"Groups": [ { "Name": "Hair", ..., "WindScale": 1, "WindTurbulence": 0.5 } ]</code></pre>
+<table>
+<tr><th>名前</th><th>意味</th></tr>
+<tr><td>風</td><td>シーンの <b>VFX Force Field</b> (Wind / Attract / Vortex、Sphere / Box / Everywhere) が揺れものにも効きます (VFX の粒と同じ計算の加速度。<b>Affects Bone Physics</b> をオフにすると効きません)。シーンで 64 個まで (多い時はカメラに近い物)</td></tr>
+<tr><td>Groups の WindScale / WindTurbulence</td><td>風の倍率 (0 = 受けない) と揺らぎ (0 = 一定 / 1 = 0〜2 倍に揺れる。鎖ごとにずらした 2 つの波で、根元から毛先へ流れる)</td></tr>
+<tr><td>BonePhysics の Wind Scale</td><td>この物の風の倍率 (0 = 受けない)</td></tr>
+<tr><td>Settings.LodDistance</td><td>一番近いカメラから骨の範囲までの距離 (m)。[0] より遠いと刻みの数を半分、[1] より遠いと 0.3 秒で Weight を 0 へ下げてから止めます (近づくと Reset して 0.3 秒で戻す)。0 = その段なし</td></tr>
+<tr><td>Settings.CullOffScreen</td><td>骨の範囲 (骨の位置の箱 + 0.4 m) がどのカメラにも映らない間は解きません (骨はアニメーションの姿勢)。映った時に Reset します。オフにすると見えなくても解く (ミラー / 影だけ映る物など)</td></tr>
+</table>
+<ul>
+<li>カメラは前のフレームの物を使います。編集中はシーンビューのカメラ、再生中はゲームのカメラ (何台でも) です。アセットのプレビューとスクリプトの <code>BonePhysicsRunner</code> はカメラが無いので止めません (<code>runner.SetViews(...)</code> で渡せます)。</li>
+<li>カットシーンの <b>Seek</b> / Skip と、Cutscene Editor の確認で時間を動かした (スクラブ) 時は、Animation トラックの役 (とその親) の BonePhysics を Reset します。普通に進む間はしません。</li>
+<li>何体もいる時は C++ が体ごとに並列 (論理コア − 1、7 本までの追加のスレッド) で解きます。1 体の中は 1 つのスレッドです。</li>
+<li>プロファイラーの値 : Bone physics (ms) / particles / steps / instances / culled (画面の外 + 遠くて止めた数)。</li>
+</ul>
+
 <h3 id="bonephysics-rules">決まりとできない事</h3>
 <ul>
 <li>揺らす骨はアニメーションのキーが無くても構いません (揺らした回転はフレームごとにアニメーションの姿勢へ戻してから解きます)。ゲームのコードが骨の回転を書くと、それがアニメーションの姿勢として使われます。</li>
 <li>根元の骨はアニメーションのまま動き、子の骨だけが揺れます。鎖どうしは横の拘束でつないだ時だけ影響します。粒どうしの当たり (髪と髪) はありません。</li>
 <li>当たりの形は 球 / カプセル / 平面。Extra Colliders は Sphere / Capsule の Collider だけ (Box / Mesh は注意を出して使いません)。当たりの大きさは骨の大きさ (Scale) を見ません。</li>
 <li>摩擦は当たりの動きに対する横の動きを減らす簡単な物です。</li>
-<li>風、遠くの物を間引く段、画面の外で止める、カットシーンでの扱い、並列 (何体も同時に解く) は v6.5、編集の窓は v6.6〜v6.7 の予定です。</li>
-<li>速さの目安 : 80 本の骨 (15 の鎖、59 本を揺らす) のキャラクター 1 体で 1 フレーム 0.025 ms、100 体で 2.1 ms。体の当たり 6 つ + スカートの横の拘束 + 慣性を入れると 1 体 0.06 ms、100 体で 6 ms (1 つのスレッド)。</li>
+<li>風は加速度で押す簡単な物です (空気の速さとの差で押す物ではありません)。粒の位置で刻みごとに測り、刻みの間は同じです。</li>
+<li>画面の外か / 距離はカメラの錐台と骨の位置の箱で決めます (メッシュの形ではない)。影だけが映る時も止まります (その時は CullOffScreen をオフに)。</li>
+<li>編集の窓は v6.6〜v6.7 の予定です。</li>
+<li>速さの目安 : 80 本の骨 (15 の鎖、59 本を揺らす) に体の当たり 6 つ + スカートの横の拘束 + 慣性 のキャラクターで、1 体 0.06 ms (1 つのスレッド)、100 体 1.4 ms / 300 体 4.1 ms (並列。8 スレッドの PC)。当たりも横も無ければ 1 体 0.025 ms。</li>
 </ul>
 
 <!-- ======================================================================= -->
@@ -1274,7 +1296,7 @@ v2.5 : Profile (.postprocess.json) のポストエフェクトも同じ重みで
 <h2 class="cat" id="cat-Effects">Effects (VFX)</h2>
 <section class="comp" id="comp-VfxCollisionVolume" data-search="vfxcollisionvolume vfx collision volume effects">
 <h3>VFX Collision Volume <span class="tname">VfxCollisionVolume</span></h3>
-<p class="meta">分類 : Effects ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/VfxForceField.cs</code> 92 行目</p>
+<p class="meta">分類 : Effects ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/VfxForceField.cs</code> 96 行目</p>
 <div class="note"><p>モデルの形 (<b>Sdf</b> : <code>.sdf.json</code>) を、この物の位置 / 向き / 大きさに置きます (v5.6。<a href="#vfx-collision">当たりと力</a>)。VFX の Collision の Collide With に SDF がある粒が形に当たり、External Forces の Conform to SDF の粒は一番近い形の面に集まります。SDF は読んだ時に別のスレッドで作るので、出来るまでの少しの間は当たりません。シーンで 16 個まで (ベクトル場と合わせて)。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
 <tr data-field="Sdf"><td><b>Sdf</b></td><td><code>SdfAsset?</code></td><td><code></code></td><td></td><td></td></tr>
@@ -1286,7 +1308,7 @@ v2.5 : Profile (.postprocess.json) のポストエフェクトも同じ重みで
 <section class="comp" id="comp-VfxForceField" data-search="vfxforcefield vfx force field effects">
 <h3>VFX Force Field <span class="tname">VfxForceField</span></h3>
 <p class="meta">分類 : Effects ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/VfxForceField.cs</code> 27 行目</p>
-<div class="note"><p>VFX の粒に掛かる力の場です (v5.6。<a href="#vfx-collision">当たりと力</a>)。<b>Kind</b> : Wind (この物の前 (+Z) へ押す) / Attract (真ん中へ引く。Strength が負なら押し出す) / Vortex (この物の上 (+Y) の軸の周りを回す。<b>Pull</b> で軸へ引く)。<b>Shape</b> : Sphere (Radius) / Box (Size。この物の向き) / Everywhere。<b>Strength</b> は m/s^2、<b>Falloff</b> (0〜1) で端ほど弱めます。粒は VFX の External Forces の Force Fields の倍率 (無ければ 1) で受けます。シーンで 64 個まで (多い時はエミッターに近い物)。</p></div>
+<div class="note"><p>VFX の粒に掛かる力の場です (v5.6。<a href="#vfx-collision">当たりと力</a>)。<b>Kind</b> : Wind (この物の前 (+Z) へ押す) / Attract (真ん中へ引く。Strength が負なら押し出す) / Vortex (この物の上 (+Y) の軸の周りを回す。<b>Pull</b> で軸へ引く)。<b>Shape</b> : Sphere (Radius) / Box (Size。この物の向き) / Everywhere。<b>Strength</b> は m/s^2、<b>Falloff</b> (0〜1) で端ほど弱めます。粒は VFX の External Forces の Force Fields の倍率 (無ければ 1) で受けます。シーンで 64 個まで (多い時はエミッターに近い物)。<b>Affects Bone Physics</b> (v6.5、既定オン) で揺れもの (<a href="#bonephysics-wind">Bone Physics</a>) の髪 / スカートにも効きます。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
 <tr data-field="Kind"><td><b>Kind</b></td><td><code>VfxForceKind</code></td><td><code>VfxForceKind.Wind</code></td><td></td><td></td></tr>
 <tr data-field="Shape"><td><b>Shape</b></td><td><code>VfxForceShape</code></td><td><code>VfxForceShape.Sphere</code></td><td></td><td></td></tr>
@@ -1295,6 +1317,7 @@ v2.5 : Profile (.postprocess.json) のポストエフェクトも同じ重みで
 <tr data-field="Size"><td><b>Size</b></td><td><code>Vector3</code></td><td><code>new Vector3(10.0, 10.0, 10.0)</code></td><td></td><td><span class="src">箱の大きさ (m)</span></td></tr>
 <tr data-field="Falloff"><td><b>Falloff</b></td><td><code>float</code></td><td><code>0.0</code></td><td>0.0 〜 1.0</td><td><span class="src">端で弱める割合 (0 = どこでも同じ / 1 = 端で 0)</span></td></tr>
 <tr data-field="Pull"><td><b>Pull</b></td><td><code>float</code></td><td><code>0.0</code></td><td>0.0 〜 200.0</td><td><span class="src">渦 : 軸へ引く強さ (m/s^2)</span></td></tr>
+<tr data-field="AffectsBonePhysics"><td><b>AffectsBonePhysics</b></td><td><code>bool</code></td><td><code>true</code></td><td></td><td>v6.5 : 揺れもの (Bone Physics) にも効かせる<br><span class="src">v6.5 BP3 : 揺れもの (BonePhysics の髪 / スカート) にも効かせる</span></td></tr>
 </tbody></table>
 <details><summary>ソースのコメント</summary><pre class="srcdoc">v5.6 VX6 : VFX の粒に掛かる力の場 (風 / 引き寄せ / 渦)。Transform の位置と向きに置く (Unity の VFX の Force Field / UE の Niagara の Wind / Vortex)
 粒のエミッターの Forces.ForceFields (既定 1) を掛けて受ける。VFX Editor のプレビューの粒は受けない
@@ -1344,8 +1367,8 @@ AudioSource と同じく、フィールドに取っておいたコピー (Visual
 </section>
 <section class="comp" id="comp-BonePhysics" data-search="bonephysics bone physics animation">
 <h3>Bone Physics <span class="tname">BonePhysics</span></h3>
-<p class="meta">分類 : Animation ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/BonePhysics.cs</code> 14 行目</p>
-<div class="note"><p>この物の子の骨の鎖 (髪 / スカート / リボン) を、<b>Assets</b> の <code>.bonephysics.json</code> の通りに揺らします (v6.3。<a href="#bonephysics">Bone Physics</a>)。<b>Weight</b> で アニメーションの姿勢 (0) と揺れ (1) を混ぜ、<b>Enabled</b> をオフにすると骨はアニメーションの姿勢に戻ります。<b>Simulate In Edit Mode</b> で編集中も揺らせます。ワープの後などは <code>Reset()</code> で止まった垂れた姿勢から始め直すか、<code>Teleport()</code> (v6.4) で揺れを形のまま一緒に移します。<b>Extra Colliders</b> (v6.4) に入れたシーンの物の Sphere / Capsule の Collider も当たりになります。</p></div>
+<p class="meta">分類 : Animation ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/BonePhysics.cs</code> 16 行目</p>
+<div class="note"><p>この物の子の骨の鎖 (髪 / スカート / リボン) を、<b>Assets</b> の <code>.bonephysics.json</code> の通りに揺らします (v6.3。<a href="#bonephysics">Bone Physics</a>)。<b>Weight</b> で アニメーションの姿勢 (0) と揺れ (1) を混ぜ、<b>Enabled</b> をオフにすると骨はアニメーションの姿勢に戻ります。<b>Simulate In Edit Mode</b> で編集中も揺らせます。ワープの後などは <code>Reset()</code> で止まった垂れた姿勢から始め直すか、<code>Teleport()</code> (v6.4) で揺れを形のまま一緒に移します。<b>Extra Colliders</b> (v6.4) に入れたシーンの物の Sphere / Capsule の Collider も当たりになります。<b>Wind Scale</b> (v6.5) はシーンの VFX Force Field の風の倍率です。カメラに映らない間 / 遠い時は解きません (アセットの CullOffScreen / LodDistance)。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
 <tr data-field="Assets"><td><b>Assets</b></td><td><code>BonePhysicsAsset?[]</code></td><td><code>Array.Empty&lt;BonePhysicsAsset?&gt;()</code></td><td></td><td></td></tr>
 <tr data-field="Enabled"><td><b>Enabled</b></td><td><code>bool</code></td><td><code>true</code></td><td></td><td>false にすると解かない (アニメーションの姿勢に戻る)</td></tr>
@@ -1353,6 +1376,7 @@ AudioSource と同じく、フィールドに取っておいたコピー (Visual
 <tr data-field="ResetOnEnable"><td><b>ResetOnEnable</b></td><td><code>bool</code></td><td><code>true</code></td><td></td><td>有効に戻った時に、アニメーションの姿勢から解き直す</td></tr>
 <tr data-field="SimulateInEditMode"><td><b>SimulateInEditMode</b></td><td><code>bool</code></td><td><code></code></td><td></td><td>編集中 (再生していない間) も解く</td></tr>
 <tr data-field="ExtraColliders"><td><b>ExtraColliders</b></td><td><code>Entity[]</code></td><td><code>Array.Empty&lt;Entity&gt;()</code></td><td></td><td>v6.4 : シーンの物の Collider (球 / カプセル) も当たりにする (手に持った物、椅子 …)</td></tr>
+<tr data-field="WindScale"><td><b>WindScale</b></td><td><code>float</code></td><td><code>1</code></td><td>0 〜 5</td><td>v6.5 : 風 (VFX Force Field) の倍率 (0 = 受けない)</td></tr>
 </tbody></table>
 <details><summary>ソースのコメント</summary><pre class="srcdoc">v6.3 BP1 : 揺れもの (髪 / スカート / リボンの骨の鎖を XPBD で動かす)。キャラの一番上 (Animator の物) に付ける
 Assets の全部のアセットの鎖を、この物の子孫の骨 (名前で探す) で解く (髪と服を別のアセットにして着せ替えられる)
@@ -1361,7 +1385,9 @@ Assets の全部のアセットの鎖を、この物の子孫の骨 (名前で�
 編集中は解かない (SimulateInEditMode で解ける)。止めるとアニメーションの姿勢に戻る
 スクリプトから : ref var bp = ref world.Get&lt;BonePhysics&gt;(entity); bp.Reset();   (構造体なので ref で取ること)
 v6.4 BP2 : ExtraColliders (シーンの物の 球 / カプセルの Collider も当たりにする)、Teleport() (形を保って移す)。
-再生を始めた / 止めた時、物が有効に戻った時 (サブシーンの切り替え) は Reset する (ResetOnEnable)</pre></details>
+再生を始めた / 止めた時、物が有効に戻った時 (サブシーンの切り替え) は Reset する (ResetOnEnable)
+v6.5 BP3 : 風 (VFX Force Field の AffectsBonePhysics)、距離の LOD (アセットの LodDistance)、画面の外で止める (CullOffScreen)、
+カットシーンの Seek / 確認のスクラブで Reset</pre></details>
 </section>
 <section class="comp" id="comp-CutscenePlayer" data-search="cutsceneplayer cutscene player animation">
 <h3>Cutscene Player <span class="tname">CutscenePlayer</span></h3>
@@ -1660,7 +1686,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v6.4.0.0 ・ Docs/Manual/make_manual.py が 2026-12-10 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v6.5.0.0 ・ Docs/Manual/make_manual.py が 2026-12-11 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

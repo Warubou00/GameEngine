@@ -149,6 +149,10 @@ public sealed class BonePhysicsSettings
     public float TeleportAngle = 60;
     /// <summary>v6.4 BP2 : テレポートの時 (KeepShape = 形と速さを保って移す / Reset = アニメーションの姿勢から解き直す)</summary>
     public BonePhysicsTeleportMode TeleportMode = BonePhysicsTeleportMode.KeepShape;
+    /// <summary>v6.5 BP3 : 一番近いカメラからの距離の段 (m)。[0] より遠いと刻みの数を半分、[1] より遠いと 0.3 秒で Weight を 0 へ下げて解かない (0 = その段なし)</summary>
+    public float[] LodDistance = { 20, 50 };
+    /// <summary>v6.5 BP3 : どのカメラにも映らない間は解かない (映った時に Reset)</summary>
+    public bool CullOffScreen = true;
 
     internal void Normalize()
     {
@@ -160,6 +164,20 @@ public sealed class BonePhysicsSettings
         ReferenceBone ??= "";
         TeleportDistance = float.IsFinite(TeleportDistance) ? Math.Max(0, TeleportDistance) : 1;
         TeleportAngle = float.IsFinite(TeleportAngle) ? Math.Clamp(TeleportAngle, 0, 180) : 60;
+        var lod = LodDistance ?? Array.Empty<float>();
+        float near = lod.Length > 0 && float.IsFinite(lod[0]) ? Math.Max(0, lod[0]) : 0;
+        float far  = lod.Length > 1 && float.IsFinite(lod[1]) ? Math.Max(0, lod[1]) : 0;
+        if (near > 0 && far > 0 && far < near) far = near;
+        LodDistance = new[] { near, far };
+    }
+
+    /// <summary>v6.5 BP3 : 距離の段 (0 = そのまま / 1 = 刻みの数を半分 / 2 = 解かない)</summary>
+    public int LodOf(float distance)
+    {
+        var lod = LodDistance;
+        if (lod is { Length: > 1 } && lod[1] > 0 && distance > lod[1]) return 2;
+        if (lod is { Length: > 0 } && lod[0] > 0 && distance > lod[0]) return 1;
+        return 0;
     }
 }
 
@@ -197,6 +215,10 @@ public sealed class BonePhysicsGroup
     public bool SegmentCollision = true;
     /// <summary>v6.4 BP2 : 横の拘束 (となりの鎖の同じ段の粒どうし)</summary>
     public BonePhysicsLateral Lateral = new();
+    /// <summary>v6.5 BP3 : 風 (VFX Force Field) の倍率 (0 = 受けない)</summary>
+    public float WindScale = 1;
+    /// <summary>v6.5 BP3 : 風の揺らぎ (0 = 一定 / 1 = 0〜2 倍に揺れる)</summary>
+    public float WindTurbulence = 0.5f;
 
     internal static readonly BonePhysicsGroup Default = new();
 
@@ -212,7 +234,7 @@ public sealed class BonePhysicsGroup
         Name = Name, Stiffness = Stiffness.Clone(), Bend = Bend.Clone(), Stretch = Stretch, Damping = Damping.Clone(),
         Drag = Drag, GravityScale = GravityScale, MaxVelocity = MaxVelocity, Radius = Radius.Clone(),
         LinearInertia = LinearInertia, AngularInertia = AngularInertia, AngleLimit = AngleLimit, Friction = Friction, SegmentCollision = SegmentCollision,
-        Lateral = Lateral.Clone(),
+        Lateral = Lateral.Clone(), WindScale = WindScale, WindTurbulence = WindTurbulence,
     };
 
     internal void Normalize()
@@ -232,6 +254,8 @@ public sealed class BonePhysicsGroup
         Friction = float.IsFinite(Friction) ? Math.Clamp(Friction, 0, 1) : 0;
         Lateral ??= new();
         Lateral.Normalize();
+        WindScale = float.IsFinite(WindScale) ? Math.Clamp(WindScale, -10, 10) : 1;
+        WindTurbulence = float.IsFinite(WindTurbulence) ? Math.Clamp(WindTurbulence, 0, 1) : 0.5f;
     }
 }
 

@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include "jobSystem.h"
 #include "mathTypes.h"
 #include "dynamics.h"
 
@@ -87,7 +88,8 @@ namespace Physics
 		float    Friction;       // BP2 : 当たりの摩擦 (0〜1)
 		uint32_t ColliderMask;   // BP2 : 当たる当たりの組 (当たりの GroupMask と & が 0 でなければ当たる)
 		uint32_t Flags;          // BP2 : BoneSimParticleFlag
-		float    Pad[2];
+		float    WindScale;      // BP3 : 風の倍率
+		float    WindTurbulence; // BP3 : 風の揺らぎ (0 = 一定 / 1 = 0〜2 倍に揺れる)
 	};                           // 64 B
 
 	enum BoneSimParticleFlag : uint32_t
@@ -130,8 +132,24 @@ namespace Physics
 		float    Weight;          // 0〜1 (0 = アニメーションのまま)
 		uint32_t MatrixOffset;    // matrices の中の、このインスタンスの最初の行列の番号
 		uint32_t RotationOffset;  // 出力の中の、このインスタンスの最初の骨の番号
-		uint32_t Pad[3];
+		uint32_t RateDivisor;     // BP3 : 刻みの長さの倍率 (1 = Rate のまま / 2 = 半分の刻みの数。遠くの LOD)
+		float    WindScale;       // BP3 : このインスタンスの風の倍率 (BonePhysics.WindScale)
+		uint32_t Pad;
 	};                            // 32 B
+
+	// BP3 : 風 (VfxForceField と同じ計算。GameEngine.Runtime/Components/VfxForceField.cs の AccelerationAt)。世界に 64 個まで
+	struct BoneSimWind
+	{
+		uint32_t Kind;         // 0 = Wind (+Z へ押す) / 1 = Attract (真ん中へ) / 2 = Vortex (+Y の軸の周り)
+		uint32_t Shape;        // 0 = Sphere / 1 = Box / 2 = Everywhere
+		float    Strength;     // m/s²
+		float    Radius;
+		float    Position[3];
+		float    Falloff;
+		float    Rotation[4];  // x, y, z, w
+		float    Size[3];
+		float    Pull;
+	};                         // 64 B
 
 	enum BoneSimFlag : uint32_t
 	{
@@ -148,8 +166,10 @@ namespace Physics
 		float    Milliseconds;   // 前の Step の時間
 		uint32_t Contacts;       // BP2 : 前の Step で当たりが押し出した回数
 		uint32_t Teleports;      // BP2 : 前の Step でテレポートした数
-		uint32_t Pad;
+		uint32_t Workers;        // BP3 : 並列の追加のスレッドの数
 	};                           // 32 B
+
+	struct BoneSimWindField;
 
 	// ---- インスタンス (キャラ 1 体分) ----
 	class BoneSimInstance
@@ -163,7 +183,8 @@ namespace Physics
 		uint32_t SetColliders(const BoneSimColliderDesc* colliders, uint32_t count);
 		uint32_t SetLinks(const BoneSimLinkDesc* links, uint32_t count);
 		// 1 フレーム進めて、骨のローカルの回転 (x, y, z, w) を outRotations に書く。戻り値 = 解いた刻みの数
-		uint32_t Step(const float* matrices, uint32_t flags, float weight, float dt, float* outRotations);
+		uint32_t Step(const float* matrices, uint32_t flags, float weight, float dt, float* outRotations,
+		              uint32_t rateDivisor = 1u, float windScale = 1.0f, const BoneSimWindField* winds = nullptr, uint32_t windCount = 0);
 		// 確かめ / 表示用 : 粒ごとに 解いた位置 (3) + アニメーションの位置 (3)。描画の時刻 (補間した値)
 		uint32_t GetParticles(float* out, uint32_t capacity) const;
 		// 確かめ / 表示用 : 当たりごとに A (3) + B (3) + 半径 + 形 (Shape + Flags × 4)。描画の時刻。
@@ -175,6 +196,7 @@ namespace Physics
 		uint32_t DriverCount() const { return _driverCount; }
 		uint32_t LastContacts() const { return _contacts; }
 		bool     LastTeleported() const { return _teleported; }
+		uint32_t LastSteps() const { return _lastSteps; }
 
 	private:
 		// 当たりの世界の形 (球 : a = b / カプセル : 両端 / 平面 : a = 点、b = 向き)
@@ -200,6 +222,9 @@ namespace Physics
 		void teleport(Float3 fromPos, Quat fromRot, Float3 toPos, Quat toRot);
 		bool collidePoint(uint32_t i, float radius);
 		bool collideSegment(uint32_t i);
+		void buildCandidates(float stepTime);
+		void selectWinds(const BoneSimWindField* winds, uint32_t windCount);
+		void computeWind(double time, float frameScale);
 
 		// 形
 		std::vector<int32_t> _parent;      // 粒の親 (-1 = 根元)
@@ -215,6 +240,7 @@ namespace Physics
 		BoneSimSettings _settings{ 120.0f, 2u, 8u, 0.25f, { 0.0f, -9.8f, 0.0f }, -1, 0.0f, 0.0f, 0u, 0.0f };
 		std::vector<BoneSimParticleParams> _params;
 		std::vector<float> _stiffC, _bendC, _stretchC, _damp;   // 刻みごとの値 (SetParticleParams / 刻みの長さで作り直す)
+		std::vector<float> _stiffK, _bendK, _stretchK;          // BP3 : 1 / (1 + α̃) (0 = 拘束なし)
 		std::vector<float> _linkC;
 		std::vector<float> _linkRest;                            // 作業用 : 組のアニメーションの距離 (サブステップごと)
 		std::vector<int32_t> _linkedParticles;                   // 横の拘束がある粒 (根元を除く)
@@ -231,6 +257,15 @@ namespace Physics
 		std::vector<ColliderGeom> _colCur, _col, _colPrevSub, _colStep, _colStepPrev;   // 当たり (今のフレーム / サブステップ / 前のサブステップ / 刻み)
 		std::vector<Float3> _colCenter;               // 作業用 : 当たりを包む球 (大まかな判定)
 		std::vector<float>  _colBound;
+		std::vector<uint64_t> _pointMask, _segmentMask;   // BP3 : 粒ごとの この刻みで近い当たり (ビット)
+		std::vector<float>    _candidateReach;
+		// BP3 : 風
+		const BoneSimWindField* _winds = nullptr;   // このフレームの世界の風 (Step の間だけ)
+		std::vector<uint32_t> _windIndex;                  // このインスタンスに届く風
+		std::vector<Float3>   _windAcc;                    // 粒ごとの風の加速度 (刻みごと)
+		std::vector<float>    _windPhase;                  // 粒ごとの揺らぎの位相
+		bool                  _windOn = false;
+		uint32_t              _lastSteps = 0;
 		Float3 _refPosCur, _refPos, _refPosPrevSub;   // 基準 (今のフレーム / サブステップ / 前のサブステップ)
 		Quat   _refRotCur, _refRot, _refRotPrevSub;
 		std::vector<Quat>   _boneWorld;               // 作業用 : 骨の新しい世界の回転
@@ -249,10 +284,23 @@ namespace Physics
 		bool  _initialized = false;
 	};
 
+	// BP3 : 風の計算用 (BoneSimWind から作る)
+	struct BoneSimWindField
+	{
+		uint32_t Kind, Shape;
+		float    Strength, Radius, Falloff, Pull;
+		Float3   Center, Size, Forward, Up;
+		Quat     Rotation, Inverse;
+		float    Reach;   // 包む球の半径 (Everywhere = 無限)
+	};
+
 	// ---- インスタンスの入れ物 (Physics.dll に 1 つ) ----
 	class BoneSimWorld
 	{
 	public:
+		~BoneSimWorld() { _jobs.release(); }   // 終わる時は Clear で止めた後 (DLL を外す時にスレッドを待たない)
+		void     SetWind(const BoneSimWind* winds, uint32_t count);
+		void     SetWorkers(int32_t count);   // BP3 : 並列の追加のスレッド (-1 = 自動)
 		uint32_t Create(const BoneSimParticleDesc* particles, uint32_t particleCount,
 		                const BoneSimBoneDesc* bones, uint32_t boneCount, uint32_t driverCount);
 		void     Destroy(uint32_t handle);
@@ -269,6 +317,11 @@ namespace Physics
 		uint32_t _lastContacts = 0;
 		uint32_t _lastTeleports = 0;
 		float    _lastMs = 0.0f;
+		std::vector<BoneSimWindField> _winds;
+		std::unique_ptr<JobSystem> _jobs;   // BP3 : インスタンスごとに並列 (最初の Step で作る)
+		int32_t  _workers = -1;
+		std::vector<BoneSimInstance*> _stepInstances;
+		uint32_t workerCount() const;
 	};
 }
 

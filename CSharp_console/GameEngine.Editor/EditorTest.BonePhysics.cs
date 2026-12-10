@@ -254,7 +254,10 @@ internal sealed partial class EditorTest
             var world = World;
             var noneMs = engine.BonePhysicsStats.Milliseconds;
             var root = makeBpChainRig(world, "_BonePhysicsTest", new[] { "Hair_A" }, 4, new Vector3(50, 0, 50));
-            world.Add(root, new BonePhysics(makeBpAsset(0, 0, damping: 0.95f, drag: 2)));
+            var engineAsset = makeBpAsset(0, 0, damping: 0.95f, drag: 2);
+            engineAsset.Settings.CullOffScreen = false;           // v6.5 BP3 : 離れた所 (カメラに映らない / 50 m より遠い) に置くので、画面の外 / LOD を切る
+            engineAsset.Settings.LodDistance = new float[] { 0, 0 };
+            world.Add(root, new BonePhysics(engineAsset));
             var bone0 = bpFind(world, root, "Hair_A_0");
             var last = bpFind(world, root, "Hair_A_3");
             for (int i = 0; i < 5; i++) yield return 0;
@@ -423,12 +426,12 @@ internal sealed partial class EditorTest
             var bp = runner.World.Get<BonePhysics>(roots[0]);
             var counts = runner.GetCounts(roots[0]);
             Console.WriteLine($"[Bench] BonePhysics x{count} (80 bones, {bp.ChainCount} chains, {bp.BoneCount} sim bones, {bp.ParticleCount} particles, " +
-                              $"{counts.Colliders} colliders, {counts.Links} lateral links each) : " +
+                              $"{counts.Colliders} colliders, {counts.Links} lateral links each, {st.Workers} worker threads) : " +
                               $"system {systemMs / frames:F3} ms (C++ {nativeMs / frames:F3} ms), whole step incl. transforms {stepMs / frames:F3} ms, " +
                               $"{steps / (float)frames:F1} steps / frame, {written / (float)frames:F0} bones written / frame");
             check(st.Instances == count && bp.ChainCount == 15 && bp.BoneCount == 59 && bp.ParticleCount == 74 && counts.Colliders == 6 && counts.Links == 24 &&
-                  (count != 1 || systemMs / frames <= 0.1),
-                  $"[bonephysics-bench] x{count} : {systemMs / frames:F3} ms / frame (1 character with colliders + lateral links <= 0.1 ms)");
+                  (count != 1 || systemMs / frames <= 0.1) && (count != 100 || systemMs / frames <= 2.0),
+                  $"[bonephysics-bench] x{count} : {systemMs / frames:F3} ms / frame (1 character with colliders + lateral links <= 0.1 ms, 100 in parallel <= 2 ms; aim 1.5 ms)");
             yield return 0;
         }
     }

@@ -194,7 +194,7 @@ internal sealed unsafe partial class VisualEffectSystem
     }
 
     // ビュー × 投影 (行ベクトル。D3D の z 0〜1) → 内向きの 6 面 (xyz = 向き、w = 距離)
-    private static void framePlanes(in Matrix4x4 m, Span<Vector4> planes)
+    internal static void framePlanes(in Matrix4x4 m, Span<Vector4> planes)
     {
         var c0 = new Vector4(m.M11, m.M21, m.M31, m.M41);
         var c1 = new Vector4(m.M12, m.M22, m.M32, m.M42);
@@ -208,7 +208,7 @@ internal sealed unsafe partial class VisualEffectSystem
         planes[5] = c3 - c2;   // 奥
     }
 
-    private static bool boxInFrustum(ReadOnlySpan<Vector4> planes, Vector3 min, Vector3 max)
+    internal static bool boxInFrustum(ReadOnlySpan<Vector4> planes, Vector3 min, Vector3 max)
     {
         foreach (var p in planes)
         {
@@ -220,7 +220,7 @@ internal sealed unsafe partial class VisualEffectSystem
         return true;
     }
 
-    private static float distanceToBox(Vector3 point, Vector3 min, Vector3 max) => Vector3.Distance(point, Vector3.Clamp(point, min, max));
+    internal static float distanceToBox(Vector3 point, Vector3 min, Vector3 max) => Vector3.Distance(point, Vector3.Clamp(point, min, max));
 
     // ---------------------------------------------------------------------
     // Vfx.PlayAt の同じアセットの上限 (古い物から止める。出た粒は寿命まで残る)

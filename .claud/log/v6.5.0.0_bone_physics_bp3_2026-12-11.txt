@@ -1,0 +1,35 @@
+v6.5.0.0 Bone Physics BP3 (風 / 距離の LOD / 画面の外 / カットシーン / 並列) 2026-12-11
+ブランチ feature/bp3-bone-physics (develop d1f6194 から)
+
+■ やった事
+- C++ (Physics.dll / boneSim)
+  - 風 : BoneSimWind (64 B) を SetWind で渡す。インスタンスごとに届く場を境界の球で選び、刻みごとに粒の加速度を計算 (VfxForceField.AccelerationAt と同じ式)。揺らぎは鎖ごとの位相の 2 つの正弦波 + 深さ*0.5
+  - LOD : BoneSimFrame.RateDivisor (刻みの長さを倍に) と WindScale
+  - 並列 : JobSystem::ParallelFor でインスタンスごと (min(コア-1, 7)、2 体以下はその場で)。SetWorkers(0) で 1 スレッド
+  - 当たりの候補を刻みの初めに粒 / 線分ごとのビットで絞る、rsqrt (+ ニュートン 1 回)、横の拘束は向きを入れ替えて 8 回、動かなければ途中で抜ける
+- C#
+  - BonePhysicsAsset : Settings.LodDistance [20, 50] / CullOffScreen / LodOf、Groups の WindScale / WindTurbulence
+  - BonePhysics.WindScale / ResetPending、VfxForceField.AffectsBonePhysics (既定 true)
+  - BonePhysicsSystem : CameraSystem の前のフレームの錐台 (テストは Views) で骨の箱 + 0.4 m を判定、遠さで 半分の刻み / 0.3 秒で重みを下げて止める、戻ると Reset。風を 64 個まで (カメラに近い順) 送る
+  - CutsceneSystem : Seek / Skip / 確認のスクラブで Jumped → Animation トラックの役とその親の BonePhysics.Reset()
+  - Engine : プロファイラーの値 Bone physics instances / culled、BonePhysicsStats / GetBonePhysicsLod
+- テスト : EditorTest.BonePhysics3.cs (節 bonephysics3、bonephysics の節と全体に入る)
+- マニュアル : 節 bonephysics-wind、決まりとできない事 / 速さの目安を更新。make_manual / make_reference
+- Engine.props 6.5.0.0、Package (TsumugiEngine_v6.5.0.0)
+
+■ テスト (Release のエディター)
+- bonephysics3 4 / 0 (アセット、風 : 先端が +X へ 170 mm / 球の外 0 / オフ・倍率 0 で効かない / 揺らぎ 114 mm、画面の外 / LOD : 後ろを向くと 0 刻み → 戻って Reset (先端 0.02 m/s)、30 m で半分、60 m で重み 0.67 → 止める → 戻って Reset、カットシーン : 同じ時間は頼まない / スクラブと Seek で Reset を頼む / 役でない物は頼まない)
+- bonephysics (BP1 + BP2 + BP3) 29 / 0、cutscene 47 / 0、vfx-lod 17 / 0
+- bonephysics-bench : x1 0.077 / x10 0.262 / x100 1.381 / x300 4.069 ms
+- 全体 1378 / 2 (sprites の光線、audio の LowPass。前から)
+
+■ 困った事
+- エンジンのテストの BP1 の物は (50,0,50) にあってエディターのカメラに映らず止まった → そのアセットは CullOffScreen = false / LodDistance {0,0}
+- 横の拘束を 4 回にすると毛先の距離が 1.113 倍で上限 1.1 を越えた → 8 回に戻した (1.102)
+- 風のテストは揺れが収まる前に測ると揺らぎ 0 でも広がりが出た → Preroll 1.5 秒 + damping 0.9、180 フレーム後から測る
+- Reset のフレームは刻み 0 (Preroll だけ) なので、見えている 60 フレームの刻みは 118
+- ベンチは測るたびに 2 割ほどぶれる
+
+■ 届いていない所
+- 1 体 0.05 ms (0.06〜0.08 ms)。1 体の中の並列はしていない
+- 本物のキャラクターで目で見る確認はしていない
