@@ -1,0 +1,41 @@
+v7.0.0.0 Bone Physics BP6 (見本と文書) 2026-12-11
+ブランチ feature/bp6-bone-physics (develop bd4b2fb から)
+
+■ やった事
+- BonePhysicsSamples.Write (Assets > Create Bone Physics Samples) : 見本の骨に円柱 / 板 / 球の部品 (骨の子の MeshRenderer) を付けた
+  人形 3 体 (Doll Runner = 円を走る / Doll Wind = 止まって横から風 (VFX Force Field の箱) / Doll Teleport = 往復 + 3 秒ごとにテレポート)、
+  地面 / 太陽 / カメラ、Doll.bonephysics.json (見本の骨の鎖 + Auto Setup のカプセル、人形の細さに合わせて半径を直す)、マテリアル 5 つ、
+  シーン bonephysics_demo、スクリプト Project/Scripts/BonePhysicsDemo.cs (エディターに埋め込み。同じ中身なら書かない)
+- BonePhysicsDemo.cs : Motion (Circle / BackAndForth / Still / Teleport)、Space で止める、R で Reset、テレポートの数 / 折り返しの数、
+  往復の振り向きは 1 秒に 720 度まで (一度に 180 度回すと揺れものがテレポートと見なす)
+- Auto Setup : 根元以外の鎖の骨を飲み込む体の当たりを、粒の太さ + 1 cm 空けて縮め、Notes に出す
+- C++ boneSim.cpp : 線分の当たりで子の粒を押した後に親からの長さを戻す。横の拘束の後に、伸びた骨を 1.1 倍まで親へ戻す
+- Engine.GetBonePhysicsChains
+- テスト EditorTest.BonePhysics6.cs : bonephysics6 (書く / 同じバイト列 / シーン / 再生 (なびく / 風 / テレポート / 伸びない) /
+  Build Game の比較)、bonephysics-girl (--project Package/Project/SampleProject : Girl の Auto Setup とシーン bonephysics_girl を作る)、
+  bonephysics6-view (撮影用。BP_VIEW_SCENE / BP_VIEW_SECONDS)
+- マニュアル : 見本 (v7.0) / 値の選び方 / 困った時 (刺さる / 暴れる / すき間)、Auto Setup の縮めの説明、Assets のメニュー
+- .gitignore に *.bonephysics.json、Engine.props 7.0.0.0
+
+■ つまずいた所
+- 見本の人形でスカートの骨が 1.6 倍に伸びた : 腰 / 脚のカプセルが根元の近くに当たり、線分の当たりが子の粒だけを 1 / s 倍に押していた。
+  押した後に長さを戻した (1.34 倍に)。残りは横の拘束で引かれた分 → 横の後に伸びを 1.1 倍まで (完全に戻すと横の効きが落ち、
+  BP2 の lateral のテストが 1.227 倍で落ちた)
+- 往復の人形が端で一度に 180 度回り、テレポート (TeleportAngle 60 度) と見なされて揺れごと回っていた → 振り向きを滑らかに
+- Girl の Auto Setup : 腰のカプセル (スキンから半径 18 cm) がスカートの 2 番目の骨を 11〜15 cm 飲み込み、骨が 3.56 倍に伸びた
+  → 鎖の骨が入らないよう縮める (18.1 → 2.4 cm)。最初は根元も見ていて頭の球が 4 cm まで縮んだので、根元は見ない (根元は動かない)
+- Package の fbx_girl.scene.json の Girl は 1 つのメッシュ (SkinnedMesh 無し) で、骨は動いても見た目が T ポーズのまま。
+  見本は CreateAnimated で作り直した (SkinnedMesh 3 つ)
+- Duplicate で BonePhysics も複製されるので、2 人目から Add しない
+
+■ 確かめた事
+- bonephysics6 7 / 0、bonephysics 56 / 0、bonephysics-girl 2 / 0、全体 1404 / 3 (help は版の後のマニュアル作り直し忘れ → 18 / 0、audio-stream 24 / 0、sprites は前から)
+- 見本の絵 (PrintWindow) : 人形 3 体が動き、髪 / スカート / リボンが揺れる。Girl 3 人 (Idle / Walk / Dash) が動き、スカートに大きな破れは見えない
+
+■ 手順の注意
+- 版を上げたら make_manual.py を走らせ、エディターをビルドし直してから全体テスト (Docs はビルドで exe の横へ写る)
+
+■ できていない事
+- Girl の Walk / Dash でスカートの根元の次の骨 (4 cm) が太ももに押されて 1.5〜1.9 倍に伸びる (数 cm)。すき間の判定はユーザーの目で。
+  足りなければ「メッシュの布」の段をユーザーと決める
+- fbx_girl.scene.json は直していない (Package の物。リポジトリに無い)

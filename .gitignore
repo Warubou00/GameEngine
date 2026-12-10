@@ -62,6 +62,8 @@ CSharp_console/Project/Assets/**/*.*
 # VFX (v5.1) と、その見本の画像 (Assets > Create VFX Samples でコードが描いた物)
 !CSharp_console/Project/Assets/**/*.vfx.json
 !CSharp_console/Project/Assets/Samples/Vfx/*.png
+# 揺れもの (v6.3) のアセットと、その見本 (v7.0。Assets > Create Bone Physics Samples)
+!CSharp_console/Project/Assets/**/*.bonephysics.json
 # 自作の FBX のサンプル (AN1。Assets > Create FBX Samples で作り直せる)
 !CSharp_console/Project/Assets/Samples/Fbx/*.fbx
 !CSharp_console/Project/Assets/Textures/Noise/*.png

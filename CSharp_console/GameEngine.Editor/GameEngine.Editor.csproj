@@ -51,6 +51,8 @@
     <EmbeddedResource Include="..\Project\Scripts\AudioDemo.cs" LogicalName="Samples/AudioDemo.cs" Visible="false" />
     <!-- v5.3 VX3 : VFX の Ribbon / Beam の見本のスクリプト (Assets > Create VFX Samples。正本は Project/Scripts/VfxDemo.cs) -->
     <EmbeddedResource Include="..\Project\Scripts\VfxDemo.cs" LogicalName="Samples/VfxDemo.cs" Visible="false" />
+    <!-- v7.0 BP6 : 揺れものの見本のスクリプト (Assets > Create Bone Physics Samples。正本は Project/Scripts/BonePhysicsDemo.cs) -->
+    <EmbeddedResource Include="..\Project\Scripts\BonePhysicsDemo.cs" LogicalName="Samples/BonePhysicsDemo.cs" Visible="false" />
   </ItemGroup>
 
   <Import Project="..\NativeEngine.targets" />

@@ -1,0 +1,10 @@
+{
+  "format": "GameEngineMaterial",
+  "version": 1,
+  "color": [0.86, 0.8, 0.74, 1],
+  "texture": null,
+  "metallic": 0,
+  "roughness": 0.6,
+  "transparent": false,
+  "doubleSided": true
+}

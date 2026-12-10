@@ -118,12 +118,16 @@
                    Auto Setup (骨の名前から 髪 / スカート / リボンの鎖 + 体の骨にカプセル。スキンの重みから頂点を包む大きさ)、
                    横の組の編集 (Lateral Links、自動の組の書き出し) と線、グループのプリセット、粒を Ctrl + ドラッグで引っ張る、
                    シーンビューの ShowDebug。C++ に粒をつかむ口と押し出した当たりの印。テスト bonephysics5)
+         7.0.0.0 : Bone Physics BP6 見本と文書 (Assets の Create Bone Physics Samples : 人形 3 体のシーン bonephysics_demo、
+                   Doll.bonephysics.json、BonePhysicsDemo.cs。Auto Setup は鎖の骨を飲み込む当たりを縮める。C++ は当たりで押した骨の
+                   長さを戻し、横の拘束で伸びた骨を 1.1 倍までに抑える。マニュアルの見本 / 値の選び方 / 困った時。
+                   テスト bonephysics6 (Build Game の比較を含む) / bonephysics-girl / bonephysics6-view)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>6.7.0.0</EngineVersion>
+    <EngineVersion>7.0.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

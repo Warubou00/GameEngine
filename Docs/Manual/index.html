@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v6.7.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v7.0.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    6.7.0.0 / 2026-12-11 / 30 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    7.0.0.0 / 2026-12-11 / 30 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v6.7.0.0</div>
+  <div class="ver">エディター マニュアル v7.0.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -158,6 +158,9 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#bonephysics-wind">風 / LOD / 画面の外 (v6.5)</a></li>
     <li class="sub"><a href="#bonephysics-editor">Bone Physics Editor (v6.6)</a></li>
     <li class="sub"><a href="#bonephysics-colliders">当たりと自動の準備 (v6.7)</a></li>
+    <li class="sub"><a href="#bonephysics-samples">見本 (v7.0)</a></li>
+    <li class="sub"><a href="#bonephysics-params">値の選び方</a></li>
+    <li class="sub"><a href="#bonephysics-trouble">困った時 (刺さる / 暴れる / すき間)</a></li>
     <li class="sub"><a href="#bonephysics-rules">決まりとできない事</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
@@ -208,7 +211,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v6.7.0.0 ・ 2026-12-11 に作成 ・ 組み込みのコンポーネント 30 個</p>
+<p class="lead">Tsumugi Engine v7.0.0.0 ・ 2026-12-11 に作成 ・ 組み込みのコンポーネント 30 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -312,7 +315,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><td>Edit</td><td>Undo / Redo / Duplicate / Delete / Play (Stop) / Pause / Project Settings...</td></tr>
 <tr><td>GameObject</td><td>Create Empty / Create Empty Child / 3D Object (Cube, Sphere, Capsule, Cylinder, Cone, Torus, Plane, Quad) / Light (Directional, Point, Spot) / 2D (Sprite, Animated Sprite) / Audio (Audio Source, Audio Reverb Zone, Audio Mixer... v4.4) / Camera / Volume (Box) / Volume (Global)。<kbd>Shift</kbd> を押しながら 3D Object を選ぶと、選んでいる物の子になる</td></tr>
 <tr><td>Scripts</td><td>Rebuild / Open C# Project / Open Scripts Folder</td></tr>
-<tr><td>Assets</td><td>Create Material / Reload Shaders / Unload Unused Assets / Create FBX Samples / Create Sprite Samples / Create Post Effect Samples / Create Cutscene Samples (v4.0) / Create Audio Samples (v5.0)</td></tr>
+<tr><td>Assets</td><td>Create Material / Reload Shaders / Unload Unused Assets / Create FBX Samples / Create Sprite Samples / Create Post Effect Samples / Create Cutscene Samples (v4.0) / Create Audio Samples (v5.0) / Create Bone Physics Samples (v7.0)</td></tr>
 <tr><td>View</td><td>Hierarchy / Inspector / Console / Project / Shader Graph / Widget Designer / Collision Editor / Audio Mixer (v4.4) / FBX Preview / Debug Display (Colliders, Contacts, Joints, Shadow Cascades, SSAO Only) / Analysis (Profiler, CPU Usage, GPU Usage, Rendering Stats, Memory, Render Graph Viewer, Frame Debugger, Audio Profiler (v4.6)) / Run In Background / Layout / Reset Layout</td></tr>
 <tr><td>Help</td><td>Script Reference / Editor Manual / Frame Loop (Engine.Run) / Built-in Components / Developer Reference</td></tr>
 </table>
@@ -837,7 +840,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 </ul>
 
 <!-- ======================================================================= -->
-<h2 id="bonephysics">Bone Physics : 髪 / スカート / リボンの骨の揺れ (v6.3〜v6.6)</h2>
+<h2 id="bonephysics">Bone Physics : 髪 / スカート / リボンの骨の揺れ (v6.3〜v7.0)</h2>
 <p>スキンのキャラクターの骨の鎖 (髪・スカート・リボンなど) を、アニメーションの姿勢の上で物理で揺らします。粒と拘束で解く XPBD (C++ の Physics.dll) で、アニメーションの後・描画の前に骨の回転を書き換えます。設定は <code>.bonephysics.json</code> のアセットに書き、キャラクターの根元の物 (骨を子に持つ物) に <b>BonePhysics</b> のコンポーネントを付けて、そのアセットを選びます。</p>
 <ol>
 <li>Project でアセットのフォルダを右クリックし <b>Create &gt; Bone Physics</b> で <code>.bonephysics.json</code> を作ります。開いた <a href="#bonephysics-editor">Bone Physics Editor</a> で鎖を足して値を決めます (テキストで書いてもかまいません。保存すると Project が読み直します)。</li>
@@ -944,7 +947,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <h3 id="bonephysics-colliders">当たりと自動の準備 (v6.7)</h3>
 <table>
 <tr><th>場所</th><th>できる事</th></tr>
-<tr><td>左 : <b>Auto Setup</b></td><td>骨の名前から鎖を足します : 名前に <code>Hair</code> / <code>Bang</code> / <code>Ponytail</code> / <code>Braid</code> (髪)、<code>Skirt</code> (スカート)、<code>Ribbon</code> / <code>Tie</code> (リボン) を含み、親がその言葉を含まない骨が根元です (グループが無ければプリセットから足す)。体の骨 (Hips / Spine / Chest / Neck / Head / 脚 (UpLeg・Thigh / Leg・Calf) / 腕 (Arm / ForeArm)) には、子の骨へ向かうカプセル (頭は球、腰は左右の脚の付け根を結ぶカプセル) を付けます。<b>Model</b> を選んでいると、スキンでその骨が一番重い (0.5 以上) 頂点を集め、その 9 割ほどを包む大きさにします (外れた頂点で太らないよう、軸からの距離の中央値の 1.3 倍まで)。Model が無い時は骨の長さからの目安です。すでにある鎖 / その骨の当たりは足さないので、何度押しても増えません</td></tr>
+<tr><td>左 : <b>Auto Setup</b></td><td>骨の名前から鎖を足します : 名前に <code>Hair</code> / <code>Bang</code> / <code>Ponytail</code> / <code>Braid</code> (髪)、<code>Skirt</code> (スカート)、<code>Ribbon</code> / <code>Tie</code> (リボン) を含み、親がその言葉を含まない骨が根元です (グループが無ければプリセットから足す)。体の骨 (Hips / Spine / Chest / Neck / Head / 脚 (UpLeg・Thigh / Leg・Calf) / 腕 (Arm / ForeArm)) には、子の骨へ向かうカプセル (頭は球、腰は左右の脚の付け根を結ぶカプセル) を付けます。<b>Model</b> を選んでいると、スキンでその骨が一番重い (0.5 以上) 頂点を集め、その 9 割ほどを包む大きさにします (外れた頂点で太らないよう、軸からの距離の中央値の 1.3 倍まで)。Model が無い時は骨の長さからの目安です。v7.0 : 当たりが鎖の骨 (根元を除く) を飲み込む時は、粒の太さ + 1 cm の隙間を空けて半径を縮め、Console に <code>[BonePhysics] Hips : radius 18.1 -&gt; 2.4 cm</code> のように出します (腰のスキンにスカートの肉が入っていると、スカートが押し出され続けて暴れるため)。すでにある鎖 / その骨の当たりは足さないので、何度押しても増えません</td></tr>
 <tr><td>左 : <b>Colliders</b></td><td><b>+ Sphere</b> / <b>+ Capsule</b> / <b>+ Plane</b> で、選んだ骨に当たりを付けます。一覧の赤い行は、前の刻みで粒を押し出した当たり。右クリック / Delete で消す。<b>Move (W)</b> / <b>Rotate (E)</b> / <b>Size (R)</b> でギズモを切り替えます</td></tr>
 <tr><td>プレビュー</td><td>当たりをクリックで選び、ギズモで動かす / 回す / 大きさを変えます (値は骨から見た値で覚える。離した時に Undo の記録)。選んだ当たりは黄色、押し出した当たりは赤。紫の線は横の拘束。<b>Ctrl + 左ドラッグ</b>で粒をつかんで引っ張り、離すと揺れます (根元の粒は動きません)</td></tr>
 <tr><td>右 : 当たりの Details</td><td>Name / Bone / Shape / Position / Rotation (骨から見た値。カプセルはローカルの Y が軸、平面はローカルの +Y が表) / Radius / Half Height / Inside / Enabled、<b>Affects Groups</b> (チェックしたグループの粒だけに効く。無し = 全部)</td></tr>
@@ -955,6 +958,43 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>シーンビュー : BonePhysics の <b>Show Debug</b> をオンにすると、粒 (白) / 鎖 (黄) / 横の拘束 (紫) / 当たり (緑。押し出した当たりは赤) を描きます。選んでいる物はいつも描きます。</li>
 <li>自動のカプセルは、骨の名前が上の言葉に合わない時は足しません (手で足してください)。スキンの頂点は休みの姿勢で骨の空間へ移して測ります。</li>
 </ul>
+
+<h3 id="bonephysics-samples">見本 (v7.0)</h3>
+<p><b>Assets &gt; Create Bone Physics Samples</b> で、揺れものの見本を書きます (何度押しても同じ物。スクリプトは中身が同じなら書き直しません)。</p>
+<table>
+<tr><th>ファイル</th><th>中身</th></tr>
+<tr><td><code>Assets/Scenes/bonephysics_demo.scene.json</code></td><td>人形 3 体 (見本の骨に円柱 / 板の部品を付けた物)。<b>Doll Runner</b> は円を走り (髪が後ろへなびく)、<b>Doll Wind</b> は止まったまま横から風 (VFX Force Field の箱、Affects Bone Physics) を受け、<b>Doll Teleport</b> は左右に往復して端で振り向き、3 秒ごとに奥へ飛びます (<code>BonePhysics.Teleport()</code> で揺れを形のまま移す)。再生中 Space で止める / 動かす、R で揺れを Reset</td></tr>
+<tr><td><code>Assets/Samples/BonePhysics/Doll.bonephysics.json</code></td><td>見本の骨の鎖 (髪 5 / スカート 8 / リボン 2) と、Auto Setup の体のカプセル (人形の細さに合わせて半径を直した物)。Bone Physics Editor で開くと人形の骨で確かめられます</td></tr>
+<tr><td><code>Assets/Samples/BonePhysics/*.material.json</code></td><td>人形と地面の色</td></tr>
+<tr><td><code>Scripts/BonePhysicsDemo.cs</code></td><td>人形を動かすスクリプト (<code>BonePhysicsDemo</code> のコンポーネント : Motion = Circle / BackAndForth / Still / Teleport、Speed、Size、TeleportEvery、TeleportDistance)。部品は骨の子の MeshRenderer で、BonePhysics は MeshRenderer の付いた子を骨と見ないので、鎖の途中に部品を付けても揺れ方は変わりません</td></tr>
+</table>
+<p>パッケージの SampleProject には、Girl (スキンのキャラクター) の見本 <code>Assets/Scenes/bonephysics_girl.scene.json</code> もあります (Idle / Walk / Dash の 3 人。<code>Girl.bonephysics.json</code> は Auto Setup にスキンの重みを使って作った物)。</p>
+
+<h3 id="bonephysics-params">値の選び方</h3>
+<p>まず Auto Setup かプリセット (Hair / Skirt / Ribbon / Stiff) から始め、Bone Physics Editor で動かしながら 1 つずつ変えます。0〜1 の値は 根元 → 毛先 の曲線で、毛先ほど柔らかくするのが普通です。</p>
+<table>
+<tr><th>こうしたい</th><th>変える値</th></tr>
+<tr><td>形を保って、少しだけ揺らす (前髪 / 固い飾り)</td><td><b>Stiffness</b> を上げる (0.6〜0.9)。プリセット Stiff</td></tr>
+<tr><td>大きく、重く揺らす (長い髪 / ポニーテール)</td><td><b>Stiffness</b> を下げる (根元 0.3 / 毛先 0.05)、<b>Damping</b> を下げる (0.3〜0.5)。毛先まで曲がるなら <b>Bend</b> も下げる</td></tr>
+<tr><td>揺れが長く続く / 止まらない</td><td><b>Damping</b> を上げる (0.7〜0.9) か <b>Drag</b> を上げる</td></tr>
+<tr><td>ふわっと遅れて付いてくる (リボン / 布)</td><td><b>Drag</b> を上げる (1〜3)、<b>Gravity Scale</b> を下げる</td></tr>
+<tr><td>走ってもなびきすぎない</td><td><b>Linear Inertia</b> / <b>Angular Inertia</b> を下げる (0 = キャラと一緒に動く)。基準の骨は Settings の <b>Reference Bone</b></td></tr>
+<tr><td>曲がりすぎない (スカートが裏返る)</td><td><b>Angle Limit</b> (度。40〜70)</td></tr>
+<tr><td>スカートの鎖どうしが離れない / 重ならない</td><td>グループの <b>Lateral</b> を Enabled + Loop。<b>Min Ratio</b> / <b>Max Ratio</b> で縮み / 伸びの範囲。ねじれるなら <b>Shear</b></td></tr>
+<tr><td>体に当たる</td><td><b>Radius</b> (粒の太さ) と体の当たり (Auto Setup / + Capsule)。脚の間をすり抜けるなら <b>Segment Collision</b></td></tr>
+<tr><td>風の効き</td><td>グループの <b>Wind Scale</b> / <b>Wind Turbulence</b>、BonePhysics の <b>Wind Scale</b>、VFX Force Field の Strength</td></tr>
+<tr><td>重い / 多い</td><td>Settings の <b>Rate</b> (120 → 60) / <b>Substeps</b> (2 → 1)、<b>LodDistance</b>、<b>CullOffScreen</b>。当たりと横の拘束の数</td></tr>
+</table>
+
+<h3 id="bonephysics-trouble">困った時</h3>
+<table>
+<tr><th>症状</th><th>見る所</th></tr>
+<tr><td><b>刺さる</b> (髪やスカートが体の中に入る)</td><td>その所に当たりがあるか (Show Debug / Editor の Colliders)。当たりが細すぎないか、粒の <b>Radius</b> が 0 でないか。速く動くと 1 刻みで通り抜けるので、<b>Rate</b> を上げるか <b>Segment Collision</b> をオンに。当たりの <b>Affects Groups</b> でそのグループを外していないか。根元の骨は動かないので、根元が体の中にあるのは正常です (メッシュの重みで見える位置を合わせる)</td></tr>
+<tr><td><b>暴れる</b> (震える / 跳ねる / 骨が伸びる)</td><td>当たりが鎖の骨を初めから飲み込んでいないか (押し出され続ける。v7.0 の Auto Setup は、鎖の骨が入らないよう当たりの半径を縮めて注意を出します)。当たりどうしの間に粒が挟まっていないか。<b>Stiffness</b> / <b>Bend</b> が 1 に近すぎる時は下げる。<b>Max Velocity</b> を下げる。テレポートの後なら <code>Teleport()</code> / <code>Reset()</code> を呼ぶか、Settings の <b>TeleportDistance</b> / <b>TeleportAngle</b>。<b>Damping</b> を上げる</td></tr>
+<tr><td><b>すき間</b> (スカートの鎖の間が開いて中が見える)</td><td>グループの <b>Lateral</b> (Enabled + Loop) で となりの鎖をつなぐ。<b>Max Ratio</b> を 1.05〜1.1 に。それでも開く時は鎖を増やす (骨を足す) か、<b>Angle Limit</b> で開きすぎを抑える。骨の揺れはメッシュの頂点ごとの布ではないので、鎖の少ないスカートは大きく動くと重みの境目が見えることがあります</td></tr>
+<tr><td>揺れない</td><td>BonePhysics の <b>Warning</b> (Inspector) と Console の <code>[BonePhysics]</code>。鎖の Root の名前が骨と合っているか (Editor の Add Chains by Name に合う数が出る)。画面の外 / 遠い (<b>CullOffScreen</b> / <b>LodDistance</b>)。<b>Weight</b> / <b>Enabled</b></td></tr>
+<tr><td>エディターとゲームで揺れが違う</td><td>同じ刻みで解くので、同じフレームの時間なら同じです (Build Game の比較のテストで確かめています)。フレームの時間が大きく違う時は、<b>MaxStepsPerFrame</b> を超えて捨てた時間で差が出ます</td></tr>
+</table>
 
 <h3 id="bonephysics-rules">決まりとできない事</h3>
 <ul>
@@ -1722,7 +1762,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v6.7.0.0 ・ Docs/Manual/make_manual.py が 2026-12-11 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v7.0.0.0 ・ Docs/Manual/make_manual.py が 2026-12-11 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 
