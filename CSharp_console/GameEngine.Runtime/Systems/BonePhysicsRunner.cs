@@ -18,8 +18,9 @@ public sealed class BonePhysicsRunner : IDisposable
     public World World { get; }
 
     /// <summary>前の Step の 解いたインスタンス / 粒 / 書いた骨 / 刻み / 結び直し / C# と C++ の時間 / C++ だけの時間 (ms)</summary>
-    public (int Instances, int Particles, int BonesWritten, int Steps, int Rebinds, double Milliseconds, double NativeMilliseconds) Stats =>
-        (_system.InstanceCount, _system.ParticleCount, _system.BonesWritten, _system.Steps, _system.Rebinds, _system.LastMilliseconds, _system.NativeMilliseconds);
+    public (int Instances, int Particles, int BonesWritten, int Steps, int Rebinds, double Milliseconds, double NativeMilliseconds, int Contacts, int Teleports) Stats =>
+        (_system.InstanceCount, _system.ParticleCount, _system.BonesWritten, _system.Steps, _system.Rebinds, _system.LastMilliseconds, _system.NativeMilliseconds,
+         _system.Contacts, _system.Teleports);
 
     public BonePhysicsRunner(Engine engine, World? world = null)
     {
@@ -38,6 +39,12 @@ public sealed class BonePhysicsRunner : IDisposable
 
     /// <summary>entity の粒 (解いた位置, アニメーションの位置。描画の時刻)</summary>
     public (Vector3 Simulated, Vector3 Animated)[] GetParticles(Entity entity) => _system.GetParticles(entity);
+
+    /// <summary>v6.4 BP2 : entity の当たり (描画の時刻の世界の形)</summary>
+    public BonePhysicsColliderInfo[] GetColliders(Entity entity) => _system.GetColliders(entity);
+
+    /// <summary>v6.4 BP2 : entity の 当たりの数 / 横の拘束の数</summary>
+    public (int Colliders, int Links) GetCounts(Entity entity) => _system.GetCounts(entity);
 
     public void Dispose() => _system.Clear();
 }

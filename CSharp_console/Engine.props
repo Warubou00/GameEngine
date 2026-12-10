@@ -104,12 +104,15 @@
          6.3.0.0 : Bone Physics BP1 (髪 / スカート / リボンの骨の鎖を XPBD で揺らす。C++ の Physics.dll の BoneSim、
                    .bonephysics.json のアセット、BonePhysics のコンポーネント、固定の刻みと時計 (フレームの速さによらない)、
                    Reset / Preroll、編集中の揺れ、テスト bonephysics / bonephysics-bench)
+         6.4.0.0 : Bone Physics BP2 (当たり : 骨に付いた 球 / カプセル / 平面、内側、粒の間の線分、摩擦、シーンの Collider (ExtraColliders)。
+                   角度の制限、横の拘束 (スカートの輪 : 自動の並び / Loop / Shear / 手で書いた組)、慣性 (移動 / 回転)、
+                   テレポート (KeepShape / Reset、Teleport())、再生の開始・停止とサブシーンの切り替えで Reset。テスト bonephysics2)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>6.3.0.0</EngineVersion>
+    <EngineVersion>6.4.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

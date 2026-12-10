@@ -7,6 +7,8 @@ namespace GameEngine;
 //   動かすのは骨の回転だけ (骨の長さ / 位置はアニメーションのまま)。メッシュ / スキン / シェーダーは今のまま
 //   編集中は解かない (SimulateInEditMode で解ける)。止めるとアニメーションの姿勢に戻る
 //   スクリプトから : ref var bp = ref world.Get<BonePhysics>(entity); bp.Reset();   (構造体なので ref で取ること)
+//   v6.4 BP2 : ExtraColliders (シーンの物の 球 / カプセルの Collider も当たりにする)、Teleport() (形を保って移す)。
+//              再生を始めた / 止めた時、物が有効に戻った時 (サブシーンの切り替え) は Reset する (ResetOnEnable)
 // ==========================================================================
 [ComponentInfo(DisplayName = "Bone Physics", Category = "Animation")]
 public struct BonePhysics : IComponent
@@ -20,9 +22,12 @@ public struct BonePhysics : IComponent
     public bool ResetOnEnable = true;
     [Tooltip("編集中 (再生していない間) も解く")]
     public bool SimulateInEditMode;
+    [Tooltip("v6.4 : シーンの物の Collider (球 / カプセル) も当たりにする (手に持った物、椅子 …)")]
+    public Entity[] ExtraColliders;
 
     // BonePhysicsSystem が書く物 (保存しない)
     internal bool   ResetRequested;
+    internal bool   TeleportRequested;
     internal int    BoundChains;
     internal int    BoundParticles;
     internal int    BoundBones;
@@ -31,6 +36,7 @@ public struct BonePhysics : IComponent
     public BonePhysics()
     {
         Assets = Array.Empty<BonePhysicsAsset?>();
+        ExtraColliders = Array.Empty<Entity>();
     }
 
     public BonePhysics(params BonePhysicsAsset[] assets) : this()
@@ -40,6 +46,10 @@ public struct BonePhysics : IComponent
 
     /// <summary>次のフレームで、アニメーションの姿勢から解き直す (PrerollTime だけ先に解いて落ち着かせる)。ワープ / シーンの切り替えの後に</summary>
     public void Reset() => ResetRequested = true;
+
+    /// <summary>v6.4 BP2 : 次のフレームで、基準の骨 (アセットの ReferenceBone。無ければこの物) が動いた分だけ揺れを一緒に移す (形と速さを保つ)。
+    /// 距離 / 角度がアセットの TeleportDistance / TeleportAngle を超えた時は自動でする</summary>
+    public void Teleport() => TeleportRequested = true;
 
     /// <summary>見つけた鎖 / 粒 / 回す骨の数 (BonePhysicsSystem が結んだ後)</summary>
     public readonly int ChainCount => BoundChains;

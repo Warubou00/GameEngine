@@ -298,6 +298,27 @@ extern "C"
 		return (instance && out) ? instance->GetParticles(out, capacity) : 0;
 	}
 
+	// v6.4 BP2 : 当たり (骨に付いた 球 / カプセル / 平面) を置き換える。戻り値 = 受け付けた数 (行列の番号が範囲の外の物は捨てる)
+	PHYSICS_API uint32_t Physics_BoneSimSetColliders(uint32_t handle, const Physics::BoneSimColliderDesc* colliders, uint32_t count)
+	{
+		auto* instance = g_boneSim.Find(handle);
+		return instance ? instance->SetColliders(colliders, count) : 0;
+	}
+
+	// v6.4 BP2 : 横の拘束 (となりの鎖の粒どうし) を置き換える。戻り値 = 受け付けた数
+	PHYSICS_API uint32_t Physics_BoneSimSetLinks(uint32_t handle, const Physics::BoneSimLinkDesc* links, uint32_t count)
+	{
+		auto* instance = g_boneSim.Find(handle);
+		return instance ? instance->SetLinks(links, count) : 0;
+	}
+
+	// v6.4 BP2 : 確かめ / 表示用 : 当たりごとに A (3) + B (3) + 半径 + 形 (Shape + Flags × 4)。描画の時刻
+	PHYSICS_API uint32_t Physics_BoneSimGetColliders(uint32_t handle, float* out, uint32_t capacity)
+	{
+		auto* instance = g_boneSim.Find(handle);
+		return (instance && out) ? instance->GetColliders(out, capacity) : 0;
+	}
+
 	PHYSICS_API void Physics_BoneSimGetStats(Physics::BoneSimStats* out)
 	{
 		g_boneSim.GetStats(out);

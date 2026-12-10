@@ -366,7 +366,7 @@ internal static unsafe class PhysicsNativeMethods
         public int ParentDriver;   // ParentBone が -1 の時の親の行列 (-1 = 世界)
     }
 
-    // 32 B
+    // 48 B (v6.4 BP2 : 基準 / テレポート)
     [StructLayout(LayoutKind.Sequential)]
     public struct BoneSimSettings
     {
@@ -375,10 +375,14 @@ internal static unsafe class PhysicsNativeMethods
         public uint    MaxSteps;
         public float   PrerollTime;
         public Vector3 Gravity;
+        public int     ReferenceDriver;    // -1 = 無し
+        public float   TeleportDistance;   // m (0 = 見ない)
+        public float   TeleportAngle;      // 度 (0 = 見ない)
+        public uint    TeleportMode;       // 0 = KeepShape / 1 = Reset
         public float   Pad;
     }
 
-    // 32 B
+    // 64 B (v6.4 BP2 : 慣性 / 角度の制限 / 摩擦 / 当たりの組 / 線分の当たり)
     [StructLayout(LayoutKind.Sequential)]
     public struct BoneSimParticleParams
     {
@@ -390,6 +394,39 @@ internal static unsafe class PhysicsNativeMethods
         public float GravityScale;
         public float MaxVelocity;
         public float Radius;
+        public float LinearInertia;
+        public float AngularInertia;
+        public float AngleLimit;
+        public float Friction;
+        public uint  ColliderMask;
+        public uint  Flags;          // 1 = 線分の当たり
+        public float Pad0, Pad1;
+    }
+
+    // 64 B (v6.4 BP2) : 当たり (骨の行列のローカル)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BoneSimColliderDesc
+    {
+        public int        Driver;
+        public uint       Shape;       // 0 = 球 / 1 = カプセル (ローカルの Y) / 2 = 平面 (ローカルの +Y が表)
+        public uint       Flags;       // 1 = 内側
+        public uint       GroupMask;
+        public Vector3    Position;
+        public Quaternion Rotation;
+        public float      Radius;
+        public float      HalfHeight;
+        public float      Pad0, Pad1, Pad2;
+    }
+
+    // 20 B (v6.4 BP2) : 横の拘束
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BoneSimLinkDesc
+    {
+        public int   A;
+        public int   B;
+        public float MinRatio;
+        public float MaxRatio;
+        public float Stiffness;
     }
 
     // 32 B
@@ -397,7 +434,7 @@ internal static unsafe class PhysicsNativeMethods
     public struct BoneSimFrame
     {
         public uint  Handle;
-        public uint  Flags;            // 1 = Reset
+        public uint  Flags;            // 1 = Reset / 2 = Teleport (KeepShape)
         public float Weight;
         public uint  MatrixOffset;
         public uint  RotationOffset;
@@ -413,10 +450,14 @@ internal static unsafe class PhysicsNativeMethods
         public uint  Bones;
         public uint  Steps;
         public float Milliseconds;
-        public uint  Pad0, Pad1, Pad2;
+        public uint  Contacts;    // v6.4 BP2
+        public uint  Teleports;   // v6.4 BP2
+        public uint  Pad0;
     }
 
     public const uint BoneSimFlagReset = 1;
+    public const uint BoneSimFlagTeleport = 2;   // v6.4 BP2
+    public const uint BoneSimParticleSegmentCollision = 1;   // v6.4 BP2
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern uint Physics_BoneSimCreate(BoneSimParticleDesc* particles, uint particleCount, BoneSimBoneDesc* bones, uint boneCount, uint driverCount);
@@ -435,4 +476,14 @@ internal static unsafe class PhysicsNativeMethods
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Physics_BoneSimGetStats(out BoneSimStats stats);
+
+    // v6.4 BP2
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Physics_BoneSimSetColliders(uint handle, BoneSimColliderDesc* colliders, uint count);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Physics_BoneSimSetLinks(uint handle, BoneSimLinkDesc* links, uint count);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Physics_BoneSimGetColliders(uint handle, float* output, uint capacity);
 }

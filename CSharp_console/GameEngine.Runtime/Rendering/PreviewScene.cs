@@ -70,6 +70,8 @@ public sealed class PreviewScene : IDisposable
     /// <summary>v6.3 BP1 : 揺れものの粒 (解いた位置, アニメーションの位置)</summary>
     public (Vector3 Simulated, Vector3 Animated)[] GetBonePhysicsParticles(Entity entity) => _bonePhysics.GetParticles(entity);
     public int BonePhysicsInstances => _bonePhysics.InstanceCount;
+    /// <summary>v6.4 BP2 : 揺れものの当たり (描画の時刻の世界の形)</summary>
+    public BonePhysicsColliderInfo[] GetBonePhysicsColliders(Entity entity) => _bonePhysics.GetColliders(entity);
 
     /// <summary>描く大きさ (ピクセル)。変わった時だけレンダーターゲットを作り直す</summary>
     public void SetSize(int width, int height)
