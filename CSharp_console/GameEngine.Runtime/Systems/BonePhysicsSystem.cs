@@ -24,6 +24,12 @@ namespace GameEngine;
 //       同じ段の粒をつなぐ (Loop で輪、Shear で斜め)。アセットの LateralLinks があれば、そのアセットは手で書いた組だけ
 //     - 慣性 / テレポートの基準 = Settings.ReferenceBone (無ければ BonePhysics の物)
 //     - 再生の開始 / 停止で全部を Reset
+//   v6.5 BP3 :
+//     - 風 : VfxForceField (AffectsBonePhysics) を毎フレーム集めて C++ へ (64 個まで。カメラに近い物から)
+//     - 画面の外 : 骨の行列の位置を包む箱 (+ 余白) がどのカメラの錐台にも入らなければ解かない (アセットの CullOffScreen)。映った時に Reset
+//     - 距離の LOD : 一番近いカメラから箱までの距離。LodDistance[0] より遠いと刻みの数を半分、[1] より遠いと 0.3 秒で Weight を 0 へ下げて
+//       止める (近づいたら Reset して 0.3 秒で戻す)。カメラが無い (プレビュー / テスト) 時は何もしない
+//     - 並列 : C++ がインスタンスごとに並列で解く (JobSystem)
 // ==========================================================================
 internal sealed class BonePhysicsSystem
 {
@@ -66,6 +72,12 @@ internal sealed class BonePhysicsSystem
         public bool Broken;          // 骨が消えた (次のフレームで結び直す)
         public int  RetryFrame;      // 結べなかった時、次に試すフレーム
         public int  RotationOffset;
+        // v6.5 BP3
+        public float LodWeight = 1;  // 遠くの段で下げる重み (0〜1)
+        public bool  Sleeping;       // 遠いので止めている
+        public bool  Culled;         // 画面の外で止めている
+        public int   Lod;
+        public float Distance;
     }
 
     public int InstanceCount { get; private set; }
@@ -77,6 +89,19 @@ internal sealed class BonePhysicsSystem
     public int Teleports { get; private set; }    // v6.4 BP2
     public double LastMilliseconds { get; private set; }
     public double NativeMilliseconds { get; private set; }
+    public int Culled { get; private set; }       // v6.5 BP3 : 画面の外で止めた物
+    public int Sleeping { get; private set; }     // v6.5 BP3 : 遠いので止めた物
+    public int HalfRate { get; private set; }     // v6.5 BP3 : 刻みの数を半分にした物
+    public int Winds { get; private set; }        // v6.5 BP3 : 送った風の数
+    public int Workers { get; private set; }      // v6.5 BP3 : C++ の並列の追加のスレッド
+
+    /// <summary>v6.5 BP3 : カメラ (Engine が渡す。前のフレームの錐台 / 位置。無ければ画面の外 / LOD を見ない)</summary>
+    internal CameraSystem? Cameras { get; set; }
+    /// <summary>v6.5 BP3 : テスト / プレビュー用のカメラ (ビュー × 投影, 位置)。あれば Cameras より先に使う</summary>
+    internal (Matrix4x4 ViewProjection, Vector3 Position)[]? Views { get; set; }
+    /// <summary>v6.5 BP3 : 骨の箱に足す余白 (m。毛先 / 揺れの分)</summary>
+    internal const float BoundsPadding = 0.4f;
+    internal const float LodFadeSeconds = 0.3f;
 
     private readonly bool _available;
     private readonly Dictionary<Entity, State> _states = new();
@@ -85,6 +110,12 @@ internal sealed class BonePhysicsSystem
     private float[] _matrices = new float[12 * 256];
     private float[] _rotations = new float[4 * 256];
     private PhysicsNativeMethods.BoneSimFrame[] _frames = new PhysicsNativeMethods.BoneSimFrame[16];
+    private readonly PhysicsNativeMethods.BoneSimWind[] _winds = new PhysicsNativeMethods.BoneSimWind[MaxWinds];
+    private readonly List<(float Distance, PhysicsNativeMethods.BoneSimWind Wind)> _windCandidates = new();
+    private const int MaxWinds = 64;
+    private Vector4[] _planes = new Vector4[6 * 8];
+    private Vector3[] _viewPositions = new Vector3[8];
+    private int _viewCount;
     private int _frame;
     private bool? _lastPlaying;
 
@@ -121,6 +152,7 @@ internal sealed class BonePhysicsSystem
         var start = Stopwatch.GetTimestamp();
         _frame++;
         InstanceCount = 0; ParticleCount = 0; BonesWritten = 0; Steps = 0; Rebinds = 0; Contacts = 0; Teleports = 0; NativeMilliseconds = 0;
+        Culled = 0; Sleeping = 0; HalfRate = 0;
         var pool = world.GetPool<BonePhysics>();
         // v6.4 BP2 : 再生を始めた / 止めた → 全部を Reset
         if (_lastPlaying is { } last && last != playing) foreach (var s in _states.Values) s.NeedsReset = true;
@@ -135,6 +167,7 @@ internal sealed class BonePhysicsSystem
 
         // 2. 結ぶ / 集める
         _running.Clear();
+        collectViews();
         var transforms = world.GetPool<Transform>();
         var entities = pool.Entities;
         var components = pool.Components;
@@ -160,38 +193,91 @@ internal sealed class BonePhysicsSystem
             if (valuesChanged(state, ref bp)) sendValues(world, state, ref bp);
             else if (state.Extras.Length > 0 && extraValuesChanged(world, state)) sendColliders(world, state, ref bp);
 
-            var flags = 0u;
-            if (state.NeedsReset || bp.ResetRequested) flags |= PhysicsNativeMethods.BoneSimFlagReset;
-            if (bp.TeleportRequested) flags |= PhysicsNativeMethods.BoneSimFlagTeleport;
-            state.NeedsReset = false;
-            bp.ResetRequested = false;
-            bp.TeleportRequested = false;
             state.WasRunning = true;
 
-            // 行列
+            // 行列 (と、その位置を包む箱 = 画面の外 / 距離に使う)
             var drivers = state.Drivers;
             ensure(ref _matrices, (matrixCount + drivers.Length) * 12);
+            var boundsMin = new Vector3(float.MaxValue);
+            var boundsMax = new Vector3(float.MinValue);
             for (int d = 0; d < drivers.Length; d++)
             {
                 var e = drivers[d];
                 Matrix4x4 m;
-                if (world.IsAlive(e) && transforms.Has(e.Id))
-                {
-                    ref var t = ref transforms.Get(e.Id);
-                    m = t.HasMatrix ? t.LocalToWorld : Hierarchy.GetWorldMatrix(world, e);
-                }
+                ref var t = ref transforms.TryGet(e.Id, out var found);
+                if (found && world.IsAlive(e)) m = t.HasMatrix ? t.LocalToWorld : Hierarchy.GetWorldMatrix(world, e);
                 else { m = Matrix4x4.Identity; state.Broken = true; }
                 var o = (matrixCount + d) * 12;
                 _matrices[o]     = m.M11; _matrices[o + 1]  = m.M12; _matrices[o + 2]  = m.M13;
                 _matrices[o + 3] = m.M21; _matrices[o + 4]  = m.M22; _matrices[o + 5]  = m.M23;
                 _matrices[o + 6] = m.M31; _matrices[o + 7]  = m.M32; _matrices[o + 8]  = m.M33;
                 _matrices[o + 9] = m.M41; _matrices[o + 10] = m.M42; _matrices[o + 11] = m.M43;
+                var position = new Vector3(m.M41, m.M42, m.M43);
+                boundsMin = Vector3.Min(boundsMin, position);
+                boundsMax = Vector3.Max(boundsMax, position);
             }
+
+            // v6.5 BP3 : 画面の外 / 距離の段
+            var lodWeight = 1.0f;
+            var divisor = 1u;
+            if (_viewCount > 0 && drivers.Length > 0)
+            {
+                boundsMin -= new Vector3(BoundsPadding);
+                boundsMax += new Vector3(BoundsPadding);
+                var inside = false;
+                var distance = float.MaxValue;
+                for (int v = 0; v < _viewCount; v++)
+                {
+                    if (!inside && VisualEffectSystem.boxInFrustum(_planes.AsSpan(v * 6, 6), boundsMin, boundsMax)) inside = true;
+                    distance = MathF.Min(distance, VisualEffectSystem.distanceToBox(_viewPositions[v], boundsMin, boundsMax));
+                }
+                state.Distance = distance;
+                var settings = state.Settings;
+                if (settings.CullOffScreen && !inside)
+                {
+                    // 映っていない : 解かない (骨はアニメーションの姿勢)。映った時は Reset
+                    state.Culled = true;
+                    state.NeedsReset = true;
+                    Culled++;
+                    continue;
+                }
+                state.Culled = false;
+                state.Lod = settings.LodOf(distance);
+                var fade = deltaTime / LodFadeSeconds;
+                if (state.Lod >= 2)
+                {
+                    state.LodWeight = state.Sleeping ? 0 : Math.Max(0, state.LodWeight - fade);
+                    if (state.LodWeight <= 0)
+                    {
+                        // 遠い : 重みが 0 になったら止める。近づいた時は Reset して重みを戻す
+                        state.Sleeping = true;
+                        state.NeedsReset = true;
+                        Sleeping++;
+                        continue;
+                    }
+                }
+                else
+                {
+                    if (state.Sleeping) { state.Sleeping = false; state.LodWeight = 0; }
+                    state.LodWeight = Math.Min(1, state.LodWeight + fade);
+                }
+                lodWeight = state.LodWeight;
+                if (state.Lod >= 1) { divisor = 2; HalfRate++; }
+            }
+            else { state.Culled = false; state.Sleeping = false; state.Lod = 0; state.LodWeight = 1; state.Distance = 0; }
+
+            var flags = 0u;
+            if (state.NeedsReset || bp.ResetRequested) flags |= PhysicsNativeMethods.BoneSimFlagReset;
+            if (bp.TeleportRequested) flags |= PhysicsNativeMethods.BoneSimFlagTeleport;
+            state.NeedsReset = false;
+            bp.ResetRequested = false;
+            bp.TeleportRequested = false;
             if (_running.Count >= _frames.Length) Array.Resize(ref _frames, _frames.Length * 2);
             _frames[_running.Count] = new PhysicsNativeMethods.BoneSimFrame
             {
-                Handle = state.Handle, Flags = flags, Weight = Math.Clamp(bp.Weight, 0, 1),
+                Handle = state.Handle, Flags = flags, Weight = Math.Clamp(bp.Weight, 0, 1) * lodWeight,
                 MatrixOffset = (uint)matrixCount, RotationOffset = (uint)rotationCount,
+                RateDivisor = divisor, WindScale = float.IsFinite(bp.WindScale) ? bp.WindScale : 1,
             };
             state.RotationOffset = rotationCount;
             matrixCount += drivers.Length;
@@ -204,6 +290,7 @@ internal sealed class BonePhysicsSystem
         // 3. 解く
         if (_running.Count > 0)
         {
+            sendWinds(world);
             ensure(ref _rotations, rotationCount * 4);
             fixed (PhysicsNativeMethods.BoneSimFrame* f = _frames)
             fixed (float* m = _matrices)
@@ -213,6 +300,7 @@ internal sealed class BonePhysicsSystem
             NativeMilliseconds = stats.Milliseconds;
             Contacts = (int)stats.Contacts;
             Teleports = (int)stats.Teleports;
+            Workers = (int)stats.Workers;
 
             // 4. 書く
             foreach (var state in _running)
@@ -221,10 +309,10 @@ internal sealed class BonePhysicsSystem
                 for (int k = 0; k < bones.Length; k++)
                 {
                     var e = bones[k];
-                    if (!world.IsAlive(e) || !transforms.Has(e.Id)) { state.Broken = true; continue; }
+                    ref var t = ref transforms.TryGet(e.Id, out var found);
+                    if (!found || !world.IsAlive(e)) { state.Broken = true; continue; }
                     var o = (state.RotationOffset + k) * 4;
                     var q = new Quaternion(_rotations[o], _rotations[o + 1], _rotations[o + 2], _rotations[o + 3]);
-                    ref var t = ref transforms.Get(e.Id);
                     state.AnimLocal[k] = t.Rotation;
                     state.Written[k] = q;
                     if (t.Rotation == q) continue;
@@ -238,6 +326,70 @@ internal sealed class BonePhysicsSystem
         LastMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         return BonesWritten;
     }
+
+    // v6.5 BP3 : カメラの錐台 / 位置 (Views があればそれ、無ければ CameraSystem の前のフレームの値)
+    private void collectViews()
+    {
+        _viewCount = 0;
+        if (Views is { } views)
+        {
+            var count = Math.Min(views.Length, 8);
+            for (int v = 0; v < count; v++)
+            {
+                VisualEffectSystem.framePlanes(views[v].ViewProjection, _planes.AsSpan(v * 6, 6));
+                _viewPositions[v] = views[v].Position;
+            }
+            _viewCount = count;
+            return;
+        }
+        if (Cameras is not { } cameras) return;
+        var n = Math.Min(Math.Min(cameras.ViewCount, 8), cameras.ViewProjections.Length);
+        for (int v = 0; v < n; v++)
+        {
+            VisualEffectSystem.framePlanes(cameras.ViewProjections[v], _planes.AsSpan(v * 6, 6));
+            _viewPositions[v] = cameras.ViewPositions[v];
+        }
+        _viewCount = n;
+    }
+
+    // v6.5 BP3 : 風 (VfxForceField の AffectsBonePhysics)。64 個を超えたら、カメラ (無ければ原点) に近い物から
+    private unsafe void sendWinds(World world)
+    {
+        _windCandidates.Clear();
+        var pool = world.GetPool<VfxForceField>();
+        if (pool.Count > 0)
+        {
+            var transforms = world.GetPool<Transform>();
+            var eye = _viewCount > 0 ? _viewPositions[0] : Vector3.Zero;
+            var entities = pool.Entities;
+            var fields = pool.Components;
+            for (int i = 0; i < fields.Length; i++)
+            {
+                ref var f = ref fields[i];
+                var e = entities[i];
+                if (!f.AffectsBonePhysics || f.Strength == 0 || !world.IsActive(e) || !transforms.Has(e.Id)) continue;
+                ref var t = ref transforms.Get(e.Id);
+                var m = t.HasMatrix ? t.LocalToWorld : Hierarchy.GetWorldMatrix(world, e);
+                Matrix4x4.Decompose(m, out _, out var rotation, out var position);
+                var wind = new PhysicsNativeMethods.BoneSimWind
+                {
+                    Kind = (uint)f.Kind, Shape = (uint)f.Shape, Strength = f.Strength, Radius = f.Radius, Position = position, Falloff = f.Falloff,
+                    Rotation = rotation, Size = f.Size, Pull = f.Pull,
+                };
+                var reach = f.Shape == VfxForceShape.Everywhere ? 0 : f.Shape == VfxForceShape.Sphere ? f.Radius : f.Size.Length() * 0.5f;
+                _windCandidates.Add((MathF.Max(0, Vector3.Distance(eye, position) - reach), wind));
+            }
+            if (_windCandidates.Count > MaxWinds) _windCandidates.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+        }
+        var count = Math.Min(_windCandidates.Count, MaxWinds);
+        for (int k = 0; k < count; k++) _winds[k] = _windCandidates[k].Wind;
+        fixed (PhysicsNativeMethods.BoneSimWind* w = _winds) PhysicsNativeMethods.Physics_BoneSimSetWind(w, (uint)count);
+        Winds = count;
+    }
+
+    /// <summary>v6.5 BP3 : entity の 画面の外 / 遠いので止めている / 距離の段 / 距離 (確かめ用)</summary>
+    public (bool Culled, bool Sleeping, int Lod, float Distance, float LodWeight) GetLod(Entity entity) =>
+        _states.TryGetValue(entity, out var state) ? (state.Culled, state.Sleeping, state.Lod, state.Distance, state.LodWeight) : (false, false, 0, 0, 1);
 
     /// <summary>確かめ / 表示用 : entity の粒 (解いた位置, アニメーションの位置)。無ければ空</summary>
     public unsafe (Vector3 Simulated, Vector3 Animated)[] GetParticles(Entity entity)
@@ -554,6 +706,7 @@ internal sealed class BonePhysicsSystem
                 LinearInertia = g.LinearInertia, AngularInertia = g.AngularInertia, AngleLimit = g.AngleLimit, Friction = g.Friction,
                 ColliderMask = state.GroupBits.TryGetValue(g.Name, out var bit) ? bit : 0x80000000u,
                 Flags = g.SegmentCollision ? PhysicsNativeMethods.BoneSimParticleSegmentCollision : 0,
+                WindScale = g.WindScale, WindTurbulence = g.WindTurbulence,
             };
         }
         fixed (PhysicsNativeMethods.BoneSimParticleParams* v = values)

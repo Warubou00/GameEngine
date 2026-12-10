@@ -14,6 +14,7 @@ internal sealed class CutscenePlayback
     public Cutscene? Cutscene;
     public bool Playing, Paused, Started;
     public bool Fresh;          // 始めた / 飛んだばかり (このフレームは時間を進めない)
+    public bool Jumped;         // v6.5 BP3 : 時間が飛んだ (Seek / Skip / 確認のスクラブ)。アニメーションの役の揺れもの (BonePhysics) を Reset する
     public bool SkipRequested;
     public float Time;
     public float Frame;
@@ -274,6 +275,7 @@ internal sealed class CutsceneSystem
             pb.AudioRate = pb.Paused ? 0 : Math.Max(0, p.Speed);   // v4.1 : 音の速さ (ピッチ)。0 なら音も一時停止
             evaluate(world, entity, ref p, pb, cs, frame, wrapped, length);
             pb.PrevFrame = frame;
+            pb.Jumped = false;
             if (finished) finish(world, ref p, pb, entity);
             else
             {
@@ -316,6 +318,7 @@ internal sealed class CutsceneSystem
                 pb.Time = Math.Clamp(time, 0, pb.Cutscene.Duration);
                 pb.PrevFrame = pb.Time * pb.Cutscene.FrameRate;   // 飛ばした間のイベント / 音は無し
                 pb.Fresh = true;
+                pb.Jumped = true;
                 stopVoices(pb);
             }
             break;
@@ -325,6 +328,7 @@ internal sealed class CutsceneSystem
                 pb.SkipRequested = true;
                 pb.PrevFrame = pb.Cutscene.Length;
                 pb.Fresh = true;
+                pb.Jumped = true;
                 stopVoices(pb);
             }
             break;
@@ -440,8 +444,11 @@ internal sealed class CutsceneSystem
         var frame = Math.Clamp(seconds * cutscene.FrameRate, 0, length);
         pb.Time = frame / Math.Max(cutscene.FrameRate, 0.001f);
         pb.Frame = frame;
+        // v6.5 BP3 : 確認で時間を動かした (止まっている時のスクラブ / 2 フレームより大きく飛んだ) → 揺れものを Reset
+        if (pb.PrevFrame >= 0 && frame != pb.PrevFrame && (!audio.Playing || MathF.Abs(frame - pb.PrevFrame) > 2.0f)) pb.Jumped = true;
         evaluate(world, player, ref p, pb, cutscene, frame, false, length, preview: true);
         pb.PrevFrame = frame;
+        pb.Jumped = false;
         PreviewCamera = pb.Camera != Entity.Null && world.IsAlive(pb.Camera) ? pb.Camera : Entity.Null;
         Fade = pb.Fade;          // v3.4 : 編集中もフェード / 字幕を出す
         Subtitle = pb.Subtitle;
@@ -1080,6 +1087,7 @@ internal sealed class CutsceneSystem
             rt.Snapshotted = true;
             pb.Restores.Add(new CutsceneRestore { Kind = CutsceneRestoreKind.Animator, Entity = e, Clip = a.Clip, AnimationTime = a.Time, AnimationPlaying = a.Playing });
         }
+        if (pb.Jumped) resetBonePhysics(world, e);
         var time = sectionTime(section, clip, cs, frame);
         if (a.Clip != clip) a.Clip = clip;
         a.Playing = false;
@@ -1093,6 +1101,17 @@ internal sealed class CutsceneSystem
             a.FadeDuration = 0;   // 重みはカットシーンが毎フレーム書く
         }
         else if (a.BlendClip != null && a.FadeDuration == 0) { a.BlendClip = null; a.BlendWeight = 0; }
+    }
+
+    // v6.5 BP3 : 時間が飛んだ時、役 (と、その親) の揺れもの (BonePhysics) を Reset する (飛んだ姿勢へ引っ張られて暴れないように)
+    private static void resetBonePhysics(World world, Entity e)
+    {
+        for (int depth = 0; depth < 64 && !e.IsNull && world.IsAlive(e); depth++)
+        {
+            if (world.Has<BonePhysics>(e)) world.Get<BonePhysics>(e).Reset();
+            if (!world.Has<Transform>(e)) break;
+            e = world.Get<Transform>(e).Parent;
+        }
     }
 
     // 区間の中の Clip の時間 (秒)

@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cmath>
 #include "boneSim.h"
+#include <intrin.h>
 
 namespace Physics
 {
@@ -47,6 +48,13 @@ namespace Physics
 		}
 
 		float clamp01(float v) { return (std::min)((std::max)(v, 0.0f), 1.0f); }
+
+		// 1 / sqrt(x) (SSE の近似 + ニュートン法 1 回。相対の誤差 1e-6 ほど)。x > 0
+		inline float rsqrtFast(float x)
+		{
+			const float y = _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(x)));
+			return y * (1.5f - 0.5f * x * y * y);
+		}
 
 		Float3 lerp3(Float3 a, Float3 b, float t) { return a + (b - a) * t; }
 
@@ -190,6 +198,20 @@ namespace Physics
 		_animCur.resize(particleCount);
 		_xStepPrev.resize(particleCount); _aStepPrev.resize(particleCount); _aStep.resize(particleCount); _a.resize(particleCount);
 		_boneWorld.resize(boneCount);
+		// BP3 : 風の揺らぎの位相。鎖 (根元) ごとにずらし、根元 → 毛先 へ少しずつ遅らせる (波が毛先へ流れる)
+		_windPhase.resize(particleCount);
+		_windAcc.assign(particleCount, Float3());
+		std::vector<uint32_t> depth(particleCount, 0);
+		std::vector<int32_t> root(particleCount, 0);
+		for (uint32_t i = 0; i < particleCount; i++)
+		{
+			const int32_t p = _parent[i];
+			root[i] = p >= 0 ? root[p] : static_cast<int32_t>(i);
+			depth[i] = p >= 0 ? depth[p] + 1 : 0;
+			uint32_t hsh = static_cast<uint32_t>(root[i]) * 2654435761u;
+			hsh ^= hsh >> 15; hsh *= 2246822519u; hsh ^= hsh >> 13;
+			_windPhase[i] = static_cast<float>(hsh & 0xFFFFu) / 65536.0f * 6.2831853f + static_cast<float>(depth[i]) * 0.5f;
+		}
 	}
 
 	void BoneSimInstance::SetSettings(const BoneSimSettings& settings)
@@ -261,7 +283,7 @@ namespace Physics
 	void BoneSimInstance::rebuildCompliance(float h)
 	{
 		const uint32_t n = ParticleCount();
-		_stiffC.resize(n); _bendC.resize(n); _stretchC.resize(n); _damp.resize(n); _cosLimit.resize(n); _sinLimit.resize(n);
+		_stiffC.resize(n); _bendC.resize(n); _stretchC.resize(n); _stiffK.resize(n); _bendK.resize(n); _stretchK.resize(n); _damp.resize(n); _cosLimit.resize(n); _sinLimit.resize(n);
 		const float invH2 = 1.0f / (h * h);
 		_anyInertia = false;
 		for (uint32_t i = 0; i < n; i++)
@@ -273,6 +295,9 @@ namespace Physics
 			_stiffC[i]   = s < 0.0f ? -1.0f : s * invH2;
 			_bendC[i]    = b < 0.0f ? -1.0f : b * invH2;
 			_stretchC[i] = t < 0.0f ? -1.0f : t * invH2;
+			_stiffK[i]   = _stiffC[i] < 0.0f ? 0.0f : 1.0f / (1.0f + _stiffC[i]);
+			_bendK[i]    = _bendC[i] < 0.0f ? 0.0f : 1.0f / (1.0f + _bendC[i]);
+			_stretchK[i] = _stretchC[i] < 0.0f ? 0.0f : 1.0f / (1.0f + _stretchC[i]);
 			const float keep = (std::max)(1.0e-4f, 1.0f - clamp01(p.Damping));
 			_damp[i] = std::pow(keep, h);
 			if (p.AngleLimit > 0.0f && p.AngleLimit < 180.0f)
@@ -460,8 +485,20 @@ namespace Physics
 	{
 		const auto& prm = _params[i];
 		bool any = false;
-		for (size_t c = 0; c < _colliders.size(); c++)
+		const size_t count = _colliders.size();
+		uint64_t mask = _pointMask[i];
+		for (size_t c = 0; c < count; c++)
 		{
+			// 刻みの初めに選んだ近い当たりだけ (64 番より後は全部見る)
+			if (c < 64)
+			{
+				if (mask == 0) { c = 63; continue; }
+				unsigned long bit;
+				_BitScanForward64(&bit, mask);
+				c = bit;
+				mask &= mask - 1;
+				if (c >= count) break;
+			}
 			const auto& d = _colliders[c];
 			if ((d.GroupMask & prm.ColliderMask) == 0) continue;
 			// 大まかな判定 : 当たりを包む球より遠ければ飛ばす (内側 / 平面は除く)
@@ -518,16 +555,30 @@ namespace Physics
 		const auto& prm = _params[i];
 		const float rP = _params[parent].Radius, rX = prm.Radius;
 		bool any = false;
-		for (size_t c = 0; c < _colliders.size(); c++)
+		const size_t count = _colliders.size();
+		uint64_t mask = _segmentMask[i];
+		if (mask == 0 && count <= 64) return false;
+		const Float3 P = _x[parent];
+		float half = -1.0f;
+		for (size_t c = 0; c < count; c++)
 		{
+			if (c < 64)
+			{
+				if (mask == 0) { c = 63; continue; }
+				unsigned long bit;
+				_BitScanForward64(&bit, mask);
+				c = bit;
+				mask &= mask - 1;
+				if (c >= count) break;
+			}
 			const auto& d = _colliders[c];
 			if ((d.GroupMask & prm.ColliderMask) == 0 || d.Shape == BoneSimCollider_Plane || (d.Flags & BoneSimCollider_Inside) != 0) continue;
 			const auto& g = _col[c];
-			const Float3 P = _x[parent], X = _x[i];
+			const Float3 X = _x[i];
 			// 大まかな判定 : 線分を包む球と、当たりを包む球。
 			// 線分が 当たりの半径 + 粒の半径 より短ければ、両端の点の当たりで足りる (中ほどが入れる深さは半径の 13 % まで) ので飛ばす
 			{
-				const float half = std::sqrt(lengthSq(X - P)) * 0.5f;
+				if (half < 0.0f) half = std::sqrt(lengthSq(X - P)) * 0.5f;
 				if (half * 2.0f <= d.Radius + (std::min)(rP, rX)) continue;
 				const float reach = _colBound[c] + half + (std::max)(rP, rX);
 				if (lengthSq((P + X) * 0.5f - _colCenter[c]) > reach * reach) continue;
@@ -543,10 +594,71 @@ namespace Physics
 			if (len >= need || len < 1e-9f) continue;
 			const Float3 push = delta * ((need - len) / len);
 			_x[i] = X + push * (std::min)(1.0f / s, 4.0f);
+			half = -1.0f;
 			_contacts++;
 			any = true;
 		}
 		return any;
+	}
+
+	// BP3 : 刻みの初めに、粒ごとに「この刻みの間に当たりうる当たり」を選ぶ (64 個までのビット)。
+	//   当たり : 刻みの初め (_colPrevSub) と終わり (_col) の形を包む球。粒 : 今の位置から、刻みの終わりのアニメーションの位置 /
+	//   姿勢の目標 (親の今の位置 + アニメーションの骨) までと、速さで動ける距離を包む球。線分は 親と自分の球を包む球
+	//   呼ぶ前に sampleAnimated(刻みの終わり) で _a / _col を終わりの値にしておく
+	void BoneSimInstance::buildCandidates(float stepTime)
+	{
+		const uint32_t n = ParticleCount();
+		const size_t count = (std::min)(_colliders.size(), static_cast<size_t>(64));
+		_pointMask.resize(n);
+		_segmentMask.resize(n);
+		_candidateReach.resize(n);
+		if (count == 0) return;
+		for (size_t c = 0; c < count; c++)
+		{
+			const auto& p0 = _colPrevSub[c];
+			const auto& p1 = _col[c];
+			const Float3 c0 = (p0.a + p0.b) * 0.5f, c1 = (p1.a + p1.b) * 0.5f;
+			_colCenter[c] = (c0 + c1) * 0.5f;
+			_colBound[c] = _colliders[c].Radius + (std::max)(std::sqrt(lengthSq(p0.b - p0.a)), std::sqrt(lengthSq(p1.b - p1.a))) * 0.5f +
+			               std::sqrt(lengthSq(c1 - c0)) * 0.5f;
+		}
+		uint64_t always = 0;   // 平面 / 内側はいつも
+		for (size_t c = 0; c < count; c++)
+			if (_colliders[c].Shape == BoneSimCollider_Plane || (_colliders[c].Flags & BoneSimCollider_Inside) != 0) always |= 1ull << c;
+		const float travel = stepTime * 1.5f;
+		for (uint32_t i = 0; i < n; i++)
+		{
+			const int32_t parent = _parent[i];
+			if (parent < 0) { _candidateReach[i] = 0.0f; _pointMask[i] = 0; _segmentMask[i] = 0; continue; }
+			const Float3 xi = _x[i];
+			const Float3 target = _x[parent] + (_a[i] - _a[parent]);
+			const float reach = std::sqrt((std::max)(lengthSq(_a[i] - xi), lengthSq(target - xi))) + std::sqrt(lengthSq(_v[i])) * travel + 0.02f;
+			_candidateReach[i] = reach;
+			const float r = reach + _params[i].Radius;
+			uint64_t m = always;
+			for (size_t c = 0; c < count; c++)
+			{
+				const float lim = r + _colBound[c];
+				if (lengthSq(xi - _colCenter[c]) <= lim * lim) m |= 1ull << c;
+			}
+			_pointMask[i] = m;
+		}
+		for (uint32_t i = 0; i < n; i++)
+		{
+			const int32_t parent = _parent[i];
+			if (parent < 0 || (_params[i].Flags & BoneSimParticle_SegmentCollision) == 0) { _segmentMask[i] = 0; continue; }
+			const Float3 mid = (_x[i] + _x[parent]) * 0.5f;
+			const float r = std::sqrt(lengthSq(_x[i] - _x[parent])) * 0.5f + (std::max)(_candidateReach[i], _candidateReach[parent]) +
+			                (std::max)(_params[i].Radius, _params[parent].Radius);
+			uint64_t m = 0;
+			for (size_t c = 0; c < count; c++)
+			{
+				if (((always >> c) & 1ull) != 0) continue;
+				const float lim = r + _colBound[c];
+				if (lengthSq(mid - _colCenter[c]) <= lim * lim) m |= 1ull << c;
+			}
+			_segmentMask[i] = m;
+		}
 	}
 
 	// 1 サブステップ (_a / _col / _ref = このサブステップの終わりの時刻の値)
@@ -572,6 +684,7 @@ namespace Physics
 			if (_parent[i] < 0) { _x[i] = _a[i]; _xOld[i] = _a[i]; _v[i] = Float3(); continue; }
 			const auto& p = _params[i];
 			Float3 v = _v[i] + gravity * (p.GravityScale * h);
+			if (_windOn) v = v + _windAcc[i] * h;
 			v = v * (_damp[i] * extraKeep);
 			if (p.Drag > 0.0f) v = v - v * (std::min)(1.0f, p.Drag * h);
 			_xOld[i] = _x[i];
@@ -584,32 +697,34 @@ namespace Physics
 			const int32_t parent = _parent[i];
 			if (parent < 0) continue;
 			// 姿勢へ戻す : 親の (解いた) 位置 + アニメーションの親 → 自分
-			if (_stiffC[i] >= 0.0f)
+			if (_stiffK[i] > 0.0f)
 			{
 				const Float3 target = _x[parent] + (_a[i] - _a[parent]);
-				_x[i] = _x[i] + (target - _x[i]) * (1.0f / (1.0f + _stiffC[i]));
+				_x[i] = _x[i] + (target - _x[i]) * _stiffK[i];
 			}
-			// 曲げ : 親の親との距離 = アニメーションの姿勢の距離
+			// 曲げ : 親の親との距離 = アニメーションの姿勢の距離。(len − rest) / (len (1 + c)) = (1 − rest / len) × k
 			const int32_t grand = _grand[i];
-			if (grand >= 0 && _bendC[i] >= 0.0f)
+			if (grand >= 0 && _bendK[i] > 0.0f)
 			{
 				const Float3 d = _x[i] - _x[grand];
-				const float len = std::sqrt(lengthSq(d));
-				if (len > 1e-9f)
+				const float l2 = lengthSq(d);
+				if (l2 > 1e-18f)
 				{
-					const float rest = std::sqrt(lengthSq(_a[i] - _a[grand]));
-					_x[i] = _x[i] - d * ((len - rest) / (len * (1.0f + _bendC[i])));
+					const float r2 = lengthSq(_a[i] - _a[grand]);
+					const float rest = r2 > 0.0f ? r2 * rsqrtFast(r2) : 0.0f;
+					_x[i] = _x[i] - d * ((1.0f - rest * rsqrtFast(l2)) * _bendK[i]);
 				}
 			}
 			// 伸び : 親との距離 = 骨の長さ (アニメーションの姿勢)
-			if (_stretchC[i] >= 0.0f)
+			if (_stretchK[i] > 0.0f)
 			{
 				const Float3 d = _x[i] - _x[parent];
-				const float len = std::sqrt(lengthSq(d));
-				if (len > 1e-9f)
+				const float l2 = lengthSq(d);
+				if (l2 > 1e-18f)
 				{
-					const float rest = std::sqrt(lengthSq(_a[i] - _a[parent]));
-					_x[i] = _x[i] - d * ((len - rest) / (len * (1.0f + _stretchC[i])));
+					const float r2 = lengthSq(_a[i] - _a[parent]);
+					const float rest = r2 > 0.0f ? r2 * rsqrtFast(r2) : 0.0f;
+					_x[i] = _x[i] - d * ((1.0f - rest * rsqrtFast(l2)) * _stretchK[i]);
 				}
 			}
 			// 角度の制限 (BP2) : アニメーションの向き (親 → 自分) から AngleLimit の円錐の中へ (長さは保つ)
@@ -617,7 +732,11 @@ namespace Physics
 			{
 				Float3 axis, dir;
 				const Float3 d = _x[i] - _x[parent];
-				if (unit(_a[i] - _a[parent], axis) && unit(d, dir))
+				const Float3 ad = _a[i] - _a[parent];
+				// 先に sqrt 1 つで「円錐の中か」を見る (中なら何もしない)
+				const float dd = dot(d, ad);
+				const float lim = _cosLimit[i] * std::sqrt(lengthSq(d) * lengthSq(ad));
+				if (dd < lim && unit(ad, axis) && unit(d, dir))
 				{
 					const float cosA = dot(dir, axis);
 					if (cosA < _cosLimit[i])
@@ -645,8 +764,11 @@ namespace Physics
 			for (uint32_t iteration = 0; iteration < LinkIterations; iteration++)
 			{
 				bool moved = false;
-				for (size_t k = 0; k < linkCount; k++)
+				// 向きを毎回入れ替える (前 → 後 / 後 → 前。輪の組が早く落ち着く)
+				const bool backward = (iteration & 1u) != 0;
+				for (size_t q = 0; q < linkCount; q++)
 				{
+					const size_t k = backward ? linkCount - 1 - q : q;
 					if (_linkC[k] < 0.0f) continue;
 					const auto& l = _links[k];
 					const Float3 d = _x[l.B] - _x[l.A];
@@ -689,10 +811,93 @@ namespace Physics
 		_refRotPrevSub = _refRot;
 	}
 
-	uint32_t BoneSimInstance::Step(const float* matrices, uint32_t flags, float weight, float dt, float* outRotations)
+	// BP3 : このインスタンスに届く風を選ぶ (アニメーションの粒を包む球と、風の範囲の球が重なる物)
+	void BoneSimInstance::selectWinds(const BoneSimWindField* winds, uint32_t windCount)
+	{
+		_winds = winds;
+		_windIndex.clear();
+		if (windCount == 0 || winds == nullptr || _animCur.empty()) { _windOn = false; return; }
+		Float3 lo = _animCur[0], hi = _animCur[0];
+		for (const auto& p : _animCur)
+		{
+			lo = Float3((std::min)(lo.x, p.x), (std::min)(lo.y, p.y), (std::min)(lo.z, p.z));
+			hi = Float3((std::max)(hi.x, p.x), (std::max)(hi.y, p.y), (std::max)(hi.z, p.z));
+		}
+		const Float3 center = (lo + hi) * 0.5f;
+		const float radius = std::sqrt(lengthSq(hi - lo)) * 0.5f + 0.5f;
+		for (uint32_t w = 0; w < windCount; w++)
+		{
+			const auto& f = winds[w];
+			if (f.Strength == 0.0f) continue;
+			const float lim = f.Reach + radius;
+			if (f.Reach >= 0.0f && lengthSq(center - f.Center) > lim * lim) continue;
+			_windIndex.push_back(w);
+		}
+		bool any = false;
+		for (const auto& p : _params) if (p.WindScale != 0.0f) { any = true; break; }
+		_windOn = any && !_windIndex.empty();
+	}
+
+	// BP3 : 粒ごとの風の加速度 (刻みの初めの位置と時刻で。刻みの間は同じ)
+	void BoneSimInstance::computeWind(double time, float frameScale)
+	{
+		const uint32_t n = ParticleCount();
+		const float t = static_cast<float>(std::fmod(time, 1000.0));
+		for (uint32_t i = 0; i < n; i++)
+		{
+			const auto& prm = _params[i];
+			if (_parent[i] < 0 || prm.WindScale == 0.0f) { _windAcc[i] = Float3(); continue; }
+			const Float3 p = _x[i];
+			Float3 acc;
+			for (uint32_t w : _windIndex)
+			{
+				const auto& f = _winds[w];
+				const Float3 offset = p - f.Center;
+				float u = 0.0f;
+				if (f.Shape == 0u)
+				{
+					u = std::sqrt(lengthSq(offset)) / (std::max)(f.Radius, 1e-4f);
+					if (u > 1.0f) continue;
+				}
+				else if (f.Shape == 1u)
+				{
+					const Float3 local = rotate(f.Inverse, offset);
+					u = (std::max)((std::max)(std::fabs(local.x) / f.Size.x, std::fabs(local.y) / f.Size.y), std::fabs(local.z) / f.Size.z);
+					if (u > 1.0f) continue;
+				}
+				const float weight = f.Strength * (1.0f - clamp01(f.Falloff) * clamp01(u));
+				if (f.Kind == 0u) acc = acc + f.Forward * weight;
+				else if (f.Kind == 1u)
+				{
+					Float3 dir;
+					if (unit(offset, dir)) acc = acc - dir * weight;
+				}
+				else
+				{
+					const Float3 radial = offset - f.Up * dot(offset, f.Up);
+					const float len = std::sqrt(lengthSq(radial));
+					if (len > 1e-4f)
+					{
+						Float3 swirl;
+						if (unit(cross(f.Up, radial), swirl)) acc = acc + swirl * weight;
+						acc = acc - radial * (f.Pull / len);
+					}
+				}
+			}
+			// 揺らぎ : 2 つの正弦波 (0.7 Hz と 1.9 Hz) を鎖ごとの位相で。1 + Turbulence × (−1〜1)
+			const float phase = _windPhase[i];
+			const float noise = 0.6f * std::sin(t * 4.398f + phase) + 0.4f * std::sin(t * 11.94f + phase * 1.7f);
+			_windAcc[i] = acc * (prm.WindScale * frameScale * (1.0f + prm.WindTurbulence * noise));
+		}
+	}
+
+	uint32_t BoneSimInstance::Step(const float* matrices, uint32_t flags, float weight, float dt, float* outRotations,
+	                               uint32_t rateDivisor, float windScale, const BoneSimWindField* winds, uint32_t windCount)
 	{
 		computeAnimated(matrices);
-		const float stepTime = 1.0f / _settings.Rate;
+		selectWinds(winds, windCount);
+		if (windScale == 0.0f) _windOn = false;
+		const float stepTime = static_cast<float>((std::max)(rateDivisor, 1u)) / _settings.Rate;
 		const uint32_t substeps = _settings.Substeps;
 		const float h = stepTime / static_cast<float>(substeps);
 		if (h != _cachedH) rebuildCompliance(h);
@@ -724,6 +929,9 @@ namespace Physics
 			// Reset : アニメーションの姿勢から、止まった姿勢のまま PrerollTime だけ解いて落ち着かせる
 			//   (速さを強く減らしながら = 1 秒で 1/10000。垂れて止まった形から始まる)
 			reset();
+			_pointMask.assign(ParticleCount(), ~0ull);
+			_segmentMask.assign(ParticleCount(), ~0ull);
+			if (_windOn) computeWind(0.0, windScale);
 			const uint32_t preroll = (std::min)(MaxPrerollSteps, static_cast<uint32_t>(_settings.PrerollTime * _settings.Rate + 0.5f));
 			const float settle = std::pow(1.0e-4f, h);
 			for (uint32_t s = 0; s < preroll; s++)
@@ -743,6 +951,12 @@ namespace Physics
 				_xStepPrev = _x;
 				_aStepPrev = _aStep;
 				_colStepPrev = _colStep;
+				if (!_colliders.empty())
+				{
+					sampleAnimated(_simTime + step);
+					buildCandidates(stepTime);
+				}
+				if (_windOn) computeWind(_simTime, windScale);
 				for (uint32_t j = 1; j <= substeps; j++)
 				{
 					sampleAnimated(_simTime + static_cast<double>(h) * j);
@@ -787,6 +1001,8 @@ namespace Physics
 			float* o = outRotations + static_cast<size_t>(b) * 4;
 			o[0] = local.x; o[1] = local.y; o[2] = local.z; o[3] = local.w;
 		}
+		_lastSteps = steps;
+		_winds = nullptr;
 		return steps;
 	}
 
@@ -864,6 +1080,37 @@ namespace Physics
 	{
 		_instances.clear();
 		_free.clear();
+		_winds.clear();
+		_jobs.reset();   // スレッドを止める (Physics_Shutdown)
+	}
+
+	// BP3 : 世界の風 (毎フレーム C# が送る。64 個まで)
+	void BoneSimWorld::SetWind(const BoneSimWind* winds, uint32_t count)
+	{
+		_winds.clear();
+		for (uint32_t w = 0; w < count && w < 64 && winds != nullptr; w++)
+		{
+			const auto& d = winds[w];
+			BoneSimWindField f{};
+			f.Kind = d.Kind; f.Shape = d.Shape; f.Strength = d.Strength; f.Radius = d.Radius; f.Falloff = d.Falloff; f.Pull = d.Pull;
+			f.Center = Float3(d.Position[0], d.Position[1], d.Position[2]);
+			f.Size = Float3((std::max)(std::fabs(d.Size[0]) * 0.5f, 1e-4f), (std::max)(std::fabs(d.Size[1]) * 0.5f, 1e-4f), (std::max)(std::fabs(d.Size[2]) * 0.5f, 1e-4f));
+			Quat q(d.Rotation[0], d.Rotation[1], d.Rotation[2], d.Rotation[3]);
+			if (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w < 1e-12f) q = Quat();
+			f.Rotation = normalize(q);
+			f.Inverse = conjugate(f.Rotation);
+			f.Forward = rotate(f.Rotation, Float3(0.0f, 0.0f, 1.0f));
+			f.Up = rotate(f.Rotation, Float3(0.0f, 1.0f, 0.0f));
+			f.Reach = f.Shape == 0u ? f.Radius : f.Shape == 1u ? std::sqrt(lengthSq(f.Size)) : -1.0f;
+			_winds.push_back(f);
+		}
+	}
+
+	// BP3 : 並列の追加のスレッドの数 (-1 = 自動 = 論理コア − 1、7 まで)。Step の外で呼ぶ
+	void BoneSimWorld::SetWorkers(int32_t count)
+	{
+		_workers = count;
+		if (_jobs) _jobs->SetWorkers(workerCount());
 	}
 
 	BoneSimInstance* BoneSimWorld::Find(uint32_t handle) const
@@ -872,11 +1119,20 @@ namespace Physics
 		return _instances[handle - 1].get();
 	}
 
+	uint32_t BoneSimWorld::workerCount() const
+	{
+		if (_workers >= 0) return (std::min)(static_cast<uint32_t>(_workers), 63u);
+		const uint32_t cores = std::thread::hardware_concurrency();
+		return cores > 1 ? (std::min)(cores - 1, 7u) : 0u;
+	}
+
 	uint32_t BoneSimWorld::Step(const BoneSimFrame* frames, uint32_t count, float dt,
 	                            const float* matrices, uint32_t matrixCount, float* outRotations, uint32_t rotationCount)
 	{
 		const auto start = std::chrono::high_resolution_clock::now();
 		uint32_t steps = 0, contacts = 0, teleports = 0;
+		// 確かめてから並べる (おかしい物は飛ばす)
+		_stepInstances.assign(count, nullptr);
 		for (uint32_t f = 0; f < count; f++)
 		{
 			const auto& frame = frames[f];
@@ -884,8 +1140,31 @@ namespace Physics
 			if (instance == nullptr) continue;
 			if (static_cast<uint64_t>(frame.MatrixOffset) + instance->DriverCount() > matrixCount) continue;
 			if (static_cast<uint64_t>(frame.RotationOffset) + instance->BoneCount() > rotationCount) continue;
-			steps += instance->Step(matrices + static_cast<size_t>(frame.MatrixOffset) * 12, frame.Flags, frame.Weight, dt,
-			                        outRotations + static_cast<size_t>(frame.RotationOffset) * 4);
+			_stepInstances[f] = instance;
+		}
+		// BP3 : インスタンスごとに並列 (インスタンスの中は 1 つのスレッド。書く所は別々)。2 つまでは呼んだスレッドだけ
+		if (!_jobs && count > 2) { _jobs = std::make_unique<JobSystem>(); _jobs->SetWorkers(workerCount()); }
+		const BoneSimWindField* winds = _winds.empty() ? nullptr : _winds.data();
+		const uint32_t windCount = static_cast<uint32_t>(_winds.size());
+		auto run = [&](uint32_t begin, uint32_t end)
+		{
+			for (uint32_t f = begin; f < end; f++)
+			{
+				auto* instance = _stepInstances[f];
+				if (instance == nullptr) continue;
+				const auto& frame = frames[f];
+				instance->Step(matrices + static_cast<size_t>(frame.MatrixOffset) * 12, frame.Flags, frame.Weight, dt,
+				               outRotations + static_cast<size_t>(frame.RotationOffset) * 4,
+				               frame.RateDivisor, frame.WindScale, winds, windCount);
+			}
+		};
+		if (_jobs && count > 2) _jobs->ParallelFor(count, 1, run);
+		else run(0, count);
+		for (uint32_t f = 0; f < count; f++)
+		{
+			auto* instance = _stepInstances[f];
+			if (instance == nullptr) continue;
+			steps += instance->LastSteps();
 			contacts += instance->LastContacts();
 			if (instance->LastTeleported()) teleports++;
 		}
@@ -911,6 +1190,7 @@ namespace Physics
 		out->Milliseconds = _lastMs;
 		out->Contacts = _lastContacts;
 		out->Teleports = _lastTeleports;
+		out->Workers = _jobs ? _jobs->Workers() : 0u;
 	}
 }
 

@@ -825,9 +825,13 @@ public sealed class Engine : IDisposable
     /// <summary>アニメーション (AN3) : 動かした Animator の数 / このフレームで書いた骨の数 / かかった時間 (ms)</summary>
     public (int Animators, int BonesWritten, double Milliseconds) AnimationStats => (_animationSystem.AnimatorCount, _animationSystem.BonesWritten, _animationSystem.LastMilliseconds);
     /// <summary>v6.3 BP1 : 揺れもの (確認 / プロファイラー用) : 解いたインスタンス / 粒 / 書いた骨 / 刻み / 結び直し / C# と C++ の時間 / C++ だけの時間</summary>
-    public (int Instances, int Particles, int BonesWritten, int Steps, int Rebinds, double Milliseconds, double NativeMilliseconds, int Contacts, int Teleports) BonePhysicsStats =>
+    public (int Instances, int Particles, int BonesWritten, int Steps, int Rebinds, double Milliseconds, double NativeMilliseconds, int Contacts, int Teleports,
+            int Culled, int Sleeping, int HalfRate, int Winds, int Workers) BonePhysicsStats =>
         (_bonePhysicsSystem.InstanceCount, _bonePhysicsSystem.ParticleCount, _bonePhysicsSystem.BonesWritten, _bonePhysicsSystem.Steps, _bonePhysicsSystem.Rebinds,
-         _bonePhysicsSystem.LastMilliseconds, _bonePhysicsSystem.NativeMilliseconds, _bonePhysicsSystem.Contacts, _bonePhysicsSystem.Teleports);
+         _bonePhysicsSystem.LastMilliseconds, _bonePhysicsSystem.NativeMilliseconds, _bonePhysicsSystem.Contacts, _bonePhysicsSystem.Teleports,
+         _bonePhysicsSystem.Culled, _bonePhysicsSystem.Sleeping, _bonePhysicsSystem.HalfRate, _bonePhysicsSystem.Winds, _bonePhysicsSystem.Workers);
+    /// <summary>v6.5 BP3 : 確かめ用 : BonePhysics の物の 画面の外 / 遠いので止めている / 距離の段 / 距離 / 遠くの重み</summary>
+    public (bool Culled, bool Sleeping, int Lod, float Distance, float LodWeight) GetBonePhysicsLod(Entity entity) => _bonePhysicsSystem.GetLod(entity);
     /// <summary>v6.3 BP1 : 確かめ / 表示用 : BonePhysics の物の粒 (解いた位置, アニメーションの位置。描画の時刻)。解いていなければ空</summary>
     public (Vector3 Simulated, Vector3 Animated)[] GetBonePhysicsParticles(Entity entity) => _bonePhysicsSystem.GetParticles(entity);
     /// <summary>v6.4 BP2 : 確かめ / 表示用 : BonePhysics の物の当たり (描画の時刻の世界の形)</summary>
@@ -968,7 +972,8 @@ public sealed class Engine : IDisposable
         SceneManager.Current = Scenes;
         _particleSystem   = new ParticleSystem(World, Graphics.Particles);
         _visualEffectSystem = new VisualEffectSystem(World, Graphics.Vfx, Assets);   // v5.1 VX1
-        _visualEffectSystem.Cameras = _cameraSystem;   // v5.8 VX8 : 錐台 / 距離 (CameraSystem が先に動く)
+        _visualEffectSystem.Cameras = _cameraSystem;
+        _bonePhysicsSystem.Cameras = _cameraSystem;    // v6.5 BP3 : 画面の外 / 距離の LOD (前のフレームの錐台)   // v5.8 VX8 : 錐台 / 距離 (CameraSystem が先に動く)
 
         // カメラを動かす System は既定で入れておく (コンポーネントを付けた物だけが動く)
         AddSystem(new FreeCameraSystem());
@@ -1335,11 +1340,13 @@ public sealed class Engine : IDisposable
             NativeMethods.Renderer_ReportProfilerValue("Lights", _lightSystem.LightCount);
             NativeMethods.Renderer_ReportProfilerValue("Shadowed local lights", _lightSystem.LocalShadowLights);   // v2.2
             NativeMethods.Renderer_ReportProfilerValue("Sounds playing", _audioSystem.PlayingCount);
-            if (_bonePhysicsSystem.InstanceCount > 0)   // v6.3 BP1
+            if (_bonePhysicsSystem.InstanceCount > 0 || _bonePhysicsSystem.Culled > 0 || _bonePhysicsSystem.Sleeping > 0)   // v6.3 BP1 / v6.5 BP3
             {
                 NativeMethods.Renderer_ReportProfilerValue("Bone physics (ms)", _bonePhysicsSystem.LastMilliseconds);
                 NativeMethods.Renderer_ReportProfilerValue("Bone physics particles", _bonePhysicsSystem.ParticleCount);
                 NativeMethods.Renderer_ReportProfilerValue("Bone physics steps", _bonePhysicsSystem.Steps);
+                NativeMethods.Renderer_ReportProfilerValue("Bone physics instances", _bonePhysicsSystem.InstanceCount);   // v6.5 BP3
+                NativeMethods.Renderer_ReportProfilerValue("Bone physics culled", _bonePhysicsSystem.Culled + _bonePhysicsSystem.Sleeping);
             }
             if (GameEngine.UI.Manager!.Widgets.Count > 0)
             {
