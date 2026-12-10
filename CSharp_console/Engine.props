@@ -114,12 +114,16 @@
                    テレポート / 急に止まる、風、揺れなしと比べる)、キャラの選択 (Skeleton / Model / Clip、無ければ見本の骨)、名前で鎖を足す、
                    骨の木、鎖 / グループ (プリセット) / Settings の Details と曲線、同じインスタンスを直に変える、Undo / 自動の保存、
                    Create > Bone Physics、Inspector のボタン、起動の引数 open-bonephysics。テスト bonephysics-editor / bonephysics-view)
+         6.7.0.0 : Bone Physics BP5 (窓の当たり : 足す / 選ぶ / ギズモ (動かす / 回す / 大きさ) / 効くグループ、押し出した当たりは赤、
+                   Auto Setup (骨の名前から 髪 / スカート / リボンの鎖 + 体の骨にカプセル。スキンの重みから頂点を包む大きさ)、
+                   横の組の編集 (Lateral Links、自動の組の書き出し) と線、グループのプリセット、粒を Ctrl + ドラッグで引っ張る、
+                   シーンビューの ShowDebug。C++ に粒をつかむ口と押し出した当たりの印。テスト bonephysics5)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>6.6.0.0</EngineVersion>
+    <EngineVersion>6.7.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

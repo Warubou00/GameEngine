@@ -76,8 +76,8 @@ public sealed partial class BonePhysicsEditor
         ImGui.EndChild();
 
         if (HasFocus) handleKeys();
-        if (_pendingCommit && !ImGui.IsAnyItemActive()) commit();
-        if (_dirty && ImGui.GetTime() - _changedAt > SaveDelay && !ImGui.IsAnyItemActive()) Flush();
+        if (_pendingCommit && !ImGui.IsAnyItemActive() && !_gizmo.Dragging) commit();
+        if (_dirty && ImGui.GetTime() - _changedAt > SaveDelay && !ImGui.IsAnyItemActive() && !_gizmo.Dragging) Flush();
         ImGui.End();
     }
 
@@ -94,6 +94,11 @@ public sealed partial class BonePhysicsEditor
         }
         if (ImGui.IsKeyPressed(ImGuiKey.Space)) Playing = !Playing;
         if (ImGui.IsKeyPressed(ImGuiKey.F)) FrameAll();
+        // v6.7 BP5 : ギズモ / 当たりを消す
+        if (ImGui.IsKeyPressed(ImGuiKey.W)) _gizmo.Mode = GizmoMode.Translate;
+        if (ImGui.IsKeyPressed(ImGuiKey.E)) _gizmo.Mode = GizmoMode.Rotate;
+        if (ImGui.IsKeyPressed(ImGuiKey.R)) _gizmo.Mode = GizmoMode.Scale;
+        if (ImGui.IsKeyPressed(ImGuiKey.Delete) && SelectedCollider != null) RemoveCollider(SelectedIndex);
     }
 
     // ---------------------------------------------------------------------
@@ -200,6 +205,10 @@ public sealed partial class BonePhysicsEditor
         ImGui.EndDisabled();
         if (CharacterError != null) ImGui.TextColored(new Vector4(1, 0.4f, 0.3f, 1), CharacterError);
         if (UsingTestRig) ImGui.TextDisabled("Test rig : Hair_A..E / Skirt_0..7 / Ribbon_L,R");
+        // v6.7 BP5 : 自動の準備
+        if (ImGui.Button("Auto Setup")) RunAutoSetup();
+        tip("Add chains from bone names (Hair / Skirt / Ribbon) and capsules on the body bones (fitted to the skin when a Model is set). Existing ones are kept");
+        if (LastAutoSetup is { } auto) { ImGui.SameLine(); ImGui.TextDisabled($"+{auto.Chains} chains, +{auto.Colliders} colliders"); }
 
         // 名前で足す
         ImGui.SeparatorText("Add Chains by Name");
@@ -246,6 +255,8 @@ public sealed partial class BonePhysicsEditor
             }
         }
         ImGui.EndChild();
+
+        drawColliderList(height);   // v6.7 BP5
 
         // グループ
         ImGui.SeparatorText("Groups");
@@ -342,6 +353,7 @@ public sealed partial class BonePhysicsEditor
         case SelectionKind.Settings: drawSettings(asset.Settings); break;
         case SelectionKind.Group: drawGroup(asset.Groups[SelectedIndex]); break;
         case SelectionKind.Chain: drawChain(asset.Chains[SelectedIndex]); break;
+        case SelectionKind.Collider: drawCollider(asset.Colliders[SelectedIndex]); break;
         }
         if (Preview != null && Preview.World.IsAlive(Root) && Preview.World.Has<BonePhysics>(Root) && Preview.World.Get<BonePhysics>(Root).Warning is { } warning)
         {
@@ -382,6 +394,7 @@ public sealed partial class BonePhysicsEditor
         tip("Farther than [0] : half the steps. Farther than [1] : fade out and stop. 0 = off");
         var cull = s.CullOffScreen;
         if (ImGui.Checkbox("Cull Off Screen", ref cull)) { s.CullOffScreen = cull; editing(); commit(); }
+        drawLateralLinks();   // v6.7 BP5
     }
 
     private void drawGroup(BonePhysicsGroup g)
@@ -395,6 +408,7 @@ public sealed partial class BonePhysicsEditor
             Changed();
         }
         tip("Press Enter to rename (chains of this group follow)");
+        drawPresetCombo();   // v6.7 BP5
         ImGui.TextDisabled("Curves : root (0) -> tip (1)");
         curve("Stiffness", g.Stiffness, "Pull back to the animated pose (1 = rigid / 0 = free)");
         curve("Bend", g.Bend, "Bending stiffness (1 = straight)");
@@ -510,6 +524,10 @@ public sealed partial class BonePhysicsEditor
         var min = ImGui.GetItemRectMin();
         var io = ImGui.GetIO();
         var draw = ImGui.GetWindowDrawList();
+        // v6.7 BP5 : 当たりのギズモ / 粒を引っ張る
+        var camera = cameraOf(preview, min, size);
+        var gizmoUsed = updateGizmo(camera, draw, hovered);
+        var pulling = !gizmoUsed && updateParticleDrag(camera, hovered, min);
         if (hovered)
         {
             if (io.MouseWheel != 0) preview.Distance = Math.Clamp(preview.Distance * MathF.Pow(0.88f, io.MouseWheel), 0.05f, 1000);
@@ -525,37 +543,49 @@ public sealed partial class BonePhysicsEditor
                 var scale = preview.Distance * 0.0025f;
                 preview.Target += (-right * io.MouseDelta.X + Vector3.UnitY * io.MouseDelta.Y) * scale;
             }
-            if (ImGui.IsMouseClicked(ImGuiMouseButton.Left)) pickBone(io.MousePos - min);
+            if (!gizmoUsed && !pulling && !io.KeyCtrl && ImGui.IsMouseClicked(ImGuiMouseButton.Left)) pick(camera, io.MousePos - min, io.MousePos);
         }
         addLines(preview);
         if (!SelectedBone.IsNull && preview.World.IsAlive(SelectedBone) && preview.WorldToPixel(Hierarchy.GetWorldMatrix(preview.World, SelectedBone).Translation) is { } pixel)
             draw.AddText(min + pixel + new Vector2(8, -20), 0xFF40E0FFu, preview.World.Get<EntityInfo>(SelectedBone).Name);
         var state = Playing ? (Speed < 1 ? $"Playing {Speed:F2} x" : "Playing") : "Paused";
         draw.AddText(min + new Vector2(8, 6), 0xFFD0D0D0u, $"{state}  {Movement}{(WindStrength > 0 ? $"  wind {WindStrength:F1}" : "")}{(PhysicsEnabled ? "" : "  physics off")}");
-        draw.AddText(min + new Vector2(8, size.Y - 22), 0xFFB0B0B0u, "RMB : orbit  MMB : pan  Wheel : zoom  F : frame  Space : play / pause  Click : select a bone");
+        draw.AddText(min + new Vector2(8, size.Y - 22), 0xFFB0B0B0u, "RMB : orbit  MMB : pan  Wheel : zoom  F : frame  Space : play / pause  Click : select a bone / collider  Ctrl + drag : pull a particle  W E R : gizmo");
     }
 
-    // クリックした所に一番近い骨 (12 ピクセル以内)
-    private void pickBone(Vector2 pixel)
+    // クリック : 骨 (8 ピクセル以内) → 当たり (光線) の順に選ぶ
+    private void pick(SceneCamera camera, Vector2 pixel, Vector2 mouse)
+    {
+        if (pickBone(pixel, 8)) return;
+        var hit = PickCollider(camera.Position, camera.RayDirection(mouse));
+        if (hit >= 0) { Selection = SelectionKind.Collider; SelectedIndex = hit; return; }
+        pickBone(pixel, 12);
+    }
+
+    // クリックした所に一番近い骨 (radius ピクセル以内)
+    private bool pickBone(Vector2 pixel, float radius)
     {
         var world = Preview!.World;
         var best = Entity.Null;
-        var bestDistance = 12.0f;
+        var bestDistance = radius;
         foreach (var b in _bones)
         {
             if (!world.IsAlive(b) || Preview.WorldToPixel(Hierarchy.GetWorldMatrix(world, b).Translation) is not { } p) continue;
             var d = Vector2.Distance(p, pixel);
             if (d < bestDistance) { bestDistance = d; best = b; }
         }
-        if (best.IsNull) return;
+        if (best.IsNull) return false;
         SelectedBone = best;
         if (ChainOfBones().TryGetValue(best, out var chain)) { Selection = SelectionKind.Chain; SelectedIndex = chain; }
+        return true;
     }
 
     private void addLines(PreviewScene preview)
     {
         LineCount = 0;
         DrawnParticles = 0;
+        DrawnLinks = 0;
+        DrawnTouched = 0;
         var world = preview.World;
         if (!world.IsAlive(Root)) return;
         var chainOf = ShowBones ? ChainOfBones() : null;
@@ -575,6 +605,7 @@ public sealed partial class BonePhysicsEditor
         if (ShowParticles)
         {
             var particles = preview.GetBonePhysicsParticles(Root);
+            addLinkLines(preview, particles);   // v6.7 BP5
             const float s = 0.012f;
             foreach (var (simulated, animated) in particles)
             {
@@ -587,7 +618,7 @@ public sealed partial class BonePhysicsEditor
         {
             foreach (var c in preview.GetBonePhysicsColliders(Root))
             {
-                var color = c.Inside ? InsideColliderColor : ColliderColor;
+                var color = colliderColor(c);   // v6.7 BP5 : 選んだ = 黄 / 押し出した = 赤
                 switch (c.Shape)
                 {
                 case BonePhysicsColliderShape.Sphere: wireCapsule(preview, c.A, c.A, c.Radius, color); break;

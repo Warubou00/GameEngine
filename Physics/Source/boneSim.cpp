@@ -252,6 +252,7 @@ namespace Physics
 		_col = _colPrevSub = _colStep = _colStepPrev = _colCur;
 		_colCenter.assign(n, Float3());
 		_colBound.assign(n, 0.0f);
+		_colTouched.assign(n, 0);
 		for (auto& h : _history) h.Colliders.assign(n, ColliderGeom{});
 		_collidersDirty = true;
 		return static_cast<uint32_t>(n);
@@ -542,6 +543,7 @@ namespace Physics
 			}
 			_x[i] = p;
 			_contacts++;
+			_colTouched[c] = 1;
 			any = true;
 		}
 		return any;
@@ -596,6 +598,7 @@ namespace Physics
 			_x[i] = X + push * (std::min)(1.0f / s, 4.0f);
 			half = -1.0f;
 			_contacts++;
+			_colTouched[c] = 1;
 			any = true;
 		}
 		return any;
@@ -792,6 +795,9 @@ namespace Physics
 				for (int32_t i : _linkedParticles) collidePoint(static_cast<uint32_t>(i), _params[i].Radius);
 		}
 
+		// BP5 : つかんだ粒 (エディターで引っ張る) は目標の位置へ (速さは下で位置の差から出る = 離すと飛ぶ)
+		if (_pin >= 0 && _pin < static_cast<int32_t>(n) && _parent[_pin] >= 0) _x[_pin] = _pinTarget;
+
 		// 5. 速さ
 		const float invH = 1.0f / h;
 		for (uint32_t i = 0; i < n; i++)
@@ -902,6 +908,7 @@ namespace Physics
 		const float h = stepTime / static_cast<float>(substeps);
 		if (h != _cachedH) rebuildCompliance(h);
 		_contacts = 0;
+		std::fill(_colTouched.begin(), _colTouched.end(), static_cast<uint8_t>(0));
 		_teleported = false;
 
 		bool doReset = !_initialized || (flags & BoneSimFlag_Reset) != 0;
@@ -1030,9 +1037,15 @@ namespace Physics
 			if (d.Shape == BoneSimCollider_Plane) { Float3 nrm; if (unit(b, nrm)) b = nrm; }
 			float* o = out + static_cast<size_t>(c) * 8;
 			o[0] = a.x; o[1] = a.y; o[2] = a.z; o[3] = b.x; o[4] = b.y; o[5] = b.z; o[6] = d.Radius;
-			o[7] = static_cast<float>(d.Shape + d.Flags * 4u);
+			o[7] = static_cast<float>(d.Shape + d.Flags * 4u + (c < _colTouched.size() && _colTouched[c] ? 8u : 0u));   // BP5 : 8 = 前の Step で押し出した
 		}
 		return n;
+	}
+
+	void BoneSimInstance::SetPin(int32_t particle, Float3 target)
+	{
+		_pin = particle;
+		_pinTarget = target;
 	}
 
 	// =====================================================================

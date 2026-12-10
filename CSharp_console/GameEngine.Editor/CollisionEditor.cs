@@ -791,7 +791,7 @@ public sealed class CollisionEditor
         return best;
     }
 
-    private static float? raySphere(Vector3 o, Vector3 d, Vector3 c, float r)
+    internal static float? raySphere(Vector3 o, Vector3 d, Vector3 c, float r)
     {
         var m = o - c;
         var b = Vector3.Dot(m, d);
@@ -824,7 +824,7 @@ public sealed class CollisionEditor
         return tmin;
     }
 
-    private static float? rayCapsule(Vector3 o, Vector3 d, Vector3 c, Quaternion q, float r, float halfHeight)
+    internal static float? rayCapsule(Vector3 o, Vector3 d, Vector3 c, Quaternion q, float r, float halfHeight)
     {
         // 線分と光線の一番近い点で近似 (選ぶだけなので十分)
         var axis = Vector3.Transform(Vector3.UnitY, q);

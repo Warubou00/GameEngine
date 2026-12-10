@@ -1,0 +1,38 @@
+v6.7.0.0 Bone Physics BP5 (エディターの窓 : 当たりと自動の準備) 2026-12-11
+ブランチ feature/bp5-bone-physics (develop ba512f5 から)
+
+■ やった事
+- C++ (boneSim.h / .cpp / physicsDll.cpp) : 粒をつかむ SetPin (サブステップの終わりに目標へ置く。速さは位置の差から出るので離すと揺れる)、
+  当たりごとの押し出した印 _colTouched (Step の初めに消す。collidePoint / collideSegment で付ける。GetColliders の形の値に + 8)、
+  Physics_BoneSimSetPin
+- BonePhysicsSystem : 粒の親 / 横の組 (粒の番号) / 当たりの Id (アセットの当たり、ExtraColliders は 0) を State に覚える。
+  GetParticleParents / GetLinks / GetChains (根元の名前 / グループ / 粒。グループ名 → 角度の順 = 自動の横の組の順) / SetPin。
+  BonePhysicsColliderInfo に Touched / ColliderId (既定値あり = 前の書き方も通る)。Runner / PreviewScene / Engine に同じ口
+- BonePhysics.ShowDebug (シーンビューに描く)
+- BonePhysicsAutoSetup.cs : 名前から鎖 (Hair / Skirt / Ribbon とその仲間の言葉。親が同じ言葉を含まない骨が根元)、
+  体の骨にカプセル (腰は左右の脚の付け根を結ぶ / 頭は球)。スキン (CollectSkin : .mod.fbx の部品ごとに Import、一番重い骨 ≥ 0.5 の頂点を
+  逆バインドで骨の空間へ) があれば FitCapsule (軸 = 子の骨の向き、長さ = 5〜95 %、半径 = 線分からの距離の 92 % 目、中央値 × 1.3 まで)
+- BonePhysicsEditor.Colliders.cs : AddCollider / RemoveCollider / MoveCollider (世界 → 骨のローカル) / ColliderPose / PickCollider、
+  ギズモ (CollisionEditor と同じ代わりのエンティティ。掴んでいる間は記録 / 保存しない)、Ctrl + 左ドラッグで粒を引っ張る、
+  RunAutoSetup、ApplyPreset、Lateral Links の編集 (CopyAutomaticLinks / AddLateralLink / RemoveLateralLink)、線 (横の拘束 = 紫、
+  選んだ当たり = 黄、押し出した当たり = 赤)
+- BonePhysicsEditor.Draw.cs : 左に Auto Setup / Colliders、Settings に Lateral Links、グループに Apply Preset、クリックは骨 → 当たり、
+  W / E / R / Delete
+- EditorApp.BonePhysicsScene.cs : シーンビューで ShowDebug / 選んだ BonePhysics の粒 / 鎖 / 横の拘束 / 当たりを描く
+- EditorTest.BonePhysics5.cs : 節 bonephysics5 (bonephysics と全体にも入る)
+- マニュアルの節 bonephysics-colliders、Engine.props 6.7.0.0
+
+■ つまずいた所
+- 粒を引っ張るテストで、窓の毎フレームの「マウスを離したら放す」が、テストから直につかんだ粒をすぐ放していた (160 mm 離れていた)。
+  マウスで掴んだ時だけ放す (_dragByMouse)
+- Undo の数をテストで Undo の後に見ていた (テストの誤り)
+- スキンのカプセルの半径を 90 % 目にすると、包む割合がちょうど 90 % で境目。92 % 目にした (半径 / 中央値は 1.03〜1.19 のまま)
+- sed -i で BonePhysicsAutoSetup.cs の CRLF が LF になった → python で戻した
+
+■ 確かめた事
+- bonephysics5 9 / 0 (数は rereasenote_v6.7.0.0.md のテストの節)
+- 全体 --editor-test 1398 / 2 (sprites は前から、audio は時間で揺れる物 : audio の節だけで 26 / 0)
+
+■ できていない事
+- Girl で Auto Setup を試していない (リポジトリに無い)。BP6 の見本と一緒に
+- ギズモのマウスのドラッグそのものはテストで動かしていない (MoveCollider を確かめた)

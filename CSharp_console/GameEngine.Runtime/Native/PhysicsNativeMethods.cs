@@ -511,4 +511,8 @@ internal static unsafe class PhysicsNativeMethods
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Physics_BoneSimSetWorkers(int count);
+
+    // v6.7 BP5 : 粒をつかむ (particle < 0 で離す)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Physics_BoneSimSetPin(uint handle, int particle, float x, float y, float z);
 }

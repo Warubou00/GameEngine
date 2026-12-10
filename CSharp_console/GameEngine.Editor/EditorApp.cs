@@ -673,6 +673,7 @@ internal sealed partial class EditorApp
                 drawVolume(camera, draw);
                 drawLightRange(camera, draw);   // v2.2
                 drawVfxGizmo(camera, draw, min, new Vector2(width, height));   // v5.2 VX2 : 選んだ VisualEffect の形と ▶ / ■ / ↺
+                drawBonePhysicsDebug(camera, draw);   // v6.7 BP5 : 揺れもの (ShowDebug / 選んでいる物)
                 drawLightIcons(camera, draw);
                 drawExtensionGizmos(camera, draw);
                 updateGizmo(camera, draw);

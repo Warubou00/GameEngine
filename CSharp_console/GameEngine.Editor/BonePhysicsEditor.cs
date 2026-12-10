@@ -18,7 +18,9 @@ namespace GameEngine.Editor;
 //   右   : Details (Settings / グループ (根元 → 毛先の曲線) / 鎖)
 //   編集は同じ BonePhysicsAsset のインスタンスを直に変える (再生中のシーンのキャラにもすぐ効く)。少し後に自動で保存 (Ctrl+S ですぐ)。
 //   Ctrl+Z / Ctrl+Y : 元に戻す / やり直す (JSON を積む。選んでいる物は番号で持つ)。Space : ▶ / ⏸
-//   当たりの編集 (ギズモ / 自動のカプセル) と自動の準備は BP5
+//   v6.7 BP5 : 当たり (左の Colliders。足す / 選ぶ / ギズモ (W / E / R) / 効くグループ / 押し出した当たりは赤)、Auto Setup (名前から鎖 +
+//              体の骨にカプセル。スキンのモデルがあれば頂点を包む大きさ)、横の組 (Settings の Lateral Links)、グループのプリセット、
+//              粒を Ctrl + 左ドラッグで引っ張る、横の拘束の線
 // ==========================================================================
 public sealed partial class BonePhysicsEditor
 {
@@ -26,7 +28,7 @@ public sealed partial class BonePhysicsEditor
     private readonly AssetDatabase _database;
 
     public enum Motion { Still, BackAndForth, Circle, Run }
-    public enum SelectionKind { Settings, Group, Chain }
+    public enum SelectionKind { Settings, Group, Chain, Collider }   // v6.7 BP5 : Collider
 
     public string? Path { get; private set; }
     public BonePhysicsAsset? Asset { get; private set; }
@@ -227,7 +229,13 @@ public sealed partial class BonePhysicsEditor
     private void clampSelection()
     {
         if (Asset == null) return;
-        var count = Selection == SelectionKind.Group ? Asset.Groups.Count : Selection == SelectionKind.Chain ? Asset.Chains.Count : 1;
+        var count = Selection switch
+        {
+            SelectionKind.Group => Asset.Groups.Count,
+            SelectionKind.Chain => Asset.Chains.Count,
+            SelectionKind.Collider => Asset.Colliders.Count,
+            _ => 1,
+        };
         if (count == 0) { Selection = SelectionKind.Settings; SelectedIndex = 0; }
         else SelectedIndex = Math.Clamp(SelectedIndex, 0, count - 1);
     }
@@ -397,6 +405,8 @@ public sealed partial class BonePhysicsEditor
         Preview.Clear();
         Root = Entity.Null;
         _wind = Entity.Null;
+        _proxy = Entity.Null;
+        _dragParticle = -1;
         _bones.Clear();
         _parts.Clear();
         SelectedBone = Entity.Null;

@@ -836,6 +836,9 @@ public sealed class Engine : IDisposable
     public (Vector3 Simulated, Vector3 Animated)[] GetBonePhysicsParticles(Entity entity) => _bonePhysicsSystem.GetParticles(entity);
     /// <summary>v6.4 BP2 : 確かめ / 表示用 : BonePhysics の物の当たり (描画の時刻の世界の形)</summary>
     public BonePhysicsColliderInfo[] GetBonePhysicsColliders(Entity entity) => _bonePhysicsSystem.GetColliders(entity);
+    /// <summary>v6.7 BP5 : 表示用 : 揺れものの粒の親 (-1 = 根元) / 横の拘束の組 (粒の番号)</summary>
+    public int[] GetBonePhysicsParticleParents(Entity entity) => _bonePhysicsSystem.GetParticleParents(entity);
+    public (int A, int B)[] GetBonePhysicsLinks(Entity entity) => _bonePhysicsSystem.GetLinks(entity);
 
     /// <summary>
     /// カットシーン (v3.1。確認 / プロファイラー用) : CutscenePlayer の数 / 再生中の数 / 評価したトラック / 書いた値 / 送ったイベント / 鳴らしている音 /

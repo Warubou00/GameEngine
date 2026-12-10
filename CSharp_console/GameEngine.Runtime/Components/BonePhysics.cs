@@ -11,6 +11,7 @@ namespace GameEngine;
 //              再生を始めた / 止めた時、物が有効に戻った時 (サブシーンの切り替え) は Reset する (ResetOnEnable)
 //   v6.5 BP3 : 風 (VFX Force Field の AffectsBonePhysics)、距離の LOD (アセットの LodDistance)、画面の外で止める (CullOffScreen)、
 //              カットシーンの Seek / 確認のスクラブで Reset
+//   v6.7 BP5 : ShowDebug (エディターのシーンビューに粒 / 鎖 / 横の拘束 / 当たりを描く)
 // ==========================================================================
 [ComponentInfo(DisplayName = "Bone Physics", Category = "Animation")]
 public struct BonePhysics : IComponent
@@ -28,6 +29,8 @@ public struct BonePhysics : IComponent
     public Entity[] ExtraColliders;
     [Range(0, 5), Tooltip("v6.5 : 風 (VFX Force Field) の倍率 (0 = 受けない)")]
     public float WindScale = 1;
+    [Tooltip("v6.7 : エディターのシーンビューに 粒 / 鎖 / 横の拘束 / 当たり (押し出した当たりは赤) を描く (選んでいる間はいつも描く)")]
+    public bool ShowDebug;
 
     // BonePhysicsSystem が書く物 (保存しない)
     internal bool   ResetRequested;
