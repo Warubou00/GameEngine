@@ -157,6 +157,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#bonephysics-collision">当たり / 横 / 慣性 (v6.4)</a></li>
     <li class="sub"><a href="#bonephysics-wind">風 / LOD / 画面の外 (v6.5)</a></li>
     <li class="sub"><a href="#bonephysics-editor">Bone Physics Editor (v6.6)</a></li>
+    <li class="sub"><a href="#bonephysics-colliders">当たりと自動の準備 (v6.7)</a></li>
     <li class="sub"><a href="#bonephysics-rules">決まりとできない事</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
@@ -898,7 +899,22 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>窓はゲームが読むのと同じアセットのインスタンスを直に変えます。再生中のシーンのキャラクターにも、変えた値がすぐ効きます。</li>
 <li>少し後に自動で保存します (Ctrl+S ですぐ)。Ctrl+Z / Ctrl+Y で元に戻す / やり直す。外でファイルを書き換えると読み直します。</li>
 <li>プレビューの操作 : 右ドラッグ = 回す / 中ドラッグ = ずらす / ホイール = 近づく / F = 全体。</li>
-<li>当たりの追加 / ギズモ / スキンの重みから自動のカプセル、自動の準備、横の組の編集、粒を引っ張る操作は次の版 (v6.7) です。</li>
+<li>当たりの編集 / 自動の準備 / 横の組 / 粒を引っ張る操作は次の節 (v6.7) です。</li>
+</ul>
+
+<h3 id="bonephysics-colliders">当たりと自動の準備 (v6.7)</h3>
+<table>
+<tr><th>場所</th><th>できる事</th></tr>
+<tr><td>左 : <b>Auto Setup</b></td><td>骨の名前から鎖を足します : 名前に <code>Hair</code> / <code>Bang</code> / <code>Ponytail</code> / <code>Braid</code> (髪)、<code>Skirt</code> (スカート)、<code>Ribbon</code> / <code>Tie</code> (リボン) を含み、親がその言葉を含まない骨が根元です (グループが無ければプリセットから足す)。体の骨 (Hips / Spine / Chest / Neck / Head / 脚 (UpLeg・Thigh / Leg・Calf) / 腕 (Arm / ForeArm)) には、子の骨へ向かうカプセル (頭は球、腰は左右の脚の付け根を結ぶカプセル) を付けます。<b>Model</b> を選んでいると、スキンでその骨が一番重い (0.5 以上) 頂点を集め、その 9 割ほどを包む大きさにします (外れた頂点で太らないよう、軸からの距離の中央値の 1.3 倍まで)。Model が無い時は骨の長さからの目安です。すでにある鎖 / その骨の当たりは足さないので、何度押しても増えません</td></tr>
+<tr><td>左 : <b>Colliders</b></td><td><b>+ Sphere</b> / <b>+ Capsule</b> / <b>+ Plane</b> で、選んだ骨に当たりを付けます。一覧の赤い行は、前の刻みで粒を押し出した当たり。右クリック / Delete で消す。<b>Move (W)</b> / <b>Rotate (E)</b> / <b>Size (R)</b> でギズモを切り替えます</td></tr>
+<tr><td>プレビュー</td><td>当たりをクリックで選び、ギズモで動かす / 回す / 大きさを変えます (値は骨から見た値で覚える。離した時に Undo の記録)。選んだ当たりは黄色、押し出した当たりは赤。紫の線は横の拘束。<b>Ctrl + 左ドラッグ</b>で粒をつかんで引っ張り、離すと揺れます (根元の粒は動きません)</td></tr>
+<tr><td>右 : 当たりの Details</td><td>Name / Bone / Shape / Position / Rotation (骨から見た値。カプセルはローカルの Y が軸、平面はローカルの +Y が表) / Radius / Half Height / Inside / Enabled、<b>Affects Groups</b> (チェックしたグループの粒だけに効く。無し = 全部)</td></tr>
+<tr><td>右 : Settings の <b>Lateral Links</b></td><td>横の拘束の組 (鎖の根元の名前の組)。空ならグループごとに角度の順でとなりを自動でつなぎます。<b>Copy Automatic Pairs</b> で今の自動の組を書き出してから、組を変える / <b>+ Pair</b> / x で消す / <b>Clear</b> (自動に戻す)</td></tr>
+<tr><td>右 : グループの <b>Apply Preset</b></td><td>グループの値を Hair / Skirt / Ribbon / Stiff のプリセットに戻します (名前と鎖はそのまま)</td></tr>
+</table>
+<ul>
+<li>シーンビュー : BonePhysics の <b>Show Debug</b> をオンにすると、粒 (白) / 鎖 (黄) / 横の拘束 (紫) / 当たり (緑。押し出した当たりは赤) を描きます。選んでいる物はいつも描きます。</li>
+<li>自動のカプセルは、骨の名前が上の言葉に合わない時は足しません (手で足してください)。スキンの頂点は休みの姿勢で骨の空間へ移して測ります。</li>
 </ul>
 
 <h3 id="bonephysics-rules">決まりとできない事</h3>
@@ -909,7 +925,6 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>摩擦は当たりの動きに対する横の動きを減らす簡単な物です。</li>
 <li>風は加速度で押す簡単な物です (空気の速さとの差で押す物ではありません)。粒の位置で刻みごとに測り、刻みの間は同じです。</li>
 <li>画面の外か / 距離はカメラの錐台と骨の位置の箱で決めます (メッシュの形ではない)。影だけが映る時も止まります (その時は CullOffScreen をオフに)。</li>
-<li>窓での当たりの編集と自動の準備は v6.7 の予定です。</li>
 <li>速さの目安 : 80 本の骨 (15 の鎖、59 本を揺らす) に体の当たり 6 つ + スカートの横の拘束 + 慣性 のキャラクターで、1 体 0.06 ms (1 つのスレッド)、100 体 1.4 ms / 300 体 4.1 ms (並列。8 スレッドの PC)。当たりも横も無ければ 1 体 0.025 ms。</li>
 </ul>
 

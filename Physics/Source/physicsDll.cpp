@@ -319,6 +319,13 @@ extern "C"
 		return (instance && out) ? instance->GetColliders(out, capacity) : 0;
 	}
 
+	// v6.7 BP5 : 粒をつかむ (エディターで引っ張る)。particle < 0 で離す
+	PHYSICS_API void Physics_BoneSimSetPin(uint32_t handle, int32_t particle, float x, float y, float z)
+	{
+		auto* instance = g_boneSim.Find(handle);
+		if (instance) instance->SetPin(particle, Physics::Float3(x, y, z));
+	}
+
 	// v6.5 BP3 : 揺れものに効く風 (VfxForceField。毎フレーム。64 個まで)
 	PHYSICS_API void Physics_BoneSimSetWind(const Physics::BoneSimWind* winds, uint32_t count)
 	{

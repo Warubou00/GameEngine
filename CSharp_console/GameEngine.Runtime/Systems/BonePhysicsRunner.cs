@@ -44,6 +44,11 @@ public sealed class BonePhysicsRunner : IDisposable
     /// <summary>v6.4 BP2 : entity の当たり (描画の時刻の世界の形)</summary>
     public BonePhysicsColliderInfo[] GetColliders(Entity entity) => _system.GetColliders(entity);
 
+    /// <summary>v6.7 BP5 : 粒の親 / 横の拘束の組 / 粒をつかむ (target null で離す)</summary>
+    public int[] GetParticleParents(Entity entity) => _system.GetParticleParents(entity);
+    public (int A, int B)[] GetLinks(Entity entity) => _system.GetLinks(entity);
+    public void SetPin(Entity entity, int particle, Vector3? target) => _system.SetPin(entity, particle, target);
+    public (string Root, string Group, int[] Particles)[] GetChains(Entity entity) => _system.GetChains(entity);
     /// <summary>v6.4 BP2 : entity の 当たりの数 / 横の拘束の数</summary>
     public (int Colliders, int Links) GetCounts(Entity entity) => _system.GetCounts(entity);
     /// <summary>v6.5 BP3 : 画面の外 / 距離の LOD に使うカメラ (ビュー × 投影 (行ベクトル、D3D の z 0〜1), 位置)。null / 空 = 見ない (既定)</summary>

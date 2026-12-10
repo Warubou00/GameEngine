@@ -190,6 +190,8 @@ namespace Physics
 		// 確かめ / 表示用 : 当たりごとに A (3) + B (3) + 半径 + 形 (Shape + Flags × 4)。描画の時刻。
 		//   球 : A = B = 中心 / カプセル : A, B = 両端の中心 / 平面 : A = 点、B = 表の向き
 		uint32_t GetColliders(float* out, uint32_t capacity) const;
+		// BP5 : 粒をつかむ (エディターで引っ張る)。particle < 0 で離す。つかんだ粒はサブステップの終わりに target へ置く (離すと速さが残る)
+		void     SetPin(int32_t particle, Float3 target);
 
 		uint32_t ParticleCount() const { return static_cast<uint32_t>(_parent.size()); }
 		uint32_t BoneCount() const { return static_cast<uint32_t>(_bones.size()); }
@@ -279,6 +281,9 @@ namespace Physics
 		uint32_t _historyStart = 0;
 		uint32_t _historyCount = 0;
 		uint32_t _contacts = 0;
+		std::vector<uint8_t> _colTouched;             // BP5 : 前の Step で押し出した当たり (表示用)
+		int32_t _pin = -1;                            // BP5 : つかんだ粒 (-1 = 無し)
+		Float3  _pinTarget;
 		bool  _teleported = false;
 		bool  _collidersDirty = false;
 		bool  _initialized = false;

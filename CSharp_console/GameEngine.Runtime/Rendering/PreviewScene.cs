@@ -79,6 +79,11 @@ public sealed class PreviewScene : IDisposable
     /// <summary>v6.6 BP4 : 前の Update の 揺れものの 粒 / 刻み / 時間 (ms) / 当たった数 / テレポート</summary>
     public (int Particles, int Steps, double Milliseconds, int Contacts, int Teleports) BonePhysicsStats =>
         (_bonePhysics.ParticleCount, _bonePhysics.Steps, _bonePhysics.LastMilliseconds, _bonePhysics.Contacts, _bonePhysics.Teleports);
+    /// <summary>v6.7 BP5 : 粒の親 / 横の拘束の組 / 粒をつかむ (target null で離す)</summary>
+    public int[] GetBonePhysicsParticleParents(Entity entity) => _bonePhysics.GetParticleParents(entity);
+    public (int A, int B)[] GetBonePhysicsLinks(Entity entity) => _bonePhysics.GetLinks(entity);
+    public void SetBonePhysicsPin(Entity entity, int particle, Vector3? target) => _bonePhysics.SetPin(entity, particle, target);
+    public (string Root, string Group, int[] Particles)[] GetBonePhysicsChains(Entity entity) => _bonePhysics.GetChains(entity);
     /// <summary>v6.6 BP4 : entity の 当たりの数 / 横の拘束の数</summary>
     public (int Colliders, int Links) GetBonePhysicsCounts(Entity entity) => _bonePhysics.GetCounts(entity);
 

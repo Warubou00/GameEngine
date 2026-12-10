@@ -78,6 +78,10 @@ internal sealed class BonePhysicsSystem
         public bool  Culled;         // 画面の外で止めている
         public int   Lod;
         public float Distance;
+        // v6.7 BP5 : 表示用 (粒の親 / 横の組の粒 / 当たりの元のアセットの当たりの Id (0 = ExtraColliders))
+        public int[] ParticleParents = Array.Empty<int>();
+        public (int A, int B)[] LinkPairs = Array.Empty<(int, int)>();
+        public int[] ColliderIds = Array.Empty<int>();
     }
 
     public int InstanceCount { get; private set; }
@@ -418,9 +422,30 @@ internal sealed class BonePhysicsSystem
             var o = i * 8;
             var kind = (int)buffer[o + 7];
             result[i] = new BonePhysicsColliderInfo(new Vector3(buffer[o], buffer[o + 1], buffer[o + 2]), new Vector3(buffer[o + 3], buffer[o + 4], buffer[o + 5]),
-                                                    buffer[o + 6], (BonePhysicsColliderShape)(kind & 3), (kind >> 2 & 1) != 0);
+                                                    buffer[o + 6], (BonePhysicsColliderShape)(kind & 3), (kind >> 2 & 1) != 0,
+                                                    (kind >> 3 & 1) != 0, i < state.ColliderIds.Length ? state.ColliderIds[i] : 0);
         }
         return result;
+    }
+
+    /// <summary>v6.7 BP5 : 表示用 : entity の粒の親 (GetParticles と同じ順。-1 = 根元)</summary>
+    public int[] GetParticleParents(Entity entity) => _states.TryGetValue(entity, out var state) && state.Handle != 0 ? state.ParticleParents : Array.Empty<int>();
+
+    /// <summary>v6.7 BP5 : 表示 / 編集用 : entity の結べた鎖 (根元の骨の名前 / グループ / 粒の番号 (根元 → 毛先))。横の拘束の並び (自動) の順</summary>
+    public (string Root, string Group, int[] Particles)[] GetChains(Entity entity) =>
+        _states.TryGetValue(entity, out var state) && state.Handle != 0
+            ? state.Chains.OrderBy(c => c.Group.Name, StringComparer.Ordinal).ThenBy(c => c.Angle).Select(c => (c.RootName, c.Group.Name, c.Particles)).ToArray()
+            : Array.Empty<(string, string, int[])>();
+
+    /// <summary>v6.7 BP5 : 表示用 : entity の横の拘束の組 (粒の番号)</summary>
+    public (int A, int B)[] GetLinks(Entity entity) => _states.TryGetValue(entity, out var state) && state.Handle != 0 ? state.LinkPairs : Array.Empty<(int, int)>();
+
+    /// <summary>v6.7 BP5 : 粒をつかむ (エディターで引っ張る)。target が null で離す。つかんだ粒は解くたびに target へ置く (離すと速さが残る)</summary>
+    public void SetPin(Entity entity, int particle, Vector3? target)
+    {
+        if (!_available || !_states.TryGetValue(entity, out var state) || state.Handle == 0) return;
+        var t = target ?? Vector3.Zero;
+        PhysicsNativeMethods.Physics_BoneSimSetPin(state.Handle, target.HasValue ? particle : -1, t.X, t.Y, t.Z);
     }
 
     /// <summary>v6.4 BP2 : entity の 当たりの数 / 横の拘束の数 (結んだ後)</summary>
@@ -669,6 +694,7 @@ internal sealed class BonePhysicsSystem
 
         var p = particles.ToArray();
         var b2 = bones.ToArray();
+        state.ParticleParents = p.Select(x => x.Parent).ToArray();   // v6.7 BP5
         fixed (PhysicsNativeMethods.BoneSimParticleDesc* pp = p)
         fixed (PhysicsNativeMethods.BoneSimBoneDesc* bb = b2)
             state.Handle = PhysicsNativeMethods.Physics_BoneSimCreate(pp, (uint)p.Length, bb, (uint)b2.Length, (uint)state.Drivers.Length);
@@ -719,6 +745,7 @@ internal sealed class BonePhysicsSystem
     private static unsafe void sendColliders(World world, State state, ref BonePhysics bp)
     {
         var list = new List<PhysicsNativeMethods.BoneSimColliderDesc>();
+        var ids = new List<int>();   // v6.7 BP5 : 表示用 (アセットの当たりの Id)
         foreach (var asset in bp.Assets)
         {
             if (asset == null) continue;
@@ -730,6 +757,7 @@ internal sealed class BonePhysicsSystem
                 var mask = 0u;
                 if (c.Groups.Count == 0) mask = 0xFFFFFFFFu;
                 else foreach (var g in c.Groups) if (state.GroupBits.TryGetValue(g, out var bit)) mask |= bit;
+                ids.Add(c.Id);
                 list.Add(new PhysicsNativeMethods.BoneSimColliderDesc
                 {
                     Driver = driver, Shape = (uint)c.Shape, Flags = c.Inside ? 1u : 0u, GroupMask = mask,
@@ -744,6 +772,7 @@ internal sealed class BonePhysicsSystem
             var col = world.Get<Collider>(e);
             state.ExtraValues[k] = (col.Shape, col.Size, col.Center);
             if (col.Shape is not (ColliderShape.Sphere or ColliderShape.Capsule) || !state.DriverIndex.TryGetValue(e, out var driver)) continue;
+            ids.Add(0);
             list.Add(new PhysicsNativeMethods.BoneSimColliderDesc
             {
                 Driver = driver, Shape = col.Shape == ColliderShape.Capsule ? 1u : 0u, GroupMask = 0xFFFFFFFFu,
@@ -751,6 +780,7 @@ internal sealed class BonePhysicsSystem
             });
         }
         var array = list.ToArray();
+        state.ColliderIds = ids.ToArray();
         fixed (PhysicsNativeMethods.BoneSimColliderDesc* c = array)
             state.ColliderCount = (int)PhysicsNativeMethods.Physics_BoneSimSetColliders(state.Handle, c, (uint)array.Length);
     }
@@ -794,6 +824,7 @@ internal sealed class BonePhysicsSystem
             }
         }
         var array = links.ToArray();
+        state.LinkPairs = array.Select(l => (l.A, l.B)).ToArray();   // v6.7 BP5
         fixed (PhysicsNativeMethods.BoneSimLinkDesc* l = array)
             state.LinkCount = (int)PhysicsNativeMethods.Physics_BoneSimSetLinks(state.Handle, l, (uint)array.Length);
     }
@@ -854,4 +885,5 @@ internal sealed class BonePhysicsSystem
 }
 
 /// <summary>v6.4 BP2 : 揺れものの当たりの世界の形 (確かめ / 表示用)。球 : A = B = 中心 / カプセル : 両端の中心 / 平面 : A = 点、B = 表の向き</summary>
-public readonly record struct BonePhysicsColliderInfo(Vector3 A, Vector3 B, float Radius, BonePhysicsColliderShape Shape, bool Inside);
+public readonly record struct BonePhysicsColliderInfo(Vector3 A, Vector3 B, float Radius, BonePhysicsColliderShape Shape, bool Inside,
+                                                     bool Touched = false, int ColliderId = 0);   // v6.7 BP5 : 前の Step で押し出した / アセットの当たりの Id (0 = ExtraColliders)
