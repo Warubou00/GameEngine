@@ -71,6 +71,7 @@ public static class BonePhysicsAutoSetup
 
         // ---------- 1. 鎖 ----------
         var chainBones = new HashSet<Entity>();
+        var chainRoots = new HashSet<Entity>();
         foreach (var (group, words) in ChainWords)
         {
             var roots = bones.Where(b => hasWord(nameOf(b), words) && !(boneSet.Contains(parentOf(b)) && hasWord(nameOf(parentOf(b)), words)))
@@ -83,6 +84,7 @@ public static class BonePhysicsAutoSetup
                 // この鎖の骨 (言葉を含む子孫) は体の当たりにしない
                 var stack = new Stack<Entity>();
                 stack.Push(root);
+                chainRoots.Add(root);
                 while (stack.Count > 0) { var e = stack.Pop(); chainBones.Add(e); foreach (var c in childrenOf(e)) if (hasWord(nameOf(c), words)) stack.Push(c); }
                 var name = nameOf(root);
                 if (asset.Chains.Any(c => matches(c.Root, name))) continue;
@@ -93,6 +95,29 @@ public static class BonePhysicsAutoSetup
 
         // ---------- 2. 体の当たり ----------
         var nextId = asset.Colliders.Count == 0 ? 1 : asset.Colliders.Max(c => c.Id) + 1;
+        // v7.0 BP6 : 当たりが鎖の骨 (根元を含む) を飲み込まないように半径を縮める。スキンから測ると、腰のカプセルがスカートの肉 (腰の重み) まで
+        //   包んでスカートの根元の次の骨が 11 cm 中に入り、押し出された粒で骨が 3.5 倍に伸びた (Girl)。鎖の粒の太さ + 1 cm の隙間を空ける
+        //   根元の骨は動かないので見ない (髪の根元は頭の中にあるのが普通)
+        var chainPoints = chainBones.Where(b => !chainRoots.Contains(b)).Select(b => Hierarchy.GetWorldMatrix(world, b).Translation).ToList();
+        void shrinkAroundChains(BonePhysicsCollider collider, Entity bone)
+        {
+            if (chainPoints.Count == 0 || collider.Inside) return;
+            if (!Matrix4x4.Invert(Hierarchy.GetWorldMatrix(world, bone), out var toLocal)) return;
+            var axis = Vector3.Transform(Vector3.UnitY, collider.RotationQuaternion());
+            var nearest = float.MaxValue;
+            foreach (var p in chainPoints)
+            {
+                var local = Vector3.Transform(p, toLocal);
+                var h = collider.Shape == BonePhysicsColliderShape.Capsule ? collider.HalfHeight : 0;
+                var t = Math.Clamp(Vector3.Dot(local - collider.Position, axis), -h, h);
+                nearest = Math.Min(nearest, Vector3.Distance(local, collider.Position + axis * t));
+            }
+            const float gap = 0.04f;   // 鎖の粒の太さ (スカート 3 cm) + 1 cm
+            var limit = Math.Max(0.02f, nearest - gap);
+            if (collider.Radius <= limit) return;
+            result.Notes.Add($"{collider.Name} : radius {collider.Radius * 100:F1} -> {limit * 100:F1} cm (a chain bone was {Math.Max(0, collider.Radius - nearest) * 100:F1} cm inside)");
+            collider.Radius = limit;
+        }
         foreach (var bone in bones)
         {
             if (chainBones.Contains(bone)) continue;
@@ -142,6 +167,7 @@ public static class BonePhysicsAutoSetup
                     collider.HalfHeight = Math.Max(0, length * 0.5f - radius * 0.5f);
                 }
             }
+            shrinkAroundChains(collider, bone);
             asset.Colliders.Add(collider);
             result.Colliders++;
         }

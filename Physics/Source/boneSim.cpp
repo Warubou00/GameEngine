@@ -595,7 +595,11 @@ namespace Physics
 			const float need = d.Radius + rP + (rX - rP) * s;
 			if (len >= need || len < 1e-9f) continue;
 			const Float3 push = delta * ((need - len) / len);
-			_x[i] = X + push * (std::min)(1.0f / s, 4.0f);
+			// 子を押して線分を回す (根元の近くが当たると 1 / s 倍に押す)。v7.0 BP6 : 押した後に親からの長さを元に戻す
+			//   (戻さないと根元の近くの当たりで骨が 1.6 倍まで伸びた。長さを保てば押した分は向きの変化になる)
+			const Float3 moved = X + push * (std::min)(1.0f / s, 4.0f);
+			const float before2 = lengthSq(X - P), after2 = lengthSq(moved - P);
+			_x[i] = after2 > 1e-18f ? P + (moved - P) * std::sqrt(before2 / after2) : moved;
 			half = -1.0f;
 			_contacts++;
 			_colTouched[c] = 1;
@@ -790,7 +794,19 @@ namespace Physics
 				}
 				if (!moved) break;   // 全部の組が範囲の中
 			}
-			// 横の拘束で動いた粒だけ、もう一度 点の当たり
+			// v7.0 BP6 : 横の拘束で動いた粒だけ、親との距離を骨の長さの 1.1 倍までに抑える (横に引かれて骨が 1.3 倍まで伸びていた。
+			//   長さを元に戻し切ると、横の組の効きが落ちる) と、もう一度 点の当たり
+			for (int32_t i : _linkedParticles)
+			{
+				const int32_t parent = _parent[i];
+				if (parent < 0 || _stretchK[i] <= 0.0f) continue;
+				const Float3 d = _x[i] - _x[parent];
+				const float l2 = lengthSq(d);
+				const float r2 = lengthSq(_a[i] - _a[parent]);
+				const float maxLen2 = r2 * 1.21f;
+				if (l2 <= maxLen2 || l2 <= 1e-18f) continue;
+				_x[i] = _x[parent] + d * std::sqrt(maxLen2 / l2);
+			}
 			if (colliders)
 				for (int32_t i : _linkedParticles) collidePoint(static_cast<uint32_t>(i), _params[i].Radius);
 		}

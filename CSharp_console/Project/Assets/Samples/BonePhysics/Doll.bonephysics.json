@@ -1,0 +1,550 @@
+{
+  "version": 1,
+  "format": "TsumugiBonePhysics",
+  "Skeleton": null,
+  "PreviewModel": null,
+  "PreviewClips": [],
+  "Settings": {
+    "Rate": 120,
+    "Substeps": 2,
+    "MaxStepsPerFrame": 8,
+    "PrerollTime": 0.25,
+    "Gravity": [
+      0,
+      -9.8,
+      0
+    ],
+    "ReferenceBone": "",
+    "TeleportDistance": 1,
+    "TeleportAngle": 60,
+    "TeleportMode": "KeepShape",
+    "LodDistance": [
+      20,
+      50
+    ],
+    "CullOffScreen": true
+  },
+  "Groups": [
+    {
+      "Name": "Hair",
+      "Stiffness": {
+        "Mode": "Linear",
+        "Keys": [
+          [
+            0,
+            0.6
+          ],
+          [
+            1,
+            0.15
+          ]
+        ]
+      },
+      "Bend": {
+        "Mode": "Linear",
+        "Keys": [
+          [
+            0,
+            0.3
+          ],
+          [
+            1,
+            0.3
+          ]
+        ]
+      },
+      "Stretch": 1,
+      "Damping": {
+        "Mode": "Linear",
+        "Keys": [
+          [
+            0,
+            0.6
+          ],
+          [
+            1,
+            0.6
+          ]
+        ]
+      },
+      "Drag": 0.5,
+      "GravityScale": 1,
+      "MaxVelocity": 30,
+      "Radius": {
+        "Mode": "Linear",
+        "Keys": [
+          [
+            0,
+            0.02
+          ],
+          [
+            1,
+            0.02
+          ]
+        ]
+      },
+      "LinearInertia": 0.8,
+      "AngularInertia": 0.8,
+      "AngleLimit": 0,
+      "Friction": 0.3,
+      "SegmentCollision": true,
+      "Lateral": {
+        "Enabled": false,
+        "Loop": false,
+        "Shear": false,
+        "MinRatio": 0.8,
+        "MaxRatio": 1.1,
+        "Stiffness": 1
+      },
+      "WindScale": 1,
+      "WindTurbulence": 0.5
+    },
+    {
+      "Name": "Skirt",
+      "Stiffness": {
+        "Mode": "Linear",
+        "Keys": [
+          [
+            0,
+            0.7
+          ],
+          [
+            1,
+            0.3
+          ]
+        ]
+      },
+      "Bend": {
+        "Mode": "Linear",
+        "Keys": [
+          [
+            0,
+            0.5
+          ],
+          [
+            1,
+            0.5
+          ]
+        ]
+      },
+      "Stretch": 1,
+      "Damping": {
+        "Mode": "Linear",
+        "Keys": [
+          [
+            0,
+            0.7
+          ],
+          [
+            1,
+            0.7
+          ]
+        ]
+      },
+      "Drag": 1,
+      "GravityScale": 1,
+      "MaxVelocity": 30,
+      "Radius": {
+        "Mode": "Linear",
+        "Keys": [
+          [
+            0,
+            0.03
+          ],
+          [
+            1,
+            0.03
+          ]
+        ]
+      },
+      "LinearInertia": 0.6,
+      "AngularInertia": 0.6,
+      "AngleLimit": 60,
+      "Friction": 0.3,
+      "SegmentCollision": true,
+      "Lateral": {
+        "Enabled": true,
+        "Loop": true,
+        "Shear": false,
+        "MinRatio": 0.8,
+        "MaxRatio": 1.1,
+        "Stiffness": 1
+      },
+      "WindScale": 1,
+      "WindTurbulence": 0.5
+    },
+    {
+      "Name": "Ribbon",
+      "Stiffness": {
+        "Mode": "Linear",
+        "Keys": [
+          [
+            0,
+            0.4
+          ],
+          [
+            1,
+            0.05
+          ]
+        ]
+      },
+      "Bend": {
+        "Mode": "Linear",
+        "Keys": [
+          [
+            0,
+            0.15
+          ],
+          [
+            1,
+            0.15
+          ]
+        ]
+      },
+      "Stretch": 1,
+      "Damping": {
+        "Mode": "Linear",
+        "Keys": [
+          [
+            0,
+            0.4
+          ],
+          [
+            1,
+            0.4
+          ]
+        ]
+      },
+      "Drag": 1.5,
+      "GravityScale": 1,
+      "MaxVelocity": 30,
+      "Radius": {
+        "Mode": "Linear",
+        "Keys": [
+          [
+            0,
+            0.015
+          ],
+          [
+            1,
+            0.015
+          ]
+        ]
+      },
+      "LinearInertia": 1,
+      "AngularInertia": 1,
+      "AngleLimit": 0,
+      "Friction": 0.3,
+      "SegmentCollision": true,
+      "Lateral": {
+        "Enabled": false,
+        "Loop": false,
+        "Shear": false,
+        "MinRatio": 0.8,
+        "MaxRatio": 1.1,
+        "Stiffness": 1
+      },
+      "WindScale": 1,
+      "WindTurbulence": 0.5
+    }
+  ],
+  "Chains": [
+    {
+      "Root": "Hair_*_0",
+      "End": "",
+      "Group": "Hair",
+      "TipLength": 0,
+      "Enabled": true
+    },
+    {
+      "Root": "Skirt_*_0",
+      "End": "",
+      "Group": "Skirt",
+      "TipLength": 0,
+      "Enabled": true
+    },
+    {
+      "Root": "Ribbon_*_0",
+      "End": "",
+      "Group": "Ribbon",
+      "TipLength": 0,
+      "Enabled": true
+    }
+  ],
+  "LateralLinks": [],
+  "Colliders": [
+    {
+      "Id": 1,
+      "Name": "Hips",
+      "Bone": "Hips",
+      "Shape": "Capsule",
+      "Position": [
+        0,
+        -0.05,
+        0
+      ],
+      "Rotation": [
+        0,
+        0,
+        89.99999
+      ],
+      "Radius": 0.05,
+      "HalfHeight": 0.05,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    },
+    {
+      "Id": 2,
+      "Name": "Spine",
+      "Bone": "Spine",
+      "Shape": "Capsule",
+      "Position": [
+        0,
+        0.09,
+        0
+      ],
+      "Rotation": [
+        0,
+        0,
+        0
+      ],
+      "Radius": 0.1,
+      "HalfHeight": 0.030000005,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    },
+    {
+      "Id": 3,
+      "Name": "Chest",
+      "Bone": "Chest",
+      "Shape": "Capsule",
+      "Position": [
+        0,
+        0.1,
+        0
+      ],
+      "Rotation": [
+        0,
+        0,
+        0
+      ],
+      "Radius": 0.1,
+      "HalfHeight": 0.035000004,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    },
+    {
+      "Id": 4,
+      "Name": "Neck",
+      "Bone": "Neck",
+      "Shape": "Capsule",
+      "Position": [
+        0,
+        0.05,
+        0
+      ],
+      "Rotation": [
+        0,
+        0,
+        0
+      ],
+      "Radius": 0.04,
+      "HalfHeight": 0.025,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    },
+    {
+      "Id": 5,
+      "Name": "Head",
+      "Bone": "Head",
+      "Shape": "Sphere",
+      "Position": [
+        0,
+        0.11,
+        0
+      ],
+      "Rotation": [
+        0,
+        0,
+        0
+      ],
+      "Radius": 0.095,
+      "HalfHeight": 0.15,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    },
+    {
+      "Id": 6,
+      "Name": "LeftUpLeg",
+      "Bone": "LeftUpLeg",
+      "Shape": "Capsule",
+      "Position": [
+        0,
+        -0.225,
+        0
+      ],
+      "Rotation": [
+        -1E-05,
+        180,
+        180
+      ],
+      "Radius": 0.06,
+      "HalfHeight": 0.185,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    },
+    {
+      "Id": 7,
+      "Name": "LeftLeg",
+      "Bone": "LeftLeg",
+      "Shape": "Capsule",
+      "Position": [
+        0,
+        -0.21,
+        0
+      ],
+      "Rotation": [
+        -1E-05,
+        180,
+        180
+      ],
+      "Radius": 0.05,
+      "HalfHeight": 0.17999999,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    },
+    {
+      "Id": 8,
+      "Name": "LeftArm",
+      "Bone": "LeftArm",
+      "Shape": "Capsule",
+      "Position": [
+        0,
+        -0.14,
+        0
+      ],
+      "Rotation": [
+        -1E-05,
+        180,
+        180
+      ],
+      "Radius": 0.04,
+      "HalfHeight": 0.115,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    },
+    {
+      "Id": 9,
+      "Name": "LeftForeArm",
+      "Bone": "LeftForeArm",
+      "Shape": "Capsule",
+      "Position": [
+        0,
+        -0.125,
+        0
+      ],
+      "Rotation": [
+        -1E-05,
+        180,
+        180
+      ],
+      "Radius": 0.04,
+      "HalfHeight": 0.105000004,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    },
+    {
+      "Id": 10,
+      "Name": "RightUpLeg",
+      "Bone": "RightUpLeg",
+      "Shape": "Capsule",
+      "Position": [
+        0,
+        -0.225,
+        0
+      ],
+      "Rotation": [
+        -1E-05,
+        180,
+        180
+      ],
+      "Radius": 0.06,
+      "HalfHeight": 0.185,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    },
+    {
+      "Id": 11,
+      "Name": "RightLeg",
+      "Bone": "RightLeg",
+      "Shape": "Capsule",
+      "Position": [
+        0,
+        -0.21,
+        0
+      ],
+      "Rotation": [
+        -1E-05,
+        180,
+        180
+      ],
+      "Radius": 0.05,
+      "HalfHeight": 0.17999999,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    },
+    {
+      "Id": 12,
+      "Name": "RightArm",
+      "Bone": "RightArm",
+      "Shape": "Capsule",
+      "Position": [
+        0,
+        -0.14,
+        0
+      ],
+      "Rotation": [
+        -1E-05,
+        180,
+        180
+      ],
+      "Radius": 0.04,
+      "HalfHeight": 0.115,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    },
+    {
+      "Id": 13,
+      "Name": "RightForeArm",
+      "Bone": "RightForeArm",
+      "Shape": "Capsule",
+      "Position": [
+        0,
+        -0.125,
+        0
+      ],
+      "Rotation": [
+        -1E-05,
+        180,
+        180
+      ],
+      "Radius": 0.04,
+      "HalfHeight": 0.105000004,
+      "Inside": false,
+      "Groups": [],
+      "Enabled": true
+    }
+  ]
+}
