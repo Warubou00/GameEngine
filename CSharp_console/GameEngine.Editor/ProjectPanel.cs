@@ -51,6 +51,7 @@ internal sealed class ProjectPanel : IDisposable
     public Action<string>? OpenShaderGraph;
     public Action<string>? OpenWidget;   // v1.7 : Widget Designer
     public Action<string>? OpenCollision;   // v1.9 : コリジョンアセット
+    public Action<string>? OpenBonePhysics;   // v6.6 BP4 : 揺れもの
     public Action<string>? OpenImage;       // v2.3 : 画像エディター (.png / .jpg / .jpeg / .bmp / .tga)
     public Action<string>? OpenSpriteAnimation;   // v2.4 : スプライトのアニメーションの窓
     public Action<string>? OpenCutscene;          // v3.3 : カットシーンの窓
@@ -488,6 +489,7 @@ internal sealed class ProjectPanel : IDisposable
             else if (entry.Kind == AssetKind.ShaderGraph) OpenShaderGraph?.Invoke(entry.Path);   // SH4
             else if (entry.Kind == AssetKind.Widget) OpenWidget?.Invoke(entry.Path);   // v1.7 : Widget Designer
             else if (entry.Kind == AssetKind.Collision) OpenCollision?.Invoke(entry.Path);   // v1.9 : コリジョンの窓
+            else if (entry.Kind == AssetKind.BonePhysics) OpenBonePhysics?.Invoke(entry.Path);   // v6.6 BP4 : 揺れものの窓
             else if (entry.Kind == AssetKind.SpriteAnimation) OpenSpriteAnimation?.Invoke(entry.Path);   // v2.4
             else if (entry.Kind == AssetKind.Cutscene && entry.Path.EndsWith(Cutscene.Extension, StringComparison.OrdinalIgnoreCase)) OpenCutscene?.Invoke(entry.Path);   // v3.3
             else if (entry.Kind == AssetKind.AudioMixer) OpenAudioMixer?.Invoke(entry.Path);   // v4.4
@@ -927,6 +929,27 @@ internal sealed class ProjectPanel : IDisposable
         }
     }
 
+    // 今のフォルダに揺れもののアセット (.bonephysics.json) を作って選ぶ (v6.6 BP4)。髪 / スカート / リボンのグループ、鎖は空
+    public string? CreateBonePhysicsAsset(string name = "New Bone Physics")
+    {
+        try
+        {
+            var path = $"{_folder}/{name}{BonePhysicsAsset.Extension}";
+            for (int i = 1; File.Exists(_database.FullPath(path)); i++) path = $"{_folder}/{name} {i}{BonePhysicsAsset.Extension}";
+            _engine.Assets.NoteOwnWrite(_database.FullPath(path));   // すぐ窓で変えた中身を、作った時のファイルの見張りで読み直さない
+            File.WriteAllText(_database.FullPath(path), BonePhysicsAsset.DefaultJson(), new System.Text.UTF8Encoding(false));
+            _database.Refresh();
+            Select(_database.Find(path));
+            Console.WriteLine($"[Assets] Created {path}");
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[Assets] Failed to create a bone physics asset : {ex.Message}");
+            return null;
+        }
+    }
+
     // 今のフォルダにコリジョンアセット (.collision.json) を作って選ぶ (v1.9)。箱 1 つ (ID 1)
     public string? CreateCollisionAsset(string name = "New Collision")
     {
@@ -1315,6 +1338,7 @@ internal sealed class ProjectPanel : IDisposable
         ImGui.Separator();
         if (ImGui.MenuItem("Widget")) { _folder = folder; if (CreateWidget() is { } widget) OpenWidget?.Invoke(widget); }   // v1.7 : UI
         if (ImGui.MenuItem("Collision Asset")) { _folder = folder; if (CreateCollisionAsset() is { } collision) OpenCollision?.Invoke(collision); }   // v1.9
+        if (ImGui.MenuItem("Bone Physics")) { _folder = folder; if (CreateBonePhysicsAsset() is { } bonePhysics) OpenBonePhysics?.Invoke(bonePhysics); }   // v6.6 BP4
         if (ImGui.MenuItem("Sprite Animation")) { _folder = folder; if (CreateSpriteAnimation() is { } sprite) OpenSpriteAnimation?.Invoke(sprite); }   // v2.4
         if (ImGui.MenuItem("Cutscene")) { _folder = folder; if (CreateCutscene() is { } cutscene) OpenCutscene?.Invoke(cutscene); }   // v3.3
         if (ImGui.MenuItem("Audio Mixer")) { _folder = folder; if (CreateAudioMixer() is { } mixer) OpenAudioMixer?.Invoke(mixer); }   // v4.4

@@ -61,6 +61,7 @@ internal sealed partial class EditorApp
     private bool    _showGraph;
     private readonly WidgetDesigner _widgetDesigner;   // v1.7 : UI
     private readonly CollisionEditor _collisionEditor;  // v1.9 : コリジョンアセット
+    private readonly BonePhysicsEditor _bonePhysicsEditor;   // v6.6 BP4 : 揺れもの
     private readonly ImageEditorManager _images;        // v2.3 : 画像エディター
     private readonly SpriteAnimationEditor _spriteEditor;   // v2.4 : スプライトのアニメーション
     private readonly CutsceneEditor _cutsceneEditor;        // v3.3 : カットシーン
@@ -122,6 +123,7 @@ internal sealed partial class EditorApp
         _project.OpenWidget = path => OpenWidget(path);
         _preview = new PreviewWindow(engine, database);     // AN5
         _collisionEditor = new CollisionEditor(engine, database);   // v1.9
+        _bonePhysicsEditor = new BonePhysicsEditor(engine, database);   // v6.6 BP4
         _images = new ImageEditorManager(engine, database);   // v2.3
         _spriteEditor = new SpriteAnimationEditor(engine, database);   // v2.4
         _cutsceneEditor = new CutsceneEditor(engine, database) { SelectedEntity = () => _selected, DraggedEntity = draggedFromHierarchy };   // v3.3
@@ -130,6 +132,7 @@ internal sealed partial class EditorApp
         _profiler.RenderGraphSource = () => _renderGraph.Snapshot;   // v1.12 P3 : Memory の窓のレンダーターゲットの一覧
         _frameDebugger = new FrameDebuggerWindow(this);              // v1.13 P4
         _project.OpenCollision = path => OpenCollision(path);
+        _project.OpenBonePhysics = path => OpenBonePhysics(path);   // v6.6 BP4
         _project.OpenImage = path => OpenImage(path);   // v2.3
         _project.OpenSpriteAnimation = path => OpenSpriteAnimation(path);   // v2.4
         _project.OpenCutscene = path => OpenCutscene(path);   // v3.3
@@ -145,6 +148,7 @@ internal sealed partial class EditorApp
         engine.Assets.AssetReloaded += _ => _picker.Clear();   // 形が変わったかもしれないので、クリックの当たりの形を捨てる
         _inspector = new Inspector(engine, _undo);
         _inspector.OpenCollision = path => OpenCollision(path);   // v1.9
+        _inspector.OpenBonePhysics = path => OpenBonePhysics(path);   // v6.6 BP4
         _inspector.OpenSpriteAnimation = path => OpenSpriteAnimation(path);   // v2.4
         _inspector.SelectAsset = path => _project.Select(_database.Find(path));   // v2.0 UD2 : UserData の欄のダブルクリック
         _inspector.OpenShaderGraph = path => OpenShaderGraph(path);   // SH4
@@ -343,6 +347,7 @@ internal sealed partial class EditorApp
         _widgetDesigner.Draw(ref _showWidgetDesigner);   // v1.7
         _preview.Draw();               // AN5
         _collisionEditor.Draw();       // v1.9
+        _bonePhysicsEditor.Draw();     // v6.6 BP4 : 揺れもの
         _images.Draw();                // v2.3 : 画像エディター
         _spriteEditor.Draw();          // v2.4 : スプライトのアニメーション
         _cutsceneEditor.Draw();        // v3.3 : カットシーン (確認の値を書くのもここ)
@@ -480,6 +485,13 @@ internal sealed partial class EditorApp
                          World.Get<CompoundCollider>(Selected).Assets?.FirstOrDefault(a => a != null) is { } collision) OpenCollision(collision.Path);
                 else Console.WriteLine("[Collision] Double-click a .collision.json in Project (right-click > Create > Collision Asset to make one)");
             }
+            if (ImGui.MenuItem("Bone Physics Editor", null, _bonePhysicsEditor.IsOpen))   // v6.6 BP4 : 選んだ物の BonePhysics のアセット
+            {
+                if (_bonePhysicsEditor.IsOpen) _bonePhysicsEditor.Close();
+                else if (World.IsAlive(Selected) && World.Has<BonePhysics>(Selected) && World.Get<BonePhysics>(Selected).Assets?.FirstOrDefault(a => a?.Path != null) is { } bonePhysics)
+                    OpenBonePhysics(bonePhysics.Path!);
+                else Console.WriteLine("[BonePhysics] Double-click a .bonephysics.json in Project (right-click > Create > Bone Physics to make one)");
+            }
             if (ImGui.MenuItem("VFX Editor", null, _vfxEditor.IsOpen))   // v5.2 VX2 : 選んだ物の VisualEffect のアセット
             {
                 if (_vfxEditor.IsOpen) _vfxEditor.Close();
@@ -583,6 +595,7 @@ internal sealed partial class EditorApp
         if (_widgetDesigner.HasFocus) return;   // v1.7 : Widget Designer が使う (元に戻す / 消す / 複製)
         if (_preview.HasFocus) return; // AN5 : プレビューの窓 (F で全体を見る。シーンの道具を切り替えない)
         if (_collisionEditor.HasFocus) return;   // v1.9 : コリジョンの窓 (元に戻す / 消す / W E R)
+        if (_bonePhysicsEditor.HasFocus) return;   // v6.6 BP4 : 揺れものの窓 (元に戻す / 保存 / Space / F)
         if (_images.HasFocus) return;   // v2.3 : 画像エディター (元に戻す / やり直す / 保存)
         if (_spriteEditor.HasFocus) return;   // v2.4 : スプライトのアニメーション (元に戻す / 消す / 保存)
         if (_vfxEditor.HasFocus) return;   // v5.2 VX2 : VFX Editor (元に戻す / やり直す / 保存)

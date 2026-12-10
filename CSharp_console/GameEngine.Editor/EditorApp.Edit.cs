@@ -255,6 +255,7 @@ internal sealed partial class EditorApp
     }
 
     public CollisionEditor CollisionEditor => _collisionEditor;   // v1.9
+    public BonePhysicsEditor BonePhysicsEditor => _bonePhysicsEditor;   // v6.6 BP4
     internal ProfilerWindows ProfilerWindows => _profiler;          // v1.10
     internal AudioProfiler AudioProfiler => _audioProfiler;         // v4.6
     internal AudioImportWindow AudioImportWindow => _audioImport;   // v4.6
@@ -270,6 +271,7 @@ internal sealed partial class EditorApp
         _frameDebugger.Show = false;
         if (_preview.IsOpen) _preview.Close();
         if (_collisionEditor.IsOpen) _collisionEditor.Close();
+        if (_bonePhysicsEditor.IsOpen) _bonePhysicsEditor.Close();   // v6.6 BP4
         _images.CloseAll();   // v2.3
         if (_spriteEditor.IsOpen) _spriteEditor.Close();   // v2.4
         if (_cutsceneEditor.IsOpen) _cutsceneEditor.Close();   // v3.3
@@ -285,6 +287,9 @@ internal sealed partial class EditorApp
 
     /// <summary>コリジョンアセットの窓で開く (v1.9)</summary>
     public bool OpenCollision(string path) => _collisionEditor.Open(path);
+
+    /// <summary>揺れもの (.bonephysics.json) の窓で開く (v6.6 BP4)</summary>
+    public bool OpenBonePhysics(string path) => _bonePhysicsEditor.Open(path);
 
     /// <summary>シェーダーグラフの窓で開く (SH4)</summary>
     public bool OpenShaderGraph(string path)

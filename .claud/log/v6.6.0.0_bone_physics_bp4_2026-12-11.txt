@@ -1,0 +1,34 @@
+v6.6.0.0 Bone Physics BP4 (Bone Physics Editor の窓) 2026-12-11
+ブランチ feature/bp4-bone-physics (develop 5fa9a2e から)
+
+■ やった事
+- BonePhysicsEditor.cs / .Draw.cs : 揺れものの窓 (CollisionEditor と同じ作り : PreviewScene、JSON の Undo、0.5 秒後の自動の保存、NoteOwnWrite)
+  - 上の帯 : Save / Undo / Redo、Play・Pause (Space) / Step / Reset、Speed、Move (Still / BackAndForth / Circle / Run) と速さ、Teleport (+3 m)、Stop、
+    Wind (Everywhere の VFX Force Field をプレビューの世界に置く) と Dir、Physics (オフで比べる)、表示の切り替え、性能 (ms / 粒 / 鎖 / 横 / 当たり / 刻み)
+  - 左 : Skeleton / Model / Clip (アセットの Skeleton / PreviewModel / PreviewClips[0])。無ければ見本の骨 (BonePhysicsSamples.BuildTestRig、72 本)
+    名前で足す (* ? の型、合う骨の数)、骨の木 (鎖の骨はグループの色、右クリック : Make Chain From Here / Remove Chain)、鎖の一覧、グループ (+ Group でプリセット)
+  - 右 : Settings / グループ (曲線は 根元 / 毛先 の 2 つの数 + 小さな絵で大きな編集。名前を変えると鎖も一緒) / 鎖
+  - プレビュー : 骨の線 (鎖はグループの色、選んだ骨は黄色)、粒の十字 (Animated で目標の位置も)、当たりの線、風の矢印。骨をクリックで選ぶ
+- PreviewScene : TimeScale / ExtraTime (止める / スロー / 1 刻み)、BonePhysicsStats / GetBonePhysicsCounts
+- 開き方 : Project のダブルクリック、Create > Bone Physics、Inspector の Open Bone Physics Editor (と結べた鎖 / 注意)、アセットの欄のダブルクリック、View > Bone Physics Editor、--open-bonephysics
+- テスト EditorTest.BonePhysics4.cs : 節 bonephysics-editor (bonephysics と全体に入る)、bonephysics-view (開いたまま待つ)
+- マニュアル : 節 bonephysics-editor、手順の 1 を窓に、できない事を更新。Engine.props 6.6.0.0、Package (TsumugiEngine_v6.6.0.0)
+
+■ テスト (Release のエディター)
+- bonephysics-editor 11 / 0 : 作る → 開く (見本の骨 72 本、同じインスタンス) / Hair_*_0 で 1 つの鎖 → 5 本 25 粒 / 重力の倍率 -1 で粒の平均のずれ -0.3 → 145 mm、
+  Undo で 0.2 mm / Pause で 10 フレーム動かない、Step で 1 刻み / 往復 0.58 m、テレポート 1 回、走る 1.2 m / 風 +X 91 mm、Physics オフでインスタンス 0 /
+  自動の保存 (3 つの鎖 → 15 本) / 再生中のシーンのキャラに窓の値がすぐ効く (-2 → 75 mm) / Robot の骨 8 本とアニメーション、骨から鎖を作る / 外す、見本の骨に戻る /
+  + Group と Undo、閉じると保存
+- bonephysics-view : PrintWindow で撮った (見本の骨、15 本、円を回る + 風)
+- 全体 1390 / 1 (sprites の光線。前から)
+
+■ 困った事
+- Create の直後に窓で鎖を足すと、作った時のファイルの見張りが既定の JSON を読み直して鎖が消えた → 作る前に NoteOwnWrite、窓は Asset.Version が
+  自分の物と違えば外の読み直しとして元に戻す記録の基準を取り直す
+- Engine.props の XML のコメントに -- (--open-bonephysics) を書くとビルドが壊れる → 「起動の引数 open-bonephysics」と書いた
+- Git Bash の sed -i で CRLF が LF になった (EditorApp.cs / Inspector.cs) → python で戻した
+
+■ していない所
+- 粒を右ドラッグで引っ張る (C++ に粒を掴む口が要る)、横の拘束の線の表示 → BP5
+- 当たりの追加 / ギズモ / 自動のカプセル / 自動の準備 → BP5
+- Girl で 歩き / ダッシュ を目で確かめる (Girl はリポジトリに無い) → BP6 の見本と一緒に

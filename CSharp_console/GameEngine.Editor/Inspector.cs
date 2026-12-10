@@ -37,6 +37,7 @@ internal sealed partial class Inspector
     public Action<Entity>? DrawCutscenePlayerInfo;
     // コリジョンアセットの欄をダブルクリック : コリジョンの窓で開く (v1.9)
     public Action<string>? OpenCollision;
+    public Action<string>? OpenBonePhysics;   // v6.6 BP4 : Bone Physics Editor
     public Action<string>? OpenSpriteAnimation;   // v2.4 : アセットの欄をダブルクリック
     private World World => _engine.World;
     private string _addFilter = "";
@@ -166,6 +167,7 @@ internal sealed partial class Inspector
                 if (pool.ComponentType == typeof(AudioSource)) drawAudioSourceInfo(entity);   // v4.2 : 減衰のグラフ / 仮想ボイスか
                 if (pool.ComponentType == typeof(VisualEffect)) drawVisualEffectInfo(entity);   // v5.1 VX1 : ▶ / 状態 / パラメーター
                 if (pool.ComponentType == typeof(ParticleEmitter)) drawParticleEmitterInfo(entity);   // v5.1 VX1 : Convert to Visual Effect
+                if (pool.ComponentType == typeof(BonePhysics)) drawBonePhysicsInfo(entity);   // v6.6 BP4 : 結べた鎖 / 注意 / Open Bone Physics Editor
                 if (pool.ComponentType == typeof(Animator)) drawAnimatorInfo(entity);   // AN3   // 以前は pool.SetBoxed (元に戻せず、Static な物の行列も作り直されなかった)
             }
             ImGui.PopID();
@@ -693,6 +695,16 @@ internal sealed partial class Inspector
     // Animator (AN3) : 見つけた骨の数 / クリップの長さ / 骨を作るボタン
     // ---------------------------------------------------------------------
     public Func<Entity, int>? BuildBones;   // EditorApp が入れる (元に戻せる)
+
+    // v6.6 BP4 : BonePhysics の 結べた鎖 / 粒 / 注意 と、アセットを窓で開くボタン
+    private void drawBonePhysicsInfo(Entity entity)
+    {
+        var bp = World.Get<BonePhysics>(entity);
+        if (bp.ChainCount > 0) ImGui.TextDisabled($"{bp.ChainCount} chains / {bp.BoneCount} bones / {bp.ParticleCount} particles");
+        if (bp.Warning is { } warning) ImGui.TextColored(new Vector4(1, 0.75f, 0.3f, 1), warning);
+        var path = bp.Assets?.FirstOrDefault(a => a?.Path != null)?.Path;
+        if (OpenBonePhysics != null && path != null && ImGui.Button("Open Bone Physics Editor")) OpenBonePhysics(path);
+    }
 
     private void drawAnimatorInfo(Entity entity)
     {

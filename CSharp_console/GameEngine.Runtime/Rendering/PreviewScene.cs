@@ -55,6 +55,10 @@ public sealed class PreviewScene : IDisposable
 
     /// <summary>アニメーションの時間を進めるか (Animator.Playing の物だけ進む)</summary>
     public bool Advance = true;
+    /// <summary>v6.6 BP4 : 時間の速さ (アニメーションと揺れもの。0 = 止める / 0.1 = スロー)</summary>
+    public float TimeScale = 1;
+    /// <summary>v6.6 BP4 : 次の Update だけ足す時間 (秒。止めている間の「1 刻み」)。使ったら 0 に戻る</summary>
+    public float ExtraTime;
     /// <summary>前のフレームで書いた骨の数 / 曲げた物の数 (確認用)</summary>
     public int BonesWritten => _animation.BonesWritten;
     public int SkinnedObjects => _skinning.ObjectCount;
@@ -72,6 +76,11 @@ public sealed class PreviewScene : IDisposable
     public int BonePhysicsInstances => _bonePhysics.InstanceCount;
     /// <summary>v6.4 BP2 : 揺れものの当たり (描画の時刻の世界の形)</summary>
     public BonePhysicsColliderInfo[] GetBonePhysicsColliders(Entity entity) => _bonePhysics.GetColliders(entity);
+    /// <summary>v6.6 BP4 : 前の Update の 揺れものの 粒 / 刻み / 時間 (ms) / 当たった数 / テレポート</summary>
+    public (int Particles, int Steps, double Milliseconds, int Contacts, int Teleports) BonePhysicsStats =>
+        (_bonePhysics.ParticleCount, _bonePhysics.Steps, _bonePhysics.LastMilliseconds, _bonePhysics.Contacts, _bonePhysics.Teleports);
+    /// <summary>v6.6 BP4 : entity の 当たりの数 / 横の拘束の数</summary>
+    public (int Colliders, int Links) GetBonePhysicsCounts(Entity entity) => _bonePhysics.GetCounts(entity);
 
     /// <summary>描く大きさ (ピクセル)。変わった時だけレンダーターゲットを作り直す</summary>
     public void SetSize(int width, int height)
@@ -191,6 +200,8 @@ public sealed class PreviewScene : IDisposable
     // エンジンが毎フレーム呼ぶ (シーンの描画オブジェクトを送った後)
     internal void Update(float deltaTime)
     {
+        deltaTime = deltaTime * Math.Max(0, TimeScale) + Math.Max(0, ExtraTime);   // v6.6 BP4 : スロー / 止める / 1 刻み
+        ExtraTime = 0;
         _bonePhysics.RestoreAnimatedPose(World);   // v6.3 BP1
         _animation.Update(World, Advance, deltaTime);
         _transforms.Update(World);
