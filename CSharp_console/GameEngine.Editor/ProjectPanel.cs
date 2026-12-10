@@ -161,6 +161,7 @@ internal sealed class ProjectPanel : IDisposable
                     AssetKind.SoundEvent => _engine.Assets.ReloadSoundEvent(path) ? 1 : 0,   // v4.5 : 同じインスタンスの中身を差し替える
                     AssetKind.VisualEffect => _engine.Assets.ReloadVisualEffect(path) ? 1 : 0,   // v5.1 : 同じインスタンスの中身を差し替える
                     AssetKind.VfxGraph => _engine.Assets.ReloadVfxGraph(path) ? 1 : 0,   // v5.5 : 同じインスタンス (別のスレッドでコンパイルし直す)
+                    AssetKind.BonePhysics => _engine.Assets.ReloadBonePhysics(path) ? 1 : 0,   // v6.3 BP1 : 同じインスタンスの中身を差し替える (使っている物は作り直す)
                     AssetKind.Sdf => _engine.Assets.ReloadSdf(path) ? 1 : 0,             // v5.6 : 同じインスタンス (別のスレッドで作り直す)
                     AssetKind.Cutscene => _engine.Assets.ReloadCutscene(path) ? 1 : 0,   // v3.1 : 同じインスタンスの中身を差し替える (再生中の物は結び直す)
                     AssetKind.PostEffectShader => _engine.Assets.ReloadPostEffectShader(path) ? 1 : 0,       // v2.5 : コンパイルし直す (失敗したら前の物のまま)
@@ -578,6 +579,7 @@ internal sealed class ProjectPanel : IDisposable
         AssetKind.VisualEffect => ("VFX", 0xFF2080E0u),   // v5.1
         AssetKind.VfxGraph => ("VfxGr", 0xFF2060C0u),     // v5.5
         AssetKind.Sdf => ("SDF", 0xFF208090u),            // v5.6
+        AssetKind.BonePhysics => ("BonePhy", 0xFF6090D0u),   // v6.3 BP1
         AssetKind.PostEffectShader => ("FX HLSL", 0xFF5050C0u),    // v2.5
         AssetKind.Cutscene => ("Cutscene", 0xFF2060D0u),   // v3.1
         AssetKind.UserData => ("Data", 0xFF9060C0u),   // v2.0 : UserData

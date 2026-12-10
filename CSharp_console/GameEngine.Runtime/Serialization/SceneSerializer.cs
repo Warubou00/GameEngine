@@ -125,6 +125,10 @@ public static partial class SceneSerializer
         RegisterConverter<CollisionAsset?>(
             (w, v, _) => writeAsset(w, v?.Path),
             (e, c) => readAsset<CollisionAsset?>(e, c, path => c.Assets!.LoadCollisionAsset(path), null));
+        // v6.3 BP1 : 揺れもの (.bonephysics.json)
+        RegisterConverter<BonePhysicsAsset?>(
+            (w, v, _) => writeAsset(w, string.IsNullOrEmpty(v?.Path) ? null : v.Path),
+            (e, c) => readAsset<BonePhysicsAsset?>(e, c, path => c.Assets!.LoadBonePhysics(path), null));
         // v2.4 : スプライトのアニメーション (.spriteanim.json)
         RegisterConverter<SpriteAnimation?>(
             (w, v, _) => writeAsset(w, string.IsNullOrEmpty(v?.Path) ? null : v.Path),

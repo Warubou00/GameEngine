@@ -19,6 +19,7 @@ public sealed class PreviewScene : IDisposable
     private readonly RenderSyncSystem _renderSync;
     private readonly AnimationSystem _animation = new();
     private readonly SkinningSystem _skinning = new();
+    private readonly BonePhysicsSystem _bonePhysics;   // v6.3 BP1 : 揺れもの (Advance の間だけ解く)
     private readonly List<NativeMethods.DebugLineVertex> _depthLines = new();
     private readonly List<NativeMethods.DebugLineVertex> _overlayLines = new();
     private NativeMethods.DebugLineVertex[] _lineArray = new NativeMethods.DebugLineVertex[1024];
@@ -63,7 +64,12 @@ public sealed class PreviewScene : IDisposable
         _engine = engine;
         View = view;
         _renderSync = new RenderSyncSystem(World, _transforms, (uint)view);
+        _bonePhysics = new BonePhysicsSystem(engine.Assets.PhysicsLoaded);
     }
+
+    /// <summary>v6.3 BP1 : 揺れものの粒 (解いた位置, アニメーションの位置)</summary>
+    public (Vector3 Simulated, Vector3 Animated)[] GetBonePhysicsParticles(Entity entity) => _bonePhysics.GetParticles(entity);
+    public int BonePhysicsInstances => _bonePhysics.InstanceCount;
 
     /// <summary>描く大きさ (ピクセル)。変わった時だけレンダーターゲットを作り直す</summary>
     public void SetSize(int width, int height)
@@ -183,8 +189,10 @@ public sealed class PreviewScene : IDisposable
     // エンジンが毎フレーム呼ぶ (シーンの描画オブジェクトを送った後)
     internal void Update(float deltaTime)
     {
+        _bonePhysics.RestoreAnimatedPose(World);   // v6.3 BP1
         _animation.Update(World, Advance, deltaTime);
         _transforms.Update(World);
+        if (_bonePhysics.Update(World, Advance, deltaTime) > 0) _transforms.UpdateAgain(World);   // v6.3 BP1
         _renderSync.Update(World);
         _skinning.Update(World, _engine.Assets);
     }
@@ -235,6 +243,7 @@ public sealed class PreviewScene : IDisposable
         if (_disposed) return;
         _disposed = true;
         clearVfx();
+        _bonePhysics.Clear();   // v6.3 BP1
         World.Clear();
         _renderSync.Update(World);   // 消した描画オブジェクトを C++ からも消す
         _engine.Graphics.RetireTexture(Color);   // このフレームの UI がまだ読むかもしれない (描いた後で消す)

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v6.2.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v6.3.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    6.2.0.0 / 2026-12-10 / 29 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    6.3.0.0 / 2026-12-10 / 30 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v6.2.0.0</div>
+  <div class="ver">エディター マニュアル v6.3.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -151,6 +151,10 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#blender-check">チェック</a></li>
     <li class="sub"><a href="#blender-hair">髪のボーン</a></li>
     <li class="sub"><a href="#blender-rules">決まりとできない事</a></li>
+    <li class="head">揺れもの</li>
+    <li><a href="#bonephysics">Bone Physics (骨の揺れ)</a></li>
+    <li class="sub"><a href="#bonephysics-asset">.bonephysics.json</a></li>
+    <li class="sub"><a href="#bonephysics-rules">決まりとできない事</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
 <li class="navcat">Transform (位置 / 親子)</li>
@@ -177,6 +181,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li><a href="#comp-VisualEffect">Visual Effect</a></li>
 <li class="navcat">Animation (アニメーション)</li>
 <li><a href="#comp-Animator">Animator</a></li>
+<li><a href="#comp-BonePhysics">Bone Physics</a></li>
 <li><a href="#comp-CutscenePlayer">Cutscene Player</a></li>
 <li><a href="#comp-SkinnedMesh">Skinned Mesh</a></li>
 <li class="navcat">Physics (物理 / 当たり判定)</li>
@@ -199,7 +204,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v6.2.0.0 ・ 2026-12-10 に作成 ・ 組み込みのコンポーネント 29 個</p>
+<p class="lead">Tsumugi Engine v6.3.0.0 ・ 2026-12-10 に作成 ・ 組み込みのコンポーネント 30 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -791,7 +796,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <p>直すボタンは Ctrl+Z で元に戻せます。</p>
 
 <h3 id="blender-hair">髪のボーン (v6.2)</h3>
-<p>髪のメッシュを選んで <b>Generate Hair Bones</b> を押すと、毛束ごとに 根元 → 毛先 の鎖のボーンを作り、重みも付けます。サイドバー <b>Tsumugi</b> の <b>Hair Bones</b> のパネル (メッシュ / カーブを選ぶと出る。最初は閉じている) で使います。作った骨はキャラクターのアーマチュアに入るので、そのまま <b>Export All</b> でエンジンへ書き出せます。エンジンには髪を自動で揺らす機能 (スプリングボーン) はまだ無いので、動きはアニメーションで付けます。</p>
+<p>髪のメッシュを選んで <b>Generate Hair Bones</b> を押すと、毛束ごとに 根元 → 毛先 の鎖のボーンを作り、重みも付けます。サイドバー <b>Tsumugi</b> の <b>Hair Bones</b> のパネル (メッシュ / カーブを選ぶと出る。最初は閉じている) で使います。作った骨はキャラクターのアーマチュアに入るので、そのまま <b>Export All</b> でエンジンへ書き出せます。エンジンで自動で揺らすには <a href="#bonephysics">Bone Physics (v6.3)</a> を使います。</p>
 <ol>
 <li><b>Armature</b> にキャラクターのアーマチュア、<b>Parent</b> に頭の骨 (例 : <code>Head</code>) を選びます。アーマチュアを空にすると、新しく <code>HairRig</code> と骨 <code>Hair_Root</code> を作ります。</li>
 <li>髪のメッシュ (何個でも) を選んで <b>Generate Hair Bones</b> を押します。直後に左下の「最後の操作」(F9) で本数などを変えると、その場で作り直します。</li>
@@ -825,6 +830,54 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>エンジンの見本 (Assets &gt; Create FBX Samples) の <code>Arm_Wave.anm.fbx</code> / <code>Robot_Walk.anm.fbx</code> は Blender の FBX 読み込みが読めません (「読めなかった」と出て、何も残しません)。モデルは読めます。Blender で書いた FBX は往復できます。</li>
 <li>髪のボーン : 枝分かれした塊 (Y の字) も 1 本の鎖になり、芯が枝の間を通ります (枝ごとに Mark で分けてください)。</li>
 <li>テスト : <code>Tools/Blender/tests/run_tests.ps1</code> (Blender をバックグラウンドで動かして書き出し / 読み込み / 髪のボーンを作り、エンジンの FBX の読み込みで骨と頂点を比べます)。</li>
+</ul>
+
+<!-- ======================================================================= -->
+<h2 id="bonephysics">Bone Physics : 髪 / スカート / リボンの骨の揺れ (v6.3)</h2>
+<p>スキンのキャラクターの骨の鎖 (髪・スカート・リボンなど) を、アニメーションの姿勢の上で物理で揺らします。粒と拘束で解く XPBD (C++ の Physics.dll) で、アニメーションの後・描画の前に骨の回転を書き換えます。設定は <code>.bonephysics.json</code> のアセットに書き、キャラクターの根元の物 (骨を子に持つ物) に <b>BonePhysics</b> のコンポーネントを付けて、そのアセットを選びます。</p>
+<ol>
+<li>Project でアセットのフォルダに <code>Hero.bonephysics.json</code> を作り、下の例のように鎖を書きます (v6.3 では編集の窓はまだありません。テキストで書きます。保存すると Project が読み直します)。</li>
+<li>キャラクターの物を選び、Inspector の <b>Add Component</b> で <b>BonePhysics</b> を付け、<b>Assets</b> にアセットを入れます (何個でも。鎖が足されます)。</li>
+<li>再生すると揺れます。編集中にも揺らして見たい時は <b>Simulate In Edit Mode</b> をオンにします。</li>
+</ol>
+<table>
+<tr><th>BonePhysics の値</th><th>意味</th></tr>
+<tr><td>Assets</td><td>使う <code>.bonephysics.json</code> (何個でも)</td></tr>
+<tr><td>Enabled</td><td>オフにすると骨はアニメーションの姿勢に戻ります (揺れの状態は消える)</td></tr>
+<tr><td>Weight</td><td>0 = アニメーションの姿勢 / 1 = 揺れの姿勢 (間は混ぜる。粒は動き続けます)</td></tr>
+<tr><td>Reset On Enable</td><td>オンにした時に止まった垂れた姿勢から始める</td></tr>
+<tr><td>Simulate In Edit Mode</td><td>編集中も揺らす</td></tr>
+</table>
+<p>スクリプトから : <code>world.Get&lt;BonePhysics&gt;(e).Reset()</code> でワープの後などに揺れを消して垂れた姿勢から始めます。<code>ChainCount</code> / <code>BoneCount</code> / <code>Warning</code> で結べた鎖と注意を見られます。</p>
+
+<h3 id="bonephysics-asset">.bonephysics.json の中身</h3>
+<pre><code>{
+  "format": "TsumugiBonePhysics", "version": 1,
+  "Settings": { "Rate": 120, "Substeps": 2, "MaxStepsPerFrame": 8, "PrerollTime": 0.25, "Gravity": [0, -9.8, 0] },
+  "Groups": [
+    { "Name": "Hair", "Stiffness": { "Mode": "Linear", "Keys": [[0, 0.6], [1, 0.15]] }, "Bend": 0.3, "Damping": 0.6, "Drag": 0.5 }
+  ],
+  "Chains": [
+    { "Root": "Hair_*_0", "Group": "Hair" },
+    { "Root": "Skirt_F_0", "End": "Skirt_F_3", "Group": "Hair", "TipLength": 0.05 }
+  ]
+}</code></pre>
+<table>
+<tr><th>名前</th><th>意味</th></tr>
+<tr><td>Settings.Rate / Substeps</td><td>1 秒の刻みの数 / 1 刻みのサブステップ。フレームの速さによらず同じ刻みで解くので、30 fps と 144 fps で揺れ方がほぼ同じです</td></tr>
+<tr><td>Settings.MaxStepsPerFrame</td><td>1 フレームの刻みの上限 (重いフレームの後に何十刻みも解かない。超えた時間は捨てる)</td></tr>
+<tr><td>Settings.PrerollTime</td><td>Reset の時に、止まった姿勢で先に解く秒数 (最初のフレームから垂れている)</td></tr>
+<tr><td>Groups</td><td>値のまとまり。<b>Stiffness</b> (アニメーションの形へ戻す。1 = アニメーションのまま) / <b>Bend</b> (曲げの硬さ) / <b>Stretch</b> (伸びの硬さ。1 = 伸びない) / <b>Damping</b> (1 秒で速さを減らす割合) / <b>Drag</b> / <b>GravityScale</b> / <b>MaxVelocity</b> / <b>Radius</b> (当たりは v6.4)。Stiffness / Bend / Damping / Radius は数 1 つか、根元 (0) → 毛先 (1) の曲線</td></tr>
+<tr><td>Chains</td><td><b>Root</b> = 根元の骨の名前 (<code>*</code> <code>?</code> で何本も) / <b>End</b> = 最後の骨 (空 = 子が 1 つの間たどる) / <b>Group</b> / <b>TipLength</b> (最後の骨の先の長さ。0 = 骨の長さから) / <b>Enabled</b></td></tr>
+</table>
+<p>値だけを変えた時は作り直さずに送ります。鎖を変えた時は結び直します (揺れの状態は消えます)。</p>
+
+<h3 id="bonephysics-rules">決まりとできない事</h3>
+<ul>
+<li>揺らす骨はアニメーションのキーが無くても構いません (揺らした回転はフレームごとにアニメーションの姿勢へ戻してから解きます)。ゲームのコードが骨の回転を書くと、それがアニメーションの姿勢として使われます。</li>
+<li>根元の骨はアニメーションのまま動き、子の骨だけが揺れます。鎖どうしは影響しません。</li>
+<li>v6.3 では体や他の物との当たり、横のつながり (スカートの輪)、風、遠くの物を間引く段、カットシーンでの扱い、編集の窓は無いです (v6.4〜v6.7 で足す予定)。</li>
+<li>速さの目安 : 80 本の骨 (15 の鎖、59 本を揺らす) のキャラクター 1 体で 1 フレーム 0.025 ms、100 体で 2.1 ms。</li>
 </ul>
 
 <!-- ======================================================================= -->
@@ -1258,6 +1311,24 @@ AudioSource と同じく、フィールドに取っておいたコピー (Visual
 時間 (Time) は再生中だけ進む (Speed 倍。Loop なら最初に戻る)。編集中は Time の姿勢を見せる (Inspector で動かせる)
 動かすのは Clip に曲線がある骨だけ (他の骨は置いた時の値のまま)</pre></details>
 </section>
+<section class="comp" id="comp-BonePhysics" data-search="bonephysics bone physics animation">
+<h3>Bone Physics <span class="tname">BonePhysics</span></h3>
+<p class="meta">分類 : Animation ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/BonePhysics.cs</code> 12 行目</p>
+<div class="note"><p>この物の子の骨の鎖 (髪 / スカート / リボン) を、<b>Assets</b> の <code>.bonephysics.json</code> の通りに揺らします (v6.3。<a href="#bonephysics">Bone Physics</a>)。<b>Weight</b> で アニメーションの姿勢 (0) と揺れ (1) を混ぜ、<b>Enabled</b> をオフにすると骨はアニメーションの姿勢に戻ります。<b>Simulate In Edit Mode</b> で編集中も揺らせます。ワープの後などは <code>Reset()</code> で止まった垂れた姿勢から始め直します。</p></div>
+<table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
+<tr data-field="Assets"><td><b>Assets</b></td><td><code>BonePhysicsAsset?[]</code></td><td><code>Array.Empty&lt;BonePhysicsAsset?&gt;()</code></td><td></td><td></td></tr>
+<tr data-field="Enabled"><td><b>Enabled</b></td><td><code>bool</code></td><td><code>true</code></td><td></td><td>false にすると解かない (アニメーションの姿勢に戻る)</td></tr>
+<tr data-field="Weight"><td><b>Weight</b></td><td><code>float</code></td><td><code>1</code></td><td>0 〜 1</td><td>結果とアニメーションを混ぜる (0 = アニメーションのまま)</td></tr>
+<tr data-field="ResetOnEnable"><td><b>ResetOnEnable</b></td><td><code>bool</code></td><td><code>true</code></td><td></td><td>有効に戻った時に、アニメーションの姿勢から解き直す</td></tr>
+<tr data-field="SimulateInEditMode"><td><b>SimulateInEditMode</b></td><td><code>bool</code></td><td><code></code></td><td></td><td>編集中 (再生していない間) も解く</td></tr>
+</tbody></table>
+<details><summary>ソースのコメント</summary><pre class="srcdoc">v6.3 BP1 : 揺れもの (髪 / スカート / リボンの骨の鎖を XPBD で動かす)。キャラの一番上 (Animator の物) に付ける
+Assets の全部のアセットの鎖を、この物の子孫の骨 (名前で探す) で解く (髪と服を別のアセットにして着せ替えられる)
+毎フレーム : アニメーション → 行列 → 剛体の物理 → ★ここ (骨のローカルの回転を書く) → LateUpdate → … → スキン
+動かすのは骨の回転だけ (骨の長さ / 位置はアニメーションのまま)。メッシュ / スキン / シェーダーは今のまま
+編集中は解かない (SimulateInEditMode で解ける)。止めるとアニメーションの姿勢に戻る
+スクリプトから : ref var bp = ref world.Get&lt;BonePhysics&gt;(entity); bp.Reset();   (構造体なので ref で取ること)</pre></details>
+</section>
 <section class="comp" id="comp-CutscenePlayer" data-search="cutsceneplayer cutscene player animation">
 <h3>Cutscene Player <span class="tname">CutscenePlayer</span></h3>
 <p class="meta">分類 : Animation ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/CutscenePlayer.cs</code> 47 行目</p>
@@ -1555,7 +1626,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v6.2.0.0 ・ Docs/Manual/make_manual.py が 2026-12-10 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v6.3.0.0 ・ Docs/Manual/make_manual.py が 2026-12-10 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

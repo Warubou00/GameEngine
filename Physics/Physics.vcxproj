@@ -91,6 +91,7 @@
     <ClInclude Include="Source\jobSystem.h" />
     <ClInclude Include="Source\dynamics.h" />
     <ClInclude Include="Source\joints.h" />
+    <ClInclude Include="Source\boneSim.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Source\dynamicTree.cpp" />
@@ -103,6 +104,7 @@
     <ClCompile Include="Source\jobSystem.cpp" />
     <ClCompile Include="Source\joints.cpp" />
     <ClCompile Include="Source\solver.cpp" />
+    <ClCompile Include="Source\boneSim.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

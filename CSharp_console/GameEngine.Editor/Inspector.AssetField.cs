@@ -47,6 +47,7 @@ internal sealed partial class Inspector
                                            path => OpenCollision?.Invoke(path));   // v1.9 : ダブルクリックで窓を開く
         RegisterAssetField<CollisionMesh>(new[] { AssetKind.Model, AssetKind.FbxModel }, m => m?.Path, path => assets.LoadCollisionMesh(assets.LoadModel(path)));
         RegisterAssetField<Prefab>(new[] { AssetKind.Prefab }, p => p?.Path, assets.LoadPrefab);   // v1.20
+        RegisterAssetField<BonePhysicsAsset>(new[] { AssetKind.BonePhysics }, b => b?.Path, assets.LoadBonePhysics);   // v6.3 BP1 (窓は BP4)
         RegisterAssetField<SceneReference>(new[] { AssetKind.Scene }, s => s.Path, path => new SceneReference(path));   // v1.20 (読み込みはしない)
     }
 

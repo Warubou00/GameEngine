@@ -1,0 +1,248 @@
+v6.3.0.0〜v7.0.0.0 揺れもの (髪 / スカート / リボン) の物理 Bone Physics 設計案 (2026-12-10) ※承認前。ソースはまだ変更していない
+==========================================================================
+
+■ 目的
+  スケルトンのアニメーションとは別に、髪 / スカート / リボンの「骨の鎖」を XPBD (位置で解く物理) で動かす。
+  設定はアセット (.bonephysics.json) に入れ、エディターの窓 (UE の Physics Asset Editor + Chaos Cloth のパネルに近い物) で
+  鎖を選ぶ / パラメーターをいじる / 当たりのカプセルを置く / その場でシミュレーションを再生して確かめる、ができること。
+  Blender のアドオン (Hair Bones) で入れた骨と重みをそのまま使う。メッシュを直接動かす布は後の段階の選択肢にする。
+
+■ 調査で分かったこと
+  - 毎フレームの順 (Engine.Run) : Scenes → ゲームの Update → スプライト → カットシーン → AnimationSystem (骨のエンティティの
+    ローカルの 位置 / 回転 / 大きさ を書く) → TransformSystem (世界の行列) → 物理 (CollisionSystem。剛体は固定の刻み + 補間、
+    書いた後に TransformSystem.UpdateAgain) → DrawBones → LateUpdate → UI → カメラ → RenderSync → SkinningSystem (骨の世界の行列 →
+    GPU スキン) → ライト / 粒 / 音
+    → 揺れものは「剛体の物理の後、LateUpdate の前」に入れれば、アニメーションの姿勢を見て、書いた骨が同じフレームのスキンに間に合う
+  - 骨は「Animator の子孫の、骨と同じ名前のエンティティ」(AN3)。SkinningSystem は骨のエンティティの世界の行列を読むだけ
+    → 揺れものは骨のエンティティの Transform.Rotation (ローカル) を書けばよい。スキン / 描画 / シェーダーは変えなくてよい
+  - AnimationSystem は「Clip に列がある骨」にだけ書き、値が変わった時だけ MarkDirty する。列の無い骨は前の値のまま
+    → 列の無い揺れの骨は、揺れもの側で書いた値が次のフレームに残る。揺れもの側が「アニメーションの姿勢」を覚えておき、
+      自分が書いた値のままなら覚えた姿勢を使う (自分の書いた値を元の姿勢と間違えない)
+    → *_Body.anm.fbx は揺れの骨に休みの姿勢のキーがあるので、毎フレーム書き直される (どちらでも正しく動くようにする)
+  - Physics.dll (C++) : 剛体 (Box2D v3 風のソルバー)、ジョイント、コンパウンド、レイ / 重なりの問い合わせ、JobSystem (常駐スレッドの
+    ParallelFor)。世界は 1 つで、エディターのプレビュー (PreviewScene) の世界とは別にできない
+    → 揺れものは剛体の世界に混ぜず、ハンドルで作る独立した「インスタンス」にする (プレビューの物も同じ道で動かせる)
+  - 固定の刻み : CollisionSystem が Time.FixedDeltaTime の余りを持ち、Time.FixedAlpha で補間。Time.MaxFixedSteps = 5
+  - コリジョンアセット (v1.9) : .collision.json + CompoundCollider + CollisionEditor (PreviewScene / Gizmo / Undo の JSON / 自動保存 /
+    同じアセットのインスタンスを直に変えて再生中も作り直す)。形は Sphere / Box / Capsule、位置はエンティティから見た値
+    → 揺れものの当たりは「骨に付く」カプセルなので別に持つ。窓の作り (プレビュー / ギズモ / Undo / 自動保存) は同じ形にする
+  - 曲線 : VfxCurve (0〜1 → 値、Smooth / Linear / Constant、JSON の形あり) → 根元 → 毛先 の曲線にそのまま使う
+  - 風 : VfxForceField (Wind / Attract / Vortex、Sphere / Box / Everywhere) がある → 揺れものも受けるようにする (新しい風の部品は作らない)
+  - PreviewScene は自分の World + Animation / Transform / RenderSync / Skinning を持つ → 揺れものの System を足せば窓の中で動く
+  - テスト用のデータ : Package/Tools/Blender/output の Girl (骨 80 本。揺れ = 髪 25 + スカート 24 + リボン 10 = 59 本、体 21 本)。
+    git に入っていないので、自動のテストはコードで作る合成の骨 (FbxSamples と同じやり方) で行い、Girl は見た目の確認とベンチに使う
+
+■ 方針
+  1. 方式 : 骨の鎖を粒にする XPBD (Small Steps : 細かい刻みで各拘束を 1 回ずつ解く)。
+     粒 = 鎖の骨の根元の点 + 最後の骨の先 (骨の長さが分からないので「先の長さ」を持つ。既定は 1 つ前の骨の長さ)。
+     鎖の 1 つ目の粒 (根元) は動かない (アニメーションの姿勢のまま)。結果は骨の回転に戻す (骨の長さは変えない)
+  2. 解く所は C++ (Physics.dll に新しい部品 BoneSim)。C# は 骨を探す / アニメーションの姿勢を集める / 回転を書く / GUI
+     - 理由 : 100 体を並列で解く (JobSystem)、SIMD にしやすい並び (SoA)、将来の Tsumugi PysiX (独立した物理ライブラリ) に入れやすい、
+       将来の「メッシュの布」が同じ解き方 (粒 + 拘束) を使える
+     - 剛体の世界 (Body / Pair) には触らない (P1 の教訓 : 構造体を大きくすると衝突判定が遅くなる)
+  3. アセット = .bonephysics.json (骨の名前で鎖 / 当たりを指定。スケルトンとは名前だけでつながる = 同じ骨の名前の別キャラにも使える)
+     コンポーネント = BonePhysics (Animator の物に付ける。アセットを複数持てる = 髪と服を別のアセットにして着せ替えられる)
+  4. 解き方の形は「粒 + 拘束の表」にしておく (鎖の専用にしない)。後の段階のメッシュの布は、同じ解き方に三角形の拘束を足すだけにする
+
+■ 解く物 (粒ごと / 鎖ごとの拘束。数値は全部 グループの設定、根元 → 毛先 の曲線で変えられる)
+  - 伸び (Stretch)   : 親の粒との距離 = アニメーションの姿勢の骨の長さ。柔らかさ (コンプライアンス) 既定 0 = 伸びない
+  - 曲げ (Bend)      : 1 つ飛ばしの粒との距離 (長さはアニメーションの姿勢から毎回測る = 曲がった髪の形を保つ)。柔らかさ
+  - 姿勢へ戻す (Stiffness / Pose) : アニメーションの姿勢の位置へ引く。根元を強く毛先を弱く、が既定の曲線
+  - 角度の制限 (Angle Limit) : 親の骨のアニメーションの向きから何度まで曲がってよいか (円錐)。スカートが脚に刺さるのを抑える
+  - 横の拘束 (Lateral。スカート用) : となりの鎖の同じ段の粒どうしの距離。許す伸び / 縮みの範囲 (例 0.8〜1.1 倍) と柔らかさ。
+    斜め (Shear : となりの鎖の 1 段下) も選べる。鎖の並びは「グループの中心の周りの角度」で自動に決め、輪にするか (閉じる) を選ぶ。
+    窓で組を足す / 外すもできる。毛束 / スカートの面を切り離した所のすき間はこれで抑える (見た目を BP6 の Girl で確かめる)
+  - 当たり (Collision) : 粒の半径 (曲線) と、骨に付いた 球 / カプセル / 平面 (床)。外へ押し出す + 摩擦。
+    「中に閉じ込める」カプセル (内側) も選べる。脚のカプセルの間をすり抜けないように、粒だけでなく
+    「粒と粒の間の線分」とカプセルの当たりも選べる (スカート向け、既定 ON)。どのグループに効くかを当たりごとに選ぶ
+  - 重力 (倍率) / 減衰 (Damping) / 空気の抵抗 (Drag) / 風 (VfxForceField を受ける。倍率と、揺らぎ = 粒ごとにずらしたノイズ)
+  - 慣性 (Inertia) : キャラクターの移動 / 回転の何割を受けるか。基準 = 指定した骨 (既定 Hips) か Animator のエンティティ。
+    1 = 世界の中で全部受ける (走り出すと大きくなびく)、0 = キャラと一緒に動く (移動で揺れない)。移動と回転を別に持つ。
+    やり方 : 刻みの前に、粒の今と前の位置を「基準の動き × (1 − 慣性)」だけ一緒に動かす
+  - 速さの上限 (Max Velocity) : 1 刻みで動ける距離の上限 (破綻の止め)
+  - 重み (Weight) : 0〜1。結果とアニメーションの姿勢を混ぜる (遠くで消す / カットシーンで切る時に滑らかに)
+
+■ アセット (.bonephysics.json。BonePhysicsAsset。同じパスは同じインスタンス、読み直すと中身を差し替えて Version が上がる)
+  {
+    "format": "TsumugiBonePhysics", "version": 1,
+    "Skeleton": "Assets/.../Girl.skl.fbx",          // 窓で骨の木を出す / 名前の確かめに使う (実行時は名前だけで結ぶ)
+    "PreviewModel": "Assets/.../Girl.mod.fbx", "PreviewClips": ["...Girl_Walk_Body.anm.fbx", ...],
+    "Settings": { "Rate": 120, "Substeps": 2, "MaxStepsPerFrame": 8, "ReferenceBone": "Hips",
+                  "TeleportDistance": 1.0, "TeleportAngle": 60, "TeleportMode": "KeepShape", "PrerollTime": 0.25,
+                  "LodDistance": [20, 50], "Gravity": [0, -9.8, 0] },
+    "Groups": [ { "Name": "Skirt", "Radius": <曲線>, "Stiffness": <曲線>, "Bend": <曲線>, "Stretch": 0, "Damping": <曲線>,
+                  "Drag": 0.1, "GravityScale": 1, "WindScale": 1, "AngleLimit": 60, "Friction": 0.3,
+                  "LinearInertia": 0.6, "AngularInertia": 0.6, "SegmentCollision": true,
+                  "Lateral": { "Enabled": true, "Loop": true, "Shear": false, "MinRatio": 0.8, "MaxRatio": 1.1, "Compliance": 0.0001 } } ],
+    "Chains": [ { "Root": "Skirt_F01_0", "End": "", "Group": "Skirt", "TipLength": 0, "Enabled": true }, ... ],
+                // End が空なら子が 1 つの間たどる。TipLength 0 = 1 つ前の骨の長さ
+    "LateralLinks": [ { "A": "Skirt_F01", "B": "Skirt_F02" }, ... ],   // 空ならグループの自動の並び
+    "Colliders": [ { "Id": 1, "Name": "UpperLeg.L", "Bone": "UpperLeg.L", "Shape": "Capsule", "Position": [...], "Rotation": [...],
+                     "Radius": 0.07, "HalfHeight": 0.18, "Inside": false, "Groups": ["Skirt", "Hair"] }, ... ]
+  }
+  - 鎖の指定 : 根元の骨の名前 (End まで / 子が 1 つの間)。窓の「名前で足す」(Hair_*_0 のような * の型) で一度に足せる
+  - 骨が見つからない鎖 / 当たりは飛ばして警告 (落ちない)。Build Game は .json のまま入れる (AssetDependencies が辿る)
+  - 当たりを .collision.json と共有はしない (あちらはエンティティの空間、こちらは骨の空間)。窓で「体のカプセルを自動で作る」を用意する
+
+■ コンポーネントと API (C#)
+  BonePhysics (Animator の物に付ける。Category = "Animation")
+    Assets[] / Enabled / Weight / WindScale / ResetOnEnable (既定 true) / SimulateInEditMode (既定 false) /
+    ExtraColliders[] (シーンの物の Collider の 球 / カプセル も当たりに使う。例 : 手に持った物、椅子) / ShowDebug
+    Reset() (アニメーションの姿勢に戻す + PrerollTime だけ先に解いて落ち着かせる) / Teleport() (今の形を保って移す) /
+    SetGroupValue("Skirt", "Stiffness", 0.5f) (実行時の上書き。アセットは変えない)
+  BonePhysicsSystem (エンジンが持つ。PreviewScene にも)
+    1. 結ぶ : 鎖 / 当たり / 基準の骨のエンティティを名前で探す (Animator.Bones を使う。アセットの Version / 骨の消滅で結び直す)
+       → C++ のインスタンスを作る (形 = 粒 / 拘束 / 当たりの表)。パラメーターだけの変更は作り直さずに送る
+    2. 集める : 粒の骨 / 当たりの骨 / 基準の骨のアニメーションの世界の行列 (TransformSystem の後なので LocalToWorld を読むだけ)
+    3. 1 回の P/Invoke で全部のインスタンスを解く (C++ がインスタンスごとに並列)
+    4. 書く : 骨のローカルの回転 (C++ が親から順に計算して返す)。Transform.Rotation に書いて MarkDirty、
+       TransformSystem.ChangedCount を足し、UpdateAgain (骨の子の行列を作り直す)
+  風 : VfxForceField に「揺れものにも効かせる」(AffectsBonePhysics、既定 true) を足し、毎フレーム C++ へ送る (VX6 と同じ 64 個まで)
+
+■ C++ (Physics.dll の新しい部品。Physics/Source/boneSim.h / boneSim.cpp、剛体の世界とは別)
+  Physics_BoneSimCreate(const BoneSimDesc*) → handle      // 粒 (親 / 1 つ飛ばし / 根元か)、拘束の表、当たり、グループの値
+  Physics_BoneSimDestroy(handle) / Physics_BoneSimSetParams(handle, const BoneSimParams*)   // 形を変えないパラメーター
+  Physics_BoneSimStep(const BoneSimFrame* frames, uint32_t count, float dt, float* outLocalRotations)
+       // frames : インスタンスごとに 行列の配列 (粒の骨 + 当たりの骨 + 基準) / Reset・Teleport の印 / 重み / LOD
+  Physics_BoneSimSetWind(const BoneSimWind*, uint32_t count)
+  Physics_BoneSimGetDebug(handle, ...)    // 窓 / ShowDebug 用 : 粒の位置、拘束の線、当たり、押し出した量
+  Physics_BoneSimGetStats(...)            // 粒 / 拘束 / 刻み / ms
+  - 粒は SoA (x[] y[] z[] / 前の位置 / 逆質量 / 半径)。拘束は種類ごとの表。インスタンスの中は 1 スレッド、インスタンスごとに ParallelFor
+  - 結果の回転 : 骨ごとに「アニメーションの骨の向き → 解いた粒の向き」の最短の回転を、アニメーションの世界の回転に掛ける
+    (ねじれはアニメーションのまま)。親の新しい世界の回転からローカルに直して返す
+
+■ 実行時の 1 フレーム
+  順 : Animation → Transform → 剛体の物理 (+ UpdateAgain) → ★BonePhysics (集める → 解く → 書く → UpdateAgain) → DrawBones →
+       LateUpdate → … → RenderSync → Skinning
+    - LateUpdate (ゲームのコード) は揺れた後の骨を見られる (手に物を付ける等)。LateUpdate でキャラ自体を動かすと揺れが 1 フレーム遅れる
+      (マニュアルに書く)
+  固定の刻みとサブステップ : 揺れもの専用の時間の余り (剛体の FixedDeltaTime とは別)。既定 Rate 120 Hz × Substeps 2 = 240 Hz の刻み。
+    1 フレームの刻みは MaxStepsPerFrame まで (超えた時間は捨てる = 止まった後に暴れない)。
+    刻みの中では、根元 / 当たり / 基準の骨の位置を「前のフレームの姿勢 → 今のフレームの姿勢」の間で補間する (速いダッシュでもすり抜けない)。
+    最後に、前と今の刻みの間を余りの割合で補間した粒から回転を作る (60 / 144 / 30 fps で同じ動きになる)
+  リセット / テレポート
+    - 基準の骨が 1 フレームで TeleportDistance (既定 1 m) 以上 / TeleportAngle (既定 60 度) 以上動いたらテレポート :
+      KeepShape = 粒を基準の動きで一緒に移す (形と速さを保つ) / Reset = アニメーションの姿勢に戻す
+    - Reset する時 : コンポーネントが付いた / 有効になった (ResetOnEnable)、サブシーンの切り替えで有効に戻った、シーンを読んだ、
+      再生を始めた / 止めた、カットシーンの Seek / スクラブ、Animator.Time が飛んだ (Clip の切り替えはしない = クロスフェードで滑らか)、
+      スクリプトの Reset()。Reset の後は PrerollTime (既定 0.25 秒) だけ止まった姿勢で解いてから見せる (重力で垂れた形から始まる)
+    - 時間が止まっている (再生していない = 編集中 / 一時停止、DeltaTime 0) 間は解かない。後ろの窓で止まった後の大きな dt は MaxStepsPerFrame で切る
+  LOD と画面の外 : カメラからの距離 LodDistance[0] より遠いと Rate を半分、[1] より遠いと解かずに Weight を 0 へ 0.3 秒で下げる。
+    画面の外 (スキンの境界球がどのカメラにも写らない) なら解かない (VFX の画面の外の一時停止と同じ考え)。戻った時は Reset
+
+■ 性能の目安 (Release / 今の PC。BP1〜BP3 のベンチで測って確かめる)
+  1 体 (骨 80 本、揺れ 59 本 → 粒 59 + 毛先 17 = 76、当たり 12) : 1 刻み ≒ 76 × (伸び / 曲げ / 姿勢 / 横) + 76 × 12 (当たり) ≒ 1,300 回の計算。
+  60 fps で 1 フレーム 4 刻み ≒ 5,000 回 → C++ 1 スレッドで 0.01〜0.02 ms。C# の集める / 書く ≒ 0.01〜0.02 ms。
+  目標 : 1 体 0.05 ms 以下 / 100 体 (並列) で C# + C++ 合わせて 1.5 ms 以下 / 揺れものが無いシーンは増える時間が測定の誤差の内。
+  ベンチ エディターのテストの節 bonephysics-bench (合成の 80 本のキャラを 1 / 10 / 100 / 300 体)。Girl でも測る。
+  スキン (GPU) は今も毎フレームなので増えない。UpdateAgain は全部の Transform を回すので、物が多いシーンで測って重ければ
+  「揺れの骨の子だけ作り直す」近道を作る (BP3)
+
+■ エディター (Bone Physics Editor の窓。UE の Physics Asset Editor / Chaos Cloth のパネルに近い形)
+  開き方 : Project で .bonephysics.json をダブルクリック / Create > Bone Physics / BonePhysics の Inspector の「Open Bone Physics Editor」/
+           --open-bonephysics <path>
+  - 上 (道具の帯) : シミュレーション ▶ 再生 / ⏸ 止める / ⏭ 1 刻み / ⟲ Reset、時間の速さ (0.1〜1。スロー)、
+    アニメーション (PreviewClips から選ぶ。Idle / Walk / Dash、なし = 休みの姿勢)、
+    キャラを動かす (止まる / 前後に往復 / 円を回る / 指定の速さで走る / 「テレポート」ボタン / 急に止まる)、
+    風 (向き / 強さ / 揺らぎ)、比べる (揺れなし ↔ あり)、表示 (モデル / 骨 / 粒 / 拘束の線 / 当たり / X 線)、性能 (ms / 粒 / 拘束 / 刻み)
+  - 左 : 骨の木 (スケルトン)。鎖の骨はグループの色、当たりのある骨に印。右クリック : 「ここから鎖を作る」「この骨にカプセルを足す
+    (スキンの重みから大きさを自動で合わせる)」「鎖を外す」。上に「名前で足す」(Hair_*_0 → 5 本の鎖)、
+    「自動の準備」(名前の型で鎖を作る + 体の骨にカプセルを自動で作る)
+  - 真ん中 : プレビュー (PreviewScene)。粒 (半径の球)、拘束の線 (伸び = 白 / 曲げ = 灰 / 横 = 水色 / 角度の制限 = 円錐)、
+    当たり (線のカプセル。選んだ物は黄色、押し出しが起きた所は赤く光る)。クリックで 骨 / 鎖 / 当たり を選ぶ。
+    ギズモで当たりを 移動 / 回転、半径 / 長さはハンドルを引く。再生中も動かせる (当たりを動かしながら確かめられる)。
+    粒を右ドラッグで引っ張れる (つまんで離すと揺れ方が分かる)。カメラ操作は Collision Editor と同じ
+  - 右 : Details。選んだ物に応じて アセット全体 (Rate / Substeps / 慣性 / テレポート / LOD) / グループ (値と 根元 → 毛先 の曲線) /
+    鎖 (グループ、End、先の長さ、有効) / 当たり (形 / 骨 / 大きさ / 内側 / 効くグループ) / 横の組 (自動の並びを見せ、足す / 外す)。
+    値を変えるとすぐプレビューに効く (形の変わる変更だけインスタンスを作り直す)。グループはプリセット (髪 / スカート / リボン / 硬い) から作れる
+  - 編集は同じ BonePhysicsAsset のインスタンスを直に変える (再生中のシーンのキャラにもすぐ効く。Collision Editor と同じ)。
+    少し後に自動で保存 (Ctrl+S ですぐ)。Ctrl+Z / Ctrl+Y (JSON を積む。ノードを参照で持たず Id / 名前で探す = v1.9 の落とし穴)
+  - シーンビュー : BonePhysics.ShowDebug で粒 / 当たりを描く。編集中は解かない (SimulateInEditMode で解ける)
+
+■ メッシュを直接動かす布 (後の段階の選択肢。今回のロードマップには入れない)
+  スカートの境目が横の拘束でも足りない、裾の波打ちを出したい、時に入れる。形 :
+  - Blender のアドオンで「シミュレーション用の粗いメッシュ」(スカートの輪の筒など) と、頂点ごとの 動ける距離 (Max Distance) /
+    戻す強さ の塗り (Chaos Cloth の重みの絵と同じ考え) を書き出す (.cloth.json か .clothmesh.fbx)
+  - 解き方は BoneSim と同じ (粒 + 拘束)。三角形の辺の伸び / 曲げ (二面角)、Max Distance、骨のカプセルの当たり、慣性、リセットを使い回す
+  - 見た目のメッシュは「粗いメッシュに貼り付ける」(頂点ごとに三角形 + 重心の座標 + 法線のずれ) を GPU の skinning.shader の
+    仲間 (新しいコンピュート) で曲げる。描画の頂点の書き込みは AN4 のスキンの道 (メガの VB の自分の範囲) を使う
+  - 骨の鎖と混ぜられる (髪は骨、スカートは布) ように、同じ BonePhysics の中の「Cloth のグループ」にする
+  - 規模の目安 : 新しい段階 3〜4 つ (アドオンの書き出し / 解く / GPU の貼り付け / 窓の塗り)。骨の方式で足りない所が分かってから決める
+
+■ 段階 (各段階 : ビルド / エディターのテスト (Release のエディターで全部) / ログ / Engine.props を上げてパッケージ / リリースノート)
+  BP1 (v6.3.0.0) 解く所の土台
+     C++ BoneSim (粒 / 伸び / 曲げ / 姿勢へ戻す / 重力 / 減衰 / 空気の抵抗 / 速さの上限、固定の刻み + サブステップ + 補間 + 根元の補間) /
+     P/Invoke / BonePhysicsAsset (JSON の読み書き、AssetKind、AssetManager.LoadBonePhysics / Reload) / BonePhysics + BonePhysicsSystem
+     (結ぶ / 集める / 書く / UpdateAgain、Engine と PreviewScene の順) / Reset と PrerollTime / 合成の骨のテスト用データ
+     完了の条件とテスト (--editor-test-section bonephysics) :
+       - 重力だけで鎖が垂れる (毛先が根元より下)、骨の長さの誤差 0.1 % 以下
+       - Stiffness 1 (戻す力 最大、柔らかさ 0) で アニメーションの姿勢との差 0.01 mm 以下 / Weight 0 で アニメーションと同じ
+       - 同じ入力を 2 回 → 結果が同じ (ビット一致)。30 / 60 / 144 fps で 2 秒後の毛先の差 2 mm 以下 (固定の刻み)
+       - 列の無い揺れの骨 / 休みの姿勢のキーのある骨 (*_Body と同じ形) の両方で、自分の書いた値を元の姿勢と間違えない
+       - JSON の往復で値が同じ / 骨が無い鎖は警告で飛ばす / アセットを読み直すと結び直す
+       - 揺れものが無いシーンの C# の更新の時間が変わらない (前後で測る)。bonephysics-bench の 100 体の値をログに書く
+  BP2 (v6.4.0.0) 当たり / 横の拘束 / 慣性 / テレポート
+     球 / カプセル / 平面 / 内側、線分とカプセル、摩擦、粒の半径の曲線 / 角度の制限 / 横の拘束 (自動の並び、輪、斜め、範囲) /
+     慣性 (移動 / 回転) / テレポート (KeepShape / Reset) / ExtraColliders / ResetOnEnable、シーンの読み込み・サブシーン・再生の開始と停止の Reset
+     完了の条件とテスト :
+       - 粒がカプセルの中に 1 mm 以上入らない (脚のカプセルを振り回す 10 秒)。線分の当たりで 2 本の脚の間を鎖がすり抜けない
+       - 横の拘束 : となりの鎖の毛先どうしの距離が 休みの距離 × MaxRatio 以下 (走る動き 10 秒の間ずっと)
+       - 慣性 0 で 一定の速さで動かすと止まっている時と同じ形 (差 0.1 mm 以下) / 慣性 1 で走り出すと後ろへなびく
+       - 100 m のテレポートの次のフレームで粒の速さが跳ねない (KeepShape)。Reset でアニメーションの姿勢 + Preroll の形
+       - サブシーンの切り替え / 再生の開始で Reset が呼ばれる
+  BP3 (v6.5.0.0) 風 / LOD / 画面の外 / カットシーン / 性能
+     VfxForceField を受ける (揺らぎのノイズ) / 距離の LOD と Weight の下げ / 画面の外で止める / カットシーンの Seek・スクラブで Reset /
+     インスタンスの並列 (JobSystem) / プロファイラーの値 (BonePhysics ms / 粒 / 刻み) / 必要なら UpdateAgain の近道
+     完了の条件とテスト :
+       - 風の向きに鎖がなびく (毛先の平均のずれが風の向き) / 風の場の外では効かない
+       - 遠くで解かない (刻み 0) / 戻った時に Reset / 画面の外で刻み 0
+       - カットシーンのスクラブで暴れない (Seek の直後の粒の速さが上限の内)
+       - ベンチ : 1 体 0.05 ms 以下、100 体で 1.5 ms 以下 (Release)。ログに 1 / 10 / 100 / 300 体の値
+  BP4 (v6.6.0.0) エディターの窓 (鎖とパラメーター)
+     Bone Physics Editor : プレビュー / 骨の木 / 名前で足す / 鎖とグループの Details / 曲線 / 再生・止める・1 刻み・Reset・スロー /
+     アニメーションの選択 / キャラを動かす (往復 / 円 / 走る / テレポート / 急に止まる) / 風 / 比べる / 表示 / 性能 /
+     粒を引っ張る / 同じインスタンスを直に変える / Undo / 自動保存 / Create のメニュー / Inspector のボタン / --open-bonephysics
+     完了の条件とテスト (--editor-test-section bonephysics-editor + bonephysics-view = PrintWindow で撮る) :
+       - 開く → 名前で足す (Hair_*_0 で 5 本) → 値を変える → プレビューの粒が動く → Undo で戻る → 自動保存の JSON が正しい
+       - 再生中のシーンのキャラに、窓で変えた値がすぐ効く
+       - Girl で 歩き / ダッシュ の画像を撮って目で確かめる (ユーザーにも見てもらう)
+  BP5 (v6.7.0.0) エディターの窓 (当たりと自動の準備)
+     当たりの 追加 / 選ぶ / ギズモ / 半径・長さのハンドル / 効くグループ / スキンの重みからカプセルを自動で合わせる /
+     自動の準備 (名前の型の鎖 + 体のカプセル) / 横の組の編集 / 押し出しの赤い表示 / シーンビューの ShowDebug / プリセット
+     完了の条件とテスト :
+       - 自動の準備で Girl の 髪 5 / スカート 8 / リボン 2 の鎖と、体の骨のカプセルができる (合成のデータでは数を確かめる)
+       - 自動のカプセルが、その骨の重みの頂点の 90 % 以上を含み、太すぎない (半径が頂点の距離の中央値の 1.3 倍以下)
+       - ギズモで動かした値が保存 / Undo される
+  BP6 (v7.0.0.0) 見本と文書
+     Girl を使った見本のシーン (Package の SampleProject。git には入れない) と、合成のキャラの見本 (git に入る) /
+     Docs/Manual (Bone Physics Editor の使い方、パラメーターの意味、よくある困り事 : 刺さる / 暴れる / すき間) /
+     Developer Reference / Script Reference / リリースノート / パッケージ
+     完了の条件とテスト : 全部のエディターのテスト / help のテスト / Build Game の比較に見本を入れる / Girl の 待機・歩き・ダッシュで
+     スカートの境目のすき間を目で確かめる (足りなければ「メッシュの布」の段階をユーザーと決める)
+
+■ 新しく足す主なファイル (予定)
+  C++     : Physics/Source/boneSim.h, Physics/Source/boneSim.cpp (+ physicsDll.cpp の口)
+  Runtime : Assets/BonePhysicsAsset.cs, Assets/AssetManager.BonePhysics.cs, Components/BonePhysics.cs,
+            Systems/BonePhysicsSystem.cs, Native (P/Invoke の宣言と構造体)
+  Editor  : BonePhysicsEditor.cs (+ .Draw.cs / .Setup.cs), EditorApp.BonePhysics.cs, EditorTest.BonePhysics.cs, BonePhysicsSamples.cs
+  変える  : Engine.cs (順に足す)、Rendering/PreviewScene.cs、Components/VfxForceField.cs (AffectsBonePhysics)、
+            Systems/CutsceneSystem.cs (Seek で Reset)、AssetDatabase (AssetKind)、Inspector、ProjectPanel (Create)
+
+■ 決めてほしいこと
+  1. 名前 : アセット .bonephysics.json / コンポーネント BonePhysics / 窓 Bone Physics Editor でよいか
+  2. バージョン : BP1〜BP5 を v6.3〜v6.7、BP6 を v7.0.0.0 にするか (以前の予定の「v6 Tsumugi PysiX」との関係も)
+  3. 解く所を C++ (Physics.dll) に置くこと (C# だけの方が作りは簡単だが、100 体の並列と将来の布 / PysiX を考えて C++ を勧める)
+  4. 段階の順 : 実行時 (BP1〜BP3) を先にして、窓 (BP4〜BP5) を後にするか。
+     先に窓が欲しければ BP1 の後に BP4 を前に出せる (当たりの無い髪だけで窓を確かめる)
+
+■ 追記 (2026-12-10) : 承認 = 「BP1へ」。将来はストランドヘアーにも使いたい
+  BP1 の作りは、次へつなげられる形にしておく (BP1 で入れた物 / 先の予定)。
+  - 解く所は「粒 (位置・速さ・親) + 拘束の表 (pose / bend / stretch)」の配列 (SoA に近い std::vector) で、骨は出口の 1 つにすぎない。
+    骨を持たないガイドの毛 (1 本 = 根元に固定した粒の鎖) も、根元の駆動 (driver = 頭の骨) と粒の並びを渡せば同じ解き方で動く。
+  - ストランドヘアーへの道 (BP6 の後の候補。版は別に決める):
+    1. ガイドの毛 : 数百〜数千本のガイドを CPU の BoneSim で (骨を書かずに粒の位置を出す口を足す。Physics_BoneSimGetParticles は BP1 にある)
+    2. 補間の毛 : 描画用の何万本はガイドから GPU で補間 (近いガイドの重み)。描画は線 / 細い帯 (VFX のリボンの作りを使える)
+    3. GPU へ移す : 粒と拘束の表を GPU のバッファにそのまま載せ、計算シェーダーで XPBD (毛どうしは独立なので並列が素直)。
+       拘束の順 (親が先) は鎖の段ごとに分ければ並列にできる
+    4. 当たり : BP2 のカプセル / 球の当たりの関数を C++ と HLSL で同じ式にしておく
+  - そのため BP1 では、拘束の解き方を「骨の鎖」の型に閉じ込めず、粒の番号の表で書いた (boneSim.cpp の substep)。

@@ -21,10 +21,12 @@
 #include <cstring>
 #include "common.h"
 #include "physicsWorld.h"
+#include "boneSim.h"
 
 namespace
 {
 	Physics::PhysicsWorld* g_world = nullptr;
+	Physics::BoneSimWorld  g_boneSim;   // v6.3 BP1 : 揺れもの (剛体の世界とは別。Initialize が無くても使える)
 }
 
 extern "C"
@@ -39,6 +41,7 @@ extern "C"
 	{
 		delete g_world;
 		g_world = nullptr;
+		g_boneSim.Clear();
 	}
 
 	// 体 / ジョイントを全部消して、作った直後と同じにする (設定とメッシュは残す。再生を始める時)
@@ -252,6 +255,52 @@ extern "C"
 	PHYSICS_API uint32_t Physics_GetContacts(Physics::ContactOut* out, uint32_t capacity)
 	{
 		return g_world ? g_world->GetContacts(out, capacity) : 0;
+	}
+
+	// ---------------------------------------------------------------------
+	// v6.3 BP1 : 揺れもの (骨の鎖の XPBD。boneSim.h)
+	// ---------------------------------------------------------------------
+
+	// インスタンス (キャラ 1 体分) を作る。戻り値 = ハンドル (0 = 形がおかしくて作れない)
+	PHYSICS_API uint32_t Physics_BoneSimCreate(const Physics::BoneSimParticleDesc* particles, uint32_t particleCount,
+	                                           const Physics::BoneSimBoneDesc* bones, uint32_t boneCount, uint32_t driverCount)
+	{
+		return g_boneSim.Create(particles, particleCount, bones, boneCount, driverCount);
+	}
+
+	PHYSICS_API void Physics_BoneSimDestroy(uint32_t handle)
+	{
+		g_boneSim.Destroy(handle);
+	}
+
+	// 形を変えない値 (作り直さない。エディターで値を変えた時もこれ)
+	PHYSICS_API void Physics_BoneSimSetParams(uint32_t handle, const Physics::BoneSimSettings* settings,
+	                                          const Physics::BoneSimParticleParams* params, uint32_t count)
+	{
+		auto* instance = g_boneSim.Find(handle);
+		if (instance == nullptr) return;
+		if (settings) instance->SetSettings(*settings);
+		if (params) instance->SetParticleParams(params, count);
+	}
+
+	// 全部のインスタンスを 1 フレーム進める。matrices = 12 float の行列の並び、outRotations = 骨ごとの (x, y, z, w)
+	PHYSICS_API uint32_t Physics_BoneSimStep(const Physics::BoneSimFrame* frames, uint32_t count, float dt,
+	                                         const float* matrices, uint32_t matrixCount, float* outRotations, uint32_t rotationCount)
+	{
+		if (!frames || !matrices || !outRotations) return 0;
+		return g_boneSim.Step(frames, count, dt, matrices, matrixCount, outRotations, rotationCount);
+	}
+
+	// 確かめ / 表示用 : 粒ごとに 解いた位置 (3) + アニメーションの位置 (3)
+	PHYSICS_API uint32_t Physics_BoneSimGetParticles(uint32_t handle, float* out, uint32_t capacity)
+	{
+		auto* instance = g_boneSim.Find(handle);
+		return (instance && out) ? instance->GetParticles(out, capacity) : 0;
+	}
+
+	PHYSICS_API void Physics_BoneSimGetStats(Physics::BoneSimStats* out)
+	{
+		g_boneSim.GetStats(out);
 	}
 }
 
