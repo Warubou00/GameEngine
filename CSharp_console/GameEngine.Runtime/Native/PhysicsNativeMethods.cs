@@ -341,4 +341,98 @@ internal static unsafe class PhysicsNativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.I1)]
     public static extern bool Physics_GetJointInfo(uint joint, out JointInfo info);
+
+    // ---------------------------------------------------------------------
+    // v6.3 BP1 : 揺れもの (骨の鎖の XPBD)。C++ 側は Physics/Source/boneSim.h (並びを同じにすること)
+    // ---------------------------------------------------------------------
+
+    // 粒 (20 B)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BoneSimParticleDesc
+    {
+        public int     Parent;   // 親の粒 (-1 = 根元)
+        public int     Driver;   // アニメーションの位置を決める行列の番号
+        public Vector3 Offset;   // その行列のローカルの点
+    }
+
+    // 回転を返す骨 (20 B)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BoneSimBoneDesc
+    {
+        public int Head;
+        public int Tail;
+        public int Driver;
+        public int ParentBone;     // -1 = 解かない骨が親
+        public int ParentDriver;   // ParentBone が -1 の時の親の行列 (-1 = 世界)
+    }
+
+    // 32 B
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BoneSimSettings
+    {
+        public float   Rate;
+        public uint    Substeps;
+        public uint    MaxSteps;
+        public float   PrerollTime;
+        public Vector3 Gravity;
+        public float   Pad;
+    }
+
+    // 32 B
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BoneSimParticleParams
+    {
+        public float Stiffness;
+        public float Bend;
+        public float Stretch;
+        public float Damping;
+        public float Drag;
+        public float GravityScale;
+        public float MaxVelocity;
+        public float Radius;
+    }
+
+    // 32 B
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BoneSimFrame
+    {
+        public uint  Handle;
+        public uint  Flags;            // 1 = Reset
+        public float Weight;
+        public uint  MatrixOffset;
+        public uint  RotationOffset;
+        public uint  Pad0, Pad1, Pad2;
+    }
+
+    // 32 B
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BoneSimStats
+    {
+        public uint  Instances;
+        public uint  Particles;
+        public uint  Bones;
+        public uint  Steps;
+        public float Milliseconds;
+        public uint  Pad0, Pad1, Pad2;
+    }
+
+    public const uint BoneSimFlagReset = 1;
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Physics_BoneSimCreate(BoneSimParticleDesc* particles, uint particleCount, BoneSimBoneDesc* bones, uint boneCount, uint driverCount);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Physics_BoneSimDestroy(uint handle);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Physics_BoneSimSetParams(uint handle, BoneSimSettings* settings, BoneSimParticleParams* parameters, uint count);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Physics_BoneSimStep(BoneSimFrame* frames, uint count, float dt, float* matrices, uint matrixCount, float* outRotations, uint rotationCount);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Physics_BoneSimGetParticles(uint handle, float* output, uint capacity);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Physics_BoneSimGetStats(out BoneSimStats stats);
 }

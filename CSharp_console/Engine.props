@@ -101,12 +101,15 @@
                    チェックと直すボタン)。Package の Tools/Blender に zip、マニュアルの章。エンジンのコードは変えていない
          6.2.0.0 : Blender アドオン 1.1.0 に髪のボーン (髪のメッシュ / カーブの毛束ごとに鎖のボーンと重みを作る、Reweight / Remove、
                    つながった髪は面に印、UV で根元、Check の注意)。マニュアルの節。エンジンのコードは変えていない
+         6.3.0.0 : Bone Physics BP1 (髪 / スカート / リボンの骨の鎖を XPBD で揺らす。C++ の Physics.dll の BoneSim、
+                   .bonephysics.json のアセット、BonePhysics のコンポーネント、固定の刻みと時計 (フレームの速さによらない)、
+                   Reset / Preroll、編集中の揺れ、テスト bonephysics / bonephysics-bench)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>6.2.0.0</EngineVersion>
+    <EngineVersion>6.3.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

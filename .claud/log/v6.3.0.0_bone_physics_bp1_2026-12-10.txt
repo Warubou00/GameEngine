@@ -1,0 +1,57 @@
+BP1 : Bone Physics の核 (XPBD で骨の鎖を揺らす。C++ の解く所 / アセット / コンポーネント / システム / テスト / 版 6.3.0.0)  2026-12-10
+ブランチ : feature/bp1-bone-physics (develop 7859cca から。まだコミットしていない)。エンジン 6.2.0.0 → 6.3.0.0
+設計 : .claud/log/v6.3.0.0_bone_physics_design_2026-12-10.txt (承認 = 「BP1へ」。ストランドヘアーへの道を追記)
+
+■ やった事
+  1. C++ (Physics.dll) : Physics/Source/boneSim.h / boneSim.cpp。BoneSimWorld (ハンドル = 番号 + 1、空きの表) と BoneSimInstance。
+     粒 (親 / 駆動の骨 / 骨の中の位置) と骨 (頭 / 尾の粒) の表で作り、1 回の呼び出しで全部のインスタンスを解く。
+     - XPBD の小さな刻み。拘束は子だけを動かす (親が先。FTL に近い) : 姿勢 (親から見たアニメーションの位置)、曲げ (祖父との距離)、伸び (親との距離)
+     - 硬さ 0〜1 → compliance = 基準 × (1/s − 1) (1 = 固い、0 = 拘束なし)。Damping は 1 秒の割合 → サブステップごとの倍率、Drag、MaxVelocity
+     - 固定の刻み (Rate × Substeps)、MaxSteps、描画は前の刻み → 今の刻みの補間 (alpha)
+     - 時計 : 今のフレームの終わり _clock と解いた時刻 _simTime (double)。刻みの中の根元の位置はアニメーションの位置の履歴 (16 フレームの輪) から
+       その時刻を挟む 2 つのフレームの間で補間する (最初は「このフレームの始め → 終わり」の間で補間していて、前のフレームの余りの時間の分は根元が止まって
+       後で追いつく動きになり、2 秒後の毛先が 30 fps と 60 fps で 30 mm 違った。直した後は 0.13 mm)
+     - Reset : アニメーションの姿勢から、強く速さを減らしながら (1 秒で 1/10000) PrerollTime だけ解く = 垂れて止まった形から始まる
+     - 出口の回転 : 遅れた時刻の アニメーションの向き → 解いた向き の回転を、今のアニメーションの世界の回転に掛ける (Stiffness 1 ならアニメーションのまま)。
+       Weight で混ぜる。ローカル = conj(親の世界) × 世界
+     - physicsDll.cpp : Physics_BoneSimCreate / Destroy / SetParams / Step / GetParticles / GetStats、Shutdown で Clear
+  2. C# Runtime :
+     - Assets/BonePhysicsAsset.cs (.bonephysics.json。Settings / Groups (曲線 = 数か {Mode, Keys}) / Chains (Root に * ?、End、TipLength)。
+       format TsumugiBonePhysics / version 1、新しい版は断る、知らない名前は飛ばす)、AssetManager.BonePhysics.cs (Load / Reload / 1 つのパスに 1 つ)
+     - Components/BonePhysics.cs (Assets[] / Enabled / Weight / ResetOnEnable / SimulateInEditMode、Reset()、ChainCount / BoneCount / Warning)
+     - Systems/BonePhysicsSystem.cs : RestoreAnimatedPose (アニメーションの前に、前のフレームに書いた回転を戻す。列の無い骨を「動かされた」と取らない)、
+       Update (結ぶ / 値だけ送る / 全部の骨の LocalToWorld を集めて 1 回の P/Invoke / 回転を書く)。鎖は名前で骨を探す (幅優先)、* ? の型、
+       End が無ければ子が 1 つ (MeshRenderer でない) の間たどる、毛先の長さ。同じ骨が 2 つの鎖 / 無い骨 = Warning
+     - Systems/BonePhysicsRunner.cs : 自分の World を進める道具 (テスト / 将来の窓のプレビュー)
+     - Engine.cs : Restore → Animation → Transform → 剛体 → BonePhysics → UpdateAgain → … → スキン。プロファイラーに "Bone physics" と値 3 つ。
+       BonePhysicsStats / GetBonePhysicsParticles。Physics.dll が無ければ解かない
+     - PreviewScene.cs (アセットのプレビューでも揺れる)、AssetDatabase (AssetKind.BonePhysics を最後に足す、.bonephysics.json)、SceneSerializer (パスで書く)
+  3. エディター : Inspector のアセットの欄 (BonePhysicsAsset)、Project の読み直し / 印 "BonePhy"
+  4. テスト : EditorTest.BonePhysics.cs。節 bonephysics (全体の --editor-test にも入る) と bonephysics-bench (全体には入れない)
+  5. マニュアル : 章「Bone Physics : 髪 / スカート / リボンの骨の揺れ (v6.3)」(使い方 / 値 / .bonephysics.json / 決まり)、コンポーネントの説明、
+     髪のボーンの節の「揺らす機能は無い」を Bone Physics へのリンクに。make_manual.py / make_reference.py
+  6. 版 : Engine.props 6.3.0.0 と履歴の行。Package (python Tools/make_package.py。280 秒、成功 : Package/Editor/TsumugiEngine_v6.3.0.0、Editor / Player の Physics.dll に BoneSim の口がある)
+
+■ テストの結果 (Release のエディター)
+  bonephysics 16 / 0 :
+    JSON の往復 / 数の曲線 / 新しい版を断る、重力で垂れる (骨の長さの誤差 0.0001 %)、Stiffness 1 はアニメーションのまま (0.00000 mm)、
+    Weight 0 (0.0000 度)、同じ入力で同じビット、フレームの速さ (2 秒後の毛先の差 30 fps / 144 fps が 60 fps から 2 mm 以下)、
+    列の無い骨 = 止まったキーの骨、Enabled = false で戻る / ゲームが書いた回転を姿勢にする、* の鎖 / 無い骨 / 2 重の鎖の注意、
+    値だけ送る (結び直し 0) / 形を変えたら結び直す、Reset と Preroll、エンジンの順 (BonePhysics の無い時は 0 ms、編集中は解かない、
+    SimulateInEditMode で解く (1.5 秒で毛先 343 mm 下)、外すと戻る)、プロジェクト (種類 / 1 つのインスタンス / 読み直し / シーンに書く)
+  bonephysics-bench (80 本の骨、15 の鎖、59 本を揺らす、74 粒) :
+    1 体 0.025 ms (C++ 0.022 ms) / 10 体 0.287 ms / 100 体 2.115 ms (C++ 1.873 ms) / 300 体 6.984 ms。1 フレーム 2 刻み (60 fps)
+  全体 --editor-test : 1365 / 2。落ちた 2 つは v6.2.0.0 と同じ物 : [sprites] a ray hits the sprite quad (前から) と [audio] the first LowPass / HighPass rebuilds the voice at the same position (5.010 → 5.010 s。時間の揺れ。audio の節だけを流し直すと 26 / 0)。テストが書き換えた見本のアセット / シーン / ProjectVersion.txt は git checkout で戻した
+
+■ 間違えた事
+  - 最初のテストで 3 つ落ちた。(a) フレームの速さ : 上の時計の直し (補間の区間) と、テストの最初のフレーム (dt 0 で結ぶ) を揃えた。
+    (b) Reset : Preroll の間に振り子が戻って上がった → Preroll の間は強く速さを減らす。(c) エンジンの順 : エディターのフレームが 2.4 ms と速く、
+    40 フレームでは 0.1 秒しか経たなかった → 経った時間 (1.5 秒) で待つ
+  - Physics.dll を GameEngine.sln でビルドしても、エディターが写すのは Physics/x64/Release (NativeEngine.targets)。
+    x64/Release の DLL だけ新しくなっていて、古い DLL でテストを 1 回流した (Physics.vcxproj を直接ビルドして直した)
+
+■ できていない所 (正直に)
+  - 当たり (体のカプセル / 球)、横のつながり (スカートの輪)、慣性の倍率 / テレポート、風、LOD、カットシーン、編集の窓 = BP2〜BP5
+  - 本物のキャラクター (Girl など) での見た目の確認はしていない (合成の骨の鎖で数で確かめた)
+  - Build Game (書き出したゲーム) で .bonephysics.json が入って揺れるかはテストしていない (BP6 の見本で確かめる予定)
+  - 並列 (複数のスレッドで解く) はまだ。300 体で 7 ms

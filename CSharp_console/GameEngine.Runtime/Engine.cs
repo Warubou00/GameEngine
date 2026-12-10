@@ -784,6 +784,7 @@ public sealed class Engine : IDisposable
     private readonly VisualEffectSystem _visualEffectSystem;   // v5.1 VX1
     private readonly AnimationSystem  _animationSystem = new();   // AN3
     private readonly SkinningSystem   _skinningSystem = new();    // AN4
+    private readonly BonePhysicsSystem _bonePhysicsSystem;       // v6.3 BP1 : 揺れもの (Physics.dll の BoneSim)
 
     /// <summary>確認用 (AN4) : 曲げる物の GPU で曲げた頂点を読み戻す。Request の 2 フレーム以上後に Read (GPU を待つ。戻り値 = 位置と法線、まだなら空)</summary>
     public void RequestSkinReadback(Entity entity)
@@ -823,6 +824,12 @@ public sealed class Engine : IDisposable
 
     /// <summary>アニメーション (AN3) : 動かした Animator の数 / このフレームで書いた骨の数 / かかった時間 (ms)</summary>
     public (int Animators, int BonesWritten, double Milliseconds) AnimationStats => (_animationSystem.AnimatorCount, _animationSystem.BonesWritten, _animationSystem.LastMilliseconds);
+    /// <summary>v6.3 BP1 : 揺れもの (確認 / プロファイラー用) : 解いたインスタンス / 粒 / 書いた骨 / 刻み / 結び直し / C# と C++ の時間 / C++ だけの時間</summary>
+    public (int Instances, int Particles, int BonesWritten, int Steps, int Rebinds, double Milliseconds, double NativeMilliseconds) BonePhysicsStats =>
+        (_bonePhysicsSystem.InstanceCount, _bonePhysicsSystem.ParticleCount, _bonePhysicsSystem.BonesWritten, _bonePhysicsSystem.Steps, _bonePhysicsSystem.Rebinds,
+         _bonePhysicsSystem.LastMilliseconds, _bonePhysicsSystem.NativeMilliseconds);
+    /// <summary>v6.3 BP1 : 確かめ / 表示用 : BonePhysics の物の粒 (解いた位置, アニメーションの位置。描画の時刻)。解いていなければ空</summary>
+    public (Vector3 Simulated, Vector3 Animated)[] GetBonePhysicsParticles(Entity entity) => _bonePhysicsSystem.GetParticles(entity);
 
     /// <summary>
     /// カットシーン (v3.1。確認 / プロファイラー用) : CutscenePlayer の数 / 再生中の数 / 評価したトラック / 書いた値 / 送ったイベント / 鳴らしている音 /
@@ -947,6 +954,7 @@ public sealed class Engine : IDisposable
         Physics = new PhysicsSettings(_physicsLoaded);
         Assets.PhysicsLoaded = _physicsLoaded;
         _collisionSystem = new CollisionSystem(World, Physics, _physicsLoaded);
+        _bonePhysicsSystem = new BonePhysicsSystem(_physicsLoaded);   // v6.3 BP1 (Physics.dll が無ければ解かない)
 
         Input.Attach(_window);
         // ゲームパッド (Core.dll。XInput + DirectInput)。パッドが無くてもそのまま動く (何も繋がっていない扱い)
@@ -1242,6 +1250,7 @@ public sealed class Engine : IDisposable
             _cutsceneOverlay.Apply(_cutsceneSystem.Fade, _cutsceneSystem.Subtitle);   // v3.4 : フェード / 字幕 (編集中の確認の物も)
             Profiler.EndSample();
             Profiler.BeginSample("Animation");
+            _bonePhysicsSystem.RestoreAnimatedPose(World);   // v6.3 BP1 : 前のフレームの揺れの回転をアニメーションの姿勢に戻す (列の無い骨を間違えないため)
             _animationSystem.Update(World, IsPlaying, Time.DeltaTime);   // AN3 : 骨のエンティティに姿勢を書く (編集中は時間を進めず、その時間の姿勢)
             Profiler.EndSample();
             Profiler.BeginSample("Transform");
@@ -1257,6 +1266,10 @@ public sealed class Engine : IDisposable
             _transformSystem.ChangedCount += _collisionSystem.TransformsWritten;
             // 剛体の子 : 剛体が位置を書いた後に、子のワールドの行列を計算し直す (ED2。親子が無ければ何もしない)
             if (_collisionSystem.TransformsWritten > 0 && _transformSystem.HasHierarchy) _transformSystem.UpdateAgain(World);
+            // v6.3 BP1 : 揺れもの (アニメーション + 剛体の後の骨の行列を見て、骨のローカルの回転を書く → 子の行列を作り直す)。LateUpdate / スキンに間に合う
+            Profiler.BeginSample("Bone physics");
+            if (_bonePhysicsSystem.Update(World, IsPlaying, Time.DeltaTime) > 0) _transformSystem.UpdateAgain(World);
+            Profiler.EndSample();
             _animationSystem.DrawBones(World);   // AN3 : ShowBones の骨を線で (行列ができた後)
             // v1.4 : ゲームの LateUpdate (Update / アニメーション / 物理の後)。変えた Transform の行列を計算し直して、このフレームの描画に間に合わせる
             if (IsPlaying && _lateSystems.Count > 0)
@@ -1320,6 +1333,12 @@ public sealed class Engine : IDisposable
             NativeMethods.Renderer_ReportProfilerValue("Lights", _lightSystem.LightCount);
             NativeMethods.Renderer_ReportProfilerValue("Shadowed local lights", _lightSystem.LocalShadowLights);   // v2.2
             NativeMethods.Renderer_ReportProfilerValue("Sounds playing", _audioSystem.PlayingCount);
+            if (_bonePhysicsSystem.InstanceCount > 0)   // v6.3 BP1
+            {
+                NativeMethods.Renderer_ReportProfilerValue("Bone physics (ms)", _bonePhysicsSystem.LastMilliseconds);
+                NativeMethods.Renderer_ReportProfilerValue("Bone physics particles", _bonePhysicsSystem.ParticleCount);
+                NativeMethods.Renderer_ReportProfilerValue("Bone physics steps", _bonePhysicsSystem.Steps);
+            }
             if (GameEngine.UI.Manager!.Widgets.Count > 0)
             {
                 NativeMethods.Renderer_ReportProfilerValue("UI widgets", GameEngine.UI.Manager.Widgets.Count);
@@ -1402,6 +1421,7 @@ public sealed class Engine : IDisposable
         Gamepad.Shutdown();                 // 振動を止めてから解放される
         if (_audioLoaded) _cutsceneSystem.StopAll(World);   // v3.1 : カットシーンの音のボイス
         if (_audioLoaded) AudioNativeMethods.Audio_Shutdown();   // ボイス → XAudio2 → PCM の順に解放される
+        if (_physicsLoaded) _bonePhysicsSystem.Clear();   // v6.3 BP1
         if (_physicsLoaded) PhysicsNativeMethods.Physics_Shutdown();
         Graphics.Shutdown();                // レンダーターゲットを先に返す
         VfxGraphAsset.WaitAll();            // v5.5 VX5 : 別のスレッドの VFX のグラフのコンパイル (C++ を解放する前に終わらせる)

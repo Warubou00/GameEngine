@@ -36,6 +36,9 @@
     <ClInclude Include="Source\dynamics.h">
       <Filter>Source</Filter>
     </ClInclude>
+    <ClInclude Include="Source\boneSim.h">
+      <Filter>Source</Filter>
+    </ClInclude>
     <ClInclude Include="Source\joints.h">
       <Filter>Source</Filter>
     </ClInclude>
@@ -66,6 +69,9 @@
       <Filter>Source</Filter>
     </ClCompile>
     <ClCompile Include="Source\joints.cpp">
+      <Filter>Source</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\boneSim.cpp">
       <Filter>Source</Filter>
     </ClCompile>
     <ClCompile Include="Source\solver.cpp">
