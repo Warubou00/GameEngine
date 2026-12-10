@@ -11,6 +11,9 @@ using GameEngine.Fbx;
 //       Blender が書いた期待値 (メッシュの名前 → フレーム → 頂点ごとの世界の位置 (エンジンの空間)) と比べる
 //   FbxCheck compare <dirA> <baseA> <anmA> <dirB> <baseB> <anmB> <seconds...>
 //       2 組 (元の FBX と Blender で書き直した物など) を同じ時間で比べる (部品の名前と頂点の番号で合わせる)
+//   FbxCheck textures <mod.fbx> <expected.json>   (TX)
+//       エンジンの読み込みでマテリアルの色のテクスチャを探す。expected.json = { "マテリアル名": { "file": "名前" | null, "embedded": bool } }
+//       あわせて FBX の全部のテクスチャ (法線など) が見つかる (または入っている) ことを確かめる
 //   終了コード 0 = 全部合った
 // ==========================================================================
 
@@ -26,6 +29,7 @@ static class Program
             switch (args.FirstOrDefault())
             {
                 case "expect": Expect(args[1], args[2], args[3], args[4]); break;
+                case "textures": Textures(args[1], args[2]); break;
                 case "compare": Compare(args[1], args[2], args[3], args[4], args[5], args[6], args.Skip(7).Select(float.Parse).ToArray()); break;
                 default: Console.WriteLine("usage: FbxCheck expect <dir> <base> <anm> <expected.json> | compare <dirA> <baseA> <anmA> <dirB> <baseB> <anmB> <seconds...>"); return 2;
             }
@@ -247,5 +251,37 @@ static class Program
             var pb = Pose(b, t);
             ComparePose(t is { } s ? $"t={s:F3}s" : "rest", Pose(a, t), (part, cp) => pb.TryGetValue(part, out var m) && m.TryGetValue(cp, out var v) ? v : null);
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // TX : テクスチャ
+    // ---------------------------------------------------------------------
+    static void Textures(string modFile, string expectedJson)
+    {
+        var asset = Load(modFile);
+        var embedded = Path.Combine(Path.GetTempPath(), "FbxCheckTextures");
+        var data = FbxModelImporter.Import(asset.Scene!, modFile, null, embedded);
+        var expected = JsonDocument.Parse(File.ReadAllText(expectedJson)).RootElement;
+        foreach (var e in expected.EnumerateObject())
+        {
+            var m = data.Materials.FirstOrDefault(x => x.Name == e.Name);
+            Check(m != null, $"material '{e.Name}' is in the FBX");
+            if (m == null) continue;
+            var file = e.Value.GetProperty("file");
+            if (file.ValueKind == JsonValueKind.Null)
+            {
+                Check(m.TexturePath == null, $"'{e.Name}' : no color texture (got {m.TexturePath ?? "none"})");
+                continue;
+            }
+            Check(m.TexturePath != null && File.Exists(m.TexturePath), $"'{e.Name}' : color texture found ({m.TextureName} → {m.TexturePath ?? "not found"})");
+            Check(string.Equals(m.TextureName, file.GetString(), StringComparison.OrdinalIgnoreCase), $"'{e.Name}' : texture name {m.TextureName} == {file.GetString()}");
+            var wantEmbedded = e.Value.GetProperty("embedded").GetBoolean();
+            Check(m.TextureEmbedded == wantEmbedded, $"'{e.Name}' : embedded {m.TextureEmbedded} == {wantEmbedded}");
+            if (!wantEmbedded && m.TexturePath != null)
+                Check(Path.GetFullPath(m.TexturePath).StartsWith(Path.GetDirectoryName(Path.GetFullPath(modFile))!, StringComparison.OrdinalIgnoreCase),
+                      $"'{e.Name}' : the texture is beside the FBX ({m.TexturePath})");
+        }
+        foreach (var (name, found, isEmbedded) in FbxModelImporter.TextureReferences(asset.Scene!, modFile))
+            Check(isEmbedded || found != null, $"texture '{name}' : {(isEmbedded ? "in the FBX" : found ?? "NOT FOUND")}");
     }
 }

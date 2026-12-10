@@ -4,12 +4,15 @@
 #           mod / skl はいつも、anm はクリップか今のアクションがある時だけ見る
 #   直す : 部品の名前の # → _ / 1 頂点の骨の重みを 4 本までにして足して 1 に (Blender の Limit Total + Normalize All と同じ)
 #          HB2 : 髪の骨に重みが無いメッシュを Reweight
+#          TX  : 見つからない画像を名前で探す (Find Textures) / Blender の中にしか無い画像を .blend に入れる (Pack)
 #          どちらも元に戻せる (UNDO)。直した後はもう一度チェックする
 #   書き出しの operator も、書く前の確認の結果をここに残す (エラーで止まった時に画面で見られる)
 # ==========================================================================
 import bpy
 
-from . import export_ops, hair_ops
+import os
+
+from . import export_ops, hair_ops, texture_io
 
 
 def check_kinds(arm):
@@ -76,10 +79,39 @@ def fix_hair_weights(context, arm):
     return n
 
 
+def texture_search_roots(arm):
+    """TX : 画像を名前で探すフォルダ (書き出し先の <Base>_Textures / <Base>_Materials / 書き出し先 / .blend の隣)"""
+    roots = []
+    try:
+        folder = export_ops.export_dir(arm)
+        base = export_ops.base_name(arm)
+        roots += [os.path.join(folder, base + texture_io.TEXTURE_FOLDER_SUFFIX),
+                  os.path.join(folder, base + texture_io.MATERIAL_FOLDER_SUFFIX), folder]
+    except export_ops.ExportError:
+        pass
+    if bpy.data.filepath:
+        roots.append(os.path.dirname(bpy.data.filepath))
+    return roots
+
+
+def fix_find_textures(context, arm):
+    """TX : ファイルが無い / 読めない画像を名前で探して付け直す"""
+    meshes, _ = export_ops.collect_meshes(arm, context.view_layer)
+    return texture_io.fix_find(meshes, texture_search_roots(arm))
+
+
+def fix_pack_textures(context, arm):
+    """TX : Blender の中にしか無い画像を .blend に入れる"""
+    meshes, _ = export_ops.collect_meshes(arm, context.view_layer)
+    return texture_io.fix_pack(meshes)
+
+
 FIXERS = {export_ops.FIX_PART_NAME: fix_part_names, export_ops.FIX_INFLUENCES: fix_influences,
-          export_ops.FIX_HAIR_WEIGHTS: fix_hair_weights}
+          export_ops.FIX_HAIR_WEIGHTS: fix_hair_weights,
+          texture_io.FIX_FIND: fix_find_textures, texture_io.FIX_PACK: fix_pack_textures}
 FIX_LABELS = {export_ops.FIX_PART_NAME: "Replace # with _", export_ops.FIX_INFLUENCES: "Limit to 4 and normalize",
-              export_ops.FIX_HAIR_WEIGHTS: "Reweight the hair"}
+              export_ops.FIX_HAIR_WEIGHTS: "Reweight the hair",
+              texture_io.FIX_FIND: "Find Textures", texture_io.FIX_PACK: "Pack into .blend"}
 
 
 # ---------------------------------------------------------------------
@@ -122,7 +154,7 @@ class TSUMUGI_OT_fix(bpy.types.Operator):
         arm = export_ops.find_armature(context.active_object)
         n = fixer(context, arm)
         run_check(context, arm)
-        self.report({"INFO"}, f"{FIX_LABELS[self.fix]}: {n} objects")
+        self.report({"INFO"}, f"{FIX_LABELS[self.fix]}: {n} fixed")
         return {"FINISHED"}
 
 

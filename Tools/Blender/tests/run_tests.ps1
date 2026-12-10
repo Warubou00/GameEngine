@@ -5,6 +5,8 @@
 #   HB1 hair     : make hair bones from a synthetic hair mesh (strips / curl / split strand / tiny piece), check chains
 #   HB3 hair     : face marks (connected hair), UV root (hair cards), Curves / Curve objects (bones only)
 #   HB2 hair     : weights / reweight / remove / check; export and compare the engine's skinning (FbxCheck expect)
+#   TX textures  : textures of the model (file / packed / made in Blender / gone / tif / missing), check + fixes,
+#                  COPY (<Base>_Textures, relative paths, still found after moving the folder) / EMBED, import back (+ .material.json)
 #   2. roundtrip : import an existing .mod.fbx / .anm.fbx with the add-on, export again, compare with the original
 #                  (default: the Girl sample in Package/Project/SampleProject, which is not in git; skipped if missing)
 # Needs: Blender 5.x, the Release editor build (FbxCheck references its GameEngine.Runtime.dll), dotnet SDK.
@@ -71,6 +73,19 @@ $hair = Join-Path $Out "hair"
 if (Test-Path $hair) { Remove-Item -Recurse -Force $hair }
 if (-not (Invoke-Blender "hair_export.py" @($hair))) { $failed++ }
 & dotnet $checkDll expect $hair HairTest HairTest_Sway.anm.fbx (Join-Path $hair "expected_Sway.json")
+if ($LASTEXITCODE -ne 0) { $failed++ }
+
+# TX : textures
+Write-Host "== textures (synthetic)"
+$tx = Join-Path $Out "textures"
+if (Test-Path $tx) { Remove-Item -Recurse -Force $tx }
+if (-not (Invoke-Blender "texture_synthetic.py" @($tx))) { $failed++ }
+# move the exported folder: the engine must find the textures by the relative path (the absolute one no longer exists)
+$moved = Join-Path $tx "copy_moved"
+Move-Item (Join-Path $tx "copy") $moved
+& dotnet $checkDll textures (Join-Path $moved "Synth.mod.fbx") (Join-Path $moved "expected_copy.json")
+if ($LASTEXITCODE -ne 0) { $failed++ }
+& dotnet $checkDll textures (Join-Path $tx "embed\Synth.mod.fbx") (Join-Path $tx "embed\expected_embed.json")
 if ($LASTEXITCODE -ne 0) { $failed++ }
 
 # 2. roundtrip
