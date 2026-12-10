@@ -156,6 +156,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#bonephysics-asset">.bonephysics.json</a></li>
     <li class="sub"><a href="#bonephysics-collision">当たり / 横 / 慣性 (v6.4)</a></li>
     <li class="sub"><a href="#bonephysics-wind">風 / LOD / 画面の外 (v6.5)</a></li>
+    <li class="sub"><a href="#bonephysics-editor">Bone Physics Editor (v6.6)</a></li>
     <li class="sub"><a href="#bonephysics-rules">決まりとできない事</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
@@ -796,10 +797,10 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 </ul>
 
 <!-- ======================================================================= -->
-<h2 id="bonephysics">Bone Physics : 髪 / スカート / リボンの骨の揺れ (v6.3〜v6.5)</h2>
+<h2 id="bonephysics">Bone Physics : 髪 / スカート / リボンの骨の揺れ (v6.3〜v6.6)</h2>
 <p>スキンのキャラクターの骨の鎖 (髪・スカート・リボンなど) を、アニメーションの姿勢の上で物理で揺らします。粒と拘束で解く XPBD (C++ の Physics.dll) で、アニメーションの後・描画の前に骨の回転を書き換えます。設定は <code>.bonephysics.json</code> のアセットに書き、キャラクターの根元の物 (骨を子に持つ物) に <b>BonePhysics</b> のコンポーネントを付けて、そのアセットを選びます。</p>
 <ol>
-<li>Project でアセットのフォルダに <code>Hero.bonephysics.json</code> を作り、下の例のように鎖を書きます (編集の窓はまだありません (v6.6 の予定)。テキストで書きます。保存すると Project が読み直します)。</li>
+<li>Project でアセットのフォルダを右クリックし <b>Create &gt; Bone Physics</b> で <code>.bonephysics.json</code> を作ります。開いた <a href="#bonephysics-editor">Bone Physics Editor</a> で鎖を足して値を決めます (テキストで書いてもかまいません。保存すると Project が読み直します)。</li>
 <li>キャラクターの物を選び、Inspector の <b>Add Component</b> で <b>BonePhysics</b> を付け、<b>Assets</b> にアセットを入れます (何個でも。鎖が足されます)。</li>
 <li>再生すると揺れます。編集中にも揺らして見たい時は <b>Simulate In Edit Mode</b> をオンにします。</li>
 </ol>
@@ -813,7 +814,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <tr><td>Extra Colliders</td><td>(v6.4) シーンの物の <b>Collider</b> (Sphere / Capsule) も当たりにする (手に持った物、椅子など)。Collider の大きさを変えるとすぐ効きます</td></tr>
 <tr><td>Wind Scale</td><td>(v6.5) この物の風 (VFX Force Field) の倍率 (0 = 受けない)</td></tr>
 </table>
-<p>スクリプトから : <code>world.Get&lt;BonePhysics&gt;(e).Reset()</code> で揺れを消して垂れた姿勢から始めます。<code>Teleport()</code> (v6.4) は次のフレームの基準の骨の動きと一緒に揺れを移します (形と速さは保つ。ワープの後に)。<code>ChainCount</code> / <code>BoneCount</code> / <code>Warning</code> で結べた鎖と注意を見られます。再生を始めた / 止めた時と、物が有効に戻った時 (サブシーンの切り替え) は自動で Reset します。<code>ResetPending</code> (v6.5) は Reset を頼んだまま、まだ解いていない時に true です。</p>
+<p>スクリプトから : <code>world.Get&lt;BonePhysics&gt;(e).Reset()</code> で揺れを消して垂れた姿勢から始めます。<code>Teleport()</code> (v6.4) は次のフレームの基準の骨の動きと一緒に揺れを移します (形と速さは保つ。ワープの後に)。<code>ChainCount</code> / <code>BoneCount</code> / <code>Warning</code> で結べた鎖と注意を見られます。再生を始めた / 止めた時と、物が有効に戻った時 (サブシーンの切り替え) は自動で Reset します。<code>ResetPending</code> (v6.5) は Reset を頼んだまま、まだ解いていない時に true です。Inspector の <b>Open Bone Physics Editor</b> (v6.6) でアセットを窓で開きます。</p>
 
 <h3 id="bonephysics-asset">.bonephysics.json の中身</h3>
 <pre><code>{
@@ -882,6 +883,24 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>プロファイラーの値 : Bone physics (ms) / particles / steps / instances / culled (画面の外 + 遠くて止めた数)。</li>
 </ul>
 
+<h3 id="bonephysics-editor">Bone Physics Editor の窓 (v6.6)</h3>
+<p>Project で <code>.bonephysics.json</code> をダブルクリックすると開きます (右クリック &gt; <b>Create &gt; Bone Physics</b> で作るとそのまま開く。BonePhysics の Inspector の <b>Open Bone Physics Editor</b>、<b>View &gt; Bone Physics Editor</b> (選んだ物のアセット) からも)。窓の中の小さな世界でキャラクターを揺らしながら値を決めます。</p>
+<table>
+<tr><th>場所</th><th>できる事</th></tr>
+<tr><td>上の帯</td><td><b>Save</b> / <b>Undo</b> / <b>Redo</b>、<b>Play</b>・<b>Pause</b> (Space) / <b>Step</b> (止めて 1 刻み) / <b>Reset</b>、<b>Speed</b> (スロー)、<b>Move</b> (Still / BackAndForth / Circle / Run) と速さ (m/s)、<b>Teleport</b> (前へ 3 m 飛ぶ = テレポートの扱いを確かめる)、<b>Stop</b> (急に止まる)、<b>Wind</b> (m/s^2) と <b>Dir</b> (向き)、<b>Physics</b> (オフで揺れなしの姿勢と比べる)。2 行目は表示 (Model / Bones / Particles / Animated = 粒の目標の位置 / Colliders / X-Ray / Grid / Follow) と性能 (ms / 粒 / 鎖 / 横の拘束 / 当たり / 刻み)</td></tr>
+<tr><td>左 : Character</td><td><b>Skeleton</b> (<code>.skl.fbx</code>) / <b>Model</b> (<code>.mod.fbx</code>) / <b>Clip</b> (<code>.anm.fbx</code>) を選ぶとそのキャラクターで確かめます (アセットに覚える。実行時は使わない)。Skeleton が無い時は見本の骨 (Hair_A〜E / Skirt_0〜7 / Ribbon_L・R の線のキャラクター)</td></tr>
+<tr><td>左 : Add Chains by Name</td><td>根元の骨の名前の型 (<code>Hair_*_0</code> など。* ? が使える) とグループを選んで <b>Add</b>。合う骨の数が下に出ます</td></tr>
+<tr><td>左 : Bones</td><td>骨の木。鎖に入った骨はグループの色、根元に (chain)。右クリック : <b>Make Chain From Here</b> (その骨から鎖を作る) / <b>Remove Chain</b>。プレビューで骨をクリックしても選べます</td></tr>
+<tr><td>左 : Chains / Groups</td><td>鎖の一覧 (合った本数) と、グループ (<b>+ Group</b> で Hair / Skirt / Ribbon / Stiff のプリセットから足す。右クリックで消す)。<b>Settings</b> でアセット全体の値</td></tr>
+<tr><td>右 : Details</td><td>選んだ物の値。グループの 0〜1 の値は 根元 / 毛先 の 2 つの数で、右の小さな絵をクリックすると曲線を細かく直せます。グループの名前は Enter で変わり、その鎖も一緒に変わります</td></tr>
+</table>
+<ul>
+<li>窓はゲームが読むのと同じアセットのインスタンスを直に変えます。再生中のシーンのキャラクターにも、変えた値がすぐ効きます。</li>
+<li>少し後に自動で保存します (Ctrl+S ですぐ)。Ctrl+Z / Ctrl+Y で元に戻す / やり直す。外でファイルを書き換えると読み直します。</li>
+<li>プレビューの操作 : 右ドラッグ = 回す / 中ドラッグ = ずらす / ホイール = 近づく / F = 全体。</li>
+<li>当たりの追加 / ギズモ / スキンの重みから自動のカプセル、自動の準備、横の組の編集、粒を引っ張る操作は次の版 (v6.7) です。</li>
+</ul>
+
 <h3 id="bonephysics-rules">決まりとできない事</h3>
 <ul>
 <li>揺らす骨はアニメーションのキーが無くても構いません (揺らした回転はフレームごとにアニメーションの姿勢へ戻してから解きます)。ゲームのコードが骨の回転を書くと、それがアニメーションの姿勢として使われます。</li>
@@ -890,7 +909,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>摩擦は当たりの動きに対する横の動きを減らす簡単な物です。</li>
 <li>風は加速度で押す簡単な物です (空気の速さとの差で押す物ではありません)。粒の位置で刻みごとに測り、刻みの間は同じです。</li>
 <li>画面の外か / 距離はカメラの錐台と骨の位置の箱で決めます (メッシュの形ではない)。影だけが映る時も止まります (その時は CullOffScreen をオフに)。</li>
-<li>編集の窓は v6.6〜v6.7 の予定です。</li>
+<li>窓での当たりの編集と自動の準備は v6.7 の予定です。</li>
 <li>速さの目安 : 80 本の骨 (15 の鎖、59 本を揺らす) に体の当たり 6 つ + スカートの横の拘束 + 慣性 のキャラクターで、1 体 0.06 ms (1 つのスレッド)、100 体 1.4 ms / 300 体 4.1 ms (並列。8 スレッドの PC)。当たりも横も無ければ 1 体 0.025 ms。</li>
 </ul>
 
@@ -1070,7 +1089,7 @@ body.AddForce(new Vector3(0, 10, 0));</code></pre>
 <p>この範囲 (<b>Shape</b> : <b>Sphere</b> は <b>Radius</b>、<b>Box</b> は <b>Size</b> (Transform の向きに合わせる)) の中で聞くと、ミキサーの Reverb Zone Bus (既定 Reverb) のリバーブが <b>Preset</b> の響きになり、<b>Strength</b> の大きさで鳴ります (v4.4。Unity の Audio Reverb Zone に当たります)。範囲の外側 <b>Blend Distance</b> の間は少しずつ弱くなり、外ではリバーブを止めます。ゾーンが重なる所では一番強い物を使います。シーンにゾーンがある間、3D の AudioSource は <b>Reverb Send</b> の量でリバーブのバスへ送ります (2D の音は送りません)。選ぶとシーンビューに範囲 (と混ぜる幅) が出ます。GameObject &gt; Audio &gt; Audio Reverb Zone で作れます。</p>
 </section>
 <section data-comp="BonePhysics">
-<p>この物の子の骨の鎖 (髪 / スカート / リボン) を、<b>Assets</b> の <code>.bonephysics.json</code> の通りに揺らします (v6.3。<a href="#bonephysics">Bone Physics</a>)。<b>Weight</b> で アニメーションの姿勢 (0) と揺れ (1) を混ぜ、<b>Enabled</b> をオフにすると骨はアニメーションの姿勢に戻ります。<b>Simulate In Edit Mode</b> で編集中も揺らせます。ワープの後などは <code>Reset()</code> で止まった垂れた姿勢から始め直すか、<code>Teleport()</code> (v6.4) で揺れを形のまま一緒に移します。<b>Extra Colliders</b> (v6.4) に入れたシーンの物の Sphere / Capsule の Collider も当たりになります。<b>Wind Scale</b> (v6.5) はシーンの VFX Force Field の風の倍率です。カメラに映らない間 / 遠い時は解きません (アセットの CullOffScreen / LodDistance)。</p>
+<p>この物の子の骨の鎖 (髪 / スカート / リボン) を、<b>Assets</b> の <code>.bonephysics.json</code> の通りに揺らします (v6.3。<a href="#bonephysics">Bone Physics</a>)。<b>Weight</b> で アニメーションの姿勢 (0) と揺れ (1) を混ぜ、<b>Enabled</b> をオフにすると骨はアニメーションの姿勢に戻ります。<b>Simulate In Edit Mode</b> で編集中も揺らせます。ワープの後などは <code>Reset()</code> で止まった垂れた姿勢から始め直すか、<code>Teleport()</code> (v6.4) で揺れを形のまま一緒に移します。<b>Extra Colliders</b> (v6.4) に入れたシーンの物の Sphere / Capsule の Collider も当たりになります。<b>Wind Scale</b> (v6.5) はシーンの VFX Force Field の風の倍率です。カメラに映らない間 / 遠い時は解きません (アセットの CullOffScreen / LodDistance)。<b>Open Bone Physics Editor</b> (v6.6) でアセットを窓で開いて値を決めます。</p>
 </section>
 <section data-comp="VisualEffect">
 <p><b>Asset</b> の VFX (<code>.vfx.json</code>) を、この物の位置と向きから出します (v5.1。<a href="#vfx">VFX (エフェクト)</a>)。<b>Play On Start</b> なら再生の始まりに出し始めます。<b>Seed</b> は乱数の種で、0 以外にすると毎回同じ粒が同じ所に出ます。<b>Time Scale</b> はエフェクトの時間の速さです。</p>
