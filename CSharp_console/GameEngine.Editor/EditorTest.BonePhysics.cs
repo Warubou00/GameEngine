@@ -7,6 +7,7 @@ namespace GameEngine.Editor;
 // エディターの確認 (v6.3 BP1) : 揺れもの (BonePhysics / .bonephysics.json / Physics.dll の BoneSim)
 //   --editor-test --editor-test-section bonephysics        : 確かめ (合成の骨の鎖。決まった時間で進める BonePhysicsRunner と、エンジンの順)
 //   --editor-test --editor-test-section bonephysics-bench  : 骨 80 本 (揺れ 59 本) の合成のキャラを 1 / 10 / 100 / 300 体
+//     (v6.4 BP2 : 体の当たり 6 つ + スカートの横の拘束 24 組 + 慣性。目安 1 体 0.1 ms 以下。0.05 ms は BP3 の並列で)
 // ==========================================================================
 internal sealed partial class EditorTest
 {
@@ -364,6 +365,15 @@ internal sealed partial class EditorTest
         asset.Chains.Add(new BonePhysicsChain { Root = "Hair_*_0", Group = "Hair" });
         asset.Chains.Add(new BonePhysicsChain { Root = "Skirt_*_0", Group = "Skirt" });
         asset.Chains.Add(new BonePhysicsChain { Root = "Ribbon_*_0", Group = "Ribbon" });
+        // v6.4 BP2 : 体の当たり 6 つ (脚 4 本のカプセル / 胸 / 頭の球)。スカートは横の拘束 (輪)、基準は腰
+        asset.Settings.ReferenceBone = "Hips";
+        foreach (var side in new[] { "L", "R" })
+        {
+            asset.Colliders.Add(new BonePhysicsCollider { Name = $"UpperLeg.{side}", Bone = $"UpperLeg.{side}", Position = new Vector3(0, -0.2f, 0), Radius = 0.07f, HalfHeight = 0.15f });
+            asset.Colliders.Add(new BonePhysicsCollider { Name = $"LowerLeg.{side}", Bone = $"LowerLeg.{side}", Position = new Vector3(0, -0.2f, 0), Radius = 0.05f, HalfHeight = 0.15f });
+        }
+        asset.Colliders.Add(new BonePhysicsCollider { Name = "Chest", Bone = "Chest", Shape = BonePhysicsColliderShape.Sphere, Radius = 0.14f });
+        asset.Colliders.Add(new BonePhysicsCollider { Name = "Head", Bone = "Head", Shape = BonePhysicsColliderShape.Sphere, Position = new Vector3(0, 0.08f, 0), Radius = 0.1f });
         return asset;
     }
 
@@ -411,11 +421,14 @@ internal sealed partial class EditorTest
             }
             var st = runner.Stats;
             var bp = runner.World.Get<BonePhysics>(roots[0]);
-            Console.WriteLine($"[Bench] BonePhysics x{count} (80 bones, {bp.ChainCount} chains, {bp.BoneCount} sim bones, {bp.ParticleCount} particles each) : " +
+            var counts = runner.GetCounts(roots[0]);
+            Console.WriteLine($"[Bench] BonePhysics x{count} (80 bones, {bp.ChainCount} chains, {bp.BoneCount} sim bones, {bp.ParticleCount} particles, " +
+                              $"{counts.Colliders} colliders, {counts.Links} lateral links each) : " +
                               $"system {systemMs / frames:F3} ms (C++ {nativeMs / frames:F3} ms), whole step incl. transforms {stepMs / frames:F3} ms, " +
                               $"{steps / (float)frames:F1} steps / frame, {written / (float)frames:F0} bones written / frame");
-            check(st.Instances == count && bp.ChainCount == 15 && bp.BoneCount == 59 && bp.ParticleCount == 74 && (count != 1 || systemMs / frames <= 0.05),
-                  $"[bonephysics-bench] x{count} : {systemMs / frames:F3} ms / frame (1 character <= 0.05 ms)");
+            check(st.Instances == count && bp.ChainCount == 15 && bp.BoneCount == 59 && bp.ParticleCount == 74 && counts.Colliders == 6 && counts.Links == 24 &&
+                  (count != 1 || systemMs / frames <= 0.1),
+                  $"[bonephysics-bench] x{count} : {systemMs / frames:F3} ms / frame (1 character with colliders + lateral links <= 0.1 ms)");
             yield return 0;
         }
     }

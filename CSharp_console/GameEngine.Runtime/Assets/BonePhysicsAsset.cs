@@ -12,7 +12,9 @@ namespace GameEngine;
 //   Groups : 鎖の値のまとまり (髪 / スカート …)。0〜1 の値は 根元 (0) → 毛先 (1) の曲線 (VfxCurve。数 1 つでもよい)
 //   Settings : 刻み (Rate × Substeps) / 1 フレームの刻みの上限 / Reset の後に先に解く時間 / 重力
 //   中身を変えたら : 鎖 / グループの名前など形が変わる → MarkChanged (作り直す)、値だけ → MarkValuesChanged (作り直さない)
-//   BP2 以降 : 当たり (Colliders) / 横の拘束 / 慣性 / テレポート / 風 / LOD (読めない名前は今は無視する)
+//   v6.4 BP2 : Colliders (骨に付いた 球 / カプセル / 平面)、LateralLinks (横の拘束の組を手で)、グループの 慣性 / 角度の制限 / 摩擦 /
+//              横の拘束 (Lateral)、Settings の基準の骨 / テレポート
+//   BP3 以降 : 風 / LOD (読めない名前は今は無視する)
 // ==========================================================================
 public sealed class BonePhysicsAsset
 {
@@ -30,6 +32,10 @@ public sealed class BonePhysicsAsset
     public BonePhysicsSettings Settings = new();
     public List<BonePhysicsGroup> Groups = new();
     public List<BonePhysicsChain> Chains = new();
+    /// <summary>v6.4 BP2 : 横の拘束の組 (鎖の根元の骨の名前どうし)。空ならグループの Lateral の自動の並び</summary>
+    public List<BonePhysicsLink> LateralLinks = new();
+    /// <summary>v6.4 BP2 : 当たり (骨に付く)</summary>
+    public List<BonePhysicsCollider> Colliders = new();
 
     [JsonIgnore] public string? Path { get; internal set; }
     /// <summary>形が変わった回数 (使っている BonePhysics はインスタンスを作り直す)</summary>
@@ -81,7 +87,7 @@ public sealed class BonePhysicsAsset
     {
         var o = FromJson(json);
         Skeleton = o.Skeleton; PreviewModel = o.PreviewModel; PreviewClips = o.PreviewClips;
-        Settings = o.Settings; Groups = o.Groups; Chains = o.Chains;
+        Settings = o.Settings; Groups = o.Groups; Chains = o.Chains; LateralLinks = o.LateralLinks; Colliders = o.Colliders;
         MarkChanged();
     }
 
@@ -109,6 +115,15 @@ public sealed class BonePhysicsAsset
         Chains ??= new();
         Chains.RemoveAll(c => c == null);
         foreach (var c in Chains) { c.Root ??= ""; c.End ??= ""; c.Group ??= ""; if (!float.IsFinite(c.TipLength) || c.TipLength < 0) c.TipLength = 0; }
+        LateralLinks ??= new();
+        LateralLinks.RemoveAll(l => l == null || string.IsNullOrWhiteSpace(l.A) || string.IsNullOrWhiteSpace(l.B));
+        Colliders ??= new();
+        Colliders.RemoveAll(c => c == null);
+        foreach (var c in Colliders) c.Normalize();
+        // Id が無い / 重なる当たりに番号を振る (窓の Undo は Id で探す)
+        var used = new HashSet<int>();
+        var next = Colliders.Count == 0 ? 1 : Math.Max(1, Colliders.Max(c => c.Id) + 1);
+        foreach (var c in Colliders) if (c.Id <= 0 || !used.Add(c.Id)) { c.Id = next++; used.Add(c.Id); }
     }
 
     public override string ToString() => $"BonePhysicsAsset({Path}, {Chains.Count} chains)";
@@ -126,6 +141,14 @@ public sealed class BonePhysicsSettings
     /// <summary>Reset の後に、止まった姿勢で先に解く時間 (秒。垂れた形から始まる)</summary>
     public float PrerollTime = 0.25f;
     public Vector3 Gravity = new(0, -9.8f, 0);
+    /// <summary>v6.4 BP2 : 慣性 / テレポートの基準の骨の名前 (空 = BonePhysics の物)</summary>
+    public string ReferenceBone = "";
+    /// <summary>v6.4 BP2 : 基準が 1 フレームでこれ以上動いたらテレポート (m。0 = 見ない)</summary>
+    public float TeleportDistance = 1;
+    /// <summary>v6.4 BP2 : 基準が 1 フレームでこれ以上回ったらテレポート (度。0 = 見ない)</summary>
+    public float TeleportAngle = 60;
+    /// <summary>v6.4 BP2 : テレポートの時 (KeepShape = 形と速さを保って移す / Reset = アニメーションの姿勢から解き直す)</summary>
+    public BonePhysicsTeleportMode TeleportMode = BonePhysicsTeleportMode.KeepShape;
 
     internal void Normalize()
     {
@@ -134,8 +157,14 @@ public sealed class BonePhysicsSettings
         MaxStepsPerFrame = Math.Clamp(MaxStepsPerFrame, 1, 64);
         PrerollTime = float.IsFinite(PrerollTime) ? Math.Clamp(PrerollTime, 0, 2) : 0.25f;
         if (!float.IsFinite(Gravity.X) || !float.IsFinite(Gravity.Y) || !float.IsFinite(Gravity.Z)) Gravity = new Vector3(0, -9.8f, 0);
+        ReferenceBone ??= "";
+        TeleportDistance = float.IsFinite(TeleportDistance) ? Math.Max(0, TeleportDistance) : 1;
+        TeleportAngle = float.IsFinite(TeleportAngle) ? Math.Clamp(TeleportAngle, 0, 180) : 60;
     }
 }
+
+/// <summary>v6.4 BP2 : テレポートの時の扱い</summary>
+public enum BonePhysicsTeleportMode { KeepShape, Reset }
 
 /// <summary>鎖の値のまとまり。曲線は 根元 (0) → 毛先 (1)</summary>
 public sealed class BonePhysicsGroup
@@ -156,17 +185,34 @@ public sealed class BonePhysicsGroup
     public float MaxVelocity = 30;
     /// <summary>粒の半径 (m。当たりは BP2)</summary>
     public VfxCurve Radius = VfxCurve.Constant(0.02f);
+    /// <summary>v6.4 BP2 : キャラの移動の何割を受けるか (1 = 世界の中で動く = 走り出すとなびく / 0 = キャラと一緒に動く)</summary>
+    public float LinearInertia = 1;
+    /// <summary>v6.4 BP2 : キャラの回転の何割を受けるか</summary>
+    public float AngularInertia = 1;
+    /// <summary>v6.4 BP2 : アニメーションの向きから曲がってよい角度 (度。0 = 制限なし)</summary>
+    public float AngleLimit;
+    /// <summary>v6.4 BP2 : 当たりの摩擦 (0〜1)</summary>
+    public float Friction = 0.3f;
+    /// <summary>v6.4 BP2 : 粒と粒の間の線分も 球 / カプセルに当てる (脚の間をすり抜けない)</summary>
+    public bool SegmentCollision = true;
+    /// <summary>v6.4 BP2 : 横の拘束 (となりの鎖の同じ段の粒どうし)</summary>
+    public BonePhysicsLateral Lateral = new();
 
     internal static readonly BonePhysicsGroup Default = new();
 
-    public static BonePhysicsGroup Hair() => new() { Name = "Hair", Stiffness = VfxCurve.Linear(0.6f, 0.15f), Bend = VfxCurve.Constant(0.3f), Damping = VfxCurve.Constant(0.6f), Drag = 0.5f };
-    public static BonePhysicsGroup Skirt() => new() { Name = "Skirt", Stiffness = VfxCurve.Linear(0.7f, 0.3f), Bend = VfxCurve.Constant(0.5f), Damping = VfxCurve.Constant(0.7f), Drag = 1.0f, Radius = VfxCurve.Constant(0.03f) };
+    public static BonePhysicsGroup Hair() => new() { Name = "Hair", Stiffness = VfxCurve.Linear(0.6f, 0.15f), Bend = VfxCurve.Constant(0.3f), Damping = VfxCurve.Constant(0.6f), Drag = 0.5f,
+                                                     LinearInertia = 0.8f, AngularInertia = 0.8f };
+    public static BonePhysicsGroup Skirt() => new() { Name = "Skirt", Stiffness = VfxCurve.Linear(0.7f, 0.3f), Bend = VfxCurve.Constant(0.5f), Damping = VfxCurve.Constant(0.7f), Drag = 1.0f, Radius = VfxCurve.Constant(0.03f),
+                                                      LinearInertia = 0.6f, AngularInertia = 0.6f, AngleLimit = 60,
+                                                      Lateral = new BonePhysicsLateral { Enabled = true, Loop = true } };
     public static BonePhysicsGroup Ribbon() => new() { Name = "Ribbon", Stiffness = VfxCurve.Linear(0.4f, 0.05f), Bend = VfxCurve.Constant(0.15f), Damping = VfxCurve.Constant(0.4f), Drag = 1.5f, Radius = VfxCurve.Constant(0.015f) };
 
     public BonePhysicsGroup Clone() => new()
     {
         Name = Name, Stiffness = Stiffness.Clone(), Bend = Bend.Clone(), Stretch = Stretch, Damping = Damping.Clone(),
         Drag = Drag, GravityScale = GravityScale, MaxVelocity = MaxVelocity, Radius = Radius.Clone(),
+        LinearInertia = LinearInertia, AngularInertia = AngularInertia, AngleLimit = AngleLimit, Friction = Friction, SegmentCollision = SegmentCollision,
+        Lateral = Lateral.Clone(),
     };
 
     internal void Normalize()
@@ -180,6 +226,87 @@ public sealed class BonePhysicsGroup
         Drag = float.IsFinite(Drag) ? Math.Max(0, Drag) : 0;
         GravityScale = float.IsFinite(GravityScale) ? GravityScale : 1;
         MaxVelocity = float.IsFinite(MaxVelocity) ? Math.Max(0, MaxVelocity) : 0;
+        LinearInertia = float.IsFinite(LinearInertia) ? Math.Clamp(LinearInertia, 0, 1) : 1;
+        AngularInertia = float.IsFinite(AngularInertia) ? Math.Clamp(AngularInertia, 0, 1) : 1;
+        AngleLimit = float.IsFinite(AngleLimit) ? Math.Clamp(AngleLimit, 0, 180) : 0;
+        Friction = float.IsFinite(Friction) ? Math.Clamp(Friction, 0, 1) : 0;
+        Lateral ??= new();
+        Lateral.Normalize();
+    }
+}
+
+/// <summary>v6.4 BP2 : 横の拘束 (スカート向け)。となりの鎖の同じ段の粒の距離を アニメーションの距離 × [MinRatio, MaxRatio] に入れる</summary>
+public sealed class BonePhysicsLateral
+{
+    public bool Enabled;
+    /// <summary>最後の鎖と最初の鎖もつなぐ (スカートの輪)</summary>
+    public bool Loop;
+    /// <summary>斜め (となりの鎖の 1 段下) もつなぐ</summary>
+    public bool Shear;
+    public float MinRatio = 0.8f;
+    public float MaxRatio = 1.1f;
+    /// <summary>硬さ (1 = 範囲を必ず守る)</summary>
+    public float Stiffness = 1;
+
+    public BonePhysicsLateral Clone() => (BonePhysicsLateral)MemberwiseClone();
+
+    internal void Normalize()
+    {
+        MinRatio = float.IsFinite(MinRatio) ? Math.Clamp(MinRatio, 0, 1) : 0.8f;
+        MaxRatio = float.IsFinite(MaxRatio) ? Math.Max(MaxRatio, 1) : 1.1f;
+        Stiffness = float.IsFinite(Stiffness) ? Math.Clamp(Stiffness, 0, 1) : 1;
+    }
+}
+
+/// <summary>v6.4 BP2 : 横の拘束の組 (鎖の根元の骨の名前。2 本の鎖の同じ段の粒どうしをつなぐ)。値は A の鎖のグループの Lateral</summary>
+public sealed class BonePhysicsLink
+{
+    public string A = "";
+    public string B = "";
+}
+
+public enum BonePhysicsColliderShape { Sphere, Capsule, Plane }
+
+/// <summary>v6.4 BP2 : 当たり (骨に付く。Position / Rotation はその骨から見た値。カプセルはローカルの Y の向き、平面はローカルの +Y が表)</summary>
+public sealed class BonePhysicsCollider
+{
+    /// <summary>アセットの中の番号 (窓の Undo / 選択で使う。読む時に重なりを直す)</summary>
+    public int Id;
+    public string Name = "";
+    public string Bone = "";
+    public BonePhysicsColliderShape Shape = BonePhysicsColliderShape.Capsule;
+    public Vector3 Position;
+    /// <summary>回転 (度のオイラー角。Quaternion.CreateFromYawPitchRoll の順 = Transform の Inspector と同じ)</summary>
+    public Vector3 Rotation;
+    public float Radius = 0.08f;
+    public float HalfHeight = 0.15f;
+    /// <summary>中に閉じ込める (球 / カプセル)</summary>
+    public bool Inside;
+    /// <summary>効くグループの名前 (空 = 全部)</summary>
+    public List<string> Groups = new();
+    public bool Enabled = true;
+
+    public BonePhysicsCollider Clone()
+    {
+        var c = (BonePhysicsCollider)MemberwiseClone();
+        c.Groups = new List<string>(Groups);
+        return c;
+    }
+
+    /// <summary>Rotation (度) の回転</summary>
+    public Quaternion RotationQuaternion() =>
+        Quaternion.CreateFromYawPitchRoll(Rotation.Y * MathF.PI / 180, Rotation.X * MathF.PI / 180, Rotation.Z * MathF.PI / 180);
+
+    internal void Normalize()
+    {
+        Name ??= "";
+        Bone ??= "";
+        Groups ??= new();
+        Groups.RemoveAll(string.IsNullOrWhiteSpace);
+        Radius = float.IsFinite(Radius) ? Math.Max(0, Radius) : 0.08f;
+        HalfHeight = float.IsFinite(HalfHeight) ? Math.Max(0, HalfHeight) : 0;
+        if (!float.IsFinite(Position.X) || !float.IsFinite(Position.Y) || !float.IsFinite(Position.Z)) Position = Vector3.Zero;
+        if (!float.IsFinite(Rotation.X) || !float.IsFinite(Rotation.Y) || !float.IsFinite(Rotation.Z)) Rotation = Vector3.Zero;
     }
 }
 

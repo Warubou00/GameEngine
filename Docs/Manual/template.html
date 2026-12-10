@@ -154,6 +154,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="head">揺れもの</li>
     <li><a href="#bonephysics">Bone Physics (骨の揺れ)</a></li>
     <li class="sub"><a href="#bonephysics-asset">.bonephysics.json</a></li>
+    <li class="sub"><a href="#bonephysics-collision">当たり / 横 / 慣性 (v6.4)</a></li>
     <li class="sub"><a href="#bonephysics-rules">決まりとできない事</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
@@ -757,7 +758,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <p>直すボタンは Ctrl+Z で元に戻せます。</p>
 
 <h3 id="blender-hair">髪のボーン (v6.2)</h3>
-<p>髪のメッシュを選んで <b>Generate Hair Bones</b> を押すと、毛束ごとに 根元 → 毛先 の鎖のボーンを作り、重みも付けます。サイドバー <b>Tsumugi</b> の <b>Hair Bones</b> のパネル (メッシュ / カーブを選ぶと出る。最初は閉じている) で使います。作った骨はキャラクターのアーマチュアに入るので、そのまま <b>Export All</b> でエンジンへ書き出せます。エンジンで自動で揺らすには <a href="#bonephysics">Bone Physics (v6.3)</a> を使います。</p>
+<p>髪のメッシュを選んで <b>Generate Hair Bones</b> を押すと、毛束ごとに 根元 → 毛先 の鎖のボーンを作り、重みも付けます。サイドバー <b>Tsumugi</b> の <b>Hair Bones</b> のパネル (メッシュ / カーブを選ぶと出る。最初は閉じている) で使います。作った骨はキャラクターのアーマチュアに入るので、そのまま <b>Export All</b> でエンジンへ書き出せます。エンジンで自動で揺らすには <a href="#bonephysics">Bone Physics (v6.3〜)</a> を使います。</p>
 <ol>
 <li><b>Armature</b> にキャラクターのアーマチュア、<b>Parent</b> に頭の骨 (例 : <code>Head</code>) を選びます。アーマチュアを空にすると、新しく <code>HairRig</code> と骨 <code>Hair_Root</code> を作ります。</li>
 <li>髪のメッシュ (何個でも) を選んで <b>Generate Hair Bones</b> を押します。直後に左下の「最後の操作」(F9) で本数などを変えると、その場で作り直します。</li>
@@ -794,10 +795,10 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 </ul>
 
 <!-- ======================================================================= -->
-<h2 id="bonephysics">Bone Physics : 髪 / スカート / リボンの骨の揺れ (v6.3)</h2>
+<h2 id="bonephysics">Bone Physics : 髪 / スカート / リボンの骨の揺れ (v6.3〜v6.4)</h2>
 <p>スキンのキャラクターの骨の鎖 (髪・スカート・リボンなど) を、アニメーションの姿勢の上で物理で揺らします。粒と拘束で解く XPBD (C++ の Physics.dll) で、アニメーションの後・描画の前に骨の回転を書き換えます。設定は <code>.bonephysics.json</code> のアセットに書き、キャラクターの根元の物 (骨を子に持つ物) に <b>BonePhysics</b> のコンポーネントを付けて、そのアセットを選びます。</p>
 <ol>
-<li>Project でアセットのフォルダに <code>Hero.bonephysics.json</code> を作り、下の例のように鎖を書きます (v6.3 では編集の窓はまだありません。テキストで書きます。保存すると Project が読み直します)。</li>
+<li>Project でアセットのフォルダに <code>Hero.bonephysics.json</code> を作り、下の例のように鎖を書きます (編集の窓はまだありません (v6.6 の予定)。テキストで書きます。保存すると Project が読み直します)。</li>
 <li>キャラクターの物を選び、Inspector の <b>Add Component</b> で <b>BonePhysics</b> を付け、<b>Assets</b> にアセットを入れます (何個でも。鎖が足されます)。</li>
 <li>再生すると揺れます。編集中にも揺らして見たい時は <b>Simulate In Edit Mode</b> をオンにします。</li>
 </ol>
@@ -808,8 +809,9 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <tr><td>Weight</td><td>0 = アニメーションの姿勢 / 1 = 揺れの姿勢 (間は混ぜる。粒は動き続けます)</td></tr>
 <tr><td>Reset On Enable</td><td>オンにした時に止まった垂れた姿勢から始める</td></tr>
 <tr><td>Simulate In Edit Mode</td><td>編集中も揺らす</td></tr>
+<tr><td>Extra Colliders</td><td>(v6.4) シーンの物の <b>Collider</b> (Sphere / Capsule) も当たりにする (手に持った物、椅子など)。Collider の大きさを変えるとすぐ効きます</td></tr>
 </table>
-<p>スクリプトから : <code>world.Get&lt;BonePhysics&gt;(e).Reset()</code> でワープの後などに揺れを消して垂れた姿勢から始めます。<code>ChainCount</code> / <code>BoneCount</code> / <code>Warning</code> で結べた鎖と注意を見られます。</p>
+<p>スクリプトから : <code>world.Get&lt;BonePhysics&gt;(e).Reset()</code> で揺れを消して垂れた姿勢から始めます。<code>Teleport()</code> (v6.4) は次のフレームの基準の骨の動きと一緒に揺れを移します (形と速さは保つ。ワープの後に)。<code>ChainCount</code> / <code>BoneCount</code> / <code>Warning</code> で結べた鎖と注意を見られます。再生を始めた / 止めた時と、物が有効に戻った時 (サブシーンの切り替え) は自動で Reset します。</p>
 
 <h3 id="bonephysics-asset">.bonephysics.json の中身</h3>
 <pre><code>{
@@ -828,17 +830,46 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <tr><td>Settings.Rate / Substeps</td><td>1 秒の刻みの数 / 1 刻みのサブステップ。フレームの速さによらず同じ刻みで解くので、30 fps と 144 fps で揺れ方がほぼ同じです</td></tr>
 <tr><td>Settings.MaxStepsPerFrame</td><td>1 フレームの刻みの上限 (重いフレームの後に何十刻みも解かない。超えた時間は捨てる)</td></tr>
 <tr><td>Settings.PrerollTime</td><td>Reset の時に、止まった姿勢で先に解く秒数 (最初のフレームから垂れている)</td></tr>
-<tr><td>Groups</td><td>値のまとまり。<b>Stiffness</b> (アニメーションの形へ戻す。1 = アニメーションのまま) / <b>Bend</b> (曲げの硬さ) / <b>Stretch</b> (伸びの硬さ。1 = 伸びない) / <b>Damping</b> (1 秒で速さを減らす割合) / <b>Drag</b> / <b>GravityScale</b> / <b>MaxVelocity</b> / <b>Radius</b> (当たりは v6.4)。Stiffness / Bend / Damping / Radius は数 1 つか、根元 (0) → 毛先 (1) の曲線</td></tr>
+<tr><td>Groups</td><td>値のまとまり。<b>Stiffness</b> (アニメーションの形へ戻す。1 = アニメーションのまま) / <b>Bend</b> (曲げの硬さ) / <b>Stretch</b> (伸びの硬さ。1 = 伸びない) / <b>Damping</b> (1 秒で速さを減らす割合) / <b>Drag</b> / <b>GravityScale</b> / <b>MaxVelocity</b> / <b>Radius</b> (粒の半径。当たりに使う)。Stiffness / Bend / Damping / Radius は数 1 つか、根元 (0) → 毛先 (1) の曲線。v6.4 の値は下の節</td></tr>
 <tr><td>Chains</td><td><b>Root</b> = 根元の骨の名前 (<code>*</code> <code>?</code> で何本も) / <b>End</b> = 最後の骨 (空 = 子が 1 つの間たどる) / <b>Group</b> / <b>TipLength</b> (最後の骨の先の長さ。0 = 骨の長さから) / <b>Enabled</b></td></tr>
 </table>
 <p>値だけを変えた時は作り直さずに送ります。鎖を変えた時は結び直します (揺れの状態は消えます)。</p>
 
+<h3 id="bonephysics-collision">当たり / 横の拘束 / 慣性 / テレポート (v6.4)</h3>
+<pre><code>"Settings": { ..., "ReferenceBone": "Hips", "TeleportDistance": 1, "TeleportAngle": 60, "TeleportMode": "KeepShape" },
+"Groups": [ { "Name": "Skirt", ..., "LinearInertia": 0.6, "AngularInertia": 0.6, "AngleLimit": 60, "Friction": 0.3, "SegmentCollision": true,
+              "Lateral": { "Enabled": true, "Loop": true, "Shear": false, "MinRatio": 0.8, "MaxRatio": 1.1, "Stiffness": 1 } } ],
+"Colliders": [
+  { "Name": "UpperLeg.L", "Bone": "UpperLeg.L", "Shape": "Capsule", "Position": [0, -0.2, 0], "Rotation": [0, 0, 0],
+    "Radius": 0.07, "HalfHeight": 0.15, "Groups": ["Skirt"] },
+  { "Name": "Floor", "Bone": "Root", "Shape": "Plane" }
+],
+"LateralLinks": [ { "A": "Skirt_F01_0", "B": "Skirt_F02_0" } ]</code></pre>
+<table>
+<tr><th>名前</th><th>意味</th></tr>
+<tr><td>Colliders</td><td>骨に付く当たり。<b>Bone</b> の骨から見た <b>Position</b> / <b>Rotation</b> (度。Transform の Inspector と同じ順)。<b>Shape</b> : <b>Sphere</b> (<b>Radius</b>) / <b>Capsule</b> (ローカルの Y の向き。<b>HalfHeight</b> = 円柱の半分の長さ) / <b>Plane</b> (ローカルの +Y が表。床など)。<b>Inside</b> = 中に閉じ込める (球 / カプセル)。<b>Groups</b> = 効くグループの名前 (空 = 全部。別のアセットのグループにも名前で効く = 体の当たりを 1 つのアセットに置いて、髪 / 服のアセットに効かせられる)。<b>Enabled</b></td></tr>
+<tr><td>Groups の Radius / Friction</td><td>粒の半径 (根元 → 毛先の曲線) と摩擦 (0〜1。当たりの上を滑りにくくする)</td></tr>
+<tr><td>Groups の SegmentCollision</td><td>粒と粒の間の線分も 球 / カプセルに当てる (細い当たりが粒の間をすり抜けない。線分が 当たりの半径 + 粒の半径 より長い時だけ調べます)</td></tr>
+<tr><td>Groups の AngleLimit</td><td>アニメーションの向きから曲がってよい角度 (度。0 = 制限なし)。スカートが脚に刺さる / めくれ上がるのを抑える</td></tr>
+<tr><td>Groups の Lateral</td><td>横の拘束 (スカート向け)。となりの鎖の同じ段の粒の距離を、アニメーションの距離 × <b>MinRatio</b>〜<b>MaxRatio</b> に入れる。鎖の並びは基準の骨から見た根元の向きの角度の順 (自動)。<b>Loop</b> = 最後と最初もつなぐ (輪)、<b>Shear</b> = 斜め (1 段下) もつなぐ、<b>Stiffness</b> = 硬さ</td></tr>
+<tr><td>LateralLinks</td><td>横の拘束の組を手で書く (鎖の根元の骨の名前どうし)。書いたアセットは自動の並びを使わず、この組だけをつなぎます (値は A の鎖のグループの Lateral)</td></tr>
+<tr><td>Groups の LinearInertia / AngularInertia</td><td>キャラクターの移動 / 回転の何割を揺れが受けるか。1 = 全部 (走り出すと後ろへなびく) / 0 = キャラクターと一緒に動く (一定の速さで動いても止まっている時と同じ形)</td></tr>
+<tr><td>Settings.ReferenceBone</td><td>慣性 / テレポート / 横の拘束の並びの基準の骨 (空 = BonePhysics の物)。腰の骨 (<code>Hips</code>) がよい</td></tr>
+<tr><td>Settings.TeleportDistance / TeleportAngle / TeleportMode</td><td>基準が 1 フレームで これ以上 (m / 度) 動いたらテレポート。<b>KeepShape</b> = 揺れを形と速さのまま一緒に移す / <b>Reset</b> = アニメーションの姿勢から解き直す。0 = 見ない</td></tr>
+</table>
+<ul>
+<li>当たりはアニメーションのフレームの間を補間して動くので、速く振った脚でも粒は 1 mm 以上入りません (テストで 10 秒振り回して確かめています)。</li>
+<li>横の拘束はスカートの鎖どうしが離れすぎる / 重なるのを抑えます。何本も輪にした時は 1 サブステップに数回解きます。</li>
+</ul>
+
 <h3 id="bonephysics-rules">決まりとできない事</h3>
 <ul>
 <li>揺らす骨はアニメーションのキーが無くても構いません (揺らした回転はフレームごとにアニメーションの姿勢へ戻してから解きます)。ゲームのコードが骨の回転を書くと、それがアニメーションの姿勢として使われます。</li>
-<li>根元の骨はアニメーションのまま動き、子の骨だけが揺れます。鎖どうしは影響しません。</li>
-<li>v6.3 では体や他の物との当たり、横のつながり (スカートの輪)、風、遠くの物を間引く段、カットシーンでの扱い、編集の窓は無いです (v6.4〜v6.7 で足す予定)。</li>
-<li>速さの目安 : 80 本の骨 (15 の鎖、59 本を揺らす) のキャラクター 1 体で 1 フレーム 0.025 ms、100 体で 2.1 ms。</li>
+<li>根元の骨はアニメーションのまま動き、子の骨だけが揺れます。鎖どうしは横の拘束でつないだ時だけ影響します。粒どうしの当たり (髪と髪) はありません。</li>
+<li>当たりの形は 球 / カプセル / 平面。Extra Colliders は Sphere / Capsule の Collider だけ (Box / Mesh は注意を出して使いません)。当たりの大きさは骨の大きさ (Scale) を見ません。</li>
+<li>摩擦は当たりの動きに対する横の動きを減らす簡単な物です。</li>
+<li>風、遠くの物を間引く段、画面の外で止める、カットシーンでの扱い、並列 (何体も同時に解く) は v6.5、編集の窓は v6.6〜v6.7 の予定です。</li>
+<li>速さの目安 : 80 本の骨 (15 の鎖、59 本を揺らす) のキャラクター 1 体で 1 フレーム 0.025 ms、100 体で 2.1 ms。体の当たり 6 つ + スカートの横の拘束 + 慣性を入れると 1 体 0.06 ms、100 体で 6 ms (1 つのスレッド)。</li>
 </ul>
 
 <!-- ======================================================================= -->
@@ -1017,7 +1048,7 @@ body.AddForce(new Vector3(0, 10, 0));</code></pre>
 <p>この範囲 (<b>Shape</b> : <b>Sphere</b> は <b>Radius</b>、<b>Box</b> は <b>Size</b> (Transform の向きに合わせる)) の中で聞くと、ミキサーの Reverb Zone Bus (既定 Reverb) のリバーブが <b>Preset</b> の響きになり、<b>Strength</b> の大きさで鳴ります (v4.4。Unity の Audio Reverb Zone に当たります)。範囲の外側 <b>Blend Distance</b> の間は少しずつ弱くなり、外ではリバーブを止めます。ゾーンが重なる所では一番強い物を使います。シーンにゾーンがある間、3D の AudioSource は <b>Reverb Send</b> の量でリバーブのバスへ送ります (2D の音は送りません)。選ぶとシーンビューに範囲 (と混ぜる幅) が出ます。GameObject &gt; Audio &gt; Audio Reverb Zone で作れます。</p>
 </section>
 <section data-comp="BonePhysics">
-<p>この物の子の骨の鎖 (髪 / スカート / リボン) を、<b>Assets</b> の <code>.bonephysics.json</code> の通りに揺らします (v6.3。<a href="#bonephysics">Bone Physics</a>)。<b>Weight</b> で アニメーションの姿勢 (0) と揺れ (1) を混ぜ、<b>Enabled</b> をオフにすると骨はアニメーションの姿勢に戻ります。<b>Simulate In Edit Mode</b> で編集中も揺らせます。ワープの後などは <code>Reset()</code> で止まった垂れた姿勢から始め直します。</p>
+<p>この物の子の骨の鎖 (髪 / スカート / リボン) を、<b>Assets</b> の <code>.bonephysics.json</code> の通りに揺らします (v6.3。<a href="#bonephysics">Bone Physics</a>)。<b>Weight</b> で アニメーションの姿勢 (0) と揺れ (1) を混ぜ、<b>Enabled</b> をオフにすると骨はアニメーションの姿勢に戻ります。<b>Simulate In Edit Mode</b> で編集中も揺らせます。ワープの後などは <code>Reset()</code> で止まった垂れた姿勢から始め直すか、<code>Teleport()</code> (v6.4) で揺れを形のまま一緒に移します。<b>Extra Colliders</b> (v6.4) に入れたシーンの物の Sphere / Capsule の Collider も当たりになります。</p>
 </section>
 <section data-comp="VisualEffect">
 <p><b>Asset</b> の VFX (<code>.vfx.json</code>) を、この物の位置と向きから出します (v5.1。<a href="#vfx">VFX (エフェクト)</a>)。<b>Play On Start</b> なら再生の始まりに出し始めます。<b>Seed</b> は乱数の種で、0 以外にすると毎回同じ粒が同じ所に出ます。<b>Time Scale</b> はエフェクトの時間の速さです。</p>

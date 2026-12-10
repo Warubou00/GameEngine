@@ -825,11 +825,13 @@ public sealed class Engine : IDisposable
     /// <summary>アニメーション (AN3) : 動かした Animator の数 / このフレームで書いた骨の数 / かかった時間 (ms)</summary>
     public (int Animators, int BonesWritten, double Milliseconds) AnimationStats => (_animationSystem.AnimatorCount, _animationSystem.BonesWritten, _animationSystem.LastMilliseconds);
     /// <summary>v6.3 BP1 : 揺れもの (確認 / プロファイラー用) : 解いたインスタンス / 粒 / 書いた骨 / 刻み / 結び直し / C# と C++ の時間 / C++ だけの時間</summary>
-    public (int Instances, int Particles, int BonesWritten, int Steps, int Rebinds, double Milliseconds, double NativeMilliseconds) BonePhysicsStats =>
+    public (int Instances, int Particles, int BonesWritten, int Steps, int Rebinds, double Milliseconds, double NativeMilliseconds, int Contacts, int Teleports) BonePhysicsStats =>
         (_bonePhysicsSystem.InstanceCount, _bonePhysicsSystem.ParticleCount, _bonePhysicsSystem.BonesWritten, _bonePhysicsSystem.Steps, _bonePhysicsSystem.Rebinds,
-         _bonePhysicsSystem.LastMilliseconds, _bonePhysicsSystem.NativeMilliseconds);
+         _bonePhysicsSystem.LastMilliseconds, _bonePhysicsSystem.NativeMilliseconds, _bonePhysicsSystem.Contacts, _bonePhysicsSystem.Teleports);
     /// <summary>v6.3 BP1 : 確かめ / 表示用 : BonePhysics の物の粒 (解いた位置, アニメーションの位置。描画の時刻)。解いていなければ空</summary>
     public (Vector3 Simulated, Vector3 Animated)[] GetBonePhysicsParticles(Entity entity) => _bonePhysicsSystem.GetParticles(entity);
+    /// <summary>v6.4 BP2 : 確かめ / 表示用 : BonePhysics の物の当たり (描画の時刻の世界の形)</summary>
+    public BonePhysicsColliderInfo[] GetBonePhysicsColliders(Entity entity) => _bonePhysicsSystem.GetColliders(entity);
 
     /// <summary>
     /// カットシーン (v3.1。確認 / プロファイラー用) : CutscenePlayer の数 / 再生中の数 / 評価したトラック / 書いた値 / 送ったイベント / 鳴らしている音 /
