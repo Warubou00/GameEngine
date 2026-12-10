@@ -64,6 +64,16 @@ class TSUMUGI_AssetSet(bpy.types.PropertyGroup):
         description="When the clip list is empty: name of the animation file part <Base>_<Clip>.anm.fbx for the current action (empty = the action's name)",
         default="",
     )
+    texture_mode: EnumProperty(
+        name="Textures",
+        description="How the model's textures go with the .mod.fbx",
+        items=(
+            ("COPY", "Copy to <Base>_Textures", "Write the images into the folder <Base>_Textures next to the .mod.fbx "
+                                               "and point the FBX at them with relative paths (images made or packed in Blender are written too)"),
+            ("EMBED", "Embed in FBX", "Put the images inside the .mod.fbx (bigger file; the engine copies them next to the materials)"),
+        ),
+        default="COPY",
+    )
     simplify: FloatProperty(
         name="Simplify",
         description="Remove keys that are close to a straight line (0 = keep every frame; the engine samples every frame anyway)",

@@ -6,6 +6,7 @@
 #   BA2 : クリップの一覧 (arm.tsumugi.clips) があれば、チェックしたクリップを 1 本ずつ別のファイルに書く
 #         クリップごとに アクション (+ スロット) / 範囲 / シーンの名前 (= FBX のクリップ名) を付け替え、NLA は止めて焼き込む
 #         一覧が空なら BA1 と同じく今のアクション 1 本
+#   TX  : モデルのテクスチャは texture_io が書き出しの間だけ <Base>_Textures (または FBX の中) に用意する
 # ==========================================================================
 import os
 import re
@@ -14,7 +15,7 @@ from contextlib import contextmanager
 
 import bpy
 
-from . import fbx_settings
+from . import fbx_settings, texture_io
 
 MODEL_EXT = ".mod.fbx"
 SKELETON_EXT = ".skl.fbx"
@@ -248,6 +249,7 @@ def check_items(arm, kinds, view_layer, specs=None):
                 warning(f"'{o.name}' : {over} vertices have more than {MAX_INFLUENCES} bone weights (the engine keeps the {MAX_INFLUENCES} heaviest)", FIX_INFLUENCES)
         for o, reason in hair_without_weights(arm, meshes):
             warning(f"'{o.name}' : {reason}", FIX_HAIR_WEIGHTS)
+        items.extend(texture_io.check_items(meshes, base_name(arm)))   # TX : テクスチャのファイル
         bones_n = sum(1 for b in arm.data.bones if b.use_deform or not arm.tsumugi.deform_only)
         if bones_n > MANY_BONES:
             hair_n = sum(1 for b in arm.data.bones if b.get(HAIR_TAG))
@@ -368,12 +370,17 @@ def _ensure_dir(path):
 # 書き出し (戻り値 = 書いたファイル)
 # ---------------------------------------------------------------------
 
-def export_model(context, arm):
+def export_model(context, arm, textures=None):
+    """textures (dict) を渡すと texture_io.staged の結果 (written / files / skipped) が入る"""
     meshes, _ = collect_meshes(arm, context.view_layer)
     path = model_path(arm)
     _ensure_dir(path)
-    with _export_state(context, arm, [arm] + meshes, rest_pose=True):
-        bpy.ops.export_scene.fbx(filepath=path, **fbx_settings.model(arm.tsumugi.deform_only))
+    mode = arm.tsumugi.texture_mode
+    with _export_state(context, arm, [arm] + meshes, rest_pose=True), \
+            texture_io.staged_for_export(meshes, export_dir(arm), base_name(arm), mode) as tex:
+        bpy.ops.export_scene.fbx(filepath=path, **fbx_settings.model(arm.tsumugi.deform_only, mode))
+    if textures is not None:
+        textures.update(tex)
     return path
 
 
@@ -419,7 +426,10 @@ def export_kinds(context, arm, kinds, specs=None, on_check=None):
         raise ExportError("\n".join(errors))
     written = []
     if "MODEL" in kinds:
-        written.append(export_model(context, arm))
+        tex = {}
+        written.append(export_model(context, arm, tex))
+        written += tex.get("written", [])   # 中身が変わったテクスチャだけ
+        warnings += [f"texture '{n}' was not exported ({why})" for n, why in tex.get("skipped", [])]
     if "SKELETON" in kinds:
         written.append(export_skeleton(context, arm))
     if "ANIMATION" in kinds:

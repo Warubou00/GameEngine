@@ -148,6 +148,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#blender-export">書き出す</a></li>
     <li class="sub"><a href="#blender-clips">アニメーションを何本も</a></li>
     <li class="sub"><a href="#blender-import">読み込む</a></li>
+    <li class="sub"><a href="#blender-textures">テクスチャ</a></li>
     <li class="sub"><a href="#blender-check">チェック</a></li>
     <li class="sub"><a href="#blender-hair">髪のボーン</a></li>
     <li class="sub"><a href="#blender-rules">決まりとできない事</a></li>
@@ -709,7 +710,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <p><b>View &gt; Analysis &gt; VFX Profiler</b> : 生きている粒 / 容量、画面に映った数 (スプライトだけ)、エミッター、エフェクトの数、リボンの点の枠 / メッシュの種類 (v5.3)、CPU の時間、GPU の時間 (VFX Update / 描画) と、その移り変わりのグラフ。下の表は動いているエフェクト (持ち主 / アセット / 粒 / 時間 / 状態 / LOD / 距離 / 位置。v5.8 : 状態の culled / budget は止めた物) で、見出しで並べ替え、行をクリックで持ち主を選びます (<code>Vfx.PlayAt</code> と VFX Editor のプレビューは持ち主なし)。開いている間だけ GPU の時間を計ります。</p>
 
 <!-- ======================================================================= -->
-<h2 id="blender">Blender アドオン : Tsumugi FBX IO (v6.1、髪のボーン v6.2)</h2>
+<h2 id="blender">Blender アドオン : Tsumugi FBX IO (v6.1、髪のボーン v6.2、テクスチャ v7.1)</h2>
 <p>Blender (4.4 以上。5.3 で確認) から、エンジンのモデル <code>.mod.fbx</code>・骨 <code>.skl.fbx</code>・アニメーション <code>.anm.fbx</code> を決まった設定で書き出し、また読み込むアドオンです。キャラクター 1 体 = アーマチュア 1 つが書き出しの単位で、設定 (名前 / 書き出し先 / クリップの一覧) は <code>.blend</code> に残ります。エンジンは 1 つの <code>.anm.fbx</code> の最初のアニメーションしか読まないので、<b>1 クリップ = 1 ファイル</b> (<code>&lt;名前&gt;_&lt;クリップ&gt;.anm.fbx</code>) にします。</p>
 
 <h3 id="blender-install">入れ方</h3>
@@ -727,7 +728,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <tr><td><code>Hero.skl.fbx</code></td><td>アーマチュアだけ (休みの姿勢)。シーンへドラッグすると骨の物と <a href="#comp-Animator">Animator</a> ができる</td></tr>
 <tr><td><code>Hero_Walk.anm.fbx</code></td><td>クリップ 1 本 (範囲を毎フレーム焼き込む。IK などの効果も入る)</td></tr>
 </table>
-<p><b>Deform Bones Only</b> (既定 ON) は変形しない骨 (IK / 操作用) を入れません。<b>Model / Skeleton / Anims</b> のボタンで 1 種類ずつ書けます。書き出しの間だけ選択・シーンの範囲・今のアクションなどを変え、終わったら元に戻します。</p>
+<p><b>Deform Bones Only</b> (既定 ON) は変形しない骨 (IK / 操作用) を入れません。<b>Textures</b> はモデルのテクスチャの持って行き方です (<a href="#blender-textures">テクスチャ</a>)。<b>Model / Skeleton / Anims</b> のボタンで 1 種類ずつ書けます。書き出しの間だけ選択・シーンの範囲・今のアクションなどを変え、終わったら元に戻します。</p>
 
 <h3 id="blender-clips">アニメーションを何本も (クリップの一覧)</h3>
 <p>サイドバーの <b>Clips</b> の一覧に、書き出すクリップを並べます。行ごとに 書くか (チェック)・名前・範囲 を持ちます。</p>
@@ -748,6 +749,22 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li><b>Anims</b> : アーマチュアを選んでから、<code>.anm.fbx</code> を何ファイルでも選びます。<code>Hero_Walk.anm.fbx</code> は <b>Walk</b> のクリップになり、同じ名前のクリップがあれば入れ替えます (読み直し)。クリップはいつも 1 フレーム目から始まります。</li>
 <li><code>.anm.fbx</code> には休みの姿勢が入っていないので、アクションをそのまま付けると骨がずれます。アドオンは骨の世界の姿勢をフレームごとに写して、今のアーマチュアの新しいアクションに焼きます (ファイルに無い骨は休みの姿勢のまま。注意が出ます)。</li>
 <li>ファイルとシーンの fps が違う時は、秒が同じになるように取り直します (24 fps の 1 秒 → 30 fps のシーンで 31 フレーム)。Blender の FBX 読み込みが変えたシーンの fps は元に戻します。</li>
+<li>モデルのテクスチャも付け直します (<a href="#blender-textures">テクスチャ</a>)。</li>
+</ul>
+
+<h3 id="blender-textures">テクスチャ (v7.1)</h3>
+<p><code>.mod.fbx</code> を書く時、マテリアル (Principled BSDF) に付いている画像を、エンジンが必ず見つけられる所に用意します。<b>Textures</b> で選びます。</p>
+<table>
+<tr><th>Textures</th><th>すること</th></tr>
+<tr><td>Copy to &lt;Base&gt;_Textures (既定)</td><td>FBX の隣の <code>Hero_Textures/</code> に画像を写し、FBX には相対パス (<code>Hero_Textures/xxx.png</code>) を書きます。フォルダごと動かしても見つかります。中身が同じ画像は書き直しません</td></tr>
+<tr><td>Embed in FBX</td><td>画像を FBX の中に入れます (ファイルが大きくなる)。エンジンは取り出して、マテリアルの隣に写して使います</td></tr>
+</table>
+<ul>
+<li>画像の中身は、ディスクのファイル → そのまま写す / <code>.blend</code> に入れた画像 (packed) → 入っている物を書く / Blender で作った画像・変えて保存していない画像・ファイルが消えたが Blender に画素が残っている画像 → 画素を PNG に書く / エンジンが読めない形式 (tif / exr / webp など) → PNG にする、です。<code>.blend</code> を保存していなくても書けます。</li>
+<li>書き出しの間だけ画像のパスを用意したファイルに向け、終わったら元に戻します (<code>.blend</code> の画像は変わりません)。</li>
+<li>エンジンが使うのは <b>Base Color</b> の画像だけです (法線 / 粗さ / 金属の画像も一緒に書きますが、エンジンは読みません)。Base Color に画像を直接つないでください (間に Mix などのノードがあると FBX に書かれません)。</li>
+<li>マテリアルのアセット (<code>Hero_Materials/*.material.json</code>) は、エンジンが最初に一度だけ作り、後から書き換えません。前にテクスチャ無しで作られていたら、エディターでマテリアルの Texture を付けるか、json を消して作り直させてください。</li>
+<li><b>読み込み</b> : FBX に入っていた画像は <code>.blend</code> に入れ、<code>.fbm</code> の一時フォルダに頼りません (読み込みで新しくできた <code>.fbm</code> は消します)。見つからない画像は FBX の隣・<code>&lt;Base&gt;_Textures</code>・<code>&lt;Base&gt;_Materials</code> を名前で探します。Base Color に画像が無いマテリアルは、<code>&lt;Base&gt;_Materials/&lt;マテリアル名&gt;.material.json</code> の texture を付けます (エンジンで見える色と同じになる)。</li>
 </ul>
 
 <h3 id="blender-check">チェック</h3>
@@ -759,6 +776,9 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <tr><td>メッシュが無い / 名前が空 / クリップにアクションが無い / 2 本のクリップが同じファイルになる / チェックしたクリップが無い</td><td>エラー</td><td>なし</td></tr>
 <tr><td>隠れていて入らない物 / 骨を動かさないアクション / アーマチュアの大きさが軸ごとに違う</td><td>注意</td><td>なし (大きさは Ctrl+A &gt; Scale)</td></tr>
 <tr><td>髪のボーンがあるのに、そのメッシュに重みが無い / アーマチュアを使っていなくて書き出しに入らない (<a href="#blender-hair">髪のボーン</a>)</td><td>注意</td><td>Reweight the hair</td></tr>
+<tr><td>テクスチャのファイルが無く、Blender にも画素が無い / ファイルが読めない (書き出しに入らない)</td><td>注意</td><td>Find Textures (書き出し先・<code>&lt;Base&gt;_Textures</code>・<code>.blend</code> の隣を名前で探して付け直す)</td></tr>
+<tr><td>テクスチャが Blender の中にしか無い (作った / 保存していない / ファイルが消えた。書き出しでは PNG にして入る)</td><td>注意</td><td>Pack into .blend (その後 .blend を保存する)</td></tr>
+<tr><td>画像はあるのに Base Color に直接つながっていない (エンジンは色のテクスチャ無し)</td><td>注意</td><td>なし</td></tr>
 <tr><td>骨が 256 本より多い (骨ごとに毎フレーム行列を作るので重くなる)</td><td>注意</td><td>なし (髪のボーンの本数を減らす)</td></tr>
 </table>
 <p>直すボタンは Ctrl+Z で元に戻せます。</p>
@@ -797,7 +817,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>読み込みの付け替えは骨の世界の姿勢を写すので、骨の長さが違うアーマチュアに読むと、子の骨は元の位置へ動きます (同じ骨組みなら正しく動きます)。</li>
 <li>エンジンの見本 (Assets &gt; Create FBX Samples) の <code>Arm_Wave.anm.fbx</code> / <code>Robot_Walk.anm.fbx</code> は Blender の FBX 読み込みが読めません (「読めなかった」と出て、何も残しません)。モデルは読めます。Blender で書いた FBX は往復できます。</li>
 <li>髪のボーン : 枝分かれした塊 (Y の字) も 1 本の鎖になり、芯が枝の間を通ります (枝ごとに Mark で分けてください)。</li>
-<li>テスト : <code>Tools/Blender/tests/run_tests.ps1</code> (Blender をバックグラウンドで動かして書き出し / 読み込み / 髪のボーンを作り、エンジンの FBX の読み込みで骨と頂点を比べます)。</li>
+<li>テスト : <code>Tools/Blender/tests/run_tests.ps1</code> (Blender をバックグラウンドで動かして書き出し / 読み込み / 髪のボーン / テクスチャを試し、エンジンの FBX の読み込みで骨と頂点、テクスチャが見つかるかを確かめます)。</li>
 </ul>
 
 <!-- ======================================================================= -->

@@ -1,0 +1,37 @@
+TX : Blender アドオン Tsumugi FBX IO のテクスチャ (v7.1.0.0 / アドオン 1.2.0)  2026-12-11
+ブランチ feature/tx-addon-textures
+
+■ 起きていた事
+  Girl.mod.fbx (Meshy のモデルに骨を入れて Export All) にテクスチャが無かった。
+  fbx_settings.common が embed_textures=False / path_mode="AUTO" で、Blender の画像は Meshy の FBX を読んだ時の
+  ...\Downloads\Girl_retex\..._texture.fbm\Image_0.jpg (消えたフォルダ) を指していた → FBX には死んだ絶対パスと Image_0.jpg だけ。
+  エンジンの findTextureFile (埋め込み → 相対 → 絶対 → 隣 → 名前) が全部空振り。
+
+■ 決めた事
+  - 既定は COPY : 書き出しの前に <Base>_Textures/ に画像を用意し、書き出しの間だけ image.filepath_raw をそこへ向けて
+    path_mode RELATIVE で書く (終わったら戻す)。filepath ではなく raw (filepath は更新で読み直しが走る)。
+  - EMBED も選べる : 一時フォルダに用意して embed_textures + path_mode COPY (Blender は COPY の時だけ埋め込む。埋め込む時は写さない)。
+    エンジンは Library/FbxTextures に出して CreateModelMaterialAssets でマテリアルの隣に写すので、ゲームにも入る。
+    既定にしなかった理由 : FBX が大きくなる (Girl は 18 MB の画像が 2 枚)、画像を見て直せない。
+  - 中身 : FILE (変更なし・エンジンが読める形式) はバイトを写す / PACKED はバイト / それ以外 (作った・dirty・ファイルが消えた・tif など) は
+    画素を 8 bit PNG に (float は sRGB に直す)。同じ中身なら書かない (エンジンが見張っていて読み直しになる)。
+  - 拾う画像は io_scene_fbx と同じ PrincipledBSDFWrapper のソケット (PRINCIPLED_TEXTURE_SOCKETS_TO_FBX)。
+
+■ 調べた事 (Blender 5.3)
+  - Image.pack() はディスクのファイルを読むので、ファイルが消えた画像は失敗、作った画像は何もしない。
+    → 画素を PNG にして pack(data=, data_len=)。作った画像は source = FILE にしないと packed が使われない。
+  - Blender 5.3 の FBX 読み込みは埋め込み画像を packed にする (.fbm は作らない)。古い版 / 他のツールの .fbm にも備えて、
+    .fbm の画像は pack して、読み込みで新しくできた .fbm フォルダは消す。
+  - FBX 読み込みは同じ名前のマテリアルがあると Material.002 などにする → .material.json の名前が分からない。
+    読み込みの間だけ今あるマテリアルの名前をよけ、FBX での名前を覚えてから戻す (同じ名前なら前と同じく .001 が付く)。
+  - Material.use_nodes は 6.0 で無くなる (DeprecationWarning)。node_tree だけを見る。
+
+■ テスト
+  texture_synthetic.py (Blender のバックグラウンド) PASS、run_tests.ps1 ALL PASS (書き出したフォルダを動かして FbxCheck textures 34/0、EMBED 19/0)。
+  実物 : MCP で起動中の Blender の Girl。チェックで消えた .fbm 4 枚の注意 → Meshy の png に付け直す → Girl_tx_check に書き出し →
+  FbxCheck 10/0 → Package のエディター (v7.0.0.0、PrintWindow でエディターの窓だけ撮影) でテクスチャ付き →
+  Blender に読み込み直してテクスチャ付き。古い Girl.mod.fbx は Material.001.material.json の Girl_BaseColor.png が付く。
+  確認用フォルダ Girl_tx_check は消した。ユーザーの Girl_reskininng/Girl.mod.fbx は書き直していない。
+
+■ 残り
+  Find Textures は同じ名前のファイルしか探さない。.material.json は書き換えない (エンジンの決まり)。

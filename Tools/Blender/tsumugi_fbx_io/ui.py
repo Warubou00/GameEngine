@@ -47,6 +47,7 @@ class TSUMUGI_PT_export(bpy.types.Panel):
         col.prop(props, "base_name", text="Name")
         col.prop(props, "export_dir", text="")
         layout.prop(props, "deform_only")
+        layout.prop(props, "texture_mode")   # TX
 
         self.draw_clips(layout, arm, props)
 

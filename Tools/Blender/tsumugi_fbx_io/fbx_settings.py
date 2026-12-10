@@ -42,9 +42,16 @@ def common(deform_only: bool) -> dict:
     )
 
 
-def model(deform_only: bool) -> dict:
-    """xxx.mod.fbx : メッシュ + アーマチュア (スキンの Cluster に骨が要る)。アニメーションは入れない"""
+def model(deform_only: bool, texture_mode: str = "COPY") -> dict:
+    """xxx.mod.fbx : メッシュ + アーマチュア (スキンの Cluster に骨が要る)。アニメーションは入れない
+    TX : テクスチャは texture_io.staged が書き出しの前に用意したファイルを指す
+         COPY  = 相対パス (<Base>_Textures/xxx.png)。以前は AUTO で、.blend の画像のパス (消えた .fbm の絶対パスなど) がそのまま書かれた
+         EMBED = FBX に入れる (Blender は path_mode COPY の時だけ入れる。COPY でもファイルは写さない)"""
     args = common(deform_only)
+    args.update(
+        embed_textures=texture_mode == "EMBED",
+        path_mode="COPY" if texture_mode == "EMBED" else "RELATIVE",
+    )
     args.update(
         object_types={"ARMATURE", "MESH", "EMPTY"},
         use_mesh_modifiers=True,

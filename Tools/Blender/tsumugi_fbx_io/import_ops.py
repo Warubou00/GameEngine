@@ -7,6 +7,8 @@
 #       1. 一時的に読む  2. 骨の世界の姿勢を dst の新しいアクションに焼く (retarget.py)  3. 一時的に読んだ物を消す
 #       4. クリップの一覧に足す (同じ名前のクリップがあればアクションを入れ替える = 読み直し)
 #       クリップ名 = ファイル名から (<Base>_<Clip>.anm.fbx の <Clip>。<Base> が違えば .anm.fbx の前の全部)
+#   TX : モデルのテクスチャは texture_io.after_import が付け直す (FBX に入っていた画像は .blend に入れる / 無い画像は
+#        <Base>_Textures や FBX の隣を探す / Base Color に画像が無ければ <Base>_Materials の .material.json の texture)
 #   Blender の FBX 読み込みはシーンの fps をファイルの値に変えてしまう → 読んだ後で元に戻す (ファイルの fps は付け替えで秒を合わせる)
 # ==========================================================================
 import os
@@ -16,7 +18,7 @@ import bpy
 from bpy.props import CollectionProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import clip_ops, export_ops, fbx_settings, retarget
+from . import clip_ops, export_ops, fbx_settings, retarget, texture_io
 
 KIND_EXT = {"MODEL": export_ops.MODEL_EXT, "SKELETON": export_ops.SKELETON_EXT, "ANIMATION": export_ops.ANIMATION_EXT}
 
@@ -122,8 +124,14 @@ def _remove_id(d):
 def import_model(context, path, kind="MODEL"):
     """戻り値 = (読んだ物, アーマチュア (無ければ None), 注意)"""
     warnings = []
-    with _import_state(context, keep_selection=False):
-        objects, actions, _ = _run_import(context, path, use_anim=False)
+    tex_state = texture_io.before_import(path)
+    try:
+        with _import_state(context, keep_selection=False):
+            objects, actions, _ = _run_import(context, path, use_anim=False)
+    finally:
+        texture_io.restore_names(tex_state)   # 読み込みが止まっても今あるマテリアルの名前を戻す
+    if kind == "MODEL":
+        warnings += texture_io.after_import(path, objects, tex_state)
     for a in actions:   # use_anim = False でも物によってはできる事がある (要らない)
         bpy.data.actions.remove(a)
     arms = [o for o in objects if o.type == "ARMATURE"]
