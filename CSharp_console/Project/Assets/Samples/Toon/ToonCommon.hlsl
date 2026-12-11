@@ -1,10 +1,13 @@
 // ==========================================================================
-// 見本 : トゥーン (アニメ調) の共通 (TS2)。ToonBase / ToonSkin / ToonCloth が // @include "ToonCommon.hlsl" で読む
+// 見本 : トゥーン (アニメ調) の共通 (TS2 / TS5)。ToonBase / ToonSkin / ToonCloth / ToonHair / ToonEye が // @include "ToonCommon.hlsl" で読む
 //   エンジンには入っていない (SampleProject の自分のシェーダー)。他のプロジェクトで使う時は Samples/Toon のフォルダを写す
 //   - 段の影 : 半ランバート (N・L × 0.5 + 0.5) を ShadowThreshold で 2 段 (Shadow2Enabled で 3 段)。影の色 = 色 × ShadowColor (黒を混ぜない)
 //   - シャドーマップの影も同じ ShadowColor で塗る (段の影と同じ色。境目は ShadowMapSoftness で段にそろえる)
 //   - リム / 段の鏡面 / 他のライト (段にした N・L × 色) / 環境光 (平らにできる) / 光る色
 //   - 色の値は sRGB で書く (シェーダーの中で線形にする)
+//   - TS5 : 輪郭線 (エンジン v7.3 の @outline。裏面を画面の px で押し出す。太さ × 頂点の色の A。線の色 = OutlineColor × 暗くした色)
+//           頭の空間 (ToonHead) : 見本のスクリプト ToonCharacter が頭の骨から毎フレーム入れる。無ければ物の行列で近似する
+//           キャラだけの光 (ToonLightDirection / ToonLightColor。ToonCharacter の LightOverride)
 //   部位のシェーダーは ToonDefaults(IN) で ToonParts を作り、変えたい所を変えて ToonLighting(IN, parts) を返す
 // ==========================================================================
 // @group Base
@@ -58,6 +61,33 @@
 // @group Emission
 // @param color EmissionColor (0, 0, 0, 1)
 // @param float EmissionStrength 1 range(0, 10)
+// @group Outline
+// @tooltip Line width in screen pixels (x the vertex color A). 0 = no line
+// @param float OutlineWidth 1.5 range(0, 8)
+// @tooltip Line color (sRGB). It is multiplied by the base color (Outline Texture Blend)
+// @param color OutlineColor (0.32, 0.26, 0.36, 1)
+// @tooltip 0 = Outline Color only, 1 = Outline Color x the base color
+// @param float OutlineTextureBlend 0.7 range(0, 1)
+// @tooltip Pushes the line away from the camera (m) so it does not cover nearby parts
+// @param float OutlineDepthOffset 0 range(0, 0.05)
+// @tooltip Beyond this distance (m) the line gets thinner (0 = never)
+// @param float OutlineFade 0 range(0, 50)
+// @outline on
+// @outline-width OutlineWidth
+// @outline-offset OutlineDepthOffset
+// @outline-fade OutlineFade
+// @group Character
+// @tooltip The head (center, right, up, face forward in the world). The ToonCharacter script writes them every frame (w = 1)
+// @param vector HeadPosition (0, 0, 0, 0)
+// @param vector HeadRight (1, 0, 0, 0)
+// @param vector HeadUp (0, 1, 0, 0)
+// @param vector HeadForward (0, 0, -1, 0)
+// @tooltip Without ToonCharacter : the head center in the object's own space (m). The object's axes are used (face = -Z)
+// @param vector HeadFallbackCenter (0, 1.6, 0, 0)
+// @tooltip ToonCharacter's light override : the direction the light travels (w = 1 : used)
+// @param vector ToonLightDirection (0, -1, 0, 0)
+// @tooltip ToonCharacter's light override : the light color (linear, w = 1 : used)
+// @param vector ToonLightColor (1, 1, 1, 0)
 // @group
 
 struct ToonParts
@@ -70,7 +100,37 @@ struct ToonParts
     float3 TerminatorColor;   // 影の境目に足す色 (線形。肌の赤み)
     float  TerminatorWidth;   // 0 = 無し
     float  SpecularMask;      // 鏡面を出す割合
+    // TS5
+    float3 AddLit;            // 光の色を掛けて足す (天使の輪 / 光沢。線形)
+    float  AddLitInShadow;    // AddLit の影の中の強さ
+    float3 AddEmission;       // そのまま足す (線形)
+    float  ShadowMapScale;    // シャドーマップの影の強さの倍率 (目は 0)
+    float  LightInfluence;    // 1 = 普通 / 0 = 光と影で明るさが変わらない (色のまま)
 };
+
+// 頭の空間 (TS5)。ToonCharacter が入れた値 (HeadPosition.w = 1)、無ければ物の行列 (HeadFallbackCenter、顔は -Z)
+struct ToonHeadFrame
+{
+    float3 Center;
+    float3 Right;
+    float3 Up;
+    float3 Forward;
+};
+
+ToonHeadFrame ToonHead(SurfaceInput IN)
+{
+    ToonHeadFrame h;
+    if (HeadPosition.w > 0.5f)
+    {
+        h.Center = HeadPosition.xyz; h.Right = HeadRight.xyz; h.Up = HeadUp.xyz; h.Forward = HeadForward.xyz;
+        return h;
+    }
+    h.Center  = mul(float4(HeadFallbackCenter.xyz, 1.0f), IN.LocalToWorld).xyz;
+    h.Up      = normalize(mul(float4(0.0f, 1.0f, 0.0f, 0.0f), IN.LocalToWorld).xyz);
+    h.Forward = normalize(mul(float4(0.0f, 0.0f, -1.0f, 0.0f), IN.LocalToWorld).xyz);
+    h.Right   = normalize(cross(h.Up, h.Forward));
+    return h;
+}
 
 float ToonStep(float x, float threshold, float softness)
 {
@@ -89,6 +149,11 @@ ToonParts ToonDefaults(SurfaceInput IN)
     p.TerminatorColor = 0.0f.xxx;
     p.TerminatorWidth = 0.0f;
     p.SpecularMask    = 1.0f;
+    p.AddLit          = 0.0f.xxx;
+    p.AddLitInShadow  = 0.3f;
+    p.AddEmission     = 0.0f.xxx;
+    p.ShadowMapScale  = 1.0f;
+    p.LightInfluence  = 1.0f;
     return p;
 }
 
@@ -130,12 +195,14 @@ float4 ToonLighting(SurfaceInput IN, ToonParts p)
     const float3 V = -IN.ViewDirection;   // 点 → カメラ
     float3 dir, lightColor;
     if (!MainLight(dir, lightColor)) { dir = float3(0.0f, -1.0f, 0.0f); lightColor = 0.0f.xxx; }
+    if (ToonLightDirection.w > 0.5f) dir = normalize(ToonLightDirection.xyz + float3(0.0f, -1e-5f, 0.0f));   // TS5 : キャラだけの光
+    if (ToonLightColor.w > 0.5f) lightColor = ToonLightColor.rgb;
     const float3 L = -dir;
     lightColor = ToonClampLight(lightColor);
 
     // 主の光 : 段の影 + シャドーマップ
     const float halfLambert = dot(N, L) * 0.5f + 0.5f;
-    const float shadowMap = lerp(1.0f, ToonStep(MainLightShadow(IN.WorldPosition, N), 0.5f, ShadowMapSoftness), ReceiveShadowStrength);
+    const float shadowMap = lerp(1.0f, ToonStep(MainLightShadow(IN.WorldPosition, N), 0.5f, ShadowMapSoftness), ReceiveShadowStrength * p.ShadowMapScale);
     float lit;
     const float3 shade = ToonShade(p, halfLambert, shadowMap, lit);
     float3 color = p.Albedo * shade * lightColor;
@@ -174,6 +241,16 @@ float4 ToonLighting(SurfaceInput IN, ToonParts p)
         color += p.Albedo * ToonClampLight(c * attenuation) * s * AdditionalLightStrength;
     }
 
-    color += ToLinear(EmissionColor.rgb) * EmissionStrength;
+    // TS5 : 部位が足す光 (天使の輪 / 光沢) と、光の影響を弱める (目)
+    color += p.AddLit * lightColor * lerp(p.AddLitInShadow, 1.0f, lit);
+    color = lerp(p.Albedo, color, p.LightInfluence);
+    color += p.AddEmission + ToLinear(EmissionColor.rgb) * EmissionStrength;
     return float4(color, p.Alpha);
+}
+
+// 輪郭線の色 (TS5。エンジン v7.3 の @outline の線のパスで呼ばれる。光は当てない)
+float4 Outline(SurfaceInput IN)
+{
+    const float3 albedo = ToLinear((BaseMap.Sample(g_Sampler, IN.UV) * BaseColor).rgb);
+    return float4(ToLinear(OutlineColor.rgb) * lerp(1.0f.xxx, albedo, OutlineTextureBlend), 1.0f);
 }
