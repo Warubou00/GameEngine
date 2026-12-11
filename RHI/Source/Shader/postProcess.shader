@@ -59,10 +59,36 @@ float3 acesFilm(float3 x)
     return saturate((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f));
 }
 
+// v7.2 : Khronos PBR Neutral。0.76 までの色はほぼそのまま (色相 / 彩度を保つ)、それより明るい所だけ丸めて白へ少し寄せる
+float3 neutralTonemap(float3 color)
+{
+    const float startCompression = 0.8f - 0.04f;
+    const float desaturation     = 0.15f;
+    const float x      = min(color.r, min(color.g, color.b));
+    const float offset = x < 0.08f ? x - 6.25f * x * x : 0.04f;
+    color -= offset;
+    const float peak = max(color.r, max(color.g, color.b));
+    if (peak < startCompression) return color;
+    const float d       = 1.0f - startCompression;
+    const float newPeak = 1.0f - d * d / (peak + d - startCompression);
+    color *= newPeak / peak;
+    const float g = 1.0f - 1.0f / (desaturation * (peak - newPeak) + 1.0f);
+    return lerp(color, newPeak.xxx, g);
+}
+
+// 方法 (0 なし / 1 Reinhard / 2 ACES / 3 Neutral) で丸める。v7.2 : PSTonemap と PSTonemapUber で同じ式にするため関数にした
+float3 applyTonemap(float3 color, uint method)
+{
+    if (method == 1)      return color / (1.0f + color);
+    if (method == 2)      return acesFilm(color);
+    if (method == 3)      return neutralTonemap(color);
+    return color;
+}
+
 // ==============================================================
 // トーンマップ
 //   g_Inputs[0]   : x = HDR の色 / y = 環境光 / z = 遮蔽 (y, z は g_Params[1].x = 1 の時だけ)
-//   g_Params[0]   : x = 露出 (倍率) / y = 方法 (0 なし / 1 Reinhard / 2 ACES) / z = ガンマ (2.2)
+//   g_Params[0]   : x = 露出 (倍率) / y = 方法 (0 なし / 1 Reinhard / 2 ACES / 3 Neutral) / z = ガンマ (2.2)
 //                   w = 1 ならアルファに明るさ (luma) を書く (FXAA が GatherAlpha で 4 ピクセル分をまとめて読む)
 //   g_Params[1]   : x = 1 なら「環境光 × 遮蔽」を足す (Forward + SSAO。環境光とライトの光を分けて描いた時)
 //                   以前は全画面のパス (ssao.shader の PSApplyAmbient) で HDR に足してからトーンマップしていた。
@@ -80,9 +106,7 @@ float4 PSTonemap(FullscreenOutput input) : SV_TARGET
     }
     color *= g_Params[0].x;
 
-    const uint method = (uint)g_Params[0].y;
-    if (method == 1)      color = color / (1.0f + color);
-    else if (method == 2) color = acesFilm(color);
+    color = applyTonemap(color, (uint)g_Params[0].y);   // v7.2 : Neutral を足した (以前は Reinhard / ACES をここに書いていた)
 
     // 線形 → 画面 (バックバッファは UNORM なので自分でガンマをかける)
     color = pow(saturate(color), 1.0f / max(g_Params[0].z, 0.01f));
@@ -169,9 +193,7 @@ float4 PSTonemapUber(FullscreenOutput input) : SV_TARGET
     }
 
     color *= p0.x;
-    const uint method = (uint)p0.y;
-    if (method == 1)      color = color / (1.0f + color);
-    else if (method == 2) color = acesFilm(color);
+    color = applyTonemap(color, (uint)p0.y);   // v7.2
     color = pow(saturate(color), 1.0f / max(p0.z, 0.01f));
     const float luma = dot(color, float3(0.299f, 0.587f, 0.114f));
     if (p1.y > 0.5f)

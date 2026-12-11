@@ -700,26 +700,63 @@ public sealed partial class AssetManager
         (path, var file) = resolve(path);
         if (_shaders.TryGetValue(path, out var cached)) return cached;
         if (!File.Exists(file)) throw new FileNotFoundException($"Failed to load shader: {path}", path);
-        var shader = new ShaderAsset(path);
+        var shader = new ShaderAsset(path) { ReadInclude = readShaderInclude };   // v7.2 : @include のファイルを読む
         shader.CompileFile(File.ReadAllText(file, System.Text.Encoding.UTF8));   // .hlsl / .shadergraph.json (SH4)
         _shaders.Add(path, shader);
         return shader;
+    }
+
+    // v7.2 : @include のファイル (アセットのパス) の中身。無ければ null
+    private string? readShaderInclude(string assetPath)
+    {
+        var file = _database != null ? _database.FullPath(assetPath) : assetPath;
+        return File.Exists(file) ? File.ReadAllText(file, System.Text.Encoding.UTF8) : null;
     }
 
     /// <summary>シェーダーのファイルが変わった時 : コンパイルし直し、使っているマテリアルが値を送り直す。失敗したら前の物のまま</summary>
     public bool ReloadShader(string path)
     {
         (path, var file) = resolve(path);
-        if (!_shaders.TryGetValue(path, out var shader)) return false;
-        var text = File.ReadAllText(file, System.Text.Encoding.UTF8);
-        if (text == shader.SourceText) return shader.Error == null;   // 中身が同じ (グラフの窓が保存してコンパイル済み : 2 回しない。SH4)
-        var ok = shader.CompileFile(text);
-        foreach (var material in _materials.Values.Where(m => m.ShaderAsset == shader)) material.Apply();
+        // v7.2 : @include されているファイルなら、それを読んでいるシェーダーを全部コンパイルし直す (そのファイル自体がシェーダーでなくても)
+        var including = _shaders.Values.Where(s => s.Includes.Contains(path, StringComparer.OrdinalIgnoreCase)).ToList();
+        var any = including.Count > 0;
+        var ok = true;
+        foreach (var dependent in including)
+        {
+            ok &= dependent.Recompile();
+            applyMaterialsUsing(dependent);
+            AssetReloaded?.Invoke(dependent.Path);
+            if (dependent.Error == null) Console.WriteLine($"[Shader] Reloaded {dependent.Path} (included {path})");
+        }
+        if (_shaders.TryGetValue(path, out var shader))
+        {
+            any = true;
+            var text = File.ReadAllText(file, System.Text.Encoding.UTF8);
+            if (text == shader.SourceText) return ok && shader.Error == null;   // 中身が同じ (グラフの窓が保存してコンパイル済み : 2 回しない。SH4)
+            var compiled = shader.CompileFile(text);
+            ok &= compiled;
+            applyMaterialsUsing(shader);
+            AssetReloaded?.Invoke(path);
+            if (compiled) Console.WriteLine($"[Shader] Reloaded {path}");
+        }
+        if (!any) return false;
         ReloadCount++;
-        AssetReloaded?.Invoke(path);
-        if (ok) Console.WriteLine($"[Shader] Reloaded {path}");
         return ok;
     }
+
+    // シェーダーを使っているマテリアル (ファイルの物と v7.2 の実行時の写し) が値を送り直す
+    private void applyMaterialsUsing(ShaderAsset shader)
+    {
+        foreach (var material in _materials.Values.Where(m => m.ShaderAsset == shader)) material.Apply();
+        foreach (var material in _materialInstances.Where(m => m.ShaderAsset == shader).ToList()) material.Apply();
+    }
+
+    // v7.2 : Material.CreateInstance で作った実行時の写し (Dispose で外れる)。シェーダーを読み直した時に送り直すため
+    private readonly HashSet<Material> _materialInstances = new();
+    internal void AddMaterialInstance(Material material) => _materialInstances.Add(material);
+    internal void RemoveMaterialInstance(Material material) => _materialInstances.Remove(material);
+    /// <summary>v7.2 : 生きている実行時の写しの数 (確認用)</summary>
+    public int MaterialInstanceCount => _materialInstances.Count;
 
     /// <summary>3D テクスチャ (今は "builtin:ValueNoise3D[:大きさ]" だけ)。戻り値 = C++ のテクスチャの番号 (読めなければ 0 = 白)</summary>
     public unsafe uint LoadTexture3D(string? path)

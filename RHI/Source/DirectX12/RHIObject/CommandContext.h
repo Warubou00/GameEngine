@@ -440,6 +440,7 @@ namespace RHI
                     uint32_t FirstIndex;
                     uint32_t Material;
                     uint32_t Object;
+                    ::DirectX::XMFLOAT4 Sphere;   // v7.2 : メッシュのローカルの境界球 (w < 0 = 無し = いつも描く)。視錐台のカリング用
                 };
                 std::vector<CustomDraw>    Custom;
                 // パラメーターを置く UPLOAD のバッファ (DrawCustom が毎回書く。足りなくなったら大きく作り直す)
@@ -844,6 +845,7 @@ namespace RHI
             void drawVfxRibbons(Buffer* buffer, const uint32_t* constants, ID3D12PipelineState* pso);
             void drawVfxPreview(Buffer* buffer, uint32_t view, uint8_t* mapped, D3D12_GPU_VIRTUAL_ADDRESS address);   // DrawPreview の中
             void drawCustom(Buffer* buffer, uint32_t queue, float time, bool readDepth);   // 命令 DrawCustom (SH2。readDepth : SH3)
+            bool customVisible(Buffer* buffer, const DrawFrame::CustomDraw& draw, const ::DirectX::XMFLOAT4* planes)const;   // v7.2 : 視錐台の中か
             std::vector<uint32_t>                                _customOrder;      // DrawCustom の作業用 (描く順)
             std::vector<int64_t>                                 _customParamBase;  // DrawCustom の作業用 (マテリアル → パラメーターの先頭)
             uint32_t                                             _customDrawCount = 0;   // このフレームで自分のシェーダーで描いた数 (確認用)

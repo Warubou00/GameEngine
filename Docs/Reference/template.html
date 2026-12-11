@@ -351,6 +351,15 @@ float4 Surface(SurfaceInput IN)
     return float4(Lit(albedo, IN.Normal, IN.WorldPosition, 0.0f, 0.5f), 1.0f);
 }</code></pre>
 <p><a href="#/t/GameEngine.ShaderAsset">ShaderAsset</a> がシーンのシェーダー (hlslTemplate.shader) の後ろに入力 / パラメーター / 関数 / エントリー (PSCustom) を書き足し、RHI が DXC でコンパイルする。エラーは「ファイル:行」。</p>
+<h3>v7.2 (TS1) の口</h3>
+<ul>
+  <li>ライト : <code>generate()</code> が <code>MainLightShadow</code> / <code>AdditionalLightCount</code> / <code>AdditionalLight</code> / <code>AmbientColor</code> / <code>LightingModel</code> を書き足す。他のライトは hlslTemplate の <code>clusterLightRange</code> (shadeLights と同じ) でクラスターの範囲を引く。名前は <code>Reserved</code> と ShaderGraph の Keywords に入れてある</li>
+  <li><code>// @include</code> : <code>Compile()</code> の最初に <code>expandIncludes</code> が中身を入れ、<code>#line</code> で元のファイルと行を残す (エラー / <code>@param</code> の行も入れたファイルで出る)。読むのは AssetManager が渡す <code>ReadInclude</code>。<code>Includes</code> を見て <code>ReloadShader</code> が使っているシェーダーもコンパイルし直す。Build Game の依存は AssetDependencies.walkHlsl</li>
+  <li><code>@group</code> / <code>@tooltip</code> / <code>@if</code> / <code>toggle</code> : <code>ShaderParam</code> の Group / Tooltip / Condition / Toggle。Inspector.drawShaderValues が見出し / チェックボックス / 隠すを描く。<code>@if</code> は toggle の名前だけ (無ければコンパイルのエラー)</li>
+  <li><a href="#/t/GameEngine.Material">Material</a>.<code>CreateInstance</code> / <code>CopyFrom</code> / <code>Version</code> / <code>InstanceOf</code> : 写しは AssetManager の <code>_materialInstances</code> に入り、シェーダーを読み直すと Apply し直す</li>
+  <li>カリング : C++ の <code>DrawFrame::CustomDraw.Sphere</code> (頂点の境界球) を <code>CommandContext::customVisible</code> が錐台 / 影の平面で見る (行列はシェーダー用に転置済みなので列ベクトルで読む)。GpuCulling がオフの時は見ない</li>
+  <li><code>Tonemapper.Neutral</code> (= 3) : postProcess.shader の <code>applyTonemap</code> (Khronos PBR Neutral)</li>
+</ul>
 <h3>シェーダーグラフのノードを足す</h3>
 <p><a href="#/t/GameEngine.ShaderGraph">ShaderGraph</a>.<code>buildLibrary</code> に 1 行足す。入力の式は型を合わせ済みで <code>c.In[i]</code> に来る。戻り値は出力の式。</p>
 <pre><code>add("Posterize", "Math", "Posterize",

@@ -46,6 +46,7 @@ public enum Tonemapper : uint
     None     = 0,   // 1 を超えた所は白く飛ぶ
     Reinhard = 1,
     ACES     = 2,   // 映画の色 (明るい所をなだらかに丸める)
+    Neutral  = 3,   // v7.2 : 色相と彩度を保つ (Khronos PBR Neutral。アニメ調 / 製品の色。明るい所だけ丸める)
 }
 
 public sealed class GraphicsSettings

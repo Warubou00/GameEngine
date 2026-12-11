@@ -1,0 +1,27 @@
+v7.2.0.0 TS1 : 自分のシェーダーの汎用の機能 (2026-12-11)
+==========================================================================
+ブランチ : feature/ts1-custom-shader-features (develop 2647787 から)
+設計 : .claud/log/v7.2.0.0_toon_shader_design_2026-12-11.txt (TS1〜TS6、承認済み「承認、TS1へ」)
+
+■ したこと
+1. ライトの口 (ShaderAsset.generate が書き足す)
+   - MainLightShadow / AdditionalLightCount / AdditionalLight / AmbientColor / LightingModel、SurfaceInput.VertexNormal / FrontFacing
+   - 他のライトは hlslTemplate.shader の clusterLightRange (shadeLights から切り出した。同じ計算を 2 つ持たない)
+   - PSCustom は SV_IsFrontFace を受ける。vfxDraw の PSVfxCustom も 2 つを埋める
+2. @include : Compile の最初に展開し #line で元のファイルと行を残す。AssetManager が ReadInclude を渡す。
+   ReloadShader は Includes にそのファイルがあるシェーダーもコンパイルし直す。AssetDependencies.walkHlsl
+3. @group / toggle / @if / @tooltip と Inspector (見出しの右クリックで写す / 貼る / 元に戻す)
+4. Material.CreateInstance / CopyFrom / Version / InstanceOf、AssetManager の写しの一覧 (読み直しで Apply し直す)
+5. C++ : 自分のシェーダーの物の視錐台 / 影のカリング (CustomDraw.Sphere = 頂点の境界球、customVisible)
+6. Tonemapper.Neutral (Khronos PBR Neutral)
+7. テスト customshader2 (17 項目) / 撮る customshader2-view(-neutral)、マニュアルの章「シェーダー」、リファレンス、版 7.2.0.0
+
+■ つまずいた所
+- カリングの判定の旗に _scene.Culling を使うと、自分のシェーダーの物だけのシーンで frame.Written == 0 になり効かない → _useGpuCulling
+- 置いてある World の行列はシェーダー用に転置済み (移動は 4 列目。Buffer::GetObjectPosition と同じ)。
+  最初は行ベクトルとして読んで球の中心が原点付近になり、カメラの後ろへ動かした物も描いていた (テストで 3 / 3) → 列ベクトルで読む (3 → 2)
+- ShaderAsset のコンストラクターと ReadInclude は internal なので、テストの @include の端の場合はファイルを書いて LoadShader で確かめた
+
+■ 確かめた事
+- customshader2 17 / 0、撮った絵 (影 / 点光源 / Neutral)
+- 全体の --editor-test 1421 / 2 (audio は時間で揺れる : 節だけで 26 / 0 を 2 回、sprites は前から)

@@ -163,6 +163,11 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#bonephysics-params">値の選び方</a></li>
     <li class="sub"><a href="#bonephysics-trouble">困った時 (刺さる / 暴れる / すき間)</a></li>
     <li class="sub"><a href="#bonephysics-rules">決まりとできない事</a></li>
+    <li class="head">シェーダー</li>
+    <li><a href="#customshader">自分のシェーダー (.hlsl)</a></li>
+    <li class="sub"><a href="#customshader-lights">ライトを自分で使う (v7.2)</a></li>
+    <li class="sub"><a href="#customshader-include">@include / まとまり / toggle (v7.2)</a></li>
+    <li class="sub"><a href="#customshader-instance">実行時の写し / カリング / Neutral (v7.2)</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
 <!--COMPONENT_NAV-->
@@ -986,6 +991,55 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>風は加速度で押す簡単な物です (空気の速さとの差で押す物ではありません)。粒の位置で刻みごとに測り、刻みの間は同じです。</li>
 <li>画面の外か / 距離はカメラの錐台と骨の位置の箱で決めます (メッシュの形ではない)。影だけが映る時も止まります (その時は CullOffScreen をオフに)。</li>
 <li>速さの目安 : 80 本の骨 (15 の鎖、59 本を揺らす) に体の当たり 6 つ + スカートの横の拘束 + 慣性 のキャラクターで、1 体 0.06 ms (1 つのスレッド)、100 体 1.4 ms / 300 体 4.1 ms (並列。8 スレッドの PC)。当たりも横も無ければ 1 体 0.025 ms。</li>
+</ul>
+
+<!-- ======================================================================= -->
+<h2 id="customshader">自分のシェーダー (.hlsl)</h2>
+<p>Project の右クリック &gt; Create &gt; Shader で <code>.hlsl</code> を作り、マテリアルの Shader に選びます。<code>float4 Surface(SurfaceInput IN)</code> が画素の色を返します。<code>// @param</code> の行がマテリアルの Inspector の値になります。保存すると、使っているマテリアルがすぐに描き直します。</p>
+<pre><code>// @param color   Tint (1, 0.5, 0.2, 1)
+// @param texture Mask white
+float4 Surface(SurfaceInput IN)
+{
+    float3 albedo = ToLinear(Tint.rgb) * Mask.Sample(g_Sampler, IN.UV).rgb;
+    return float4(Lit(albedo, IN.Normal, IN.WorldPosition, 0.0f, 0.5f), 1.0f);
+}</code></pre>
+
+<h3 id="customshader-lights">ライトを自分で使う (v7.2)</h3>
+<p><code>Lit</code> を使わずに、光を自分で組み立てられます (トゥーン / 段の影 / 縁の光など)。</p>
+<table>
+<tr><th>関数</th><th>返す物</th></tr>
+<tr><td><code>MainLight(out dir, out color)</code></td><td>一番目の平行光源 (太陽)。<code>dir</code> は光の進む向き。無い時は false</td></tr>
+<tr><td><code>MainLightShadow(position, normal)</code></td><td>太陽の影 (0 = 影、1 = 光)。影を受けない設定 / Unlit / 影の無い時は 1</td></tr>
+<tr><td><code>AdditionalLightCount(position)</code></td><td>その場所に届くかもしれない他のライトの数 (太陽を除く。クラスターがある時はその場所の数)</td></tr>
+<tr><td><code>AdditionalLight(n, position, normal, out dir, out color, out atten)</code></td><td>n 番目のライト。<code>dir</code> は面から光へ向く向き、<code>atten</code> は距離 / スポットの角度 / 影を掛けた弱まり。届かない時は false</td></tr>
+<tr><td><code>AmbientColor(normal)</code></td><td>環境光 (Unlit の時は 0)</td></tr>
+<tr><td><code>LightingModel()</code></td><td>シーンビューの描き方 (0 = Unlit、1 = Lit)</td></tr>
+<tr><td><code>IN.VertexNormal</code> / <code>IN.FrontFacing</code></td><td>法線マップを掛ける前の法線 / 表の面か</td></tr>
+</table>
+<pre><code>float3 dir, col;
+if (!MainLight(dir, col)) col = 0;
+float lit = step(0.5f, saturate(dot(IN.Normal, -dir)) * MainLightShadow(IN.WorldPosition, IN.Normal));
+float3 color = lerp(base * ShadowTint.rgb, base, lit) * col + base * AmbientColor(IN.Normal);
+for (uint i = 0; i &lt; AdditionalLightCount(IN.WorldPosition); ++i)
+{
+    float3 L, c; float a;
+    if (AdditionalLight(i, IN.WorldPosition, IN.Normal, L, c, a)) color += base * c * a * step(0.3f, dot(IN.Normal, L));
+}</code></pre>
+
+<h3 id="customshader-include">@include / まとまり / toggle / @if (v7.2)</h3>
+<ul>
+<li><code>// @include "ToonCommon.hlsl"</code> : 別のファイルの中身をその場所に入れます。名前はこのファイルのフォルダから (<code>Assets/</code> で始めればプロジェクトから)。入れたファイルの <code>@param</code> も使えます。同じファイルは 1 回だけ入ります。入れたファイルを直して保存すると、それを使うシェーダーが全部コンパイルし直します。エラーは入れたファイルの行で出ます。Build Game はシェーダーが入れたファイルも書き出します。</li>
+<li><code>// @group Shadow</code> : その後の <code>@param</code> を Inspector の畳めるまとまりにします (<code>// @group</code> だけでまとまりの外へ)。見出しを右クリックすると、まとまりの値を写す / 貼る / 元に戻す ができます (同じシェーダーの別のマテリアルへ)。</li>
+<li><code>// @param toggle UseRim 1</code> : チェックボックス (中身は float の 0 / 1)。</li>
+<li><code>// @if UseRim</code> ～ <code>// @endif</code> : toggle がオンの時だけ Inspector に出します (<code>!UseRim</code> でオフの時)。シェーダーの中ではいつも使えます。</li>
+<li><code>// @tooltip ...</code> : 次の <code>@param</code> の説明 (Inspector で名前に重ねると出ます)。</li>
+</ul>
+
+<h3 id="customshader-instance">実行時の写し / カリング / Neutral (v7.2)</h3>
+<ul>
+<li><code>material.CreateInstance()</code> : ファイルを変えない実行時の写しを作ります (キャラクターごとに色を変える時など)。使い終わったら <code>Dispose()</code>。元のマテリアルが変わると <code>Version</code> が増えるので、写しは <code>CopyFrom(元)</code> で追い付けます。シェーダーを読み直すと写しも描き直します。</li>
+<li>自分のシェーダーの物も画面の外 (と影の範囲の外) にあると描きません (カリングの設定に従います)。</li>
+<li>カメラの Tonemapper に <b>Neutral</b> を足しました。色合いをあまり変えずに明るさだけを丸めるので、トゥーンなど決めた色を保ちたい時に使います。</li>
 </ul>
 
 <!-- ======================================================================= -->

@@ -125,12 +125,16 @@
          7.1.0.0 : Blender アドオン 1.2.0 でテクスチャ (書き出しで <Base>_Textures に写して相対パス / FBX に埋め込む、
                    packed / 作った / ファイルが消えた画像は画素から PNG、チェックの注意と Find Textures / Pack、読み込みで
                    .material.json の texture も付ける)。マニュアルの節。エンジンのコードは変えていない
+         7.2.0.0 : 自分のシェーダーの汎用の機能 (TS1。トゥーンの見本の土台) : ライトの口 MainLightShadow / AdditionalLightCount /
+                   AdditionalLight / AmbientColor / LightingModel / IN.VertexNormal / IN.FrontFacing、// @include (読み直し / エラーの行 /
+                   Build Game の依存)、Inspector の @group / toggle / @if / @tooltip / まとまりの値を写す・貼る、Material.CreateInstance /
+                   CopyFrom / Version、自分のシェーダーの物の視錐台 / 影のカリング、トーンマップ Neutral。テスト customshader2
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>7.1.0.0</EngineVersion>
+    <EngineVersion>7.2.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

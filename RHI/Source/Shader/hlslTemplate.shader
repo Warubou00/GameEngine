@@ -514,6 +514,21 @@ float3 shadeOneLight(ShadeParams s, uint i)
     return (kd * s.diffuseColor + specular) * radiance;
 }
 
+// v7.2 : 点 P の段 (クラスター) の点光源 / スポットライトの一覧 = g_Clusters[first] から count 個 (Buffer::buildClusters)
+//   以前は shadeLights の中に書いていた。自分のシェーダーの口 (AdditionalLightCount) も使うので関数にした
+void clusterLightRange(float3 P, out uint first, out uint count)
+{
+    const float4 viewPos = mul(float4(P, 1.0f), g_ViewMatrix);
+    const float4 clip    = mul(viewPos, g_ProjectionMatrix);
+    const float2 ndc     = clip.xy / clip.w;
+    const uint cx = min((uint)max((ndc.x * 0.5f + 0.5f) * CLUSTER_X, 0.0f), CLUSTER_X - 1);
+    const uint cy = min((uint)max((0.5f - ndc.y * 0.5f) * CLUSTER_Y, 0.0f), CLUSTER_Y - 1);
+    const uint cz = (uint)clamp(floor(log2(max(viewPos.z, 1e-4f)) * g_ClusterZScale + g_ClusterZBias), 0.0f, (float)(CLUSTER_Z - 1));
+    const uint header = g_Clusters[(cz * CLUSTER_Y + cy) * CLUSTER_X + cx];
+    first = CLUSTER_COUNT + (header & 0xFFFFFu);
+    count = header >> 20;
+}
+
 float3 shadeLights(float3 albedo, float3 N, float3 V, float3 P, float metallic, float roughness)
 {
     if (g_LightingModel == LIGHTING_UNLIT) return albedo;
@@ -544,15 +559,8 @@ float3 shadeLights(float3 albedo, float3 N, float3 V, float3 P, float metallic, 
     // v2.2 : 平行光源 (先頭) はいつも回し、点光源 / スポットライトは自分の段の一覧だけ (Buffer::buildClusters)
     for (uint d = 0; d < g_DirectionalCount; ++d) color += shadeOneLight(s, d);
 
-    const float4 viewPos = mul(float4(P, 1.0f), g_ViewMatrix);
-    const float4 clip    = mul(viewPos, g_ProjectionMatrix);
-    const float2 ndc     = clip.xy / clip.w;
-    const uint cx = min((uint)max((ndc.x * 0.5f + 0.5f) * CLUSTER_X, 0.0f), CLUSTER_X - 1);
-    const uint cy = min((uint)max((0.5f - ndc.y * 0.5f) * CLUSTER_Y, 0.0f), CLUSTER_Y - 1);
-    const uint cz = (uint)clamp(floor(log2(max(viewPos.z, 1e-4f)) * g_ClusterZScale + g_ClusterZBias), 0.0f, (float)(CLUSTER_Z - 1));
-    const uint header = g_Clusters[(cz * CLUSTER_Y + cy) * CLUSTER_X + cx];
-    const uint first  = CLUSTER_COUNT + (header & 0xFFFFFu);
-    const uint count  = header >> 20;
+    uint first, count;
+    clusterLightRange(P, first, count);
     for (uint n = 0; n < count; ++n) color += shadeOneLight(s, g_Clusters[first + n]);
     return color;
 }

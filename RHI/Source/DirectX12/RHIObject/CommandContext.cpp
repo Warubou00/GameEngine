@@ -46,6 +46,7 @@
 
 #include <cstring>
 #include <algorithm>
+#include <cmath>
 // ========================================
 
 #include <d3d12.h>
@@ -1670,6 +1671,8 @@ namespace RHI
 				// (カリングはしない。数個の物を想定。半透明 / 深度を書かない物 (雲など) は落とさない)
 				if (opaque && !frame.Custom.empty() && setPso(GROUP_DOUBLE))
 				{
+					uint32_t customKey = 0;
+					const ::DirectX::XMFLOAT4* customPlanes = _useGpuCulling ? buffer->GetShadowCullPlanes(view, customKey) : nullptr;   // v7.2
 					cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_DRAW_DATA_SRV, frame.Gpu->Get()->GetGPUVirtualAddress());
 					for (const auto& draw : frame.Custom)
 					{
@@ -1678,6 +1681,7 @@ namespace RHI
 						if (!settings || settings->Transparent || !settings->DepthWrite) continue;
 						const RHI::ObjectConstants* object = buffer->GetObjectConstants(draw.Object);   // v1.5 : 影を落とさない物
 						if (object && (object->Flags & RHI::OBJECT_FLAG_NO_CAST_SHADOWS)) continue;
+						if (customPlanes && !customVisible(buffer, draw, customPlanes)) continue;   // v7.2 : 影の視点の外 (以前は全部描いていた)
 						cmdList->DrawIndexedInstanced(draw.IndexCount, 1, draw.FirstIndex, 0, draw.Slot);
 					}
 				}
@@ -2445,10 +2449,14 @@ namespace RHI
 			const bool transparentQueue = queue == static_cast<uint32_t>(RHI::RenderQueue::Transparent);
 
 			_customOrder.clear();
+			// v7.2 : カメラの視錐台の外の物は描かない (カリングの設定が有効な時。以前は画面の外のキャラも全部描いていた)
+			const ::DirectX::XMFLOAT4* planes = _useGpuCulling ? buffer->GetFrustumPlanes() : nullptr;   // カリングの設定 (自分のシェーダーの物だけのシーンでも効く)
 			for (uint32_t i = 0; i < frame.Custom.size(); ++i)
 			{
 				const auto* settings = _currentPipeline->GetCustomShaderSettings(buffer->GetMaterialShader(frame.Custom[i].Material));
-				if (settings && (settings->Transparent != 0) == transparentQueue && (settings->ReadDepth != 0) == readDepth) _customOrder.push_back(i);
+				if (!settings || (settings->Transparent != 0) != transparentQueue || (settings->ReadDepth != 0) != readDepth) continue;
+				if (planes && !customVisible(buffer, frame.Custom[i], planes)) continue;
+				_customOrder.push_back(i);
 			}
 			if (_customOrder.empty()) return;
 			if (transparentQueue)
@@ -2570,6 +2578,32 @@ namespace RHI
 			}
 		}
 
+		bool CommandContext::customVisible(Buffer* buffer, const DrawFrame::CustomDraw& draw, const ::DirectX::XMFLOAT4* planes)const
+		{
+			// ==============================================================
+			// v7.2 : 自分のシェーダーの物が視錐台の中か (gpuCulling.shader の CSCull と同じ式を CPU で)
+			//   境界球 (メッシュのローカル。スキンは休みの姿勢の 1.5 倍 / SetSkinBounds) をワールド行列で動かし、
+			//   一番伸びている軸の倍率を半径に掛ける。6 平面のどれかの完全に外なら見えない。球が無い物はいつも見える
+			// ==============================================================
+			if (draw.Sphere.w < 0.0f) return true;
+			const RHI::ObjectConstants* object = buffer->GetObjectConstants(draw.Object);
+			if (!object) return true;
+			// 置いてある行列はシェーダー用に転置済み (移動は 4 列目 : GetObjectPosition と同じ)。p' = M × p (列ベクトル) で読む
+			const auto& m = object->World.m;
+			const float x = draw.Sphere.x, y = draw.Sphere.y, z = draw.Sphere.z;
+			const float cx = m[0][0] * x + m[0][1] * y + m[0][2] * z + m[0][3];
+			const float cy = m[1][0] * x + m[1][1] * y + m[1][2] * z + m[1][3];
+			const float cz = m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3];
+			float scale2 = 0.0f;   // 軸の伸び = 3x3 の列の長さ
+			for (int c = 0; c < 3; ++c) scale2 = (std::max)(scale2, m[0][c] * m[0][c] + m[1][c] * m[1][c] + m[2][c] * m[2][c]);
+			const float radius = draw.Sphere.w * std::sqrt(scale2);
+			for (int i = 0; i < 6; ++i)
+			{
+				if (planes[i].x * cx + planes[i].y * cy + planes[i].z * cz + planes[i].w < -radius) return false;
+			}
+			return true;
+		}
+
 		uint32_t CommandContext::writeDraws(DrawFrame& frame, Buffer* buffer, const RHI::DrawItem* items, uint32_t count, uint32_t batchSize)
 		{
 			// ==============================================================
@@ -2678,7 +2712,8 @@ namespace RHI
 				{
 					if (customSlot >= MAX_DRAWS) { warnTooManyDraws(); continue; }
 					drawData[customSlot] = { items[i].Object.Index, items[i].BaseVertex, items[i].Material.Index, 0 };
-					frame.Custom.push_back({ customSlot, items[i].IndexCount, items[i].FirstIndex, items[i].Material.Index, items[i].Object.Index });
+					frame.Custom.push_back({ customSlot, items[i].IndexCount, items[i].FirstIndex, items[i].Material.Index, items[i].Object.Index,
+					                        buffer->GetVertexBounds(items[i].BaseVertex) });   // v7.2 : 境界球 (視錐台のカリング)
 					customSlot++;
 					continue;
 				}

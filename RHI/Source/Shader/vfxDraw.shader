@@ -454,6 +454,8 @@ float4 PSVfxCustom(VfxOutput input) : SV_TARGET
     IN.ViewDirection  = normalize(IN.WorldPosition - g_CameraPosition);
     float3 n = normalize(cross(normalize(input.TangentX), normalize(input.TangentY)));
     IN.Normal   = dot(n, IN.ViewDirection) > 0.0f ? -n : n;
+    IN.VertexNormal = n;      // v7.2 : 粒の四角の法線 (向け直す前)
+    IN.FrontFacing  = true;   // v7.2 : 粒は表として扱う
     IN.UV       = input.UV.xy;
     IN.Color    = input.Color;
     IN.ScreenUV = input.Position.xy * g_Params[0].y * g_InvScreenSize;
