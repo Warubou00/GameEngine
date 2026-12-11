@@ -12,7 +12,7 @@ import bpy
 
 import textwrap
 
-from . import check_ops, export_ops, hair_ops
+from . import check_ops, export_ops, hair_ops, toon_parts
 
 
 class TSUMUGI_UL_clips(bpy.types.UIList):
@@ -135,15 +135,14 @@ class TSUMUGI_PT_check(bpy.types.Panel):
         if not props.checked:
             layout.label(text="Not checked yet")
             return
-        if len(props.check_results) == 0:
-            layout.label(text="No problems", icon="CHECKMARK")
-            return
+        if not any(r.level in ("ERROR", "WARNING") for r in props.check_results):
+            layout.label(text="No problems", icon="CHECKMARK")   # INFO (TS3 の部位の数など) だけなら下に出す
         for r in props.check_results:
             box = layout.box()
             col = box.column(align=True)
             col.scale_y = 0.8
             for i, line in enumerate(textwrap.wrap(r.text, 42) or [""]):   # 長い文はサイドバーの幅で折る
-                col.label(text=line, icon=("CANCEL" if r.level == "ERROR" else "ERROR") if i == 0 else "BLANK1")
+                col.label(text=line, icon={"ERROR": "CANCEL", "WARNING": "ERROR"}.get(r.level, "INFO") if i == 0 else "BLANK1")
             if r.fix:
                 box.operator("tsumugi.fix", text=check_ops.FIX_LABELS.get(r.fix, "Fix"), icon="TOOL_SETTINGS").fix = r.fix
 
@@ -252,7 +251,74 @@ class TSUMUGI_PT_hair(bpy.types.Panel):
                 box.label(text="Strands = separate pieces (mark faces in Edit Mode)", icon="FACESEL")
 
 
-classes = (TSUMUGI_UL_clips, TSUMUGI_PT_export, TSUMUGI_PT_check, TSUMUGI_PT_hair)
+class TSUMUGI_PT_toon(bpy.types.Panel):
+    """TS3 : メッシュを選ぶと出る。面を Face / Skin / Hair / Eye / Cloth のマテリアルに分ける (見本の Toon > Make Toon Materials が名前で使う)"""
+    bl_label = "Toon Parts"
+    bl_idname = "TSUMUGI_PT_toon"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Tsumugi"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    @classmethod
+    def poll(cls, context):
+        o = context.active_object
+        return o is not None and o.type == "MESH"
+
+    def draw(self, context):
+        layout = self.layout
+        obj = context.active_object
+        s = obj.tsumugi_toon
+        slots = toon_parts.part_slots(obj)
+        layout.operator("tsumugi.toon_create_slots", icon="MATERIAL")
+        if not slots:
+            layout.label(text="Makes 5 copies of the material (same texture)", icon="INFO")
+            return
+        if s.counts:
+            col = layout.column(align=True)
+            col.scale_y = 0.8
+            for line in textwrap.wrap(s.counts, 36):
+                col.label(text=line)
+
+        box = layout.box()
+        box.label(text="Auto", icon="AUTO")
+        col = box.column(align=True)
+        col.prop(s, "hair_prefix")
+        col.prop(s, "hair_threshold")
+        col.prop(s, "head_bone")
+        col.prop(s, "back_angle")
+        col.prop(s, "top_angle")
+        box.operator("tsumugi.toon_auto_hair", icon="OUTLINER_OB_CURVES")
+        row = box.row(align=True)
+        row.prop(s, "face_angle")
+        row.prop(s, "layer_depth", text="Layer")
+        box.operator("tsumugi.toon_select_face", icon="USER")
+        row = box.row(align=True)
+        row.prop(s, "skin_color", text="")
+        row.prop(s, "skin_tolerance")
+        row = box.row(align=True)
+        row.operator("tsumugi.toon_pick_skin", text="Pick", icon="EYEDROPPER")
+        row.operator("tsumugi.toon_auto_skin", icon="RESTRICT_SELECT_OFF")
+        box.label(text="Face / Skin / back hair are selected only:", icon="INFO")
+        box.label(text="check them, then Assign", icon="BLANK1")
+
+        box = layout.box()
+        box.label(text="Selected Faces", icon="FACESEL")
+        grid = box.grid_flow(columns=2, align=True)
+        for p in toon_parts.PARTS:
+            grid.operator("tsumugi.toon_assign", text=f"Assign {p}").part = p.upper()
+        row = box.row(align=True)
+        for p in toon_parts.PARTS:
+            row.operator("tsumugi.toon_select_part", text=p[:2]).part = p.upper()
+
+        box = layout.box()
+        box.label(text="Outline Width (vertex color A)", icon="MOD_SOLIDIFY")
+        row = box.row(align=True)
+        row.prop(s, "outline_width")
+        row.operator("tsumugi.toon_outline_width", text="Set")
+
+
+classes = (TSUMUGI_UL_clips, TSUMUGI_PT_export, TSUMUGI_PT_check, TSUMUGI_PT_hair, TSUMUGI_PT_toon)
 
 
 def register():

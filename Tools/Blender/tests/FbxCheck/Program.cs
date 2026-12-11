@@ -14,6 +14,9 @@ using GameEngine.Fbx;
 //   FbxCheck textures <mod.fbx> <expected.json>   (TX)
 //       エンジンの読み込みでマテリアルの色のテクスチャを探す。expected.json = { "マテリアル名": { "file": "名前" | null, "embedded": bool } }
 //       あわせて FBX の全部のテクスチャ (法線など) が見つかる (または入っている) ことを確かめる
+//   FbxCheck parts <mod.fbx> <expected.json>   (TS3)
+//       Toon Parts : expected.json = { "parts": { "マテリアル名": { "triangles": 数, "alpha": 頂点の色の A } } }
+//       マテリアルの名前 / サブメッシュごとの三角形の数 / そのサブメッシュの頂点の色の A (1/255 の差まで) を確かめる
 //   終了コード 0 = 全部合った
 // ==========================================================================
 
@@ -30,8 +33,9 @@ static class Program
             {
                 case "expect": Expect(args[1], args[2], args[3], args[4]); break;
                 case "textures": Textures(args[1], args[2]); break;
+                case "parts": Parts(args[1], args[2]); break;
                 case "compare": Compare(args[1], args[2], args[3], args[4], args[5], args[6], args.Skip(7).Select(float.Parse).ToArray()); break;
-                default: Console.WriteLine("usage: FbxCheck expect <dir> <base> <anm> <expected.json> | compare <dirA> <baseA> <anmA> <dirB> <baseB> <anmB> <seconds...>"); return 2;
+                default: Console.WriteLine("usage: FbxCheck expect <dir> <base> <anm> <expected.json> | textures <mod.fbx> <expected.json> | parts <mod.fbx> <expected.json> | compare <dirA> <baseA> <anmA> <dirB> <baseB> <anmB> <seconds...>"); return 2;
             }
         }
         catch (Exception ex)
@@ -283,5 +287,36 @@ static class Program
         }
         foreach (var (name, found, isEmbedded) in FbxModelImporter.TextureReferences(asset.Scene!, modFile))
             Check(isEmbedded || found != null, $"texture '{name}' : {(isEmbedded ? "in the FBX" : found ?? "NOT FOUND")}");
+    }
+
+    // ---------------------------------------------------------------------
+    // TS3 : Toon Parts (部位ごとのサブメッシュと頂点の色の A)
+    // ---------------------------------------------------------------------
+
+    static void Parts(string modFile, string expectedJson)
+    {
+        var asset = Load(modFile);
+        var data = FbxModelImporter.Import(asset.Scene!, modFile, null, Path.Combine(Path.GetTempPath(), "FbxCheckParts"));
+        var expected = JsonDocument.Parse(File.ReadAllText(expectedJson)).RootElement.GetProperty("parts");
+        Console.WriteLine($"  {data.Positions.Count} vertices, {data.TriangleCount} triangles, materials : {string.Join(", ", data.Materials.Select(m => m.Name))}");
+        Check(data.Colors.Count == data.Positions.Count, $"every vertex has a color ({data.Colors.Count} / {data.Positions.Count})");
+        var total = 0;
+        foreach (var e in expected.EnumerateObject())
+        {
+            var mi = data.Materials.FindIndex(m => m.Name == e.Name);
+            Check(mi >= 0, $"material '{e.Name}' is in the FBX");
+            if (mi < 0) continue;
+            var subs = data.SubMeshes.Where(s => s.Material == mi).ToList();
+            var tris = subs.Sum(s => s.IndexCount / 3);
+            total += tris;
+            var want = e.Value.GetProperty("triangles").GetInt32();
+            Check(tris == want, $"'{e.Name}' : {tris} triangles == {want}");
+            var alpha = e.Value.GetProperty("alpha").GetSingle();
+            var verts = subs.SelectMany(s => Enumerable.Range(s.FirstIndex, s.IndexCount).Select(i => (int)data.Indices[i])).Distinct().ToList();
+            var bad = verts.Count(v => MathF.Abs(data.Colors[v].W - alpha) > 1.5f / 255);
+            var range = verts.Count > 0 ? $"{verts.Min(v => data.Colors[v].W):F3}..{verts.Max(v => data.Colors[v].W):F3}" : "-";
+            Check(bad == 0, $"'{e.Name}' : vertex color A = {alpha:F3} on all {verts.Count} vertices (got {range}, {bad} differ)");
+        }
+        Check(total == data.TriangleCount, $"the parts hold all triangles ({total} / {data.TriangleCount})");
     }
 }

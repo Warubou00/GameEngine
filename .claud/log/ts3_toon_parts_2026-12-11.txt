@@ -1,0 +1,64 @@
+TS3 : Blender アドオン 1.3.0「Toon Parts」と見本の Girl の部位分け (2026-12-11)
+==========================================================================
+ブランチ : feature/ts3-toon-parts (develop 70555be から)
+設計 : .claud/log/v7.2.0.0_toon_shader_design_2026-12-11.txt の TS3 / 「Blender での Girl のマテリアル分け」(「TS3へ」)
+版 : エンジンの版は上げない (エンジンの機能を足していない。エディターの変更はテストの EditorTest.Toon.cs だけ)。アドオンは 1.2.0 → 1.3.0
+
+■ したこと
+1. Tools/Blender/tsumugi_fbx_io/toon_parts.py (新) : サイドバー Tsumugi の「Toon Parts」(メッシュを選ぶと出る)
+   - Create Slots : Face / Skin / Hair / Eye / Cloth の 5 つのマテリアル (元のマテリアルの写し = 同じテクスチャ)。最初は全部 Cloth。
+     部位でない枠の面は Cloth へ移して枠を外す (もう一度押しても同じ)。部位のマテリアルに印 tsumugi_toon_part (名前が .001 になっても分かる)
+   - Auto Hair : 髪の骨 (頂点のグループ Hair...) の重みの合計 (面の角の平均) が Hair Threshold 0.5 を超える面を Hair に。
+     候補 (選ぶだけ) : Head の重みが一番の面で、頭の前から Back Angle 100° より後ろ / Top Angle 50° より上、
+     と 顔の上に重なった層 (前髪 / 横の髪 : 頭の中心へ向けた線が Layer Depth 4 cm 以内で別の面の表に当たる)
+   - Select Face : Head の重みが一番で頭の前 (Face Angle 60°) の、一番内側の層の面 (前髪 / 横の髪 / 襟の下の顔)
+     ※ 毛束は薄い板なので、すぐ裏 (同じ毛束の裏面) は抜けて先を見る (最初はここで前髪が外れなかった)
+   - Pick Skin Color (選んだ面 / Face のテクスチャの色の真ん中の値) + Auto Skin (体の骨の重みが一番 + 色が Tolerance 以内) : 候補を選ぶ
+     ※ 最初は HSV の肌色の範囲にしたが、Girl の肌は白 (彩度 0.04 / 明るさ 0.98) で髪 / 服と同じ → 見本の色との距離にした
+   - Assign <部位> / Select <部位> / Outline Width (選んだ面の頂点の色 Col の A = 輪郭線の太さ。無ければ白 A = 1 で作る。RGB は白のまま)
+2. fbx_settings.model : colors_type = SRGB / prioritize_active_color = True を明示 (頂点の色を FBX に書く。Col を最初に)
+3. Check : 部位の枠のあるメッシュだけ、どの部位でもない面 (注意) / 部位ごとの面の数・面の無い部位・Hair と接している Face の面の数 (情報)。
+   画面は INFO を (i) で出し、エラー / 注意が無ければ「No problems」+ 情報。Check の報告の注意の数は WARNING だけ数える
+4. ui.py : Toon Parts のパネル。__init__ / blender_manifest.toml : 1.3.0
+5. テスト
+   - tests/toon_synthetic.py (新、run_tests.ps1 に入れた) : 合成のキャラクター (頭の球 / 前髪の板 / Hair_ の毛束 4 本 / 肌色と青の UV の胴)。
+     Create Slots / Auto Hair (毛束の面 = Hair ちょうど、頭と胴は入らない、前髪と後ろ / 上は候補) / Select Face (前髪の下の顔、前髪は入らない) /
+     Pick + Auto Skin (胴の肌色の半分だけ) / Assign / Select Part / Outline Width (Eye 0.25、他 1、RGB 白) / Check / 書き出し
+   - FbxCheck parts (新) : エンジンの FBX の読み込みで、マテリアルの名前 / サブメッシュごとの三角形の数 / そのサブメッシュの頂点の色の A を確かめる
+   - tests/toon_girl.py (新。見本の Girl を分ける手順。テストの全体には入れない) : Import → Create Slots → Auto Hair + 候補のうち首 (z 1.505) より上 →
+     Select Face → 目のまわりの箱 → Eye → Pick (Face) + Auto Skin のうち 首 / 手 / 脚 の骨 → Skin → 線 : 全部 1、Eye 0 → Export Model
+6. 見本の Girl (Package/Project/SampleProject。git に無い) を分けた物に入れ替えた
+   - Girl_reskininng/Girl.mod.fbx : 5 つのサブメッシュ + 頂点の色 (元は Package/Backup_TS3/Girl.mod.fbx に残した)
+   - エンジンが Girl_Materials に Face / Skin / Hair / Eye / Cloth の .material.json を作った (元の Material.001 と同じ値 : 白 / Girl_BaseColor / 粗さ 0.3)
+   - fbx_girl / bonephysics_girl のシーン : Girl の Materials に Material.001 を書いてあった (サブメッシュ 0 だけに効く) → [] (モデルのマテリアル)。
+     元のシーンは Package/Backup_TS3/Scenes に残した
+   - toon_demo : toon-write-demo で書き直し (Girl は Skin_Toon / Cloth_Toon / Hair_Toon / Face_Toon / Eye_Toon)
+   - Scripts/Editor/ToonTools.cs を写した (コメントだけ)
+7. エディターのテスト EditorTest.Toon.cs
+   - Girl : モデルのサブメッシュごとのマテリアル (CreateModelMaterialAssets) を付ける (前は Material.001 を全部に)。Arm は前のまま
+   - toon : Toon Parts の Girl なら、部位ごとのシェーダー (Skin = ToonSkin、Cloth = ToonCloth、Face / Hair / Eye = ToonBase) と見本の値を確かめる
+   - 片付けはこのテストで作った _Toon だけ消す (前は Material.001_Toon を消していた = 見本の toon_demo が使う物を消すことがあった)
+   - toon-view-girl / toon-view-girl-pbr (新) : Girl の上半身を近くから (止めた姿勢)
+8. ToonTools.cs (見本) : コメント (Toon Parts の名前をそのまま当てる)。Make Toon Materials の部位の当て方は TS2 のままで足りた
+9. マニュアル : Blender アドオンの節「Toon Parts : 部位のマテリアル分け (アドオン 1.3.0)」、チェックの表に 2 行、トゥーンの節から案内
+10. Package/Tools/Blender : tsumugi_fbx_io-1.3.0.zip (1.2.0 は消した。make_package と同じ「一番新しい zip だけ」)
+
+■ 確かめた事
+- アドオンのテスト run_tests.ps1 : ALL PASS (synthetic / import / hair ×3 / textures / toon parts (Blender PASS + FbxCheck parts 18 / 0) /
+  roundtrip (分けた後の Girl) 22 / 0)
+- Girl (79,284 頂点 / 154,050 面) :
+  Auto Hair 29,758 面 (約 1.8 秒)。髪の骨の重みが 0.5 を超える頂点 15,567 のうち 15,566 が Hair の面に入った。
+  残りの 1 つ (頂点 77789、重み 0.565) は生え際で、その 2 つの面の平均は 0.27 / 0.28 (面の平均で決めるので Hair にならない)。
+  「角が全部 0.5 を超える面」29,418 は全部 Hair。候補 13,863
+  分けた結果 : Face 1,691 / Skin 5,016 / Hair 42,046 / Eye 169 / Cloth 105,128 (Hair と接する Face 456)
+- 書き出した Girl.mod.fbx をエンジンの読み込みで (FbxCheck) : 5 部位の三角形の数と A (Eye 0、他 1) が合う、頂点 143,242 → 143,346 (A の境目だけ増える)。
+  元の Girl と Walk で曲げた頂点の差 0.006 mm、骨 0 (compare 22 / 0)
+- エディター : toon (Package : Girl 5 部位 = 13 / 0 + 部位のシェーダー PASS、見本のプロジェクト : Arm PASS) / bonephysics-girl (Package) PASS /
+  toon-write-demo / toon-view-girl と -pbr を撮って見た (部位ごとの Toon、PBR と比べる)
+- パネルの描画 : 中身 (枠なし / 枠あり / 数あり) の prop と operator の名前が全部あることを、まねの layout で確かめた (Blender をバックグラウンドで)
+- エディターの全体のテストは流していない (エディターの変更は toon のテストだけ。toon は 2 つのプロジェクトで流した)
+
+■ 気づいた事 / 後で
+- Girl の顔のまわりに Face のままの毛束の内側が少しある (候補で外れない内側の層)。見本はこのままにした (Blender で直せる)
+- Skin は白い服と白い肌の色が近く、骨で絞っても服が少し入る (胸のまわり)。人が直す所
+- TS4 で輪郭線のパスが頂点の色の A を使う (今の Girl は Eye 0、他 1)

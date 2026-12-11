@@ -9,6 +9,8 @@ namespace GameEngine_console.Editor;
 // 見本 : トゥーンの道具 (TS2。SampleProject のエディターのスクリプト。エンジンには入っていない)
 //   Toon > Make Toon Materials : 選んだ物 (と子) のマテリアルの名前から部位を当て、隣に「名前_Toon.material.json」を作って付け替える
 //                                (Samples/Toon の .hlsl と部位の見本の値。元のテクスチャ / 色を BaseMap / BaseColor に写す)
+//                                TS3 : Blender の Tsumugi FBX IO 1.3.0「Toon Parts」で分けたモデルは、サブメッシュのマテリアルが
+//                                Face / Skin / Hair / Eye / Cloth (.001 などの番号付きも) なので、そのまま部位ごとのシェーダー / 値になる
 //   Toon > Create Toon Demo    : 今のシーンに見本の球 / 箱 / 床を置く (Base / Skin / Cloth / 比べる PBR)
 //   Toon > Toon Preview (窓)   : 太陽の向きを回す / PBR と比べる / 見本の値 (やわらかい / くっきり / 夕方)
 // ==========================================================================

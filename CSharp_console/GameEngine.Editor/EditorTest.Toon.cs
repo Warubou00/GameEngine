@@ -10,8 +10,10 @@ namespace GameEngine.Editor;
 //   2. Toon > Create Toon Demo : 見本の物を置き、自分のシェーダーの物として描かれる
 //   3. Toon > Make Toon Materials : 名前から部位を当てて 名前_Toon を作る / 元の色とテクスチャを写す / PBR と付け替える
 //   4. スキンのモデル (Arm、Package では Girl) に Toon を付けても曲がって描ける
+//      TS3 : Girl が Blender の Toon Parts で Face / Skin / Hair / Eye / Cloth に分かれていれば、部位ごとのシェーダー / 見本の値になる
 //   5. Forward / Forward + SSAO / Deferred / MSAA で同じ数を描く
 // 撮る (外の PrintWindow で撮って画素を数える) : toon-view-steps / toon-view-steps3 / toon-view-forward / -ssao / -deferred / -msaa
+//   TS3 : toon-view-girl / toon-view-girl-pbr (Girl の上半身を近くから。Toon Parts の部位ごとの Toon / 比べる PBR。止めた姿勢)
 // ベンチ : toon-bench (PBR と Toon、1 体 / 10 体の GPU の時間。Package では Girl)
 // 見本のシーンを書く : toon-write-demo (Assets/Scenes/toon_demo.scene.json。Package では Girl も歩く)
 // ==========================================================================
@@ -94,22 +96,28 @@ internal sealed partial class EditorTest
     }
 
     private const string ToonGirlFolder = "Assets/Models/fbx/sampleGirl/Girl_reskininng";
-    private bool toonHasGirl => _app.Database.Find($"{ToonGirlFolder}/Girl.skl.fbx") != null && _app.Database.Find($"{ToonGirlFolder}/Girl_Materials/Material.001.material.json") != null;
+    private bool toonHasGirl => _app.Database.Find($"{ToonGirlFolder}/Girl.skl.fbx") != null;
 
     // スキンのキャラクター (Package では Girl、無ければ Arm) を置き、マテリアルのファイルを付ける
-    private Entity toonCharacter(Vector3 position, out string materialPath)
+    //   Girl : モデルのサブメッシュごとのマテリアル (TS3 の Toon Parts なら Face / Skin / Hair / Eye / Cloth。前の 1 つの物なら Material.001)
+    //   Arm  : Arm_Materials/Skin を全部に
+    private Entity toonCharacter(Vector3 position, out List<string> materialPaths)
     {
         var database = _app.Database;
+        var assets = _app.Engine.Assets;
         var girl = toonHasGirl;
         var skeleton = girl ? $"{ToonGirlFolder}/Girl.skl.fbx" : "Assets/Samples/Fbx/Arm.skl.fbx";
-        materialPath = girl ? $"{ToonGirlFolder}/Girl_Materials/Material.001.material.json" : "Assets/Samples/Fbx/Arm_Materials/Skin.material.json";
         var root = _app.CreateAnimated(database.Find(skeleton)!, position, Entity.Null);
-        var material = _app.Engine.Assets.LoadMaterial(materialPath);
+        var paths = new List<string>();
         foreach (var e in EditorWorld.WithDescendants(World, root).Where(e => World.Has<MeshRenderer>(e)))
         {
             ref var r = ref World.Get<MeshRenderer>(e);
-            r.Materials = Enumerable.Repeat<Material?>(material, Math.Max(1, r.Materials.Length)).ToArray();
+            var materials = girl ? assets.CreateModelMaterialAssets(r.Model)
+                                 : Enumerable.Repeat<Material?>(assets.LoadMaterial("Assets/Samples/Fbx/Arm_Materials/Skin.material.json"), Math.Max(1, r.Materials.Length)).ToArray();
+            r.Materials = materials;
+            paths.AddRange(materials.Where(m => m != null).Select(m => m!.Path));
         }
+        materialPaths = paths.Distinct().ToList();
         if (girl && database.Find($"{ToonGirlFolder}/Girl_Walk.anm.fbx") != null)
         {
             ref var a = ref World.Get<Animator>(root);
@@ -202,18 +210,33 @@ internal sealed partial class EditorTest
 
         // ---------- 4. スキン ----------
         var before = graphics.CustomDrawCount;
-        var character = toonCharacter(new Vector3(0, 0, -1.5f), out var characterMaterial);
+        var character = toonCharacter(new Vector3(0, 0, -1.5f), out var characterMaterials);
+        var toonPaths = characterMaterials.Select(toonPathOf).ToList();
+        var toonKept = toonPaths.Where(p => File.Exists(database.FullPath(p))).ToList();   // 前からある物 (見本の toon_demo が使う) は消さない
         for (int i = 0; i < 3; i++) yield return 0;
         var pbrDrawn = graphics.CustomDrawCount;
         var slots = (int)toonCall("MakeToonMaterialsFor", character)!;
         for (int i = 0; i < 5; i++) yield return 0;
         var toonDrawn = graphics.CustomDrawCount;
-        var toonPath = characterMaterial.Replace(".material.json", "_Toon.material.json");
-        check(slots > 0 && toonDrawn >= pbrDrawn + slots && assets.LoadMaterial(toonPath).ShaderAsset?.IsValid == true,
+        check(slots > 0 && toonDrawn >= pbrDrawn + slots && toonPaths.All(p => assets.LoadMaterial(p).ShaderAsset?.IsValid == true),
               $"[toon] a skinned {(toonHasGirl ? "Girl" : "Arm")} with toon materials is drawn ({slots} parts, custom draws {pbrDrawn} -> {toonDrawn}, before {before})");
+        // TS3 : Toon Parts で分けた Girl (Face / Skin / Hair / Eye / Cloth のサブメッシュ) は部位ごとのシェーダー / 見本の値
+        var partNames = characterMaterials.Select(p => Path.GetFileName(p)[..^".material.json".Length]).ToList();
+        if (new[] { "Face", "Skin", "Hair", "Eye", "Cloth" }.All(partNames.Contains))
+        {
+            Material toonOf(string part) => assets.LoadMaterial(toonPaths[partNames.IndexOf(part)]);
+            string shaderOfPart(string part) => Path.GetFileNameWithoutExtension(toonOf(part).Shader ?? "");
+            var drawn = World.Get<MeshRenderer>(EditorWorld.WithDescendants(World, character).First(e => World.Has<MeshRenderer>(e))).Materials;
+            check(slots == 5 && drawn.Length == 5 && drawn.All(ToonIs) && shaderOfPart("Skin") == "ToonSkin" && shaderOfPart("Cloth") == "ToonCloth" &&
+                  shaderOfPart("Face") == "ToonBase" && shaderOfPart("Hair") == "ToonBase" && shaderOfPart("Eye") == "ToonBase" &&
+                  toonOf("Eye").ShaderValues["ReceiveShadowStrength"] is float eyeShadow && eyeShadow == 0.0f &&
+                  toonOf("Hair").ShaderValues["ShadowColor"] is Vector4 hairShadow && hairShadow.Z > hairShadow.X,
+                  $"[toon] the Girl's Toon Parts get their own shaders ({string.Join(", ", partNames.Select(p => $"{p} {shaderOfPart(p)}"))})");
+        }
+        else Console.WriteLine($"[toon] the {(toonHasGirl ? "Girl" : "Arm")} has no Toon Parts ({string.Join(", ", partNames)}) : part shaders not checked");
 
-        // 片付け
-        toonCleanup(toonPath);
+        // 片付け (このテストで作った _Toon だけ)
+        toonCleanup(toonPaths.Except(toonKept).ToArray());
         if (!demoMaterialsBefore)
         {
             Directory.Delete(database.FullPath($"{ToonFolder}/Materials"), true);
@@ -229,6 +252,11 @@ internal sealed partial class EditorTest
     // ---------------------------------------------------------------------
     private IEnumerable<int> toonView(string mode)
     {
+        if (mode.StartsWith("girl", StringComparison.Ordinal))
+        {
+            foreach (var step in toonGirlView(mode == "girl-pbr")) yield return step;
+            yield break;
+        }
         for (int i = 0; i < 3; i++) yield return 0;
         _app.CloseToolWindowsForTest();
         toonNewScene();
@@ -258,6 +286,27 @@ internal sealed partial class EditorTest
         toonCleanup();
     }
 
+    // TS3 : Girl を近くから (歩きを止める)。pbr = モデルのマテリアルのまま、でなければ Make Toon Materials
+    private IEnumerable<int> toonGirlView(bool pbr)
+    {
+        for (int i = 0; i < 3; i++) yield return 0;
+        _app.CloseToolWindowsForTest();
+        if (!toonHasGirl) { Console.WriteLine("[toon] skipped : no Girl (Package only)"); yield break; }
+        toonNewScene();
+        for (int i = 0; i < 2; i++) yield return 0;
+        toonCameraAndSun(RenderPath.Forward, AntiAliasing.Fxaa, true, Tonemapper.Neutral, 30.0f, 40.0f);
+        var girl = toonCharacter(Vector3.Zero, out var materials);
+        World.Get<Animator>(girl).Playing = false;
+        var made = materials.Select(toonPathOf).Where(p => !File.Exists(_app.Database.FullPath(p))).ToArray();
+        if (!pbr) toonCall("MakeToonMaterialsFor", girl);
+        _app.Selected = Entity.Null;
+        _app.SetEditorCamera(new Vector3(0, 1.35f, -1.6f), 0.0f, 3.0f);
+        Console.WriteLine($"[Test] toon-view ready (girl {(pbr ? "PBR" : "Toon")} : {string.Join(", ", materials.Select(Path.GetFileName))})");
+        var end = DateTime.Now.AddSeconds(40);
+        while (DateTime.Now < end) yield return 0;
+        toonCleanup(made);
+    }
+
     // ---------------------------------------------------------------------
     // ベンチ : PBR と Toon、1 体 / 10 体 (Girl、無ければ Arm)。GPU の合計の平均を Console に
     // ---------------------------------------------------------------------
@@ -266,20 +315,23 @@ internal sealed partial class EditorTest
         for (int i = 0; i < 3; i++) yield return 0;
         _app.CloseToolWindowsForTest();
         var graphics = _app.Engine.Graphics;
-        string? toonPath = null;
+        var made = new HashSet<string>();
         foreach (var n in new[] { 1, 10 })
         {
             toonNewScene();
             for (int i = 0; i < 2; i++) yield return 0;
             toonCameraAndSun(RenderPath.Forward, AntiAliasing.Fxaa, true, Tonemapper.ACES, 30.0f, 45.0f);
             var characters = new List<Entity>();
-            for (int k = 0; k < n; k++) characters.Add(toonCharacter(new Vector3((k % 5 - 2) * 0.9f, 0, (k / 5) * 1.2f), out _));
+            for (int k = 0; k < n; k++)
+            {
+                characters.Add(toonCharacter(new Vector3((k % 5 - 2) * 0.9f, 0, (k / 5) * 1.2f), out var materials));
+                foreach (var p in materials.Select(toonPathOf)) if (!File.Exists(_app.Database.FullPath(p))) made.Add(p);   // 前から無い _Toon だけ後で消す
+            }
             _app.Selected = Entity.Null;
             _app.SetEditorCamera(new Vector3(0, 1.2f, -4.5f), 0.0f, 8.0f);
             foreach (var toon in new[] { false, true })
             {
                 if (toon) foreach (var c in characters) toonCall("MakeToonMaterialsFor", c);
-                if (toon) toonPath ??= toonCharacterToonPath();
                 for (int i = 0; i < 30; i++) yield return 0;
                 double gpu = 0;
                 int frames = 0;
@@ -291,10 +343,11 @@ internal sealed partial class EditorTest
                 Console.WriteLine($"[Perf] toon-bench {(toonHasGirl ? "Girl" : "Arm")} x{n} {(toon ? "Toon" : "PBR ")} : GPU {gpu / Math.Max(frames, 1):F3} ms ({frames} frames, custom draws {graphics.CustomDrawCount})");
             }
         }
-        toonCleanup(toonPath ?? "");
+        toonCleanup(made.ToArray());
     }
 
-    private string toonCharacterToonPath() => (toonHasGirl ? $"{ToonGirlFolder}/Girl_Materials/Material.001" : "Assets/Samples/Fbx/Arm_Materials/Skin") + "_Toon.material.json";
+    private static string toonPathOf(string materialPath) => materialPath[..^".material.json".Length] + "_Toon.material.json";
+    private bool ToonIs(Material? m) => m?.Shader is { } s && s.StartsWith($"{ToonFolder}/Toon", StringComparison.Ordinal);
 
     // ---------------------------------------------------------------------
     // 見本のシーン toon_demo を書く (見本のファイルを作り直す時だけ流す。全体のテストには入れない)

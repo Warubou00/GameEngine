@@ -15,7 +15,7 @@ from contextlib import contextmanager
 
 import bpy
 
-from . import fbx_settings, texture_io
+from . import fbx_settings, texture_io, toon_parts
 
 MODEL_EXT = ".mod.fbx"
 SKELETON_EXT = ".skl.fbx"
@@ -250,6 +250,7 @@ def check_items(arm, kinds, view_layer, specs=None):
         for o, reason in hair_without_weights(arm, meshes):
             warning(f"'{o.name}' : {reason}", FIX_HAIR_WEIGHTS)
         items.extend(texture_io.check_items(meshes, base_name(arm)))   # TX : テクスチャのファイル
+        items.extend(toon_parts.check_items(meshes))   # TS3 : 部位の面の数 / どの部位でもない面 / 顔と髪の境目
         bones_n = sum(1 for b in arm.data.bones if b.use_deform or not arm.tsumugi.deform_only)
         if bones_n > MANY_BONES:
             hair_n = sum(1 for b in arm.data.bones if b.get(HAIR_TAG))

@@ -58,6 +58,8 @@ def model(deform_only: bool, texture_mode: str = "COPY") -> dict:
         mesh_smooth_type="FACE",
         use_tspace=False,
         use_triangles=False,
+        colors_type="SRGB",            # TS3 : 頂点の色 (Col) を書く。A = 輪郭線の太さ (無いメッシュは書かれず、エンジンは白 A = 1)
+        prioritize_active_color=True,   # 色が何本もある時は、今の (Toon Parts が作る Col) を最初に
         bake_anim=False,
     )
     return args
