@@ -111,6 +111,7 @@ namespace RHI
             Shader::CompiledShader PsShadowAlpha;    // PSShadowAlpha : シャドーマップ (半透明をアルファテストで描く。不透明はピクセルシェーダー無し)
             Shader::CompiledShader PsOverdraw;       // v2.2 PSOverdraw : 重なりを数える (1 を加算。エディターの DrawMap)
             Shader::CompiledShader PsOutlineMask;    // v2.7 PSOutlineMask : アウトラインの印 (ScenePass::Mask)
+            Shader::CompiledShader VsOutline;        // v7.3 VSOutline : 自分のシェーダーの輪郭線 (@outline)
         };
 
         // 自分のシェーダー (SH2)。PS だけ持つ (VS はシーンの VSMain)。Version は中身を替えるたびに増やす (PSO の鍵に入れる)
@@ -119,6 +120,7 @@ namespace RHI
             std::string               Source;
             RHI::CustomShaderSettings Settings;
             Shader::CompiledShader    Ps;
+            Shader::CompiledShader    PsOutline;   // v7.3 PSCustomOutline (@outline の時だけ。無ければ空)
             uint32_t                  Version = 0;
         };
 
@@ -532,6 +534,7 @@ namespace RHI
             if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSShadowAlpha", Shader::Stage::Pixel, shaders.PsShadowAlpha)) return RHI_FAILED_COMPILED_SHADER;
             if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOverdraw",    Shader::Stage::Pixel, shaders.PsOverdraw))    return RHI_FAILED_COMPILED_SHADER;   // v2.2
             if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOutlineMask", Shader::Stage::Pixel, shaders.PsOutlineMask)) return RHI_FAILED_COMPILED_SHADER;   // v2.7
+            if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "VSOutline",     Shader::Stage::Vertex, shaders.VsOutline))    return RHI_FAILED_COMPILED_SHADER;   // v7.3
 
             // 既定の PSO (Forward / 不透明 / HDR + 深度)。コマンドリストのリセットに使い、PSO キャッシュも温める
             const DXGI_FORMAT hdr = HDR_FORMAT;
@@ -627,7 +630,8 @@ namespace RHI
                 _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSForwardAlphaSplit", Shader::Stage::Pixel,  scene->PsForwardAlphaSplit) &&
                 _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSShadowAlpha",       Shader::Stage::Pixel,  scene->PsShadowAlpha) &&
                 _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOverdraw",          Shader::Stage::Pixel,  scene->PsOverdraw) &&   // v2.2
-                _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOutlineMask",       Shader::Stage::Pixel,  scene->PsOutlineMask);  // v2.7
+                _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOutlineMask",       Shader::Stage::Pixel,  scene->PsOutlineMask) &&  // v2.7
+                _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "VSOutline",           Shader::Stage::Vertex, scene->VsOutline);      // v7.3
             if (sceneOk) _sceneShaders = std::move(scene);
             else { Core::Logger::Log("[Pipeline] Scene shader has errors. Keep the previous one."); ok = false; }
 
@@ -659,8 +663,9 @@ namespace RHI
                 fresh.Version = custom->Version;
                 if (compileCustomShader(custom->Source, fresh, error))
                 {
-                    custom->Ps      = std::move(fresh.Ps);
-                    custom->Version = fresh.Version;
+                    custom->Ps        = std::move(fresh.Ps);
+                    custom->PsOutline = std::move(fresh.PsOutline);   // v7.3
+                    custom->Version   = fresh.Version;
                 }
                 else
                 {
@@ -827,7 +832,12 @@ namespace RHI
             full += source;
             Shader::CompiledShader ps;
             if (!_shaderCompiler->CompileSource(full, L"CustomShader", "PSCustom", Shader::Stage::Pixel, ps, &error)) return false;
+            // v7.3 (TS4) : 輪郭線 (@outline) のピクセルシェーダー。C# が書いた時だけ入り口がある
+            Shader::CompiledShader outline;
+            if (source.find("PSCustomOutline(") != std::string::npos &&
+                !_shaderCompiler->CompileSource(full, L"CustomShaderOutline", "PSCustomOutline", Shader::Stage::Pixel, outline, &error)) return false;
             shader.Ps = std::move(ps);
+            shader.PsOutline = std::move(outline);
             shader.Source = source;
             shader.Version++;
             return true;
@@ -855,8 +865,9 @@ namespace RHI
             CustomShader fresh;
             fresh.Version = target.Version;
             if (!compileCustomShader(source, fresh, error)) return false;   // 失敗したら前の物のまま
-            target.Ps       = std::move(fresh.Ps);
-            target.Source   = std::move(fresh.Source);
+            target.Ps        = std::move(fresh.Ps);
+            target.PsOutline = std::move(fresh.PsOutline);   // v7.3
+            target.Source    = std::move(fresh.Source);
             target.Settings = settings;
             target.Version  = fresh.Version;
             return true;
@@ -933,6 +944,43 @@ namespace RHI
             if (dsvFormat == DXGI_FORMAT_UNKNOWN) desc.DepthStencilState.DepthEnable = FALSE;
             desc.SampleDesc.Count = (std::max)(1u, sampleCount);
             return createPso(key, L"Custom", desc);
+        }
+
+        ID3D12PipelineState* Pipeline::GetCustomOutlinePso(uint32_t shader, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, DXGI_FORMAT dsvFormat, uint32_t sampleCount)
+        {
+            // ==============================================================
+            // v7.3 (TS4) : 自分のシェーダーの輪郭線 (@outline)
+            //   VSOutline (裏面を px で押し出す) + PSCustomOutline。表面を捨てる (cull front)、深度のテストをして書く、ブレンドしない
+            //   2 枚目からの描画先 (SSAO の環境光など) には書かない (自分のシェーダーの本体と同じ)
+            // ==============================================================
+            if (!_sceneShaders || shader == 0 || shader > _customShaders.size() || !_customShaders[shader - 1] ||
+                rtvCount == 0 || rtvCount > RHI::MAX_PASS_COLOR_TARGETS) return nullptr;
+            const CustomShader& custom = *_customShaders[shader - 1];
+            if (!custom.Settings.Outline || custom.PsOutline.Bytecode.empty() || _sceneShaders->VsOutline.Bytecode.empty()) return nullptr;
+
+            uint64_t key = fnv1a(&shader, sizeof(shader), 0x0071114Eull);
+            key = fnv1a(&custom.Version, sizeof(custom.Version), key);
+            key = fnv1a(&sampleCount, sizeof(sampleCount), key);
+            key = hashFormats(key, rtvFormats, rtvCount, dsvFormat);
+            auto found = _psoMap.find(key);
+            if (found != _psoMap.end()) return found->second.Get();
+
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = makeBaseDesc(_rootSignature->Get());
+            desc.VS = _sceneShaders->VsOutline.View();
+            desc.PS = custom.PsOutline.View();
+            static const D3D12_INPUT_ELEMENT_DESC inputElements[] = {
+                { "DRAWID", 0, DXGI_FORMAT_R32_UINT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+            };
+            desc.InputLayout = { inputElements, _countof(inputElements) };
+            desc.RasterizerState.CullMode = D3D12_CULL_MODE_FRONT;
+            for (uint32_t i = 1; i < rtvCount; ++i) desc.BlendState.RenderTarget[i].RenderTargetWriteMask = 0;
+            if (rtvCount > 1) desc.BlendState.IndependentBlendEnable = TRUE;
+            desc.NumRenderTargets = rtvCount;
+            for (uint32_t i = 0; i < rtvCount; ++i) desc.RTVFormats[i] = rtvFormats[i];
+            desc.DSVFormat = dsvFormat;
+            if (dsvFormat == DXGI_FORMAT_UNKNOWN) desc.DepthStencilState.DepthEnable = FALSE;
+            desc.SampleDesc.Count = (std::max)(1u, sampleCount);
+            return createPso(key, L"CustomOutline", desc);
         }
 
         ID3D12PipelineState* Pipeline::GetFullscreenPso(uint32_t shader, uint32_t blend, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount)

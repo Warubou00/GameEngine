@@ -345,6 +345,13 @@ extern "C"
 		return rhi ? rhi->GetCustomDrawCount() : 0;
 	}
 
+	// v7.3 (TS4) : 最後のフレームで描いた輪郭線 (@outline) の数 (確認用)
+	RENDERER_API uint32_t Renderer_GetCustomOutlineCount()
+	{
+		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
+		return rhi ? rhi->GetCustomOutlineCount() : 0;
+	}
+
 	RENDERER_API uint32_t Renderer_CreateMaterial(const RendererMaterialDesc* desc)
 	{
 		return g_renderer && desc ? g_renderer->CreateMaterial(toMaterialDesc(*desc)) : 0;

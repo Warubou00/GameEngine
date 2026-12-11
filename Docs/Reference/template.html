@@ -360,6 +360,15 @@ float4 Surface(SurfaceInput IN)
   <li>カリング : C++ の <code>DrawFrame::CustomDraw.Sphere</code> (頂点の境界球) を <code>CommandContext::customVisible</code> が錐台 / 影の平面で見る (行列はシェーダー用に転置済みなので列ベクトルで読む)。GpuCulling がオフの時は見ない</li>
   <li><code>Tonemapper.Neutral</code> (= 3) : postProcess.shader の <code>applyTonemap</code> (Khronos PBR Neutral)</li>
 </ul>
+<h3>v7.3 (TS4) 輪郭線のパス (@outline)</h3>
+<ul>
+  <li>C# : <code>parse()</code> が <code>@outline</code> / <code>@outline-width</code> / <code>-offset</code> / <code>-fade</code> を読み (float のパラメーターの名前。不透明だけ)、<code>generate()</code> が <code>PSCustomOutline</code> (ユーザーの <code>Outline(SurfaceInput)</code>、無ければ黒) を書き足す。<code>SurfaceInput</code> を作る所は <code>_surfaceInput()</code> にまとめて PSCustom と共用</li>
+  <li><code>RHI::CustomShaderSettings</code> の <code>Outline</code> と <code>OutlineParams</code> (パラメーターの番号を 8 bit ずつ : 太さ / ずらす量 / 薄くなる距離。0xFF = 無し)。C# の NativeMethods.CustomShaderSettings と同じ 32 byte</li>
+  <li>Pipeline : <code>compileCustomShader</code> がソースに <code>PSCustomOutline(</code> があれば 2 つ目の PS もコンパイル。<code>GetCustomOutlinePso</code> = hlslTemplate の <code>VSOutline</code> + その PS、cull front / 深度テストと書き込み / 2 枚目からの描画先には書かない</li>
+  <li>CommandContext : <code>drawCustom</code> の不透明 (深度を読まない) の後に <code>drawCustomOutlines</code>。マテリアルの値 (<code>GetMaterialParams</code> の番号 × 4) から g_Params[1] = (太さ px, ずらす量, 薄くなる距離) をルート定数に入れて 1 個ずつ描く。太さ 0 は描かない。描く物がある時だけパス「Outline (custom)」を開く。Frame Debugger は <code>FrameDebugEventType::CustomOutline</code> (= 11)</li>
+  <li>VSOutline : VSMain の出力を使い、位置をクリップ空間へ。法線をビュー → クリップへ写して <code>g_ScreenSize</code> を掛けて正規化した向きへ 太さ × 頂点の色 A × 2 / 画面 × w だけ動かす (割った後に px で一定)。DrawCustom は影の視点では呼ばれないので影には入らない</li>
+  <li>確認用 : <code>GraphicsSettings.CustomOutlineCount</code> (Engine.Graphics) (最後のフレームで描いた線の数)。テストは <code>--editor-test-section customshader-outline</code> / <code>-view-&lt;forward|msaa|deferred|ssao&gt;</code> / <code>-bench</code>。球のモデルは <code>FbxSamples.OutlineSpheres</code> (頂点の色 A 1 / 0.5 / 0)</li>
+</ul>
 <h3>シェーダーグラフのノードを足す</h3>
 <p><a href="#/t/GameEngine.ShaderGraph">ShaderGraph</a>.<code>buildLibrary</code> に 1 行足す。入力の式は型を合わせ済みで <code>c.In[i]</code> に来る。戻り値は出力の式。</p>
 <pre><code>add("Posterize", "Math", "Posterize",

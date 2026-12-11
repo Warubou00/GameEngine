@@ -131,12 +131,16 @@
                    CopyFrom / Version、自分のシェーダーの物の視錐台 / 影のカリング、トーンマップ Neutral。テスト customshader2
          7.2.1.0 : 不具合の修正 : 自分のシェーダーの物だけのシーン (普通のシェーダーの物が無い) で影が出なかった (DrawScene が影の視点も
                    抜けていた)。見本 TS2 のトゥーン (Samples/Toon、ToonTools.cs、toon_demo)、マニュアルの節、テスト toon
+         7.3.0.0 : 自分のシェーダーの輪郭線のパス (TS4) : // @outline on / @outline-width / @outline-offset / @outline-fade と
+                   float4 Outline(SurfaceInput)。裏面を画面の px で押し出して描く (太さ × 頂点の色 A、影には入らない、
+                   Forward / SSAO / Deferred / MSAA)。Render Graph の「Outline (custom)」/ Frame Debugger の Draw custom outline、
+                   GraphicsSettings.CustomOutlineCount。テスト customshader-outline
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>7.2.1.0</EngineVersion>
+    <EngineVersion>7.3.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

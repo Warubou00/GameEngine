@@ -842,7 +842,7 @@ internal static unsafe class NativeMethods
 
     // ---------- SH2 : 自分のシェーダー / 3D テクスチャ ----------
 
-    // C++ の RHI::CustomShaderSettings と同じ並び (16 byte)
+    // C++ の RHI::CustomShaderSettings と同じ並び (32 byte)
     [StructLayout(LayoutKind.Sequential)]
     public struct CustomShaderSettings
     {
@@ -851,7 +851,9 @@ internal static unsafe class NativeMethods
         public uint DepthWrite;
         public uint Transparent;   // 1 : 半透明の列
         public uint ReadDepth;     // 1 : シーンの深度を読む (SH3)
-        public uint Padding0, Padding1, Padding2;
+        public uint Outline;       // v7.3 (TS4) : 1 = 輪郭線のパス (@outline)
+        public uint OutlineParams; // v7.3 : 太さ / ずらす量 / 薄くなる距離 のパラメーターの番号 (8 bit ずつ。0xFF = 無し)
+        public uint Padding;
     }
 
     // source は UTF-8 の 0 終わり。error は 0 終わりの UTF-8 が入る
@@ -874,6 +876,9 @@ internal static unsafe class NativeMethods
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern uint Renderer_GetCustomDrawCount();
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_GetCustomOutlineCount();   // v7.3 (TS4)
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_UpdateMaterial(uint material, in MaterialDesc desc);

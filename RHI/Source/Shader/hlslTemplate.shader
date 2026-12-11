@@ -12,6 +12,7 @@
 //
 // エントリー
 //   VSMain             : シーンの頂点
+//   VSOutline          : v7.3 自分のシェーダーの輪郭線 (@outline)。裏面を法線の向きへ px で押し出す
 //   PSForward          : ライティングまで 1 回で描く (不透明)
 //   PSForwardAlpha     : 同じ (半透明。完全に透明な所は捨てる)
 //   PSForwardSplit     : ライトの光と環境光を分けて書く (Forward + SSAO)
@@ -604,6 +605,43 @@ VSOutput VSMain(uint vertexID : SV_VertexID, uint drawID : DRAWID)
     output.UV    = v.UV;
     output.MaterialIndex = draw.MaterialIndex;
 
+    return output;
+}
+
+// ==============================================================
+// v7.3 (TS4) : 自分のシェーダーの輪郭線 (@outline) の頂点
+//   裏面だけ (cull front) を、法線の向きへ画面で一定の太さ (px) だけ押し出して描く (Inverted Hull)
+//   1. 位置をワールドへ。ずらす量 (g_Params[1].y。ワールドの長さ) だけカメラから遠ざける (前髪の線が顔に刺さらない)
+//   2. クリップ空間へ。法線もビュー → クリップへ写し、画面のピクセルの向きにして正規化する
+//   3. 太さ = g_Params[1].x (px) × 頂点の色の A (頂点の色の無いモデルは白 = 1)。
+//      薄くなる距離 g_Params[1].z (> 0 の時) より遠いと、距離に反比例して細くする (遠くの小さいキャラの線が太すぎない)
+//   4. クリップの xy を 太さ × 2 / 画面の大きさ × w だけ動かす (w を掛けるので、透視で割った後に px で一定)
+//   ピクセルシェーダーは自分のシェーダーの PSCustomOutline (ユーザーの Outline()。無ければ黒)。VSOutput は VSMain と同じ
+// ==============================================================
+VSOutput VSOutline(uint vertexID : SV_VertexID, uint drawID : DRAWID)
+{
+    VSOutput output = VSMain(vertexID, drawID);
+    const DrawData   draw   = g_Draws[drawID];
+    const ObjectData object = g_Objects[draw.ObjectIndex];
+    const Vertex v = g_MegaVB[draw.BaseVertex + vertexID];
+
+    float4 worldPos = mul(float4(v.Position, 1.0f), object.World);
+    const float3 toPoint = worldPos.xyz - g_CameraPosition;
+    const float  distance = length(toPoint);
+    if (g_Params[1].y != 0.0f && distance > 1e-5f) worldPos.xyz += toPoint / distance * g_Params[1].y;
+    float4 clip = mul(mul(worldPos, g_ViewMatrix), g_ProjectionMatrix);
+
+    const float3 n = output.Normal;   // ワールドの法線 (長さはそろっていない)
+    float2 direction = mul(mul(float4(n, 0.0f), g_ViewMatrix), g_ProjectionMatrix).xy * g_ScreenSize;   // ピクセルの向き (y は上)
+    const float length2 = dot(direction, direction);
+    float width = max(g_Params[1].x, 0.0f) * saturate(v.Color.a);
+    if (g_Params[1].z > 0.0f && distance > g_Params[1].z) width *= g_Params[1].z / distance;
+    if (length2 > 1e-12f && width > 0.0f)
+    {
+        direction *= rsqrt(length2);
+        clip.xy += direction * width * 2.0f * g_InvScreenSize * clip.w;
+    }
+    output.Position = clip;
     return output;
 }
 

@@ -1,0 +1,46 @@
+TS4 : 自分のシェーダーの輪郭線のパス (@outline)  v7.3.0.0  2026-12-12
+ブランチ feature/ts4-outline (develop 11b1b8e から)
+
+■ 何をしたか
+1. シェーダーの書き方 (ShaderAsset.cs)
+   - // @outline on|off / // @outline-width <float の名前> (必須) / // @outline-offset <名前> / // @outline-fade <名前>
+   - float4 Outline(SurfaceInput IN) (線の色。書かなければ黒)
+   - 間違いはエラー : 太さが無い / float でない / 無い名前 / @queue transparent・@depth read と一緒 / on・off 以外
+   - Directive の正規表現を [\w-]+ に (outline-width の様に - を含む名前)
+   - generate() : SurfaceInput を作る所を _surfaceInput() にまとめ、PSCustom と PSCustomOutline が同じ物を使う
+   - CustomShaderSettings に Outline / OutlineParams (パラメーターの番号を 8 bit ずつ : 太さ / ずらす量 / 薄くなる距離、0xFF = 無し)
+     C# と C++ で同じ 32 byte (前の Padding[3] を使った)
+2. hlslTemplate.shader : VSOutline
+   - VSMain の出力をもとに、位置をワールドで offset だけカメラから遠ざけ、クリップ空間へ
+   - 法線をビュー → クリップへ写し、g_ScreenSize を掛けて正規化 (ピクセルの向き)
+   - 太さ = g_Params[1].x (px) × 頂点の色 A。fade (g_Params[1].z > 0) より遠いと fade / 距離 倍
+   - clip.xy += 向き × 太さ × 2 / 画面 × w (割った後に px で一定)
+3. Pipeline : VsOutline をシーンのシェーダーと一緒にコンパイル (読み直しも)。CustomShader.PsOutline (ソースに PSCustomOutline( があれば)。
+   GetCustomOutlinePso : cull front / 深度テスト + 書く / ブレンド無し / 2 枚目からの描画先は書かない
+4. CommandContext : drawCustom の不透明 (深度を読まない) の後に drawCustomOutlines
+   - マテリアルの値から g_Params[1] を作り 1 個ずつ描く。太さ 0 は描かない。カリングは本体と同じ (_customOrder)
+   - 描く物がある時だけパス「Outline (custom)」(C++ が名前を登録)。Frame Debugger の CustomOutline (= 11)
+   - _customOutlineCount → rhi GetCustomOutlineCount → Renderer_GetCustomOutlineCount → GraphicsSettings.CustomOutlineCount
+   - DrawCustom はカメラの描画パスからだけ (影はシーンの描画が描く) なので、線は影に入らない
+5. エディター : Frame Debugger の Draw custom outline (太さ / ずらす量 / 薄くなる距離)
+6. テスト : EditorTest.CustomShaderOutline.cs、FbxSamples.OutlineSpheres (なめらかな法線、頂点の色 A 1 / 0.5 / 0 の球 3 つ。
+   GeometryOptions.ControlPointNormals を足した)
+   - customshader-outline (全体にも入れた) / customshader-outline-view-<forward|msaa|deferred|ssao> (撮る) / customshader-outline-bench
+7. マニュアル「輪郭線のパス @outline (v7.3)」、リファレンス、Engine.props 7.3.0.0
+
+■ つまずき
+- .sln のビルドは root の x64\ に出る (エディターが使うのは各プロジェクトの出力)。RHI / Renderer / GameEngine_console / Editor を個別に
+  ビルドする (メモリの通り)。古い Renderer.dll のままだと EntryPointNotFound で落ちる
+- Render Graph の記録 : エディターは窓が閉じていると毎フレーム記録を止める。テストは読む前のフレームごとに Capture = true (VFX のテストと同じ)。
+  止まったままだと前の記録が返り、「線が無いのにパスがある」様に見えた (C++ のログで線を描いていない事を確かめた)
+- 撮った絵を測るスクリプトは、まず緑 (背景) の範囲 = シーンの窓に絞る (UI の青を拾っていた)
+
+■ 確かめた事
+- customshader-outline 11 / 0 (書き方 / エラー / 線の数 / 太さ 0 / Render Graph のパス (線がある時だけ、Opaque の中) / 読み直し on↔off /
+  Forward・Forward+SSAO・Deferred・MSAA 4x・Deferred+SSAO で 1 物 1 回 (影あり = 影のパスに入らない) / 画面の外は描かない)
+- 撮った絵 (太さ 6 px、頂点の色 A 1 / 0.5 / 0 の球、赤道の行の左 / 右 と上の極の線の px):
+  Forward 1280x720 窓 (シーン 630x378) : 6 / 3 / 0、1920x1080 窓 (シーン 1270x738) : 6 / 3 / 0、縦長 900x1032 窓 (シーン 250x690、真ん中の球だけ入る) : 3、
+  Deferred / Forward+SSAO 720 : 6 / 3 / 0 (Forward と同じ画素数)、MSAA 4x 720 : 6〜7 / 4 / 0〜1、MSAA 4x 1080 : 6〜7 / 3〜4 / 0〜1 (縁の混ざった画素の分)
+- ベンチ (Package の Girl、5 部位とも線のシェーダー、太さ 0 = 線なし / 3 px、Forward+SSAO+FXAA、GPU の合計 300 フレームの平均):
+  10 体 1.960 → 2.870 ms (+0.91 ms = 1 体 約 0.09 ms。目標 0.15 ms 以下)。1 体は 0.943 → 0.447 ms (最初に測った方が温まる前で高い。差は測れていない)
+- 全体の `--editor-test`（Release）: 1443 / 1（sprites「a ray hits the sprite quad」は前の版から）

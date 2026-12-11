@@ -155,9 +155,16 @@ namespace RHI
 		uint32_t    DepthWrite  = 1;   // 深度を書くか (半透明の雲などは 0)
 		uint32_t    Transparent = 0;   // 1 : 半透明の列 (不透明の後に、遠い順に描く)
 		uint32_t    ReadDepth   = 0;   // 1 : シーンの深度をテクスチャとして読む (SH3 : 雲が物に埋まる所)。深度のテストはしない (シェーダーが比べる)
-		uint32_t    Padding[3]  = {};
+		// v7.3 (TS4) : 輪郭線のパス (@outline)。1 = 不透明の後に裏面を押し出して描く (VSOutline + PSCustomOutline)
+		uint32_t    Outline     = 0;
+		// v7.3 (TS4) : 輪郭線の値のパラメーターの番号 (float4 の何個目か。.x を読む)。下から 8 bit ずつ 太さ (px) / ずらす量 / 薄くなる距離。
+		//   0xFF = 無し (太さ 0 = 線なし / ずらさない / 薄くしない)。CUSTOM_OUTLINE_NO_PARAM
+		uint32_t    OutlineParams = 0xFFFFFFu;
+		uint32_t    Padding     = 0;
 	};
 	static_assert(sizeof(CustomShaderSettings) == 32, "CustomShaderSettings must be 32 bytes (same as C#)");
+
+	constexpr uint32_t CUSTOM_OUTLINE_NO_PARAM = 0xFFu;   // v7.3 : OutlineParams の 8 bit が無い時
 
 	constexpr uint32_t MAX_CUSTOM_PARAMS = 64;   // マテリアル 1 つのパラメーター (float4) の数の上限
 
@@ -1008,6 +1015,7 @@ namespace RHI
 		Preview         = 8,   // プレビューの窓 (AN5)
 		UpdateVfx       = 9,   // v5.1 VX1
 		DrawVfx         = 10,  // v5.1 VX1
+		CustomOutline   = 11,  // v7.3 TS4 : 自分のシェーダーの輪郭線 (@outline) の 1 個
 	};
 
 	struct FrameDebugEvent   // 144 byte

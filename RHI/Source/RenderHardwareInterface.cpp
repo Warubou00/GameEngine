@@ -393,6 +393,11 @@ namespace RHI
         return _isInitialized ? _commandContext->GetCustomDrawCount() : 0;
     }
 
+    uint32_t RenderHardwareInterface::GetCustomOutlineCount()const
+    {
+        return _isInitialized ? _commandContext->GetCustomOutlineCount() : 0;
+    }
+
     TextureHandle RenderHardwareInterface::CreateTexture3D(uint32_t width, uint32_t height, uint32_t depth, uint32_t channels, const uint8_t* data)
     {
         TextureHandle handle;
