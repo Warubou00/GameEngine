@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v7.2.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v7.2.1.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    7.2.0.0 / 2026-12-11 / 30 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    7.2.1.0 / 2026-12-11 / 30 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v7.2.0.0</div>
+  <div class="ver">エディター マニュアル v7.2.1.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -168,6 +168,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#customshader-lights">ライトを自分で使う (v7.2)</a></li>
     <li class="sub"><a href="#customshader-include">@include / まとまり / toggle (v7.2)</a></li>
     <li class="sub"><a href="#customshader-instance">実行時の写し / カリング / Neutral (v7.2)</a></li>
+    <li class="sub"><a href="#customshader-toon">見本 : トゥーン (TS2)</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
 <li class="navcat">Transform (位置 / 親子)</li>
@@ -217,7 +218,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v7.2.0.0 ・ 2026-12-11 に作成 ・ 組み込みのコンポーネント 30 個</p>
+<p class="lead">Tsumugi Engine v7.2.1.0 ・ 2026-12-11 に作成 ・ 組み込みのコンポーネント 30 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -1081,6 +1082,23 @@ for (uint i = 0; i &lt; AdditionalLightCount(IN.WorldPosition); ++i)
 <li>カメラの Tonemapper に <b>Neutral</b> を足しました。色合いをあまり変えずに明るさだけを丸めるので、トゥーンなど決めた色を保ちたい時に使います。</li>
 </ul>
 
+<h3 id="customshader-toon">見本 : トゥーン (アニメ調) のシェーダー (TS2)</h3>
+<p>見本のプロジェクト (SampleProject) の <code>Assets/Samples/Toon</code> に、上の機能で書いたトゥーンのシェーダーがあります。エンジンには入っていないので、他のプロジェクトで使う時はこのフォルダと <code>Scripts/Editor/ToonTools.cs</code> を写します。</p>
+<table>
+<tr><th>ファイル</th><th>中身</th></tr>
+<tr><td><code>ToonCommon.hlsl</code></td><td>共通 (<code>@include</code> で読む)。段の影 (2 段 / 3 段 / ランプのテクスチャ)、影の色 = 色 × Shadow Color (黒を混ぜない)、シャドーマップの影も同じ色、環境光 (平らにできる)、リム、段の鏡面、他のライト、光の明るさの上限、光る色</td></tr>
+<tr><td><code>ToonBase.hlsl</code></td><td>共通だけ (小物、部位を分けていないモデル)</td></tr>
+<tr><td><code>ToonSkin.hlsl</code></td><td>肌。影の境目に赤い帯 (Terminator)</td></tr>
+<tr><td><code>ToonCloth.hlsl</code></td><td>服。法線マップ (しわ。頂点に接線が無いので画面の微分で作る。Normal Strength 0 で使わない)</td></tr>
+</table>
+<ul>
+<li><b>Toon &gt; Make Toon Materials</b> : キャラクター (の一番上) を選んで使います。マテリアルの名前 (Face / Skin / Body / Hair / Eye / Cloth / Dress …) から部位を当て、隣に <code>名前_Toon.material.json</code> を作って付け替えます。元のテクスチャと色は BaseMap / BaseColor に写り、部位の見本の値 (肌は赤みの影、服は 3 段 …) が入ります。元のマテリアルは変えません。</li>
+<li><b>Toon &gt; Toon Preview</b> : 太陽を回して影の段の出方を見る (Restore the sun で戻す) / Compare with PBR (元のマテリアルと付け替えて比べる) / 見本の値 Soft・Crisp・Evening (Toon のマテリアルに保存します)。</li>
+<li><b>Toon &gt; Create Toon Demo</b> : 今のシーンに見本の球 (Base / Skin / Cloth / 比べる PBR)・柱・床を置きます。見本のシーンは <code>Assets/Scenes/toon_demo.scene.json</code> (Package の見本では Girl が歩きます)。</li>
+<li>カメラの Tonemapper を <b>Neutral</b> にすると、決めた影の色が変わりにくくなります。値の意味は Inspector で値にマウスを載せると出ます。</li>
+<li>Face / Hair / Eye は今は Base に部位の値を入れた物です (専用のシェーダー、輪郭線は後の段階で足します)。</li>
+</ul>
+
 <!-- ======================================================================= -->
 <h2 id="components">組み込みのコンポーネント</h2>
 <p>コンポーネントは物 (エンティティ) に付ける値の入れ物 (<code>struct</code>) です。Inspector の <b>Add Component</b> で付け、スクリプトからは次のように使います。</p>
@@ -1836,7 +1854,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v7.2.0.0 ・ Docs/Manual/make_manual.py が 2026-12-11 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v7.2.1.0 ・ Docs/Manual/make_manual.py が 2026-12-11 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

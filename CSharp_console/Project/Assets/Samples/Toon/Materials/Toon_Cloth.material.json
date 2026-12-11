@@ -1,0 +1,41 @@
+{
+  "format": "GameEngineMaterial",
+  "version": 1,
+  "color": [
+    1,
+    1,
+    1,
+    1
+  ],
+  "texture": null,
+  "metallic": 0,
+  "roughness": 0.6,
+  "transparent": false,
+  "doubleSided": false,
+  "shader": {
+    "guid": "97d9633b-c0bc-46ab-b368-a26228a7d25c",
+    "path": "Assets/Samples/Toon/ToonCloth.hlsl"
+  },
+  "values": {
+    "BaseColor": [
+      0.95,
+      0.45,
+      0.55,
+      1
+    ],
+    "Shadow2Color": [
+      0.56,
+      0.53,
+      0.74,
+      1
+    ],
+    "Shadow2Enabled": 1,
+    "ShadowColor": [
+      0.76,
+      0.73,
+      0.88,
+      1
+    ],
+    "ShadowSoftness": 0.06
+  }
+}

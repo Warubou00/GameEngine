@@ -1530,7 +1530,8 @@ namespace RHI
 			// ==============================================================
 			if (!_scene.Valid) return;
 			DrawFrame& frame = _draws[_frameIndex];
-			if (frame.Written == 0) return;
+			// 書いた物が無い時は抜ける。ただし影の視点は、自分のシェーダー (SH2) の物だけでも影を落とす (以前はここで抜け、普通の物の無いシーンに影が無かった)
+			if (frame.Written == 0 && (view == 0 || frame.Custom.empty())) return;
 
 			auto cmdList = _frameCommandList->GetCmdList();
 			const bool        gbuffer = scenePass == static_cast<uint32_t>(RHI::ScenePass::GBuffer);
@@ -1646,7 +1647,8 @@ namespace RHI
 			if (view > 0)
 			{
 				cmdList->SetGraphicsRootConstantBufferView(Pipeline::ROOT_PARAM_GLOBAL_CBV, buffer->GetViewConstants(_frameIndex, view));
-				if (!_scene.Culling)
+				if (frame.Written == 0) {}   // 普通の物は無い (自分のシェーダーの物だけを下で描く)
+				else if (!_scene.Culling)
 				{
 					if (opaque) drawOpaque(drawAll);
 					else        drawAll(GROUP_ALPHA);

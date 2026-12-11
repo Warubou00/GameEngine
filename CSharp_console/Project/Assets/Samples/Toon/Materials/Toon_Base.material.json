@@ -1,0 +1,27 @@
+{
+  "format": "GameEngineMaterial",
+  "version": 1,
+  "color": [
+    1,
+    1,
+    1,
+    1
+  ],
+  "texture": null,
+  "metallic": 0,
+  "roughness": 0.6,
+  "transparent": false,
+  "doubleSided": false,
+  "shader": {
+    "guid": "e26dc8e6-30a5-4632-a593-a5fe72643726",
+    "path": "Assets/Samples/Toon/ToonBase.hlsl"
+  },
+  "values": {
+    "BaseColor": [
+      0.55,
+      0.75,
+      1,
+      1
+    ]
+  }
+}

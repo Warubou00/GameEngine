@@ -1,0 +1,364 @@
+{
+  "format": "GameEngineScene",
+  "version": 1,
+  "entities": [
+    {
+      "id": "daf6611f-1ae5-4a46-a03f-d6f960e5e279",
+      "name": "Directional Light",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.DirectionalLight",
+          "Color": [
+            1,
+            0.95,
+            0.88
+          ],
+          "Intensity": 1.6,
+          "CastShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            0,
+            0
+          ],
+          "Rotation": [
+            0.36964384,
+            0.23911761,
+            -0.09904577,
+            0.8923991
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "d87b55cd-5621-466c-8904-35bc98378d32",
+      "name": "Main Camera",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Camera",
+          "FieldOfView": 57.29578,
+          "NearClip": 1,
+          "FarClip": 10000,
+          "Orthographic": false,
+          "Depth": 0,
+          "ViewportRect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "ClearFlags": "Skybox",
+          "BackgroundColor": [
+            0.1,
+            0.2,
+            0.4
+          ],
+          "CullingMask": 4294967295,
+          "RenderPath": "Forward",
+          "AntiAliasing": "Fxaa",
+          "Ssao": {
+            "Enabled": true,
+            "Radius": 0.6,
+            "Intensity": 1.5,
+            "Bias": 0.02,
+            "SampleCount": 12,
+            "ResolutionScale": 0.5
+          },
+          "Fxaa": {
+            "Subpixel": 0.75,
+            "EdgeThreshold": 0.166,
+            "EdgeThresholdMin": 0.0833
+          },
+          "Exposure": 1,
+          "Tonemapper": "Neutral",
+          "Gamma": 2.2,
+          "PostProcessing": true,
+          "PostProcessProfile": "",
+          "VolumeMask": 4294967295
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            3.2,
+            -9
+          ],
+          "Rotation": [
+            0.11958469,
+            0,
+            0,
+            0.992824
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "018f2340-f025-4263-9243-158ffa0c67ec",
+      "name": "Toon Ground",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Materials": [
+            {
+              "guid": "17744fd6-e02b-4393-a197-fb2341444ac1",
+              "path": "Assets/Samples/Toon/Materials/Toon_Ground.material.json"
+            }
+          ],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            -0.05,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            14,
+            0.1,
+            10
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "9775b2c3-8335-4cae-854b-64b43f73c86d",
+      "name": "Toon Base Sphere",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Sphere"
+          },
+          "Materials": [
+            {
+              "guid": "69712863-a90f-40f6-88c3-0336f3590e35",
+              "path": "Assets/Samples/Toon/Materials/Toon_Base.material.json"
+            }
+          ],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -3,
+            1,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1.6,
+            1.6,
+            1.6
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "d2ef52ea-7914-4e2c-a950-145fb297a4b7",
+      "name": "Toon Skin Sphere",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Sphere"
+          },
+          "Materials": [
+            {
+              "guid": "e2b49a3b-a0b2-4a16-b0d5-c4b99b6810f3",
+              "path": "Assets/Samples/Toon/Materials/Toon_Skin.material.json"
+            }
+          ],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -1,
+            1,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1.6,
+            1.6,
+            1.6
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "29fe35a7-8655-40c3-ab7b-1fd7b58dbbf6",
+      "name": "Toon Cloth Sphere",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Sphere"
+          },
+          "Materials": [
+            {
+              "guid": "cb880c4a-585a-4874-83b2-744c08d7e41c",
+              "path": "Assets/Samples/Toon/Materials/Toon_Cloth.material.json"
+            }
+          ],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            1,
+            1,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1.6,
+            1.6,
+            1.6
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "7a7f5067-41ba-4e49-aa5b-1f8fe17f758a",
+      "name": "PBR Sphere",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Sphere"
+          },
+          "Materials": [
+            {
+              "guid": "37dc1e5b-f225-4600-9ed8-34c2d889be11",
+              "path": "Assets/Samples/Toon/Materials/Pbr_Compare.material.json"
+            }
+          ],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            3,
+            1,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1.6,
+            1.6,
+            1.6
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "a8005fb5-26d0-4815-99be-471761517ba2",
+      "name": "Toon Pillar",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Cube"
+          },
+          "Materials": [
+            {
+              "guid": "69712863-a90f-40f6-88c3-0336f3590e35",
+              "path": "Assets/Samples/Toon/Materials/Toon_Base.material.json"
+            }
+          ],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -2,
+            1.25,
+            2.2
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            0.5,
+            2.5,
+            0.5
+          ],
+          "Parent": null
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "format": "GameEngineMaterial",
+  "version": 1,
+  "color": [
+    1,
+    1,
+    1,
+    1
+  ],
+  "texture": null,
+  "metallic": 0,
+  "roughness": 0.6,
+  "transparent": false,
+  "doubleSided": false,
+  "shader": {
+    "guid": "df1c8410-d927-43f1-b85e-f9dafbfe3f05",
+    "path": "Assets/Samples/Toon/ToonSkin.hlsl"
+  },
+  "values": {
+    "BaseColor": [
+      1,
+      0.86,
+      0.78,
+      1
+    ],
+    "RimStrength": 0.2,
+    "ShadowColor": [
+      0.96,
+      0.76,
+      0.74,
+      1
+    ],
+    "ShadowSoftness": 0.03
+  }
+}
