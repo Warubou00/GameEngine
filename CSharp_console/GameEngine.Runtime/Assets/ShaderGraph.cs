@@ -280,6 +280,7 @@ public sealed class ShaderGraph
     private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
     {
         "Surface", "SurfaceInput", "Lit", "ToLinear", "IN", "Time", "MainLight", "SceneDepth", "SceneWorldPosition", "HasSceneDepth",
+        "MainLightShadow", "AdditionalLight", "AdditionalLightCount", "AmbientColor", "LightingModel", "Outline",   // v7.2
         "float", "float2", "float3", "float4", "int", "uint", "bool", "half", "double", "true", "false", "return", "if", "else", "for", "while",
         "in", "out", "inout", "static", "const", "struct", "cbuffer", "register", "sampler", "texture", "matrix", "vector", "discard", "break", "continue",
     };

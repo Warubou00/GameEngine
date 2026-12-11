@@ -56,9 +56,45 @@ public sealed class Material : IDisposable
     // v2.4 : テクスチャの番号を直に使う (スプライトのコマ。null = 今まで通り Texture のパスから読む)。番号は持ち主が返す
     internal uint? TextureHandleOverride;
 
+    // ---------------------------------------------------------------------
+    // v7.2 (TS1) : 実行時の写し / 値の版
+    // ---------------------------------------------------------------------
+
+    /// <summary>Apply / ファイルの読み直しの度に増える (写しが元の変更に気づくため)</summary>
+    public int Version { get; private set; }
+    /// <summary>CreateInstance で作った写しなら、その元 (ファイルのマテリアル)。それ以外は null</summary>
+    public Material? InstanceOf { get; private set; }
+    public bool IsInstance => InstanceOf != null;
+
+    /// <summary>
+    /// 実行時の写しを作る (ファイルに書かない。Path は "")。同じ 色 / テクスチャ / シェーダー / 値 で、C++ のマテリアルは別。
+    /// キャラごとに値を変えたい時 (頭の向き、キャラ単位の色) に MeshRenderer.Materials の要素と入れ替えて使う。要らなくなったら Dispose。
+    /// 元の値が変わったら (元の Version が増えたら) CopyFrom(元) で写し直す。コードで作ったマテリアル (new Material()) からも作れる
+    /// </summary>
+    public Material CreateInstance()
+    {
+        var instance = new Material("", _assets) { InstanceOf = InstanceOf ?? this };
+        instance.CopyFrom(this);
+        _assets?.AddMaterialInstance(instance);
+        instance.Apply();
+        return instance;
+    }
+
+    /// <summary>他のマテリアルの値を全部写す (色 / テクスチャ / 金属 / 粗さ / 半透明 / 両面 / シェーダー / シェーダーの値)。送るのは Apply で</summary>
+    public void CopyFrom(Material source)
+    {
+        if (source == this) return;
+        Color = source.Color; Texture = source.Texture; Metallic = source.Metallic; Roughness = source.Roughness;
+        Transparent = source.Transparent; DoubleSided = source.DoubleSided; Shader = source.Shader;
+        TextureHandleOverride = source.TextureHandleOverride;
+        ShaderValues.Clear();
+        foreach (var (name, value) in source.ShaderValues) ShaderValues[name] = value;   // float / Vector4 / string (変えられない値なのでそのまま)
+    }
+
     // 値を C++ へ送る (テクスチャが変わっていれば読み直す)。最初の 1 回で C++ のマテリアルを作る
     public void Apply()
     {
+        Version++;   // v7.2
         if (TextureHandleOverride == null && Texture != _loadedTexture) loadTexture();
         var desc = new NativeMethods.MaterialDesc
         {
@@ -143,6 +179,7 @@ public sealed class Material : IDisposable
         _disposed = true;
         Handle = NativeMethods.InvalidHandle;
         LiveCount--;
+        if (IsInstance) _assets?.RemoveMaterialInstance(this);   // v7.2
     }
 
     // ---------------------------------------------------------------------

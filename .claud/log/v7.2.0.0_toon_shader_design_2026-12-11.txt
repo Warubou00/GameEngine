@@ -1,0 +1,344 @@
+v7.2.0.0〜v7.3.0.0 キャラクター用のトゥーン (アニメ調) シェーダー Toon Shading 設計案 (2026-12-11) ※承認前。ソースはまだ変更していない
+==========================================================================
+改訂 1 (2026-12-11、ユーザーの指示) :
+  - 版は「エンジンの機能を足す段階」でだけ上げる (見本のシェーダー / 見本のスクリプト / アドオンだけの段階では上げない)
+  - トゥーンのシェーダーは自分のシェーダー (.hlsl のアセット) にし、影響は SampleProject だけにする
+    (前の案の「エンジンが持つ builtin:Toon のシェーダー」と「エンジンの ToonCharacter コンポーネント」はやめた)
+
+■ 目的
+  Meshy で作った少女 (Girl) をエンジンへ持っていくと、PBR / Lambert ではのっぺりして可愛げがない。
+  アニメ調の見た目 (段の付いた影、影の色、輪郭線、リム、髪の天使の輪、顔の影、目のハイライト) を出すシェーダーを
+  SampleProject の自分のシェーダーとして作り、髪 / 肌 / 顔 / 目 / 服 でシェーダーとパラメーターを分けられるようにする。
+  エンジンには、それを書くのに足りない「自分のシェーダーの汎用の機能」だけを足す (トゥーン専用の物はエンジンに入れない)。
+  テクスチャは Meshy の 4K のアトラス 1 枚のまま。全部のマテリアルがそれを参照し、シェーダーと値だけを変える。
+
+■ 調査で分かったこと
+  エンジン
+  - マテリアル (.material.json) は 色 / テクスチャ 1 枚 / 金属 / 粗さ / 半透明 / 両面 と、自分のシェーダー (SH2) の
+    "shader" + "values" を持つ。MeshRenderer.Materials[] はサブメッシュごと。CreateModelMaterialAssets は
+    <モデル>_Materials/<FBX のマテリアル名>.material.json を作る (同じ名前は 1 つ、もうあるファイルは書き換えない)
+    → FBX の中でマテリアルを Face / Skin / Hair / Cloth / Eye に分ければ、5 つの .material.json ができる。エンジン側の変更は要らない
+  - FBX の読み込み (FbxModelImporter) は LayerElementMaterial (ByPolygon) でサブメッシュに分ける。スキンのメッシュも同じ
+  - 自分のシェーダー (SH2) = .hlsl の `// @param` + `float4 Surface(SurfaceInput IN)`。hlslTemplate.shader の後ろに付けて PSCustom を作る
+    - 描き方 : まとめる道 (GPU カリング / ExecuteIndirect) から外れ、DrawCustom で 1 個ずつ。視錐台のカリングもしない
+    - 頂点シェーダーはシーンと同じ VSMain (スキンは計算シェーダーがメガの頂点バッファに書くので、そのまま使える)
+    - 不透明で深度を書く物は影を落とす (影のパスで深度だけ描く)。影を受けるのは Lit() の中の shadowFactor
+    - Forward / Forward+SSAO (環境光の RT には書かない = AO が掛からない) / Deferred (ライティングの後にフォワードで描く) の全部で描ける
+    - 使える関数は Lit / MainLight / SceneDepth など。「影の量だけ」「ライトを 1 個ずつ」を取る口は無い
+      → トゥーンは N・L と影を別々に段にしたいので、口を足す必要がある (エンジンの機能)
+    - パラメーターの値は g_CustomData (t5、ピクセルだけに見える)。ルート定数 b1 (g_Inputs[2] / g_Params[2]) は頂点にも見え、
+      g_Inputs[0].w / g_Inputs[1] / g_Params[0].yzw / g_Params[1] が空いている → 輪郭線の太さは root signature を変えずに渡せる
+    - 1 つの .hlsl に全部を書く (#include の仕組みは無い) → 部位ごとのシェーダーで共通の部分を分けるには @include が要る (エンジンの機能)
+  - コードで作る Material (new Material()) は AssetManager を持たないので、自分のシェーダーを付けられない
+    (applyShader が _assets を見る)。キャラごとの「実行時の写し」を見本のスクリプトから作るには、写しを作る API が要る (エンジンの機能)
+  - 頂点 (RHI::Vertex 56 byte) = 位置 / 法線 / 色 (float4) / UV。接線は無い (法線マップは今どのシェーダーも使っていない)。
+    頂点の色はスキンの計算シェーダーがそのまま写す (法線は骨で回す)
+  - 環境光は g_Ambient の 1 色 (Lambert) / PBR は envBrdfApprox を掛ける。トーンマップは None / Reinhard / ACES (全体に 1 つ)
+    → ACES はアニメ調の明るい色の彩度を落とすので、トゥーンには向かない
+  - 輪郭線に使える物 : ポストエフェクトの Edge Outline (深度 / 法線の差。画面全体) と Object Outline (物の周りを塗る。選択の強調向け)
+    → どちらも「物ごとの太さ / 色」「髪の毛先の細い線」は出せない。キャラクターの線は別に要る
+  - マテリアルのインスペクター (Inspector.DrawMaterial / drawShaderValues) は @param を並べるだけ (まとまり / チェックボックス / プレビューは無い)
+  - 見本のプロジェクト : リポジトリの CSharp_console/Project (git は .hlsl / Scripts/*.cs / .meta / .scene.json / .material.json を持つ) が
+    Package/Project/SampleProject の元。make_package は今ある SampleProject を残すので、新しい見本は手で写す (cp -n。今までと同じ)。
+    見本のプロジェクトは独自のメニュー / 窓 (Scripts/Editor の [MenuItem] / [EditorWindow] / [CustomEditor]) を持てる
+    → 「Make Toon Materials」などトゥーン専用の道具は、見本のエディターのスクリプトにできる (エンジンを変えない)
+
+  Girl のモデル (Blender で読み込んだ物を調べた)
+  - 1 つのメッシュ、頂点 79,284 / 三角形 154,050、マテリアル 1 つ、頂点の色なし、カスタム法線あり、sharp_face なし (全部なめらか)
+  - つながったメッシュの島は 96 個だが、一番大きい島 (71,727 頂点) に 体 / 顔 / 服 / 髪の大部分 がつながっている
+    → 島で部位を分けることはできない。面を選んでマテリアルの番号を付ける
+  - 骨 80 本 : Head / Neck … と、揺れものの Hair_L01/R01/B01/B02/B03 (各 5)、Skirt_* (8 本 × 3)、Ribbon_L01/R01 (各 5)
+    - Hair_ の重みが 0.5 を超える頂点 15,567。頭頂の髪・前髪は Head の重みなので、Hair_ の重みだけでは選びきれない
+      (Head が一番の頂点 9,532 = 顔 + 頭の髪)
+  - 目はテクスチャに描いてある (目だけの形は無い)。顔の正面の鼻のあたりに Meshy の焼き付けの灰色のむらがある
+  - アトラス (Girl_BaseColor.png 4096²) は UV がとても細かく割れている (島が小さく、部位が混ざって並ぶ)
+    → UV の上で部位のマスクを描く / 顔の UV に SDF の影のテクスチャを描く、は現実的でない (下の比較と顔の節)
+  - Girl_Metallic.png / Girl_Roughness.png がある → 服の金具 / リボンの光沢のマスクに使える。Girl_Normal.png は接線が無いので今は使えない
+
+■ 方針
+  1. トゥーンのシェーダーは SampleProject の自分のシェーダー (SH2 の形の .hlsl のアセット) として作る
+     - 置き場 : CSharp_console/Project/Assets/Samples/Toon/ (git に入る) → Package/Project/SampleProject/Assets/Samples/Toon/ へ写す
+       ToonCommon.hlsl (共通。@include で読む) / ToonBase.hlsl / ToonSkin.hlsl / ToonFace.hlsl / ToonHair.hlsl / ToonEye.hlsl / ToonCloth.hlsl
+     - エンジンの他のプロジェクトには何も入らない。使いたいプロジェクトは SampleProject から写す
+     - 新しい描画のパスや G-Buffer は作らない (スキン / 影を落とす / Forward・Deferred・SSAO / ホットリロード / Build Game が今の道で動く)
+  2. エンジンに足すのは「自分のシェーダーの汎用の機能」だけ。どれもトゥーン以外の自分のシェーダーでも使える物にする
+     (ライトの口 / @include / インスペクターのまとまり / 輪郭線のパス / マテリアルの写し / DrawCustom のカリング / Neutral のトーンマップ)
+  3. マテリアルは「サブメッシュごと」(前のセッションで合意)。部位のマスクのテクスチャは使わない (比較は下)
+  4. 頭の向き / 位置 が要る物 (顔の影、髪の天使の輪、目のハイライト、頬) は、見本のスクリプト ToonCharacter (Scripts/ToonCharacter.cs) が
+     頭の骨の行列を毎フレーム そのキャラのマテリアル (実行時の写し) の値に入れる
+  5. 版 : エンジンの機能を足す段階 (TS1 = v7.2.0.0、TS4 = v7.3.0.0) だけ上げる。見本 / アドオンだけの段階は上げない
+     (アドオンは自分の版 1.3.0 を上げ、Package の zip だけ作り直す)
+
+■ 部位ごとのシェーダーとパラメーター (SampleProject の .hlsl。全部の値はマテリアルのインスペクターで変えられる)
+  共通 (ToonCommon。どの部位も持つ)
+    - BaseMap / BaseColor            : アトラスと色 (マテリアルに付いている texture / color と同じ物を入れる。Make Toon Materials が写す)
+    - 段の影 (2 段 + 任意の 3 段目)
+        ShadowThreshold (0.5) / ShadowSoftness (0.02)      : 1 段目の境目と、ぼかしの幅 (N・L を半ランバート 0.5+0.5 で見る)
+        ShadowColor (薄い紫寄りの灰色 × BaseMap)           : 影の色 = BaseMap × ShadowColor (乗算。黒を混ぜない)
+        Shadow2Enabled / Shadow2Threshold / Shadow2Color     : 2 段目 (もっと暗い所)
+        UseRamp / RampMap                                   : 段の代わりにランプのテクスチャ (横 = 明るさ、256×4 の PNG)。
+                                                              既定は「段の数とパラメーター」(テクスチャ無しで調整しやすい)。凝りたい人がランプを使う
+    - 受ける影 (シャドーマップ) : ReceiveShadowStrength (1) / 影は段の影と同じ ShadowColor で塗る (黒くならない)。
+      ShadowMapSoftness で影の境目も段にそろえる
+    - 環境光 : AmbientStrength (1) / AmbientFlatten (0.8 : 法線で変えず平らにする)。SSAO は掛けない (今の SH2 と同じ)
+    - リム : RimColor (白) / RimStrength (0.3) / RimWidth (0.6) / RimSoftness / RimLightSide (0〜1 : 光の側だけに出す割合)。
+      影の中では弱める (RimInShadow)
+    - 鏡面の段 : SpecularColor / SpecularSize / SpecularSoftness (段の付いたハイライト。既定 0 = 無し)
+    - 複数のライト : 主の平行光源で段を作る。点光源 / スポットは「段にした N・L × 色」を足すだけ (AdditionalLightStrength、上限あり)
+    - 明るさの上限 LightClamp (1.2) : 強い太陽で白く飛ばない
+    - 輪郭線 (TS4 の後) : OutlineWidth (画面の太さ px @1080p) / OutlineColor (× BaseMap の色を暗くした物。OutlineTextureBlend) /
+              OutlineDepthOffset / OutlineFade (遠くで細く)。太さ × 頂点の色の A (下の輪郭線の節)
+    - Emission / EmissionStrength (光るアクセサリ用。Bloom に乗る)
+  肌 ToonSkin   : 影の色を赤み寄り (SSS の代わり) / 影の境目に赤い帯 (TerminatorColor / TerminatorWidth : 影の境目だけ色を足す)。
+                  鏡面は既定 0
+  顔 ToonFace   : 肌 + 顔の影 (下の顔の節) / 頬の赤み (BlushColor / BlushStrength / BlushCenter / BlushSize。頭の空間の左右 2 か所の楕円) /
+                  鼻の下などの小さい影を消す (FaceShadowMode : Sphere = 頭の球の法線 / Sdf = 焼いた顔の影 / Normal = 法線のまま)。
+                  髪の影を顔に落とすか ReceiveHairShadow (既定 落とさない = シャドーマップを読まない)
+  髪 ToonHair   : 天使の輪 (下の髪の節) / 影の色を濃い色寄りに / リムを少し強く / 帯の鏡面
+  目 ToonEye    : 影を受けない (段の影も弱く : LightInfluence 0.2)、ハイライト (EyeHighlightColor / Size / Offset : 視線の向きで動く
+                  丸の点 2 つ)、少し光る (EyeEmission)。目はテクスチャに描かれているので、目のまわりの面をこのマテリアルにする
+  服 ToonCloth  : 2〜3 段の影 / 金具・リボンの光沢 (GlossMask = Girl_Metallic.png の値 (既定) か Girl_Roughness.png の逆。
+                  マスクのある所だけ 鏡面の段 + MatCap 風の映り込み (GlossColor / GlossSize / MatCapStrength)) /
+                  布の柔らかい影 (ShadowSoftness を広め) / 任意の法線マップ (下)
+  ToonBase      : 共通だけ (小物、着せ替えの部品、杖など。部位を分けない物の既定)
+  頭の空間の値 (HeadPosition / HeadRight / HeadUp / HeadForward。Vector のパラメーター) : ToonCharacter が入れる。
+  入っていない時 (スクリプトを付けない) は物の行列で近似する (頭が回ると少しずれる)
+
+■ 髪の天使の輪 (ToonHair)
+  - 接線が無い + UV が割れているので、UV の帯は使えない。代わりに「頭の空間」で作る :
+    頭の中心 (HeadPosition + HeadCenterOffset) から点への向きを頭の空間で見て、上下の角度 (仰角) が
+    RingHeight (例 35°) ± RingWidth の所を帯にし、視線と光の向きで少しずらす (カメラが上から見ると帯が下がる)。
+    帯の形は RingNoise (髪の筋っぽく途切れさせる。頭の空間の水平の角度で揺らす) / RingColor / RingStrength / 影の中で弱める
+  - 下へ長い毛束では仰角が範囲の外なので帯が出ない = 頭の上だけに出る
+  - 帯の鏡面 (Kajiya-Kay 風) は流れの向きの代わりに「頭の中心から外へ / 下へ」の向きを使う近似 (HairSpecular で選ぶ)
+
+■ 顔の影 (ToonFace)
+  - 顔の UV が割れているので、UV に描いた SDF の影のテクスチャ (よくある方式) は使えない
+  - 方式 1 (既定、テクスチャ無し) Sphere : 法線を「頭の中心からの向き」(楕円体。HeadCenterOffset / HeadRadius) と FaceNormalBlend で混ぜる
+    → 鼻 / 唇 / 頬の細かい影が消え、顔全体が 1 つの丸い面のように段になる
+  - 方式 2 Sdf : 「頭の正面から投影した 2D の空間」(頭の空間の X / Y) で読む顔の影の閾値のテクスチャ (FaceShadowMap、512²)。
+    光の頭の空間の水平の角度が、テクスチャの値より大きいと影 (左右は X を反転して 1 枚で両方)。
+    テクスチャは Blender のアドオンが焼く : 顔の面を正面から、光を 0〜90° の何段かで当てた影の白黒を作り、距離の場 (SDF) を混ぜて
+    1 枚の閾値の絵にする (Bake Face Shadow)。UV を使わないので Meshy の割れた UV でも作れる
+  - 頬の赤み / 顔の影の向き も同じ「頭の空間」を使う
+
+■ ToonCharacter (SampleProject の見本のスクリプト Scripts/ToonCharacter.cs。エンジンには入れない)
+  - キャラクターの Animator の物に付けるコンポーネント + そのシステム (見本のゲームのコードの形。BonePhysicsDemo.cs と同じ置き場)
+  - HeadBone ("Head") / HeadCenterOffset / HeadRadius / FaceForward (頭の骨の空間で顔の前の向き)
+  - LightOverride : None / FixedDirection (キャラだけ別の向きの光) / FollowCamera (カメラに対して決まった向き)
+    → 光の向き / 色をマテリアルの値 (ToonLightDirection / ToonLightColor、使う時だけ) で渡す
+  - ShadowColorTint / RimTint / OutlineWidthScale / OutlineColorTint (キャラ単位でまとめて変える)
+  - しくみ : 付いたキャラの MeshRenderer.Materials のうち Toon の .hlsl を使うマテリアルを、エンジンの新しい API
+    Material.CreateInstance() (TS1) で「実行時の写し」(ファイルに書かない) に替え、毎フレーム 頭の行列 / 光 / キャラ単位の値を
+    写しに入れて Apply する (同じマテリアルを使う 2 体が別の頭の向きを持てる)。外す / 止めると元のマテリアルに戻し、写しを Dispose
+  - 元のマテリアルの値をエディターで変えた時は、写しへ流し直す (元の Version を見る。TS1 の API で取れるようにする)
+
+■ 輪郭線 (方式と太さの調整)
+  比べた物 :
+    A. 裏面を膨らませる (Inverted Hull) : 同じメッシュを表面を捨てて (cull front) 法線の向きに押し出して描く
+       + 物 / マテリアル / 頂点ごとに太さと色を変えられる、髪の毛先・指の細い線、テクスチャの色の線が出る、MSAA が効く
+       − 三角形を 2 回描く (Girl 154k 三角形 → 308k)、法線が割れた所 (硬い辺) で線が切れる、平らな面の内側の線は出ない
+    B. ポスト (深度 / 法線の差の Edge Outline。もうある)
+       + メッシュの数に関係ない、内側の線も出る
+       − 物ごとの太さ / 色が難しい、髪の毛先の細い線が太く汚くなる、遠くと近くで同じ太さ
+  決め : A を主 (キャラクターの線)。B は今の Edge Outline をそのまま、内側の線を足したい時に重ねて使う (変えない)
+  A の作り (エンジンの機能 = 自分のシェーダーの「輪郭線のパス」。トゥーン以外の自分のシェーダーでも使える。TS4)
+    - シェーダーに `// @outline on` と `// @outline-width <パラメーター名>` / `// @outline-offset <パラメーター名>` を書いた物は、
+      DrawCustom の不透明の後に「輪郭線のパス」をもう 1 回描く (cull front / 深度テスト on / 深度を書く。影のパスには入れない)
+    - 頂点シェーダー VSOutline (hlslTemplate に足す) : 位置をクリップ空間にしてから、法線をクリップ空間に写した向きへ
+      太さ (px) × クリップの w / 画面の高さ で押し出す = 画面で一定の太さ。遠くで細く (@outline-fade)、近くは上限で止める。
+      ずらす量で少し奥へ (前髪の線が顔に刺さらない)
+    - 太さ = 「マテリアルの値 (指定したパラメーター) × 頂点の色の A」。
+      頂点の色が無いモデルは A = 1 (今の読み込みの既定の白) なので、そのままで全部に線が出る。RGB は使わない。
+      頂点の色はスキンでもそのまま写る (skinning.shader で確かめた)。キャラ単位の倍率は ToonCharacter が写しの値に掛ける
+    - 太さ / ずらす量は ShaderAsset がコンパイルの時に「パラメーターの何番目か」を C++ へ渡し、
+      C++ がマテリアルの値から読んでルート定数 (g_Params[1]) に入れる。root signature は変えない
+    - 色 : ピクセルシェーダー PSCustomOutline がユーザーの `float4 Outline(SurfaceInput IN)` を呼ぶ (書いていなければ黒)。
+      Toon の .hlsl は ToonCommon で BaseMap × OutlineColor を暗くした色を返す
+    - 法線が割れた所 (硬い辺) で線が切れる問題 : Girl は sharp_face が無く全部なめらかなので、まずはそのままの法線で作る。
+      硬い辺のあるモデルのために、後で「輪郭線用のなめらかな法線」を頂点に持たせる案を残す (頂点の形を変えるので今回はしない)
+    - Frame Debugger / Render Graph に「Outline (custom)」のイベント / パスとして出す
+
+■ 法線マップ
+  頂点に接線が無いので、Toon では既定で使わない。服のしわを出したい時のために、ToonCloth の中で ddx / ddy から接線の枠を作る方式
+  (頂点を変えない。見本のシェーダーの中だけ) を NormalMap / NormalStrength (既定 0) で選べる
+
+■ エディターでの調整
+  - マテリアルのインスペクター (エンジンの機能。TS1。どの自分のシェーダーでも使える)
+    - @param に まとまり (`// @group Shadow`、折りたためる見出し) / チェックボックス (`// @param toggle Shadow2Enabled 0`) /
+      説明 (`// @tooltip`) / 出す条件 (`// @if UseRamp`) を足す。Toon の値はまとまりで並ぶ : Base / Shadow / Rim / Specular /
+      Outline / 部位 (Hair Ring / Face / Eye / Gloss) / Advanced
+    - 値の右クリックに「まとまりの値を写す / 貼る」(他のマテリアルへ影の色だけ移す、など)
+  - 見本のエディターのスクリプト (SampleProject の Scripts/Editor/ToonTools.cs。エンジンを変えない)
+    - メニュー「Toon/Make Toon Materials」: 選んだモデルのサブメッシュのマテリアルの名前 (Face / Skin / Hair / Eye / Cloth、
+      大文字小文字や _ の後ろの番号は見ない) から部位を当て、Samples/Toon の .hlsl と見本の値を入れる。
+      マテリアルの texture / color を BaseMap / BaseColor に写す (アトラスがそのまま付く)。当てられない物は ToonBase
+    - 窓「Toon/Toon Preview」: 光の向きをスライダーで回す (シーンの主の平行光源を一時的に回し、閉じると戻す)、
+      「PBR と比べる」(選んだキャラのマテリアルを一時的に元の PBR に替える)、輪郭線の ON/OFF、部位ごとのプリセット (やわらかい / くっきり / 夕方)
+    - 球 / モデルの小さいプレビューをインスペクターに出すのはエンジンの機能になるので、今回はしない (要れば別の段階で決める)
+  - シーンビューでも、値を変えるとすぐ全部のキャラに効く (今のマテリアルの仕組みのまま。ToonCharacter の写しにも流す)
+
+■ 既存の物との関係
+  - PBR / Lambert / Unlit : 変えない。Toon はマテリアルごとに選ぶ物 (同じシーンで PBR の背景と Toon のキャラが並べられる)。
+    「シーンの照明のモデル」が Unlit の時は Toon も BaseMap の色だけ (今の Lit と同じ決まり。口の関数が教える)
+  - ライト : 主の平行光源 = 一番目の平行光源 (MainLight と同じ)。点光源 / スポットはクラスターの一覧を使う (今の shadeLights と同じ道)
+  - 影 : 落とす影は今の DrawCustom の影の道のまま (不透明で深度を書く物)。受ける影は口 MainLightShadow(P, N) で取り、段の色で塗る。
+    点光源の影 (v2.2) は AdditionalLight の減衰に含める
+  - ポストエフェクト : Bloom (光る物 / 強いリム)、DoF、Motion Blur、SSR はそのまま効く。SSAO は掛からない (Toon には好ましい)。
+    Edge Outline は重ねると内側の線になる。Object Outline (選択の強調) は今のまま
+  - トーンマップ : ACES はアニメ調の色を濁すので、トーンマップに「Neutral」(彩度と色相を保つ。Khronos PBR Neutral) を足す (エンジンの機能。TS1)。
+    既定は変えない (今のシーンの見た目を変えない)。Toon の見本のシーンは Neutral にする
+  - Deferred : 今の SH2 と同じく、ライティングの後にフォワードで描く (G-Buffer には書かない)
+  - スプライト / VFX / UI : 関係しない
+
+■ エンジンに足す機能 (汎用。版を上げる段階 TS1 / TS4)
+  TS1 (v7.2.0.0)
+    - 自分のシェーダーの口 : MainLightShadow(position, normal) → 0〜1 (シャドーマップだけ。N・L を含まない) /
+      AdditionalLightCount(position) / AdditionalLight(n, position, normal, out direction, out color, out attenuation (局所の影も含む)) /
+      AmbientColor(normal) / LightingModel() (Unlit / Lambert / PBR) / IN.VertexNormal (カメラへ向け直す前) / IN.FrontFacing
+    - `// @include "ToonCommon.hlsl"` (同じフォルダ、または Assets からのパス。前に入れて #line でエラーの行を保つ。
+      読み込んだファイルが変わったら、使っているシェーダーもコンパイルし直す。Build Game の依存にも入れる)
+    - インスペクター : @group / toggle / @tooltip / @if / まとまりの値を写す・貼る
+    - Material.CreateInstance() (実行時の写し。ファイルに書かない。同じシェーダー / 値 / テクスチャ) と Material.Version (値が変わると増える)
+    - DrawCustom の視錐台のカリング (カメラと影の視点。スキンは今の境界球) : 画面の外の自分のシェーダーの物を描かない
+    - トーンマップ Neutral
+  TS4 (v7.3.0.0)
+    - 自分のシェーダーの輪郭線のパス (@outline / @outline-width / @outline-offset / @outline-fade、VSOutline、PSCustomOutline、
+      `float4 Outline(SurfaceInput IN)`、Frame Debugger / Render Graph)
+
+■ Blender での Girl のマテリアル分け (Tsumugi FBX IO)
+  手順 (アドオンに「Toon Parts」の枠を足した後。TS3)
+    1. Girl を読み込む (Import Tsumugi Model) か、今のシーンのまま
+    2. Toon Parts の枠 : 「Create Slots」で Face / Skin / Hair / Eye / Cloth のマテリアルの枠を作る
+       (今の Material.001 を写してアトラス 1 枚のまま。名前だけ違う 5 つ。最初は全部の面が Cloth)
+    3. 「Auto Hair」: Hair_ の骨の重みの合計が HairThreshold (0.5) を超える面 (面の頂点の平均) を Hair にする (Girl : 揺れる毛束)。
+       さらに「Head の重みが一番で、顔の向き (頭の前) から HairAngle (例 100°) より後ろ / 上、または 目の高さより上で前髪の厚み」の面も
+       Hair の候補として選んだ状態にする (自動では決めない。見て Assign を押す)
+    4. 「Auto Skin」: 体の骨 (Neck より下、腕、脚) の重みで、テクスチャの色が肌色に近い面を Skin の候補にする (色の範囲は枠で調整)
+       Girl は白い服と白い肌が近いので、ここは候補にとどめ、手で直す
+    5. 顔 : 「Select Face」で Head の重みが一番 + 頭の前の半球の面を選ぶ → 見て直して Assign Face
+    6. 目 : 正面から目のまわりを 投げ縄 / 円 で選んで Assign Eye (目はテクスチャに描いてあるので、目の形に沿わなくてよい)
+    7. 「Check」: 部位の枠ごとの面の数、どの枠にも入っていない面、Face と Hair の境目の面 を出す (今の Check に足す)
+    8. 輪郭線の太さ (任意) : 「Outline Width」で頂点の色 (名前 Col、A) を塗る。既定 1、毛先 / まつげ / 指先は細く、目のまわりは 0
+       (選んだ面に値を入れるボタン + Blender の頂点ペイントでも塗れる)。書き出しで頂点の色を FBX に入れる (今の書き出しの設定を確かめる)
+    9. Export Model → エンジンで Girl_Materials に Face / Skin / Hair / Eye / Cloth の .material.json ができる →
+       見本のメニュー「Toon/Make Toon Materials」で Samples/Toon のシェーダーと見本の値が付く
+    10. (Sdf の顔の影を使うなら) 「Bake Face Shadow」: 顔の枠の面から FaceShadowMap.png (512²) を焼いて <Base>_Textures に置く (TS6)
+  アドオンに道具を足すか : 足す (版 1.3.0、顔の影の焼き付けで 1.4.0)。理由 :
+    - 面が 15 万あり、UV もつながりも使えないので、骨の重みで選べる道具が無いと手で 5 部位を塗るのは重い
+    - 枠の名前を見本の「Make Toon Materials」とそろえる
+    - 顔の影の焼き付けは Blender でしかできない (顔の面を正面から描く)
+    足さない物 : 自動で全部を決めること (Girl のように白い髪 / 肌 / 服 では色で分けられない。候補を出して人が決める)
+
+■ 部位のマスクのテクスチャ 1 枚の方式との比較 (別案)
+  別案 : マテリアル 1 つ (シェーダー 1 つ) + 部位の番号を入れたマスクのテクスチャ (例 R = 部位、G = 輪郭線の太さ、B = 光沢)
+                                   サブメッシュごと (決め)                マスクのテクスチャ (別案)
+    分け方                         Blender で面にマテリアルを付ける      マスクを描く / 焼く (UV の上)
+    Girl のアトラス (UV が細かく割れる)  影響なし                         4K でも島の境目でにじむ。部位の境目が UV の割れ目と合わない所で混ざる
+    シェーダー                     部位ごとに小さい (要る物だけ計算)       1 つに全部の部位を入れて分岐 (重い所が全部のピクセルに乗る)
+    値の調整                       部位ごとのマテリアルの値              1 つのマテリアルに全部の部位の値 (数が多く探しにくい)
+    描く回数                       サブメッシュの数 (Girl 5 回 + 線 5 回)  1 回 + 線 1 回
+    メモリー                       増えない                              マスク 4K (R8 で 16 MB / RGBA8 で 64 MB)
+    着せ替え / 部品                部品ごとにマテリアル (そのまま)        部品ごとにマスクも要る
+    1 つの面の中で部位を変える     できない (面の単位)                    できる (画素の単位。目の形にぴったり など)
+  → サブメッシュごとに決める。描く回数の増え方 (数回) は小さい (下の性能)。
+    画素の単位の細かさが要る物 (服の金具の光沢) は、もうある Girl_Metallic.png を ToonCloth の GlossMask に使って補う
+
+■ 性能の目安 (Release / RTX 2070 / 1280×720。TS2 と TS5 のベンチで測って確かめる)
+  - 描く回数 : Girl 1 体 = 部位 5 回 + 輪郭線 5 回 + 影 (カスケード × 5)。DrawCustom は 1 個ずつ描く (数体〜数十体を想定)
+  - ピクセル : Toon の計算は PBR (GGX) より少し軽い〜同じ (段 / リム / 主の光 1 つ + 追加のライト)。顔 / 髪は頭の空間の計算が少し増える
+  - 頂点 : 輪郭線で Girl の 154k 三角形をもう 1 回 → 頂点の処理が約 2 倍。影のパスには入れない
+  - 目標 : Girl 1 体を PBR から Toon + 輪郭線にした増え方 0.25 ms 以下 (GPU)、10 体で 2 ms 以下。
+    自分のシェーダーの無いシーンは増えない (測定の誤差の内。TS1 / TS4 のエンジンの変更で確かめる)
+  - 今の DrawCustom は視錐台のカリングをしない (画面の外のキャラも描く) → TS1 で足す
+  - C# : ToonCharacter (見本) はキャラごとに 1 フレーム マテリアルの値の書き込み + Apply (P/Invoke 1 回 × マテリアル数)。10 体で 0.05 ms 以下を目標
+
+■ 段階
+  版を上げる段階 (エンジンの機能) : ビルド / エディターのテスト (Release のエディターで全部) / ログ / Engine.props を上げてパッケージ /
+    リリースノート / マニュアルと Script Reference
+  版を上げない段階 (見本 / アドオン) : 見本のファイルを CSharp_console/Project に作って git に入れ、Package の SampleProject へ写す /
+    テスト (見本のテストはエディターのテストの節に足す。テストの追加は機能ではないので版は上げない) / ログ /
+    アドオンは自分の版を上げて Package の zip を作り直す (エンジンの版は上げない)
+
+  TS1 (v7.2.0.0、エンジン) 自分のシェーダーの汎用の機能
+     ライトの口 / @include / インスペクターの @group・toggle・@tooltip・@if・値の写し / Material.CreateInstance・Version /
+     DrawCustom の視錐台のカリング / トーンマップ Neutral / マニュアルの「自分のシェーダー」の節に追記
+     完了の条件とテスト (--editor-test-section customshader2) :
+       - 合成のシェーダーで MainLightShadow が 影の中 0 / 外 1、AdditionalLight の数と色が点光源の置き方と合う
+       - @include : 2 つのシェーダーが同じファイルを読み、そのファイルを変えると両方がコンパイルし直す。エラーの行は読んだファイルの行
+       - @group / toggle / @if の値が保存され、JSON の往復で同じ
+       - CreateInstance の写しを変えても元のファイルが変わらない / Dispose で Material.LiveCount が戻る
+       - 画面の外の自分のシェーダーの物は描かれない (Frame Debugger のイベント数) / 影の視点も同じ
+       - Neutral : 彩度の高い色 (0.2, 0.4, 1.0) × 3 の色相が保たれる (ACES と比べる)
+       - 自分のシェーダーの無いシーンの GPU の時間が変わらない / 今の customshader / postfx / vfx の節がそのまま通る
+  TS2 (版なし、見本) トゥーンの土台のシェーダー
+     Samples/Toon の ToonCommon / ToonBase / ToonSkin / ToonCloth、見本のメニュー Toon/Make Toon Materials (今は Base / Skin / Cloth)、
+     窓 Toon/Toon Preview、見本のシーン toon_demo (合成の球と箱 + Package では Girl)。SampleProject へ写す
+     完了の条件とテスト (--editor-test-section toon。見本のプロジェクトで) :
+       - Girl (1 マテリアル) に ToonBase を付けるとスキンのまま描ける (歩きのアニメーション)
+       - 段 : 合成の球で、光の向きを回すと明るさが 2 段 (2 段目 ON で 3 段) の値だけになる (ピクセルを読んで数える。ぼかしの幅の外)
+       - 影の色 : 影の所の色 = BaseMap × ShadowColor (誤差 2/255)。シャドーマップの影も同じ色 (黒くならない)
+       - Forward / Forward+SSAO / Deferred / MSAA で同じ絵 (差が小さい) / 影を落とす
+       - ベンチ : Girl 1 / 10 体の PBR と Toon の GPU の時間をログに書く
+  TS3 (版なし、アドオン 1.3.0) Toon Parts と Girl のマテリアル分け
+     Create Slots / Auto Hair (Hair_ の重み + Head の候補) / Auto Skin の候補 / Select Face / Assign / Check の部位の項目 /
+     Outline Width (頂点の色 A) / 書き出しで頂点の色を入れる。Make Toon Materials が Face / Hair / Eye を当てる
+     (TS5 / TS6 までは ToonBase で代わり)
+     完了の条件とテスト :
+       - アドオンのテスト : 合成のメッシュ (Hair_ の骨の重みの付いた筒 + 体) で Auto Hair が毛束の面を全部選び、体の面を選ばない
+       - Girl で Auto Hair が選ぶ面の数をログに書き、Hair_ の重み 0.5 超の頂点 (15,567) を含む面が全部入る
+       - 書き出した Girl.mod.fbx をエンジンで読むと 5 つのサブメッシュ / 5 つの .material.json、スキンとアニメーションが前と同じ
+         (骨の行列の比較。Bone Physics の Girl のテスト bonephysics-girl も通る)
+       - 頂点の色の A が FBX → エンジンで保たれる (値の比較)
+       - Girl の分けた結果を Blender と エンジンで撮って目で確かめる (ユーザーにも見てもらう)
+  TS4 (v7.3.0.0、エンジン) 自分のシェーダーの輪郭線のパス
+     @outline / @outline-width / @outline-offset / @outline-fade / VSOutline / PSCustomOutline / パラメーターの番号を C++ へ /
+     DrawCustom の後の輪郭線のパス (カメラだけ) / 頂点の色 A / Frame Debugger・Render Graph / マニュアル
+     完了の条件とテスト (--editor-test-section customshader-outline。合成のシェーダーで。トゥーンには依らない) :
+       - 合成の球で、線の太さが指定の px ± 1 px (720p / 1080p / 縦長の窓で同じ px)
+       - 頂点の色 A 0 の所に線が出ない / A 0.5 で半分
+       - 輪郭線が影のパスに入らない (影の深度が変わらない) / MSAA で線が描ける / Deferred でも出る
+       - @outline の無いシェーダー / シーンの絵と時間が変わらない
+       - ベンチ : Girl 1 / 10 体で 線あり / なし の差をログに書く (目標 1 体 0.15 ms 以下の増え)
+  TS5 (版なし、見本) ToonCharacter と 髪 / 目 / 服の光沢 / 輪郭線を Toon に
+     Scripts/ToonCharacter.cs (頭の骨、写しのマテリアル、LightOverride、キャラ単位の値) / ToonHair (天使の輪、帯の鏡面) /
+     ToonEye (影なし、ハイライト) / ToonCloth の GlossMask と MatCap 風 / ToonCommon に @outline と Outline()
+     完了の条件とテスト (toon の節に足す) :
+       - 同じマテリアルの 2 体が別の頭の向きを持ち、片方の頭を回しても他方の絵が変わらない
+       - ToonCharacter を外すと元のマテリアル (ファイルの物) に戻り、写しが残らない (Material.LiveCount)
+       - 天使の輪 : 合成の頭 (球) で、帯が指定の仰角 ± 幅 に出る (ピクセルを読む)。頭を傾けると帯も一緒に動く
+       - 目 : シャドーマップの影の中でも明るさが変わらない / 光沢 : Metallic のマスクの所だけハイライトが出る
+  TS6 (版なし、見本 + アドオン 1.4.0) 顔 / 仕上げ
+     ToonFace (Sphere / Sdf / Normal、頬の楕円、髪の影を受けるか) / アドオンの Bake Face Shadow (FaceShadowMap.png) /
+     見本のシーン toon_demo の仕上げ (Girl を Toon で、歩き / 光を回す / 夕方の光、Neutral のトーンマップ) /
+     マニュアルに「見本 : トゥーン」の節 (部位の分け方、値の意味、困った時 : 線が切れる / 顔が汚い / 色がくすむ)
+     完了の条件とテスト :
+       - Sphere : 光を左右に回すと、顔の影の境目が 1 本のなめらかな線で動く (鼻の下などに小さい影の島ができない : 影の島の数を数える)
+       - Sdf : 焼いた絵で、光の角度 0 / 45 / 90° の影の面積が焼いた時の白黒と合う (差 5 % 以内)。左右対称
+       - Build Game の比較に toon_demo を入れる (見本の .hlsl と @include が書き出したゲームで読める)
+       - Girl の顔 (正面 / 斜め / 横の光) と全身の Toon の絵をユーザーに見てもらう
+
+■ 新しく足す主なファイル (予定)
+  エンジン (TS1 / TS4)
+    RHI     : hlslTemplate.shader (口の関数、VSOutline)、CommandContext (DrawCustom のカリング、輪郭線のパス)、Pipeline (輪郭線の PSO)、
+              rhiTypes (CustomShaderSettings に輪郭線の印とパラメーターの番号)、postProcess.shader (Neutral)
+    Runtime : Assets/ShaderAsset.cs (@include / @group / toggle / @tooltip / @if / @outline)、Assets/Material.cs (CreateInstance / Version)、
+              Engine.cs (Tonemapper.Neutral)
+    Editor  : Inspector.cs (まとまり / 値の写し)、EditorTest.CustomShader2.cs / EditorTest.CustomShaderOutline.cs
+  見本 (版なし。CSharp_console/Project → Package/Project/SampleProject へ写す)
+    Assets/Samples/Toon/ToonCommon.hlsl, ToonBase.hlsl, ToonSkin.hlsl, ToonFace.hlsl, ToonHair.hlsl, ToonEye.hlsl, ToonCloth.hlsl (+ .meta)、
+    Assets/Scenes/toon_demo.scene.json、Scripts/ToonCharacter.cs、Scripts/Editor/ToonTools.cs (Make Toon Materials / Toon Preview)、
+    エディターのテスト EditorTest.Toon.cs (テストだけ)
+  アドオン : Tools/Blender/tsumugi_fbx_io/toon_parts.py (Create Slots / Auto Hair / Auto Skin / Select Face / Assign / Outline Width)、
+            face_shadow_bake.py、ui.py / check_ops.py / export_ops.py (頂点の色) の変更、テスト
+
+■ 決めてほしいこと
+  1. 名前 : 見本のシェーダー Samples/Toon/Toon{Base, Skin, Face, Hair, Eye, Cloth}.hlsl / 見本のスクリプト ToonCharacter /
+     エンジンの版は TS1 = v7.2.0.0、TS4 = v7.3.0.0 だけでよいか
+  2. 見本の元を CSharp_console/Project (git に入る) に置き、Package の SampleProject へ写す形でよいか
+     (Girl のモデルとその Toon のマテリアルは今まで通り Package の SampleProject だけ。git には入れない)
+  3. 段の影 : 既定を「段の数とパラメーター」(テクスチャ無し) にし、ランプのテクスチャは選べる物にするか
+  4. 輪郭線 : 裏面を膨らませる方式を主にし (エンジンの汎用の輪郭線のパス)、今の Edge Outline は内側の線として任意に重ねる形でよいか
+  5. 顔の影 : 既定は Sphere (テクスチャ無し) にし、Sdf (アドオンで焼く) は TS6 で足す形でよいか
+  6. トーンマップに Neutral を足すこと (エンジンの機能。既定は変えない)。要らなければ TS1 から外す
+  7. アドオンだけの段階 (TS3 / TS6) はエンジンの版を上げず、アドオンの版 (1.3.0 / 1.4.0) と Package の zip だけ新しくする形でよいか

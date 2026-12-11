@@ -551,17 +551,89 @@ internal sealed partial class Inspector
         ImGui.TextDisabled("Drag this material from Project onto an object (Scene / Hierarchy) to use it.");
     }
 
+    // v7.2 (TS1) : @group の値を写す / 貼る (マテリアルをまたいで。名前で合わせる)
+    private static Dictionary<string, object>? _groupClipboard;
+    internal static IReadOnlyDictionary<string, object>? GroupClipboard => _groupClipboard;   // テスト用
+
+    /// <summary>v7.2 : まとまり (group = null なら見出しの無い物) の値を写す。無い値 (既定のまま) は写さない</summary>
+    internal static void CopyGroupValues(Material material, ShaderAsset shader, string? group)
+    {
+        _groupClipboard = new Dictionary<string, object>(StringComparer.Ordinal);
+        foreach (var p in shader.Parameters.Where(x => x.Group == group))
+            if (material.ShaderValues.TryGetValue(p.Name, out var v)) _groupClipboard[p.Name] = v;
+            else _groupClipboard[p.Name] = DefaultMarker;
+    }
+
+    /// <summary>v7.2 : 写した値を貼る (同じ名前のパラメーターだけ。既定の値だった物は既定に戻す)。戻り値 = 変えた数</summary>
+    internal static int PasteGroupValues(Material material, ShaderAsset shader)
+    {
+        if (_groupClipboard == null) return 0;
+        var n = 0;
+        foreach (var (name, value) in _groupClipboard)
+        {
+            if (!shader.Parameters.Any(p => p.Name == name)) continue;
+            if (ReferenceEquals(value, DefaultMarker)) material.ShaderValues.Remove(name);
+            else material.ShaderValues[name] = value;
+            n++;
+        }
+        return n;
+    }
+    private static readonly object DefaultMarker = new();
+
+    // v7.2 : @if の条件 (toggle の値。"!名前" は OFF の時)
+    internal static bool ConditionMet(Material material, ShaderAsset shader, string? condition)
+    {
+        if (condition == null) return true;
+        var negate = condition.StartsWith('!');
+        var name = negate ? condition[1..] : condition;
+        var param = shader.Parameters.FirstOrDefault(p => p.Name == name);
+        var on = material.ShaderValues.TryGetValue(name, out var v) ? v is float f && f > 0.5f : param != null && param.DefaultValue.X > 0.5f;
+        return negate ? !on : on;
+    }
+
     // シェーダーのパラメーター (SH2)。値を変えたら true。既定の値に戻すのは右クリック
+    //   v7.2 : @group の見出し (折りたたみ、右クリックで写す / 貼る / 既定に戻す) / toggle はチェックボックス / @tooltip / @if で隠す
     private static bool drawShaderValues(Material material, ShaderAsset shader)
     {
         var changed = false;
         if (shader.Parameters.Count > 0) ImGui.SeparatorText("Parameters");
+        string? currentGroup = null;
+        var groupOpen = true;
         foreach (var p in shader.Parameters)
         {
+            if (p.Group != currentGroup)
+            {
+                currentGroup = p.Group;
+                groupOpen = true;
+                if (currentGroup != null)
+                {
+                    ImGui.PushID("group:" + currentGroup);
+                    groupOpen = ImGui.CollapsingHeader(currentGroup, ImGuiTreeNodeFlags.DefaultOpen);
+                    if (ImGui.BeginPopupContextItem("group_menu"))
+                    {
+                        if (ImGui.MenuItem("Copy group values")) CopyGroupValues(material, shader, currentGroup);
+                        if (ImGui.MenuItem("Paste group values", _groupClipboard != null)) changed |= PasteGroupValues(material, shader) > 0;
+                        if (ImGui.MenuItem("Reset group to defaults"))
+                        {
+                            foreach (var g in shader.Parameters.Where(x => x.Group == currentGroup)) changed |= material.ShaderValues.Remove(g.Name);
+                        }
+                        ImGui.EndPopup();
+                    }
+                    ImGui.PopID();
+                }
+            }
+            if (!groupOpen || !ConditionMet(material, shader, p.Condition)) continue;
             ImGui.PushID(p.Name);
+            if (currentGroup != null) ImGui.Indent(8.0f);
             material.ShaderValues.TryGetValue(p.Name, out var value);
             switch (p.Type)
             {
+            case ShaderParamType.Float when p.Toggle:
+            {
+                var on = (value is float v ? v : p.DefaultValue.X) > 0.5f;
+                if (ImGui.Checkbox(p.Name, ref on)) { material.ShaderValues[p.Name] = on ? 1.0f : 0.0f; changed = true; }
+                break;
+            }
             case ShaderParamType.Float:
             {
                 var f = value is float v ? v : p.DefaultValue.X;
@@ -591,16 +663,19 @@ internal sealed partial class Inspector
                     ImGui.EndDragDropTarget();
                 }
                 if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip(p.Type == ShaderParamType.Texture ? "Drop a texture (white = none)" : $"3D texture : builtin:{string.Join(" / builtin:", Noise3D.Kinds)} [:size]");
+                    ImGui.SetTooltip((p.Tooltip != null ? p.Tooltip + "\n" : "") +   // v7.2
+                                     (p.Type == ShaderParamType.Texture ? "Drop a texture (white = none)" : $"3D texture : builtin:{string.Join(" / builtin:", Noise3D.Kinds)} [:size]"));
                 if (entered) { material.ShaderValues[p.Name] = path; changed = true; }
                 break;
             }
             }
+            if (p.Tooltip != null && !p.IsTexture && ImGui.IsItemHovered()) ImGui.SetTooltip(p.Tooltip);   // v7.2
             if (ImGui.BeginPopupContextItem("reset"))
             {
                 if (ImGui.MenuItem("Reset to default")) { material.ShaderValues.Remove(p.Name); changed = true; }
                 ImGui.EndPopup();
             }
+            if (currentGroup != null) ImGui.Unindent(8.0f);
             ImGui.PopID();
         }
         return changed;
@@ -746,6 +821,7 @@ internal sealed partial class Inspector
         }
         else ImGui.TextColored(new System.Numerics.Vector4(0.5f, 1.0f, 0.5f, 1.0f), $"Compiled (version {shader.Version})");
         ImGui.Text($"Queue : {(shader.Transparent ? "transparent" : "opaque")}   Blend : {shader.Blend}   Cull : {shader.Cull}   ZWrite : {(shader.DepthWrite ? "on" : "off")}");
+        if (shader.Includes.Count > 0) ImGui.TextDisabled("Includes : " + string.Join(", ", shader.Includes));   // v7.2
         if (shader.Parameters.Count > 0 && ImGui.BeginTable("##params", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV))
         {
             ImGui.TableSetupColumn("Name");
@@ -756,7 +832,7 @@ internal sealed partial class Inspector
             {
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn(); ImGui.TextUnformatted(p.Name);
-                ImGui.TableNextColumn(); ImGui.TextUnformatted(p.Type.ToString());
+                ImGui.TableNextColumn(); ImGui.TextUnformatted(p.Toggle ? "Toggle" : p.Type.ToString());   // v7.2
                 ImGui.TableNextColumn();
                 ImGui.TextDisabled(p.IsTexture ? p.DefaultTexture ?? "" : p.Type == ShaderParamType.Float ? $"{p.DefaultValue.X:G4}" + (p.Range is { } r ? $"  [{r.X:G4} .. {r.Y:G4}]" : "")
                                    : $"({p.DefaultValue.X:G3}, {p.DefaultValue.Y:G3}, {p.DefaultValue.Z:G3}, {p.DefaultValue.W:G3})");

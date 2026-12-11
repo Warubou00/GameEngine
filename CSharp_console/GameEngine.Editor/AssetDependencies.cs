@@ -94,6 +94,7 @@ internal sealed class AssetDependencies
             else if (name.EndsWith(".obj")) walkObj(assetPath, file);
             else if (name.EndsWith(".pmx")) walkPmx(assetPath, file);
             else if (name.EndsWith(".mod.fbx")) walkFbx(assetPath, file);   // AN2
+            else if (name.EndsWith(".hlsl")) walkHlsl(assetPath, file);   // v7.2 : @include したファイル
             if (AssetDatabase.KindOf(file) == AssetKind.Texture) addTextureCache(file);
         }
         catch (Exception ex) when (ex is IOException or JsonException or EndOfStreamException or ArgumentException)
@@ -149,6 +150,14 @@ internal sealed class AssetDependencies
     }
 
     // .obj → .mtl → テクスチャ (パスはモデルのフォルダから)
+    // v7.2 : 自分のシェーダーの "// @include "名前"" (書き出したゲームでもコンパイルするので、読むファイルも入れる)
+    private static readonly Regex HlslInclude = new(@"^\s*//\s*@include\s+""([^""]+)""", RegexOptions.Compiled | RegexOptions.Multiline);
+    private void walkHlsl(string assetPath, string file)
+    {
+        foreach (Match match in HlslInclude.Matches(File.ReadAllText(file, Encoding.UTF8)))
+            add(ShaderAsset.ResolveIncludePath(assetPath, match.Groups[1].Value), assetPath);
+    }
+
     private void walkObj(string assetPath, string file)
     {
         var folder = Path.GetDirectoryName(file)!;

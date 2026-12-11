@@ -34,7 +34,20 @@ namespace GameEngine;
 //     MainLight(out direction, out color) : 一番目の平行光源 (光の進む向き / 色 × 強さ)。無ければ false
 //     SceneDepth(screenUV) / SceneWorldPosition(screenUV) : @depth read の時だけ (それ以外は 1 = 一番奥)
 //     ToLinear(color) : sRGB → 線形 / シーンのシェーダーの関数 / g_Sampler (線形・繰り返し) / g_LinearClamp
-//   コンパイルのエラーは「ファイル:行」で Console に出る (書いたファイルの行番号)
+//   v7.2 (TS1) で足した物 :
+//     // @include "Common.hlsl"              (同じフォルダ / "Assets/..." のファイルをここに入れる。同じファイルは 1 回だけ。中の @param も使える)
+//     // @group Shadow                       (この後の @param をインスペクターの折りたためる見出しにまとめる。"// @group" だけで終わり)
+//     // @tooltip 影の境目の明るさ           (次の @param の説明。インスペクターで値にマウスを載せると出る)
+//     // @if UseRamp  …  // @endif           (間の @param は toggle の UseRamp が ON の時だけ出す。"!UseRamp" で OFF の時。次の @group でも終わる)
+//     // @param toggle    UseRamp   0         (チェックボックス。シェーダーでは float の 0 / 1)
+//     IN.VertexNormal (補間しただけの法線。カメラ側へ向け直す前) / IN.FrontFacing (表の面か)
+//     LightingModel() : 0 Unlit / 1 Lambert / 2 PBR (シーンの照明のモデル)
+//     AmbientColor(normal) : 環境光 (線形。Unlit なら 0)
+//     MainLightShadow(position, normal) : 一番目の平行光源のシャドーマップの影だけ (1 = 光が当たる / 0 = 影。N・L は含まない)
+//     AdditionalLightCount(position) / AdditionalLight(n, position, normal, out direction, out color, out attenuation) :
+//       一番目の平行光源の他のライト (点光源 / スポット / 2 つ目からの平行光源)。direction = 点 → ライト、color = 色 × 強さ、
+//       attenuation = 距離 / スポットの減衰 × 影。数を先に (同じ position で) 呼ぶこと。無い / 届かないライトは false
+//   コンパイルのエラーは「ファイル:行」で Console に出る (書いたファイルの行番号。@include したファイルはそのファイルの行)
 // ==========================================================================
 public enum ShaderParamType { Float, Color, Vector, Texture, Texture3D }
 public enum ShaderBlend { Opaque = 0, Alpha = 1, Additive = 2, Premultiplied = 3 }
@@ -43,6 +56,11 @@ public enum ShaderCull { Back = 0, Front = 1, None = 2 }
 public sealed record ShaderParam(string Name, ShaderParamType Type, int Slot, Vector4 DefaultValue, string? DefaultTexture, Vector2? Range)
 {
     public bool IsTexture => Type is ShaderParamType.Texture or ShaderParamType.Texture3D;
+    // v7.2 (TS1) : インスペクターの見せ方 (値の並び / シェーダーの中の型は変わらない)
+    public string? Group     { get; init; }   // @group の見出し (null = 見出しの無い所)
+    public string? Tooltip   { get; init; }   // @tooltip の説明
+    public string? Condition { get; init; }   // @if の toggle の名前 ("!名前" = OFF の時だけ出す)
+    public bool    Toggle    { get; init; }   // @param toggle (Type は Float。値は 0 / 1)
 }
 
 public sealed class ShaderAsset : IDisposable
@@ -75,7 +93,21 @@ public sealed class ShaderAsset : IDisposable
     private static readonly Regex Directive = new(@"^\s*//\s*@(\w+)\s*(.*)$", RegexOptions.Compiled);
     private static readonly Regex ParamLine = new(@"^(float|color|vector|texture|texture2d|texture3d)\s+([A-Za-z_]\w*)\s*(.*)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex RangeText = new(@"range\s*\(\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*\)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-    private static readonly HashSet<string> Reserved = new(StringComparer.Ordinal) { "Surface", "SurfaceInput", "Lit", "ToLinear", "IN", "Time" };
+    private static readonly Regex ParamToggle = new(@"^toggle\s+([A-Za-z_]\w*)\s*(.*)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);   // v7.2
+    private static readonly Regex IncludeLine = new(@"^\s*//\s*@include\s+""([^""]+)""\s*$", RegexOptions.Compiled);                 // v7.2
+    private static readonly Regex LineMarker  = new(@"^#line\s+(\d+)\s+""([^""]*)""", RegexOptions.Compiled);                          // v7.2
+    // v7.2 : エンジンが書く関数の名前も使えない (以前は Surface / SurfaceInput / Lit / ToLinear / IN / Time だけ)
+    private static readonly HashSet<string> Reserved = new(StringComparer.Ordinal)
+    {
+        "Surface", "SurfaceInput", "Lit", "ToLinear", "IN", "Time", "MainLight", "MainLightShadow", "AdditionalLight", "AdditionalLightCount",
+        "AmbientColor", "LightingModel", "SceneDepth", "SceneWorldPosition", "HasSceneDepth", "Outline",
+    };
+
+    /// <summary>v7.2 : @include で読むファイル (アセットのパス → 中身。無ければ null)。AssetManager が入れる</summary>
+    internal Func<string, string?>? ReadInclude { get; set; }
+    /// <summary>v7.2 : 最後のコンパイルで @include したファイル (アセットのパス)。そのファイルが変わるとコンパイルし直す</summary>
+    public IReadOnlyList<string> Includes { get; private set; } = Array.Empty<string>();
+    private const int MaxIncludeDepth = 8;
 
     /// <summary>最後にコンパイルしたソース (同じ物はコンパイルし直さない : 保存の度に呼ばれても 1 回)</summary>
     public string? SourceText { get; private set; }
@@ -105,9 +137,23 @@ public sealed class ShaderAsset : IDisposable
         return Compile(result.Source);
     }
 
+    /// <summary>v7.2 : 同じ中身でもコンパイルし直す (@include したファイルが変わった時)。前に読んだ中身が無ければ false</summary>
+    public bool Recompile()
+    {
+        var text = SourceText;
+        if (text == null) return false;
+        SourceText = null;
+        return CompileFile(text);
+    }
+
     /// <summary>ソースを読んでコンパイルする。戻り値 = 成功したか (失敗しても前の物があればそれで描く)</summary>
     public bool Compile(string text)
     {
+        // v7.2 : @include を中身に置き換える (#line で元のファイルの行を保つ)
+        var includes = new List<string>();
+        text = expandIncludes(text, Path, includes, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path }, 0, out var includeError);
+        Includes = includes;
+        if (includeError != null) return fail(includeError);
         var parsed = parse(text, out var parseError);
         if (parseError != null) return fail(parseError);
         GeneratedSource = generate(parsed, text);
@@ -156,6 +202,54 @@ public sealed class ShaderAsset : IDisposable
         return false;
     }
 
+    // ---------------------------------------------------------------------
+    // v7.2 (TS1) : @include
+    //   "// @include "名前"" の行を、そのファイルの中身に置き換える。前に "#line 1 "ファイル""、後ろに "#line 次の行 "元のファイル"" を書くので、
+    //   DXC のエラーも parse のエラーも、そのファイルの行で出る。同じファイルは 1 回だけ入れる (2 回目は空の行)。入れ子は 8 段まで
+    // ---------------------------------------------------------------------
+
+    /// <summary>@include の名前 → アセットのパス。"Assets/..." はそのまま、それ以外は書いたファイルのフォルダから ("../" も使える)</summary>
+    public static string ResolveIncludePath(string fromPath, string name)
+    {
+        name = name.Replace('\\', '/').Trim();
+        if (name.StartsWith(AssetDatabase.AssetsFolder + "/", StringComparison.OrdinalIgnoreCase)) return name;
+        var slash = fromPath.Replace('\\', '/').LastIndexOf('/');
+        var parts = new List<string>(slash >= 0 ? fromPath[..slash].Split('/') : Array.Empty<string>());
+        foreach (var part in name.Split('/'))
+        {
+            if (part is "" or ".") continue;
+            if (part == "..") { if (parts.Count > 0) parts.RemoveAt(parts.Count - 1); continue; }
+            parts.Add(part);
+        }
+        return string.Join("/", parts);
+    }
+
+    private string expandIncludes(string text, string fromPath, List<string> includes, HashSet<string> seen, int depth, out string? error)
+    {
+        error = null;
+        if (!text.Contains("@include", StringComparison.Ordinal)) return text;
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        var b = new StringBuilder(text.Length + 256);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var match = IncludeLine.Match(lines[i]);
+            if (!match.Success) { b.Append(lines[i]).Append('\n'); continue; }
+            var path = ResolveIncludePath(fromPath, match.Groups[1].Value);
+            string where() => $"{fromPath}({i + 1})";
+            if (!seen.Add(path)) { b.Append('\n'); continue; }   // もう入れた (自分自身 / 2 回目)
+            if (depth >= MaxIncludeDepth) { error = $"{where()}: @include is nested too deeply ({path})"; return text; }
+            var included = ReadInclude?.Invoke(path);
+            if (included == null) { error = $"{where()}: cannot read the @include file '{path}'"; return text; }
+            includes.Add(path);
+            included = expandIncludes(included, path, includes, seen, depth + 1, out error);
+            if (error != null) return text;
+            b.Append("#line 1 \"").Append(path.Replace("\"", "")).Append("\"\n");
+            b.Append(included.Replace("\r\n", "\n").TrimEnd('\n')).Append('\n');
+            b.Append("#line ").Append(i + 2).Append(" \"").Append(fromPath.Replace("\\", "/").Replace("\"", "")).Append("\"\n");
+        }
+        return b.ToString();
+    }
+
     private sealed class Parsed
     {
         public List<ShaderParam> Parameters = new();
@@ -173,16 +267,34 @@ public sealed class ShaderAsset : IDisposable
         bool? zwrite = null;
         bool blendSet = false;
         var lineNumber = 0;
+        var file = Path;                      // v7.2 : @include の中ではそのファイルの名前と行 (#line で切り替わる)
+        string? group = null, tooltip = null, condition = null;   // v7.2 : @group / @tooltip / @if
         foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
         {
             lineNumber++;
+            var marker = LineMarker.Match(raw);
+            if (marker.Success) { lineNumber = int.Parse(marker.Groups[1].Value, CultureInfo.InvariantCulture) - 1; file = marker.Groups[2].Value; continue; }
             var match = Directive.Match(raw);
             if (!match.Success) continue;
             var key = match.Groups[1].Value.ToLowerInvariant();
             var value = match.Groups[2].Value.Trim();
-            string where() => $"{Path}({lineNumber})";
+            string where() => $"{file}({lineNumber})";
             switch (key)
             {
+            case "group":
+                group = value.Length > 0 ? value : null;
+                condition = null;   // @if は見出しで終わる
+                break;
+            case "tooltip":
+                tooltip = value.Length > 0 ? value : null;
+                break;
+            case "if":
+                if (!Regex.IsMatch(value, @"^!?[A-Za-z_]\w*$")) { error = $"{where()}: @if <ToggleName> (or !ToggleName)"; return parsed; }
+                condition = value;
+                break;
+            case "endif":
+                condition = null;
+                break;
             case "queue":
                 if (value.Equals("transparent", StringComparison.OrdinalIgnoreCase)) parsed.Transparent = true;
                 else if (!value.Equals("opaque", StringComparison.OrdinalIgnoreCase)) { error = $"{where()}: @queue must be opaque or transparent"; return parsed; }
@@ -204,8 +316,27 @@ public sealed class ShaderAsset : IDisposable
                 else if (!value.Equals("test", StringComparison.OrdinalIgnoreCase)) { error = $"{where()}: @depth must be test or read"; return parsed; }
                 break;
             case "param":
+                // v7.2 : toggle (チェックボックス。シェーダーでは float の 0 / 1)
+                var t = ParamToggle.Match(value);
+                if (t.Success)
+                {
+                    var toggleName = t.Groups[1].Value;
+                    if (Reserved.Contains(toggleName) || parsed.Parameters.Any(x => x.Name == toggleName)) { error = $"{where()}: parameter name '{toggleName}' is reserved or used twice"; return parsed; }
+                    if (parsed.Parameters.Count >= 64) { error = $"{where()}: up to 64 parameters"; return parsed; }
+                    var on = t.Groups[2].Value.Trim().ToLowerInvariant() switch
+                    {
+                        "" or "0" or "off" or "false" => 0.0f,
+                        "1" or "on" or "true" => 1.0f,
+                        _ => float.NaN,
+                    };
+                    if (float.IsNaN(on)) { error = $"{where()}: toggle default must be 0 or 1"; return parsed; }
+                    parsed.Parameters.Add(new ShaderParam(toggleName, ShaderParamType.Float, parsed.Parameters.Count, new Vector4(on, 0, 0, 0), null, new Vector2(0, 1))
+                                          { Group = group, Tooltip = tooltip, Condition = condition, Toggle = true });
+                    tooltip = null;
+                    break;
+                }
                 var p = ParamLine.Match(value);
-                if (!p.Success) { error = $"{where()}: @param <float|color|vector|texture|texture3d> <Name> [default] [range(min, max)]"; return parsed; }
+                if (!p.Success) { error = $"{where()}: @param <float|color|vector|toggle|texture|texture3d> <Name> [default] [range(min, max)]"; return parsed; }
                 var name = p.Groups[2].Value;
                 if (Reserved.Contains(name) || parsed.Parameters.Any(x => x.Name == name)) { error = $"{where()}: parameter name '{name}' is reserved or used twice"; return parsed; }
                 if (parsed.Parameters.Count >= 64) { error = $"{where()}: up to 64 parameters"; return parsed; }
@@ -236,9 +367,18 @@ public sealed class ShaderAsset : IDisposable
                 if (type is ShaderParamType.Texture or ShaderParamType.Texture3D) defaultTexture = rest.Length > 0 ? rest : (type == ShaderParamType.Texture ? "white" : null);
                 else if (rest.Length > 0 && !TryParseVector(rest, out defaultValue)) { error = $"{where()}: cannot read the default value '{rest}'"; return parsed; }
                 if (type == ShaderParamType.Color && rest.Length > 0 && rest.Count(c => c == ',') == 2) defaultValue.W = 1;   // (r, g, b) なら不透明
-                parsed.Parameters.Add(new ShaderParam(name, type, parsed.Parameters.Count, defaultValue, defaultTexture, range));
+                parsed.Parameters.Add(new ShaderParam(name, type, parsed.Parameters.Count, defaultValue, defaultTexture, range)
+                                      { Group = group, Tooltip = tooltip, Condition = condition });
+                tooltip = null;
                 break;
             }
+        }
+        // v7.2 : @if の名前は toggle のパラメーターであること
+        foreach (var param in parsed.Parameters)
+        {
+            if (param.Condition == null) continue;
+            var target = param.Condition.TrimStart('!');
+            if (!parsed.Parameters.Any(x => x.Toggle && x.Name == target)) { error = $"{Path}: @if {param.Condition} (for {param.Name}) needs '// @param toggle {target}'"; return parsed; }
         }
         if (parsed.Transparent && !blendSet) parsed.Blend = ShaderBlend.Alpha;
         parsed.DepthWrite = zwrite ?? !parsed.Transparent;
@@ -290,6 +430,9 @@ public sealed class ShaderAsset : IDisposable
         b.AppendLine("    float2   ParticleSize;");
         b.AppendLine("    float3   ParticleVelocity;");
         b.AppendLine("    float2   ParticleCorner;  // 四角の中の位置 (-1〜1)");
+        // v7.2 (TS1)
+        b.AppendLine("    float3   VertexNormal;    // 補間しただけのワールドの法線 (長さ 1。カメラ側へ向け直す前)");
+        b.AppendLine("    bool     FrontFacing;     // 表の面か (両面の物の裏は false)");
         b.AppendLine("};");
         b.AppendLine("static uint _shaderParamBase;");
         b.AppendLine("float4 _shaderParam(uint i) { return g_CustomData[_shaderParamBase + i]; }");
@@ -323,6 +466,57 @@ public sealed class ShaderAsset : IDisposable
         b.AppendLine("        return true;");
         b.AppendLine("    }");
         b.AppendLine("    return false;");
+        b.AppendLine("}");
+        // v7.2 (TS1) : ライトを自分で組み立てる口 (トゥーンなど。N・L と影を別々に段にしたい物)
+        //   主の光 = 一番目の平行光源 (MainLight と同じ)。その影 = MainLightShadow。他のライト = AdditionalLight (点光源 / スポット /
+        //   2 つ目からの平行光源。クラスターが有効なら、その点の段の一覧だけ)。影を受けない物 (ReceiveShadows OFF) は影が 1
+        b.AppendLine("uint LightingModel() { return g_LightingModel; }");
+        b.AppendLine("float3 AmbientColor(float3 normal) { return g_LightingModel == LIGHTING_UNLIT ? 0.0f.xxx : g_Ambient; }");
+        b.AppendLine("uint _mainLightIndex()");
+        b.AppendLine("{");
+        b.AppendLine("    for (uint i = 0; i < g_LightCount; ++i) if (g_Lights[i].Type == LIGHT_DIRECTIONAL) return i;");
+        b.AppendLine("    return 0xFFFFFFFFu;");
+        b.AppendLine("}");
+        b.AppendLine("float MainLightShadow(float3 position, float3 normal)");
+        b.AppendLine("{");
+        b.AppendLine("    if (!g_ReceiveShadows || g_LightingModel == LIGHTING_UNLIT) return 1.0f;");
+        b.AppendLine("    const uint main = _mainLightIndex();");
+        b.AppendLine("    if (main == 0xFFFFFFFFu || main != g_ShadowLightIndex) return 1.0f;");
+        b.AppendLine("    return shadowFactor(position, normalize(normal));");
+        b.AppendLine("}");
+        b.AppendLine("static uint _additionalFirst;   // AdditionalLightCount が決めたクラスターの一覧の先頭");
+        b.AppendLine("uint AdditionalLightCount(float3 position)");
+        b.AppendLine("{");
+        b.AppendLine("    _additionalFirst = 0;");
+        b.AppendLine("    if (g_LightingModel == LIGHTING_UNLIT) return 0;");
+        b.AppendLine("    if (g_ClusterEnabled == 0) return g_LightCount;");
+        b.AppendLine("    uint count;");
+        b.AppendLine("    clusterLightRange(position, _additionalFirst, count);");
+        b.AppendLine("    return g_DirectionalCount + count;");
+        b.AppendLine("}");
+        b.AppendLine("bool AdditionalLight(uint n, float3 position, float3 normal, out float3 direction, out float3 color, out float attenuation)");
+        b.AppendLine("{");
+        b.AppendLine("    direction = float3(0.0f, 1.0f, 0.0f); color = 0.0f.xxx; attenuation = 0.0f;");
+        b.AppendLine("    const uint i = (g_ClusterEnabled == 0 || n < g_DirectionalCount) ? n : g_Clusters[_additionalFirst + (n - g_DirectionalCount)];");
+        b.AppendLine("    if (i >= g_LightCount || i == _mainLightIndex()) return false;");
+        b.AppendLine("    const LightData light = g_Lights[i];");
+        b.AppendLine("    const float3 N = normalize(normal);");
+        b.AppendLine("    color = light.Color * light.Intensity;");
+        b.AppendLine("    if (light.Type == LIGHT_DIRECTIONAL)");
+        b.AppendLine("    {");
+        b.AppendLine("        direction = -normalize(light.Direction);");
+        b.AppendLine("        attenuation = (i == g_ShadowLightIndex && g_ReceiveShadows) ? shadowFactor(position, N) : 1.0f;");
+        b.AppendLine("        return attenuation > 0.0f;");
+        b.AppendLine("    }");
+        b.AppendLine("    const float3 toLight  = light.Position - position;");
+        b.AppendLine("    const float  distance = length(toLight);");
+        b.AppendLine("    if (distance >= light.Range) return false;");
+        b.AppendLine("    direction   = toLight / max(distance, 1e-4f);");
+        b.AppendLine("    attenuation = localAttenuation(light, distance);");
+        b.AppendLine("    if (light.Type == LIGHT_SPOT) attenuation *= spotAttenuation(light, direction);");
+        b.AppendLine("    if (attenuation <= 0.0f) return false;");
+        b.AppendLine("    attenuation *= localShadow(light, position, N);");
+        b.AppendLine("    return attenuation > 0.0f;");
         b.AppendLine("}");
         b.AppendLine("float3 Lit(float3 albedo, float3 normal, float3 position, float metallic, float roughness)");
         b.AppendLine("{");
@@ -372,7 +566,7 @@ public sealed class ShaderAsset : IDisposable
             else if (!p.IsTexture)               b.AppendLine($"    {p.Name} = _shaderParam({p.Slot});");
         }
         b.AppendLine("}");
-        b.AppendLine("float4 PSCustom(VSOutput input) : SV_TARGET");
+        b.AppendLine("float4 PSCustom(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_TARGET");   // v7.2 : 表の面か (以前は input だけ)
         b.AppendLine("{");
         b.AppendLine("    _shaderParamBase = g_Inputs[0].x;");
         b.AppendLine("    _initShaderParams();");
@@ -389,6 +583,8 @@ public sealed class ShaderAsset : IDisposable
         b.AppendLine("    IN.ViewDirection  = normalize(IN.WorldPosition - g_CameraPosition);");
         b.AppendLine("    float3 n = input.Normal;");
         b.AppendLine("    n = dot(n, n) > 1e-12f ? normalize(n) : -IN.ViewDirection;");
+        b.AppendLine("    IN.VertexNormal = n;");             // v7.2
+        b.AppendLine("    IN.FrontFacing  = frontFacing;");   // v7.2
         b.AppendLine("    IN.Normal = dot(n, IN.ViewDirection) > 0.0f ? -n : n;");
         b.AppendLine("    IN.UV       = input.UV;");
         b.AppendLine("    IN.Color    = input.Color;");
