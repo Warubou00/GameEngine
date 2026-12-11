@@ -215,6 +215,7 @@ namespace RHI
 		virtual TextureHandle CreateTexture3D(uint32_t width, uint32_t height, uint32_t depth, uint32_t channels, const uint8_t* data) = 0;
 		// 最後のフレームで自分のシェーダーで描いた数 (確認用)
 		virtual uint32_t GetCustomDrawCount()const = 0;
+		virtual uint32_t GetCustomOutlineCount()const = 0;   // v7.3 (TS4) : 最後のフレームで描いた輪郭線 (@outline) の数
 
 		/***********************************************************************************
 		 * @brief 1 フレーム分の描画 (開始 → 描画パスの命令を順に実行 → UI → 表示)。GPU の完了は待たない

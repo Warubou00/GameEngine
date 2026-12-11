@@ -158,6 +158,7 @@ public static class FbxSamples
         public bool Normals = true;            // false : 法線を書かない (読む側が作る)
         public bool IndexedNormals;            // true : 法線を IndexToDirect (同じ法線は 1 つ)
         public Vector4[]? ControlPointColors;  // 頂点の色 (ByControlPoint / Direct)
+        public Vector3[]? ControlPointNormals; // v7.3 : なめらかな法線 (頂点ごと。面の法線の代わりに書く)
         public float UvScale = 0.01f;          // UV = 位置 × この値 (cm の FBX は 0.01 = 1 m で 1 回。m の FBX は 1)
     }
 
@@ -172,12 +173,15 @@ public static class FbxSamples
         foreach (var polygon in mesh.Polygons)
         {
             var n = mesh.Newell(polygon);
+            var faceNormal = n;
             var axis = MathF.Abs(n.X) > MathF.Abs(n.Y) && MathF.Abs(n.X) > MathF.Abs(n.Z) ? 0 : MathF.Abs(n.Y) > MathF.Abs(n.Z) ? 1 : 2;
             for (int i = 0; i < polygon.Length; i++)
             {
                 indices.Add(i == polygon.Length - 1 ? ~polygon[i] : polygon[i]);
+                if (options.ControlPointNormals != null) n = options.ControlPointNormals[polygon[i]];
                 normals.AddRange(new double[] { n.X, n.Y, n.Z });
                 var p = mesh.Positions[polygon[i]] * options.UvScale;
+                n = faceNormal;
                 var uv = axis == 0 ? new Vector2(p.Z, p.Y) : axis == 1 ? new Vector2(p.X, p.Z) : new Vector2(p.X, p.Y);
                 uvs.AddRange(new double[] { uv.X, uv.Y });
             }
@@ -318,6 +322,62 @@ public static class FbxSamples
             for (int x = 0; x < n; x++)
                 m.Polygons.Add(new[] { z * (n + 1) + x, (z + 1) * (n + 1) + x, (z + 1) * (n + 1) + x + 1, z * (n + 1) + x + 1 });
         return m;
+    }
+
+    // ---------------------------------------------------------------------
+    // v7.3 (TS4) : 輪郭線のテスト用の球 3 つ (なめらかな法線、頂点の色の A が 1 / 0.5 / 0。左から。半径 50 cm、間 150 cm)
+    // ---------------------------------------------------------------------
+    public static readonly float[] OutlineSphereAlphas = { 1.0f, 0.5f, 0.0f };
+
+    public static byte[] OutlineSpheres(int segments = 48, int rings = 32)
+    {
+        var mesh = new MeshData();
+        var normals = new List<Vector3>();
+        var colors = new List<Vector4>();
+        for (int k = 0; k < OutlineSphereAlphas.Length; k++)
+        {
+            var center = new Vector3(-150 + 150 * k, 50, 0);
+            var first = mesh.Positions.Count;
+            for (int r = 0; r <= rings; r++)
+            {
+                var v = MathF.PI * r / rings;
+                for (int s = 0; s < segments; s++)
+                {
+                    var u = MathF.Tau * s / segments;
+                    var n = new Vector3(MathF.Sin(v) * MathF.Cos(u), MathF.Cos(v), MathF.Sin(v) * MathF.Sin(u));
+                    mesh.Positions.Add(center + n * 50);
+                    normals.Add(n);
+                    colors.Add(new Vector4(1, 1, 1, OutlineSphereAlphas[k]));
+                }
+            }
+            for (int r = 0; r < rings; r++)
+                for (int s = 0; s < segments; s++)
+                {
+                    int a = first + r * segments + s, b = first + r * segments + (s + 1) % segments;
+                    int c = first + (r + 1) * segments + (s + 1) % segments, d = first + (r + 1) * segments + s;
+                    if (r == 0) mesh.Polygons.Add(new[] { a, c, d });                 // 上の極 (同じ点の辺を除く)
+                    else if (r == rings - 1) mesh.Polygons.Add(new[] { a, b, d });    // 下の極
+                    else mesh.Polygons.Add(new[] { a, b, c, d });
+                }
+            // 向きを外へ (この球の多角形だけ)
+            for (int i = mesh.Polygons.Count - 1; i >= 0; i--)
+            {
+                var p = mesh.Polygons[i];
+                if (p[0] < first) break;
+                var faceCenter = p.Aggregate(Vector3.Zero, (acc, q) => acc + mesh.Positions[q]) / p.Length;
+                if (Vector3.Dot(mesh.Newell(p), faceCenter - center) < 0) mesh.Polygons[i] = p.Reverse().ToArray();
+            }
+        }
+        var ids = new Ids();
+        long model = ids.Next(), geometry = ids.Next(), material = ids.Next();
+        var objects = new List<FbxNode>
+        {
+            GeometryNode(geometry, "OutlineSpheres", mesh, null, new GeometryOptions { ControlPointColors = colors.ToArray(), ControlPointNormals = normals.ToArray() }),
+            ModelNode(model, "OutlineSpheres", "Mesh", Vector3.Zero),
+            MaterialNode(material, "OutlineSpheres", new Vector3(1, 1, 1)),
+        };
+        var connections = new List<FbxNode> { ConnectOO(model, 0), ConnectOO(geometry, model), ConnectOO(material, model) };
+        return Finish(Document(7400, "GameEngine FbxSamples (TS4) : outline spheres", Count(objects), objects, connections, null, 0), 7400, true);
     }
 
     // ---------------------------------------------------------------------

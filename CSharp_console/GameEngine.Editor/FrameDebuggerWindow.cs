@@ -221,6 +221,7 @@ internal sealed class FrameDebuggerWindow
         FrameDebugEventType.UpdateVfx       => "Update VFX (compute)",   // v5.1 VX1
         FrameDebugEventType.DrawVfx         => "Draw VFX",
         FrameDebugEventType.CustomDraw      => $"Draw custom shader  {e.IndexCount / 3:N0} tris",
+        FrameDebugEventType.CustomOutline   => $"Draw custom outline  {e.IndexCount / 3:N0} tris  {e.Params[4]:G3} px",   // v7.3 TS4
         FrameDebugEventType.Preview         => $"Draw preview (view {e.View})",
         _ => e.Type.ToString(),
     };
@@ -301,6 +302,13 @@ internal sealed class FrameDebuggerWindow
                 drawObjectRow(e);
                 row("Material", $"#{e.Material}");
                 row("Time", $"{e.Params[0]:F3}");
+                break;
+            case FrameDebugEventType.CustomOutline:   // v7.3 TS4
+                row("Custom shader", $"#{e.Arg0}");
+                row("Indices / triangles", $"{e.IndexCount:N0} / {e.IndexCount / 3:N0}");
+                drawObjectRow(e);
+                row("Material", $"#{e.Material}");
+                row("Width / offset / fade", $"{e.Params[4]:G4} px / {e.Params[5]:G4} / {e.Params[6]:G4}");
                 break;
             case FrameDebugEventType.Fullscreen:
                 row("Shader", FrameDebugger.FullscreenShaderName(e.Arg0));

@@ -568,6 +568,7 @@ namespace RHI
 			DrawFrame& frame = _draws[_frameIndex];
 			frame.CustomUploadUsed = 0;   // 自分のシェーダーのパラメーターは、このフレームの領域の先頭から書く (SH2)
 			_customDrawCount = 0;
+			_customOutlineCount = 0;   // v7.3
 
 			// オブジェクトの定数を、このフレーム用の領域に書いてからその先頭を Root SRV に設定する
 			// (変わったオブジェクトだけ書く。GPU が前のフレームで読んでいる領域には触らない)
@@ -2578,6 +2579,79 @@ namespace RHI
 				cmdList->DrawIndexedInstanced(draw.IndexCount, 1, draw.FirstIndex, 0, draw.Slot);
 				_customDrawCount++;
 			}
+
+			// 3. v7.3 (TS4) : 輪郭線 (@outline) : 不透明の物を全部描いた後に、裏面を押し出してもう 1 回描く
+			//    DrawCustom はカメラの描画パスからだけ来る (影はシーンの描画が描く) ので、影の深度には入らない
+			if (!transparentQueue && !readDepth) drawCustomOutlines(buffer, time, worldBase, dsvFormat);
+		}
+
+		void CommandContext::drawCustomOutlines(Buffer* buffer, float time, const std::vector<uint32_t>& worldBase, DXGI_FORMAT dsvFormat)
+		{
+			// ==============================================================
+			// v7.3 (TS4) : 自分のシェーダーの輪郭線 (drawCustom の _customOrder の中の @outline の物)
+			//   ルート定数は本体と同じ (パラメーター / ワールド行列 / 時間) + g_Params[1] = 太さ (px) / ずらす量 / 薄くなる距離
+			//   値はマテリアルのパラメーターの .x (どのパラメーターかはシェーダーの OutlineParams)。太さ 0 の物は描かない
+			//   輪郭線の物がある時だけ「Outline (custom)」のパスを開く (無いシーンでは何も増えない)
+			// ==============================================================
+			DrawFrame& frame = _draws[_frameIndex];
+			auto cmdList = _frameCommandList->GetCmdList();
+			auto paramOf = [&](const std::vector<float>& params, uint32_t slot) -> float
+			{
+				if (slot == RHI::CUSTOM_OUTLINE_NO_PARAM) return 0.0f;
+				const size_t at = static_cast<size_t>(slot) * 4;
+				return at < params.size() ? params[at] : 0.0f;
+			};
+			bool opened = false;
+			ID3D12PipelineState* current = nullptr;
+			for (size_t order = 0; order < _customOrder.size(); ++order)
+			{
+				const auto& draw = frame.Custom[_customOrder[order]];
+				const uint32_t shader = buffer->GetMaterialShader(draw.Material);
+				const auto* settings = _currentPipeline->GetCustomShaderSettings(shader);
+				if (!settings || !settings->Outline) continue;
+				const auto& params = buffer->GetMaterialParams(draw.Material);
+				const float width  = paramOf(params, settings->OutlineParams & 0xFFu);
+				const float offset = paramOf(params, (settings->OutlineParams >> 8) & 0xFFu);
+				const float fade   = paramOf(params, (settings->OutlineParams >> 16) & 0xFFu);
+				if (!(width > 0.0f)) continue;
+				ID3D12PipelineState* pso = _currentPipeline->GetCustomOutlinePso(shader, _boundFormats, _boundColorCount, dsvFormat, _boundSamples);
+				if (!pso) continue;
+				if (!opened)
+				{
+					if (_outlinePassName == 0xFFFFFFFFu) _outlinePassName = RegisterPassName("Outline (custom)");
+					beginPass(_outlinePassName);
+					opened = true;
+				}
+				if (_fdActive)
+				{
+					RHI::FrameDebugEvent e;
+					e.Type          = static_cast<uint32_t>(RHI::FrameDebugEventType::CustomOutline);
+					e.Arg0          = shader;
+					e.Arg1          = static_cast<uint32_t>(RHI::RenderQueue::Opaque);
+					e.IndexCount    = draw.IndexCount;
+					e.InstanceCount = 1;
+					e.Object        = draw.Object;
+					e.Material      = draw.Material;
+					e.Params[0]     = time;
+					e.Params[4]     = width;
+					e.Params[5]     = offset;
+					e.Params[6]     = fade;
+					if (!fdEvent(e)) break;
+				}
+				if (pso != current) { cmdList->SetPipelineState(pso); current = pso; }
+				uint32_t constants[Pipeline::PASS_CONSTANT_COUNT] = {};
+				constants[0] = static_cast<uint32_t>(_customParamBase[draw.Material]);
+				constants[1] = worldBase[order];
+				constants[2] = 0xFFFFFFFFu;
+				std::memcpy(&constants[8],  &time,   sizeof(float));
+				std::memcpy(&constants[12], &width,  sizeof(float));   // g_Params[1].x : 太さ (px)
+				std::memcpy(&constants[13], &offset, sizeof(float));   // g_Params[1].y : カメラから遠ざける長さ
+				std::memcpy(&constants[14], &fade,   sizeof(float));   // g_Params[1].z : これより遠いと細くする (0 = しない)
+				cmdList->SetGraphicsRoot32BitConstants(Pipeline::ROOT_PARAM_PASS_CONSTANTS, Pipeline::PASS_CONSTANT_COUNT, constants, 0);
+				cmdList->DrawIndexedInstanced(draw.IndexCount, 1, draw.FirstIndex, 0, draw.Slot);
+				_customOutlineCount++;
+			}
+			if (opened) endPass();
 		}
 
 		bool CommandContext::customVisible(Buffer* buffer, const DrawFrame::CustomDraw& draw, const ::DirectX::XMFLOAT4* planes)const

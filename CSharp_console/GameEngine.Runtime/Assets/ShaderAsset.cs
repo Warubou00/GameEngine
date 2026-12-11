@@ -47,6 +47,12 @@ namespace GameEngine;
 //     AdditionalLightCount(position) / AdditionalLight(n, position, normal, out direction, out color, out attenuation) :
 //       一番目の平行光源の他のライト (点光源 / スポット / 2 つ目からの平行光源)。direction = 点 → ライト、color = 色 × 強さ、
 //       attenuation = 距離 / スポットの減衰 × 影。数を先に (同じ position で) 呼ぶこと。無い / 届かないライトは false
+//   v7.3 (TS4) で足した物 : 輪郭線のパス (裏面を法線の向きへ押し出す Inverted Hull。不透明の物を描いた後に描く。影には入らない)
+//     // @outline on                        (輪郭線を描く。既定 off。@queue opaque の時だけ)
+//     // @outline-width  OutlineWidth       (太さ (画面の px) の float のパラメーター。必須。頂点の色の A を掛ける。0 なら描かない)
+//     // @outline-offset OutlineOffset      (カメラから遠ざける長さ (ワールド) の float のパラメーター。省略可)
+//     // @outline-fade   OutlineFade        (これより遠いと距離に反比例して細くする (ワールドの距離) float のパラメーター。省略可 / 0 = しない)
+//     float4 Outline(SurfaceInput IN) { return float4(0, 0, 0, 1); }   (線の色 (線形)。書かなければ黒。IN は Surface と同じ)
 //   コンパイルのエラーは「ファイル:行」で Console に出る (書いたファイルの行番号。@include したファイルはそのファイルの行)
 // ==========================================================================
 public enum ShaderParamType { Float, Color, Vector, Texture, Texture3D }
@@ -72,6 +78,12 @@ public sealed class ShaderAsset : IDisposable
     public bool DepthWrite  { get; private set; } = true;
     public bool Transparent { get; private set; }
     public bool ReadsDepth  { get; private set; }   // @depth read (SH3)
+    /// <summary>v7.3 (TS4) : 輪郭線のパスを描くか (@outline on)</summary>
+    public bool Outline { get; private set; }
+    /// <summary>v7.3 : 輪郭線の太さ (px) / ずらす量 / 薄くなる距離 のパラメーターの名前 (無ければ null)</summary>
+    public string? OutlineWidthParam  { get; private set; }
+    public string? OutlineOffsetParam { get; private set; }
+    public string? OutlineFadeParam   { get; private set; }
 
     /// <summary>最後のコンパイルのエラー (成功なら null)。前に成功していれば、その時のシェーダーで描き続ける</summary>
     public string? Error { get; private set; }
@@ -90,7 +102,7 @@ public sealed class ShaderAsset : IDisposable
     // 読む / コンパイル
     // ---------------------------------------------------------------------
 
-    private static readonly Regex Directive = new(@"^\s*//\s*@(\w+)\s*(.*)$", RegexOptions.Compiled);
+    private static readonly Regex Directive = new(@"^\s*//\s*@([\w-]+)\s*(.*)$", RegexOptions.Compiled);   // v7.3 : "outline-width" の様に - も
     private static readonly Regex ParamLine = new(@"^(float|color|vector|texture|texture2d|texture3d)\s+([A-Za-z_]\w*)\s*(.*)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex RangeText = new(@"range\s*\(\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*\)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex ParamToggle = new(@"^toggle\s+([A-Za-z_]\w*)\s*(.*)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);   // v7.2
@@ -161,6 +173,8 @@ public sealed class ShaderAsset : IDisposable
         {
             Blend = (uint)parsed.Blend, Cull = (uint)parsed.Cull, DepthWrite = parsed.DepthWrite ? 1u : 0u, Transparent = parsed.Transparent ? 1u : 0u,
             ReadDepth = parsed.ReadDepth ? 1u : 0u,
+            Outline = parsed.Outline ? 1u : 0u,
+            OutlineParams = slotOf(parsed, parsed.OutlineWidth) | slotOf(parsed, parsed.OutlineOffset) << 8 | slotOf(parsed, parsed.OutlineFade) << 16,
         };
         var source = Encoding.UTF8.GetBytes(GeneratedSource + "\0");
         var error = new byte[8192];
@@ -189,9 +203,21 @@ public sealed class ShaderAsset : IDisposable
         DepthWrite  = parsed.DepthWrite;
         Transparent = parsed.Transparent;
         ReadsDepth  = parsed.ReadDepth;
+        Outline            = parsed.Outline;
+        OutlineWidthParam  = parsed.OutlineWidth;
+        OutlineOffsetParam = parsed.OutlineOffset;
+        OutlineFadeParam   = parsed.OutlineFade;
         Error = null;
         Version++;
         return true;
+    }
+
+    // v7.3 : パラメーターの番号 (C++ の OutlineParams の 8 bit。無ければ 0xFF)
+    private static uint slotOf(Parsed parsed, string? name)
+    {
+        if (name == null) return 0xFFu;
+        var p = parsed.Parameters.FirstOrDefault(x => x.Name == name);
+        return p != null ? (uint)p.Slot : 0xFFu;
     }
 
     private bool fail(string error)
@@ -258,6 +284,9 @@ public sealed class ShaderAsset : IDisposable
         public bool DepthWrite = true;
         public bool Transparent;
         public bool ReadDepth;
+        public bool Outline;                                       // v7.3 (TS4)
+        public string? OutlineWidth, OutlineOffset, OutlineFade;   // パラメーターの名前
+        public bool UserOutline;                                   // float4 Outline(SurfaceInput) を書いたか
     }
 
     private Parsed parse(string text, out string? error)
@@ -314,6 +343,19 @@ public sealed class ShaderAsset : IDisposable
             case "depth":
                 if (value.Equals("read", StringComparison.OrdinalIgnoreCase)) parsed.ReadDepth = true;
                 else if (!value.Equals("test", StringComparison.OrdinalIgnoreCase)) { error = $"{where()}: @depth must be test or read"; return parsed; }
+                break;
+            case "outline":   // v7.3 (TS4)
+                if (value.Equals("on", StringComparison.OrdinalIgnoreCase) || value.Equals("true", StringComparison.OrdinalIgnoreCase)) parsed.Outline = true;
+                else if (value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)) parsed.Outline = false;
+                else { error = $"{where()}: @outline must be on or off"; return parsed; }
+                break;
+            case "outline-width":
+            case "outline-offset":
+            case "outline-fade":
+                if (!Regex.IsMatch(value, @"^[A-Za-z_]\w*$")) { error = $"{where()}: @{key} <FloatParameterName>"; return parsed; }
+                if (key == "outline-width") parsed.OutlineWidth = value;
+                else if (key == "outline-offset") parsed.OutlineOffset = value;
+                else parsed.OutlineFade = value;
                 break;
             case "param":
                 // v7.2 : toggle (チェックボックス。シェーダーでは float の 0 / 1)
@@ -380,6 +422,19 @@ public sealed class ShaderAsset : IDisposable
             var target = param.Condition.TrimStart('!');
             if (!parsed.Parameters.Any(x => x.Toggle && x.Name == target)) { error = $"{Path}: @if {param.Condition} (for {param.Name}) needs '// @param toggle {target}'"; return parsed; }
         }
+        // v7.3 : 輪郭線の値は float のパラメーター。@outline は不透明だけ (半透明の後ろの線は順番が決まらない)
+        foreach (var (directive, name) in new[] { ("outline-width", parsed.OutlineWidth), ("outline-offset", parsed.OutlineOffset), ("outline-fade", parsed.OutlineFade) })
+        {
+            if (name == null) continue;
+            var target = parsed.Parameters.FirstOrDefault(x => x.Name == name);
+            if (target == null || target.Type != ShaderParamType.Float) { error = $"{Path}: @{directive} {name} needs '// @param float {name} <default>'"; return parsed; }
+        }
+        if (parsed.Outline)
+        {
+            if (parsed.OutlineWidth == null) { error = $"{Path}: @outline on needs '// @outline-width <FloatParameterName>' (the width in pixels)"; return parsed; }
+            if (parsed.Transparent || parsed.ReadDepth) { error = $"{Path}: @outline needs @queue opaque"; return parsed; }
+        }
+        parsed.UserOutline = Regex.IsMatch(text, @"\bOutline\s*\(\s*SurfaceInput\b");
         if (parsed.Transparent && !blendSet) parsed.Blend = ShaderBlend.Alpha;
         parsed.DepthWrite = zwrite ?? !parsed.Transparent;
         if (parsed.ReadDepth)
@@ -566,7 +621,8 @@ public sealed class ShaderAsset : IDisposable
             else if (!p.IsTexture)               b.AppendLine($"    {p.Name} = _shaderParam({p.Slot});");
         }
         b.AppendLine("}");
-        b.AppendLine("float4 PSCustom(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_TARGET");   // v7.2 : 表の面か (以前は input だけ)
+        // v7.3 : SurfaceInput を作る所を関数に分けた (輪郭線の PSCustomOutline も同じ物を使う)
+        b.AppendLine("SurfaceInput _surfaceInput(VSOutput input, bool frontFacing)");
         b.AppendLine("{");
         b.AppendLine("    _shaderParamBase = g_Inputs[0].x;");
         b.AppendLine("    _initShaderParams();");
@@ -591,8 +647,21 @@ public sealed class ShaderAsset : IDisposable
         b.AppendLine("    IN.ScreenUV = input.Position.xy * g_InvScreenSize;");
         b.AppendLine("    IN.Time     = g_Params[0].x;");
         b.AppendLine("    IN.ParticleColor = float4(1.0f, 1.0f, 1.0f, 1.0f);");
-        b.AppendLine("    return Surface(IN);");
+        b.AppendLine("    return IN;");
         b.AppendLine("}");
+        b.AppendLine("float4 PSCustom(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_TARGET");   // v7.2 : 表の面か (以前は input だけ)
+        b.AppendLine("{");
+        b.AppendLine("    return Surface(_surfaceInput(input, frontFacing));");
+        b.AppendLine("}");
+        if (parsed.Outline)
+        {
+            // v7.3 (TS4) : 輪郭線の色 (VSOutline が押し出した裏面。ユーザーの Outline() が無ければ黒)。不透明で書く
+            if (!parsed.UserOutline) b.AppendLine("float4 Outline(SurfaceInput IN) { return float4(0.0f, 0.0f, 0.0f, 1.0f); }");
+            b.AppendLine("float4 PSCustomOutline(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_TARGET");
+            b.AppendLine("{");
+            b.AppendLine("    return float4(Outline(_surfaceInput(input, frontFacing)).rgb, 1.0f);");
+            b.AppendLine("}");
+        }
         return b.ToString();
     }
 

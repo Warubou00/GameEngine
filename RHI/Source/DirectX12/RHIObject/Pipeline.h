@@ -397,6 +397,8 @@ namespace RHI
             const RHI::CustomShaderSettings* GetCustomShaderSettings(uint32_t shader)const;   // 無ければ nullptr
             // 頂点シェーダーはシーンの VSMain。描画先の形式ごとに初めて使う時に作る
             ID3D12PipelineState* GetCustomPso(uint32_t shader, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, DXGI_FORMAT dsvFormat, uint32_t sampleCount);
+            // v7.3 (TS4) : 輪郭線 (@outline) の PSO (VSOutline + PSCustomOutline / cull front)。輪郭線の無いシェーダーは nullptr
+            ID3D12PipelineState* GetCustomOutlinePso(uint32_t shader, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, DXGI_FORMAT dsvFormat, uint32_t sampleCount);
 
             // プロファイラー表示用 : 例 "DXC / SM 6_6 / PSO from cache"
             const std::string& GetDescription()const { return _description; }

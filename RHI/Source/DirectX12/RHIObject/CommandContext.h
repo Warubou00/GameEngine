@@ -845,12 +845,15 @@ namespace RHI
             void drawVfxRibbons(Buffer* buffer, const uint32_t* constants, ID3D12PipelineState* pso);
             void drawVfxPreview(Buffer* buffer, uint32_t view, uint8_t* mapped, D3D12_GPU_VIRTUAL_ADDRESS address);   // DrawPreview の中
             void drawCustom(Buffer* buffer, uint32_t queue, float time, bool readDepth);   // 命令 DrawCustom (SH2。readDepth : SH3)
+            void drawCustomOutlines(Buffer* buffer, float time, const std::vector<uint32_t>& worldBase, DXGI_FORMAT dsvFormat);   // v7.3 (TS4) : @outline
             bool customVisible(Buffer* buffer, const DrawFrame::CustomDraw& draw, const ::DirectX::XMFLOAT4* planes)const;   // v7.2 : 視錐台の中か
             std::vector<uint32_t>                                _customOrder;      // DrawCustom の作業用 (描く順)
             std::vector<int64_t>                                 _customParamBase;  // DrawCustom の作業用 (マテリアル → パラメーターの先頭)
+            uint32_t                                             _customOutlineCount = 0;   // v7.3 (TS4)
             uint32_t                                             _customDrawCount = 0;   // このフレームで自分のシェーダーで描いた数 (確認用)
         public:
             uint32_t GetCustomDrawCount()const { return _customDrawCount; }
+            uint32_t GetCustomOutlineCount()const { return _customOutlineCount; }   // v7.3 : このフレームで描いた輪郭線 (@outline) の数
             // AN4 : 前のフレームで曲げた物と頂点の数
             uint32_t GetSkinnedInstances()const { return _skinnedInstances; }
             uint32_t GetSkinnedVertices()const { return _skinnedVertices; }
@@ -954,6 +957,7 @@ namespace RHI
             std::unordered_map<std::string, uint32_t> _passNameIds;
             uint32_t                           _uiPassName   = 0xFFFFFFFFu; // C++ の中のパス (UI / スキニング)
             uint32_t                           _skinPassName = 0xFFFFFFFFu;
+            uint32_t                           _outlinePassName = 0xFFFFFFFFu;   // v7.3 : 「Outline (custom)」
         private:
             void recordSkinning(Buffer* buffer, ID3D12GraphicsCommandList* cmdList, D3D12_RESOURCE_STATES vertexState);   // 描画の前に、姿勢が変わった物を曲げる
             // 確認用の読み戻し (フレームの頭で写す)

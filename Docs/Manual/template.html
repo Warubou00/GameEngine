@@ -169,6 +169,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#customshader-lights">ライトを自分で使う (v7.2)</a></li>
     <li class="sub"><a href="#customshader-include">@include / まとまり / toggle (v7.2)</a></li>
     <li class="sub"><a href="#customshader-instance">実行時の写し / カリング / Neutral (v7.2)</a></li>
+    <li class="sub"><a href="#customshader-outline">輪郭線のパス @outline (v7.3)</a></li>
     <li class="sub"><a href="#customshader-toon">見本 : トゥーン (TS2)</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
@@ -1062,6 +1063,29 @@ for (uint i = 0; i &lt; AdditionalLightCount(IN.WorldPosition); ++i)
 <li><code>material.CreateInstance()</code> : ファイルを変えない実行時の写しを作ります (キャラクターごとに色を変える時など)。使い終わったら <code>Dispose()</code>。元のマテリアルが変わると <code>Version</code> が増えるので、写しは <code>CopyFrom(元)</code> で追い付けます。シェーダーを読み直すと写しも描き直します。</li>
 <li>自分のシェーダーの物も画面の外 (と影の範囲の外) にあると描きません (カリングの設定に従います)。</li>
 <li>カメラの Tonemapper に <b>Neutral</b> を足しました。色合いをあまり変えずに明るさだけを丸めるので、トゥーンなど決めた色を保ちたい時に使います。</li>
+</ul>
+
+<h3 id="customshader-outline">輪郭線のパス @outline (v7.3)</h3>
+<p>不透明の自分のシェーダーに輪郭線を付けます。物の裏の面を、法線の向きへ<b>画面のピクセルで決めた太さ</b>だけ押し出してもう 1 回描きます (Inverted Hull)。
+キャラクターの線 (髪の毛先 / 指 / あごの線) のように、物ごと / マテリアルごと / 頂点ごとに太さと色を変えたい時に使います (画面全体の線は Post Effects の Edge Outline)。</p>
+<pre><code>// @outline on
+// @outline-width  OutlineWidth      (必須 : 太さ (px) の float のパラメーター)
+// @outline-offset OutlineOffset     (省略可 : カメラから遠ざける長さ。前髪の線が顔に刺さる時に少し)
+// @outline-fade   OutlineFade       (省略可 : これより遠いと距離に合わせて細くする (m)。0 = しない)
+// @param float OutlineWidth  2 range(0, 10)
+// @param float OutlineOffset 0
+// @param float OutlineFade   0
+// @param color LineColor (0.1, 0.05, 0.05, 1)
+float4 Surface(SurfaceInput IN) { ... }
+float4 Outline(SurfaceInput IN) { return float4(ToLinear(LineColor.rgb), 1); }   // 書かなければ黒</code></pre>
+<ul>
+<li>太さは<b>画面の px</b> です (窓の大きさ / 解像度が変わっても同じ px)。実際の太さ = パラメーター × <b>頂点の色の A</b>。頂点の色の無いモデルは A = 1 なので全部に線が出ます。Blender のアドオンの Toon Parts の Outline Width で、髪の毛先を細く / 目は 0 (線なし) にできます。RGB は使いません。</li>
+<li><code>Outline()</code> の <code>IN</code> は <code>Surface()</code> と同じです (UV / 頂点の色 / パラメーター / テクスチャ / ライトの関数が使えます)。返す色は線形 (HDR)。不透明で書きます。</li>
+<li>描く順 : 不透明の自分のシェーダーの物を全部描いた後。深度のテストをして深度を書きます。影 (シャドーマップ) には入りません。Forward / Forward + SSAO / Deferred / MSAA で描けます。</li>
+<li>太さ 0 のマテリアル (や画面の外の物) は描きません。<code>@outline</code> の物が無いシーンは前と何も変わりません (パスも増えません)。</li>
+<li>Render Graph Viewer / GPU Usage には「<b>Outline (custom)</b>」のパス、Frame Debugger には 1 個ずつ「Draw custom outline」が出ます。</li>
+<li><code>@queue transparent</code> / <code>@depth read</code> とは一緒に使えません (エラー)。</li>
+<li>決まり : 法線が割れた所 (角の硬い辺) では線が切れます (面ごとに押し出すため)。なめらかな法線のモデル (キャラクター) 向きです。</li>
 </ul>
 
 <h3 id="customshader-toon">見本 : トゥーン (アニメ調) のシェーダー (TS2)</h3>

@@ -326,6 +326,9 @@ public sealed class GraphicsSettings
     /// <summary>最後のフレームで自分のシェーダー (SH2) で描いた物の数 (確認用)</summary>
     public int CustomDrawCount => (int)NativeMethods.Renderer_GetCustomDrawCount();
 
+    /// <summary>v7.3 (TS4) : 最後のフレームで描いた輪郭線 (@outline) の数 (確認用。太さ 0 / 画面の外の物は数えない)</summary>
+    public int CustomOutlineCount => (int)NativeMethods.Renderer_GetCustomOutlineCount();
+
     public bool ProfilerVisible
     {
         get => NativeMethods.Renderer_IsProfilerVisible();

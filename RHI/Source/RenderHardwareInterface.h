@@ -120,6 +120,7 @@ namespace RHI
         void                   SetMaterialShader(MaterialHandle material, uint32_t shader, const float* params, uint32_t paramCount)override;
         TextureHandle          CreateTexture3D(uint32_t width, uint32_t height, uint32_t depth, uint32_t channels, const uint8_t* data)override;
         uint32_t               GetCustomDrawCount()const override;
+        uint32_t               GetCustomOutlineCount()const override;   // v7.3
         void                   SetParticleCapacity(uint32_t capacity)override;
         void                   SetParticleEmitters(const ParticleEmitterData* emitters, uint32_t count, const ParticleFrameSettings& settings)override;
         ParticleStats          GetParticleStats()const override;

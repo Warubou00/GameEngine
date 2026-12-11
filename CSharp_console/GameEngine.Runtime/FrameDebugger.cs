@@ -27,6 +27,7 @@ public enum FrameDebugEventType : uint
     Preview         = 8,   // プレビューの窓 (AN5)
     UpdateVfx       = 9,   // v5.1 VX1 : VFX の更新
     DrawVfx         = 10,  // v5.1 VX1 : VFX の描画
+    CustomOutline   = 11,  // v7.3 TS4 : 自分のシェーダーの輪郭線 (@outline) の 1 個
 }
 
 /// <summary>イベント 1 つ (Pass = Passes の番号、-1 はパスの外。Colors / Depth = その時の描画先)</summary>
