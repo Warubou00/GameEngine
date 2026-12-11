@@ -7,6 +7,8 @@
 #   HB2 hair     : weights / reweight / remove / check; export and compare the engine's skinning (FbxCheck expect)
 #   TX textures  : textures of the model (file / packed / made in Blender / gone / tif / missing), check + fixes,
 #                  COPY (<Base>_Textures, relative paths, still found after moving the folder) / EMBED, import back (+ .material.json)
+#   TS3 toon     : Toon Parts on a synthetic character (slots / Auto Hair / candidates / Select Face / Pick Skin + Auto Skin / Assign /
+#                  Outline Width / Check), export, read the parts and vertex color A with the engine (FbxCheck parts)
 #   2. roundtrip : import an existing .mod.fbx / .anm.fbx with the add-on, export again, compare with the original
 #                  (default: the Girl sample in Package/Project/SampleProject, which is not in git; skipped if missing)
 # Needs: Blender 5.x, the Release editor build (FbxCheck references its GameEngine.Runtime.dll), dotnet SDK.
@@ -86,6 +88,14 @@ Move-Item (Join-Path $tx "copy") $moved
 & dotnet $checkDll textures (Join-Path $moved "Synth.mod.fbx") (Join-Path $moved "expected_copy.json")
 if ($LASTEXITCODE -ne 0) { $failed++ }
 & dotnet $checkDll textures (Join-Path $tx "embed\Synth.mod.fbx") (Join-Path $tx "embed\expected_embed.json")
+if ($LASTEXITCODE -ne 0) { $failed++ }
+
+# TS3 : Toon Parts
+Write-Host "== toon parts (synthetic)"
+$toon = Join-Path $Out "toon"
+if (Test-Path $toon) { Remove-Item -Recurse -Force $toon }
+if (-not (Invoke-Blender "toon_synthetic.py" @($toon))) { $failed++ }
+& dotnet $checkDll parts (Join-Path $toon "ToonTest.mod.fbx") (Join-Path $toon "expected_parts.json")
 if ($LASTEXITCODE -ne 0) { $failed++ }
 
 # 2. roundtrip

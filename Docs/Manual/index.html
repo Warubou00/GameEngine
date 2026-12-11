@@ -151,6 +151,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#blender-textures">テクスチャ</a></li>
     <li class="sub"><a href="#blender-check">チェック</a></li>
     <li class="sub"><a href="#blender-hair">髪のボーン</a></li>
+    <li class="sub"><a href="#blender-toon">Toon Parts (部位分け)</a></li>
     <li class="sub"><a href="#blender-rules">決まりとできない事</a></li>
     <li class="head">揺れもの</li>
     <li><a href="#bonephysics">Bone Physics (骨の揺れ)</a></li>
@@ -755,7 +756,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <p><b>View &gt; Analysis &gt; VFX Profiler</b> : 生きている粒 / 容量、画面に映った数 (スプライトだけ)、エミッター、エフェクトの数、リボンの点の枠 / メッシュの種類 (v5.3)、CPU の時間、GPU の時間 (VFX Update / 描画) と、その移り変わりのグラフ。下の表は動いているエフェクト (持ち主 / アセット / 粒 / 時間 / 状態 / LOD / 距離 / 位置。v5.8 : 状態の culled / budget は止めた物) で、見出しで並べ替え、行をクリックで持ち主を選びます (<code>Vfx.PlayAt</code> と VFX Editor のプレビューは持ち主なし)。開いている間だけ GPU の時間を計ります。</p>
 
 <!-- ======================================================================= -->
-<h2 id="blender">Blender アドオン : Tsumugi FBX IO (v6.1、髪のボーン v6.2、テクスチャ v7.1)</h2>
+<h2 id="blender">Blender アドオン : Tsumugi FBX IO (v6.1、髪のボーン v6.2、テクスチャ v7.1、Toon Parts 1.3.0)</h2>
 <p>Blender (4.4 以上。5.3 で確認) から、エンジンのモデル <code>.mod.fbx</code>・骨 <code>.skl.fbx</code>・アニメーション <code>.anm.fbx</code> を決まった設定で書き出し、また読み込むアドオンです。キャラクター 1 体 = アーマチュア 1 つが書き出しの単位で、設定 (名前 / 書き出し先 / クリップの一覧) は <code>.blend</code> に残ります。エンジンは 1 つの <code>.anm.fbx</code> の最初のアニメーションしか読まないので、<b>1 クリップ = 1 ファイル</b> (<code>&lt;名前&gt;_&lt;クリップ&gt;.anm.fbx</code>) にします。</p>
 
 <h3 id="blender-install">入れ方</h3>
@@ -825,6 +826,8 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <tr><td>テクスチャが Blender の中にしか無い (作った / 保存していない / ファイルが消えた。書き出しでは PNG にして入る)</td><td>注意</td><td>Pack into .blend (その後 .blend を保存する)</td></tr>
 <tr><td>画像はあるのに Base Color に直接つながっていない (エンジンは色のテクスチャ無し)</td><td>注意</td><td>なし</td></tr>
 <tr><td>骨が 256 本より多い (骨ごとに毎フレーム行列を作るので重くなる)</td><td>注意</td><td>なし (髪のボーンの本数を減らす)</td></tr>
+<tr><td>Toon Parts の枠があるメッシュで、どの部位にも入っていない面がある (<a href="#blender-toon">Toon Parts</a>)</td><td>注意</td><td>なし (Assign / Create Slots をもう一度)</td></tr>
+<tr><td>Toon Parts の部位ごとの面の数 / 面の無い部位 / Hair と接している Face の面の数 (髪の生え際を見直す目安)</td><td>情報</td><td>なし</td></tr>
 </table>
 <p>直すボタンは Ctrl+Z で元に戻せます。</p>
 
@@ -854,6 +857,24 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>速さの目安 : 24 万頂点・200 本の髪で、骨と重みまで約 4 秒。</li>
 </ul>
 
+<h3 id="blender-toon">Toon Parts : 部位のマテリアル分け (アドオン 1.3.0)</h3>
+<p>1 つのメッシュの面を <b>Face / Skin / Hair / Eye / Cloth</b> の 5 つのマテリアルに分けます。どれも元のマテリアルの写し (同じテクスチャ・アトラス 1 枚のまま) で、名前だけが違います。エンジンでは 1 つのスキンのメッシュのサブメッシュになり、見本の <b>Toon &gt; Make Toon Materials</b> (<a href="#customshader-toon">トゥーン</a>) が名前で部位ごとのシェーダーと見本の値を付けます。サイドバー <b>Tsumugi</b> の <b>Toon Parts</b> のパネル (メッシュを選ぶと出る。最初は閉じている) で使います。</p>
+<ol>
+<li><b>Create Slots</b> : 5 つの枠を作ります。最初は全部の面が Cloth です。元の枠は外します (もう一度押すと、部位でない枠の面を Cloth へ移します)。</li>
+<li><b>Auto Hair</b> : 髪の骨 (<b>Hair Bones</b> = 頂点のグループの名前の頭。既定 <code>Hair</code>) の重みの合計が <b>Hair Threshold</b> (0.5。面の角の平均) を超える面を Hair にします (揺れる毛束)。さらに <b>Head</b> の重みが一番の面のうち、頭の前から <b>Back Angle</b> (100°) より後ろ / <b>Top Angle</b> (50°) より上の面と、顔の上に重なった層 (前髪 / 横の髪) を<b>候補として選びます</b> (決めません)。見て Edit モードで直し、<b>Assign Hair</b> を押します。</li>
+<li><b>Select Face</b> : Head の重みが一番で、頭の前 (<b>Face Angle</b> 60° の中) の一番内側の層の面を選びます。頭の中心へ向けた線が <b>Layer Depth</b> (4 cm) 以内で別の面の表に当たる面 (前髪 / 横の髪 / 襟) は外します。直して <b>Assign Face</b>。</li>
+<li><b>Eye</b> : 正面から目のまわりを投げ縄 / 円で選んで <b>Assign Eye</b>。目はテクスチャに描いてあるので、形に沿わなくてかまいません。</li>
+<li><b>Skin</b> : 肌の面を少し選んで <b>Pick</b> (何も選ばなければ Face の部位) で肌の色を取り、<b>Auto Skin</b> で体の骨 (頭 / 髪 / スカート / リボンの鎖でない) の重みが一番で、テクスチャの色が <b>Tolerance</b> 以内の面を選びます。白い肌と白い服のように色が近いモデルでは服も選ばれるので、直して <b>Assign Skin</b>。</li>
+<li><b>Outline Width</b> : 選んだ面 (何も選ばなければ全部) の頂点の色 <code>Col</code> の A に輪郭線の太さ (0〜1) を入れます。RGB は白のままです。無ければ白 (A = 1) で作ります。目のまわりは 0、毛先 / まつげは細く。Blender の頂点ペイントで塗ってもかまいません。輪郭線 (TS4) は「マテリアルの太さ × A」で描きます。頂点の色の無いモデルは A = 1 (全部に線)。</li>
+<li><b>Export Model</b> : 頂点の色も FBX に書きます (<code>Col</code> を最初に)。エンジンでは <code>&lt;Base&gt;_Materials</code> に Face / Skin / Hair / Eye / Cloth の <code>.material.json</code> ができます。</li>
+</ol>
+<ul>
+<li><b>Assign &lt;部位&gt;</b> / <b>Select</b> (Fa / Sk / Ha / Ey / Cl) : 選んだ面をその部位にする / その部位の面を選ぶ。どれも Ctrl+Z で戻せます。部位のマテリアルには印 (<code>tsumugi_toon_part</code>) を付けるので、名前が <code>Hair.001</code> になっても部位が分かります。</li>
+<li>自動で全部は決めません。白い髪 / 肌 / 服のように色で分けられないモデルが多く、UV やつながりも部位と合わないため、骨の重みと形で<b>候補</b>を出し、人が決めます。</li>
+<li>見本の Girl (Package の <code>Girl_reskininng</code>) はこの道具で分けた物です。手順は <code>Tools/Blender/tests/toon_girl.py</code> (Auto Hair 29,758 面 + 候補のうち首より上、Select Face、目のまわりの箱、首 / 手 / 脚の Auto Skin、Eye の線 0)。15 万面で Auto Hair は約 2 秒です。</li>
+<li>部位を分けると描く回数がサブメッシュの数だけ増えます (Girl は 1 → 5。同じテクスチャなので形とスキンは変わりません)。</li>
+</ul>
+
 <h3 id="blender-rules">決まりとできない事</h3>
 <ul>
 <li>単位 : Blender の 1 m = エンジンの 1。軸 : 前 -Z / 上 Y で書くので、Blender で -Y を向くキャラクターはエンジンで -Z を向きます。骨の先の <code>_end</code> の骨は書きません。</li>
@@ -862,7 +883,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>読み込みの付け替えは骨の世界の姿勢を写すので、骨の長さが違うアーマチュアに読むと、子の骨は元の位置へ動きます (同じ骨組みなら正しく動きます)。</li>
 <li>エンジンの見本 (Assets &gt; Create FBX Samples) の <code>Arm_Wave.anm.fbx</code> / <code>Robot_Walk.anm.fbx</code> は Blender の FBX 読み込みが読めません (「読めなかった」と出て、何も残しません)。モデルは読めます。Blender で書いた FBX は往復できます。</li>
 <li>髪のボーン : 枝分かれした塊 (Y の字) も 1 本の鎖になり、芯が枝の間を通ります (枝ごとに Mark で分けてください)。</li>
-<li>テスト : <code>Tools/Blender/tests/run_tests.ps1</code> (Blender をバックグラウンドで動かして書き出し / 読み込み / 髪のボーン / テクスチャを試し、エンジンの FBX の読み込みで骨と頂点、テクスチャが見つかるかを確かめます)。</li>
+<li>テスト : <code>Tools/Blender/tests/run_tests.ps1</code> (Blender をバックグラウンドで動かして書き出し / 読み込み / 髪のボーン / テクスチャ / Toon Parts を試し、エンジンの FBX の読み込みで骨と頂点、テクスチャが見つかるか、部位のサブメッシュと頂点の色の A を確かめます)。</li>
 </ul>
 
 <!-- ======================================================================= -->
@@ -1092,7 +1113,7 @@ for (uint i = 0; i &lt; AdditionalLightCount(IN.WorldPosition); ++i)
 <tr><td><code>ToonCloth.hlsl</code></td><td>服。法線マップ (しわ。頂点に接線が無いので画面の微分で作る。Normal Strength 0 で使わない)</td></tr>
 </table>
 <ul>
-<li><b>Toon &gt; Make Toon Materials</b> : キャラクター (の一番上) を選んで使います。マテリアルの名前 (Face / Skin / Body / Hair / Eye / Cloth / Dress …) から部位を当て、隣に <code>名前_Toon.material.json</code> を作って付け替えます。元のテクスチャと色は BaseMap / BaseColor に写り、部位の見本の値 (肌は赤みの影、服は 3 段 …) が入ります。元のマテリアルは変えません。</li>
+<li><b>Toon &gt; Make Toon Materials</b> : キャラクター (の一番上) を選んで使います。マテリアルの名前 (Face / Skin / Body / Hair / Eye / Cloth / Dress …) から部位を当て、隣に <code>名前_Toon.material.json</code> を作って付け替えます。元のテクスチャと色は BaseMap / BaseColor に写り、部位の見本の値 (肌は赤みの影、服は 3 段 …) が入ります。元のマテリアルは変えません。1 つのマテリアルのモデルは、Blender のアドオンの <a href="#blender-toon">Toon Parts</a> で部位ごとのマテリアルに分けてから使うと、部位ごとのシェーダーになります (Package の見本の Girl は分けてあります)。</li>
 <li><b>Toon &gt; Toon Preview</b> : 太陽を回して影の段の出方を見る (Restore the sun で戻す) / Compare with PBR (元のマテリアルと付け替えて比べる) / 見本の値 Soft・Crisp・Evening (Toon のマテリアルに保存します)。</li>
 <li><b>Toon &gt; Create Toon Demo</b> : 今のシーンに見本の球 (Base / Skin / Cloth / 比べる PBR)・柱・床を置きます。見本のシーンは <code>Assets/Scenes/toon_demo.scene.json</code> (Package の見本では Girl が歩きます)。</li>
 <li>カメラの Tonemapper を <b>Neutral</b> にすると、決めた影の色が変わりにくくなります。値の意味は Inspector で値にマウスを載せると出ます。</li>

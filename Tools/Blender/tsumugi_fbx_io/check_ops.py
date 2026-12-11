@@ -131,7 +131,8 @@ class TSUMUGI_OT_check(bpy.types.Operator):
     def execute(self, context):
         items = run_check(context, export_ops.find_armature(context.active_object))
         errors = sum(1 for level, _, _ in items if level == "ERROR")
-        self.report({"INFO"}, f"Check: {errors} errors, {len(items) - errors} warnings")
+        warnings = sum(1 for level, _, _ in items if level == "WARNING")
+        self.report({"INFO"}, f"Check: {errors} errors, {warnings} warnings")
         return {"FINISHED"}
 
 
