@@ -1,0 +1,54 @@
+TS5 : トゥーンのキャラクター / 髪 / 目 / 服の光沢 / 輪郭線 (見本。2026-12-12)
+==========================================================================
+ブランチ : feature/ts5-toon-character (develop 9288e9c から)
+設計 : .claud/log/v7.2.0.0_toon_shader_design_2026-12-11.txt の TS5 (「TS5へ」)。見本だけなのでエンジンの版は上げない (7.3.0.0 のまま)
+
+■ したこと (見本 = CSharp_console/Project。Package/Project/SampleProject へ写した)
+1. ToonCommon.hlsl
+   - 輪郭線 (v7.3 の @outline) : OutlineWidth (px、既定 1.5) × 頂点の色の A / OutlineColor × 暗くした色 (OutlineTextureBlend) /
+     OutlineDepthOffset / OutlineFade、float4 Outline(SurfaceInput)。全部の Toon のシェーダーに線が出る
+   - 頭の空間 (Character のまとまり) : HeadPosition / HeadRight / HeadUp / HeadForward (ToonCharacter が入れる、w = 1)。
+     無い時は物の行列で近似 (HeadFallbackCenter 既定 (0, 1.6, 0)、顔は -Z)。ToonHead(IN)
+   - キャラだけの光 ToonLightDirection / ToonLightColor (w = 1 で使う)
+   - ToonParts に AddLit / AddLitInShadow / AddEmission / ShadowMapScale / LightInfluence
+2. ToonHair.hlsl (新) : 天使の輪。頭の中心からの仰角が RingHeight ± RingWidth の帯、RingViewShift (上から見ると下がる)、
+   RingNoise / RingNoiseScale (筋)、RingInShadow
+3. ToonEye.hlsl (新) : LightInfluence (0.2)、シャドーマップを受けない、EyeEmission、頭の空間の丸いハイライト 2 つ
+   (EyeCenter は左右対称、EyeHighlightOffset / 2、EyeHighlightFollow でカメラの向きに少し動く)
+4. ToonCloth.hlsl : 光沢 (UseGlossMask、GlossMask の赤、GlossMaskInvert、段の鏡面 GlossSize + MatCap 風 MatCapStrength)
+   ※ "black" のテクスチャの既定はエンジンに無い (white だけ特別) ので、マスクは white + toggle にした
+5. Scripts/ToonCharacter.cs (新、[GameSystem]) : 再生中、子の Toon のマテリアル (HeadPosition を持つ物) を Material.CreateInstance の写しに替え、
+   毎フレーム LateUpdate で頭の骨の行列 (Skeleton.BindGlobal の回転で直す) から頭の値、光、キャラ単位の値 (ShadowColorTint / RimTint /
+   OutlineWidthScale / OutlineColorTint) を入れて Apply。元の Version が変わったら写し直す。外す / 消す / 無効で元に戻し Dispose。
+   再生を止めた時の写しは、次の再生で System を作り直す時に捨てる (静的な表。Behaviour には外した時の呼び出しが無いので ISystem + ILateSystem)
+6. Scripts/Editor/ToonTools.cs : Hair → ToonHair / Eye → ToonEye、Eye と Toon_Ground は OutlineWidth 0、Cloth は隣の <名前>_Metallic.png を
+   GlossMask に。前に作った Toon のマテリアルの部位のシェーダーが変われば付け替える (UpgradeToon。値は残す)
+7. Toon_Ground.material.json : OutlineWidth 0
+8. エディターのテスト EditorTest.ToonCharacter.cs (toon の節と全体に入る) / toon-view-ring / ring-tilt / eye / gloss (撮る)、
+   EditorTest.Toon.cs の部位の期待値 (Hair / Eye)、toon-write-demo は Girl に ToonCharacter を付ける
+9. Package の toon_demo を書き直した (Girl に ToonCharacter)、Girl の _Toon のマテリアルは Make Toon Materials で作り直した (git に無い)
+10. マニュアルの節「見本 : トゥーン (TS2 / TS5)」
+
+■ 確かめた事
+- toon : 見本のプロジェクト 21 / 0 (Arm)、Package 23 / 0 (Girl : 部位 Skin ToonSkin / Cloth ToonCloth / Hair ToonHair / Face ToonBase / Eye ToonEye、
+  頭の骨の上 (0, 1.00, 0.04)、顔 (-0.05, 0.04, -1.00)、中心 y 1.63 m)
+  - 5 つのシェーダーが線と頭の値を持つ / Create Toon Demo : 線 4 (球 3 + 柱。床は無し)、描く 5
+  - ToonCharacter : 同じマテリアルの 2 体が別の写し / 片方の頭を 90 度回すと片方の値だけ変わる / 元の値の変更が両方へ / キャラ単位の値 /
+    外すと元に戻り LiveCount が 1 減る / 止めて再生し直すと前の写しが捨てられ LiveCount が元に戻る
+- 撮った絵 (1280x720、トーンマップ無し、PowerShell の System.Drawing で数えた) :
+  - 天使の輪 (仰角 35 ± 5) : 測った帯 30〜38 度 (球の半径 44 px、1 px ≒ 1.3 度、透視を直して計算)。頭を 30 度傾けると帯も傾く
+  - 目 : ToonEye の床は壁の影の中も外も 255、ToonBase の床は影 127 / 光 255
+  - 光沢 : マスク白の球は赤 1409 / 6942 px、マスク黒の球は 0 / 6776 px
+  - Girl (Package、編集中 = 物の行列の近似) : 線が出ているのを見た
+- 全体の --editor-test (Release) 1452 / 1 (sprites「a ray hits the sprite quad」は前から)。書き直された見本は git checkout で戻した
+
+■ していない事
+- ToonCharacter の C# の時間 (目標 10 体 0.05 ms) は測っていない。1 体 5 マテリアル × 毎フレーム Apply (値を全部詰め直す)
+- Toon Preview の窓に輪郭線の ON / OFF は足していない (Outline Width をマテリアルで 0 にする)
+- 顔の影 (ToonFace) は TS6
+
+■ つまずき
+- ToonCharacter.cs : ForEach のラムダの中で in の引数を使えない (CS1628)。値を先にローカルへ
+- 撮った絵を測るスクリプト : Add-Type の C# の日本語のコメントが文字化けして次の行を食った → コメントを消した。
+  球の範囲に白い gizmo が入る → 灰色の一番広い行 (赤道) で中心と半径を取る
+- EditorTest.cs は CRLF。python で LF のまま書いた後に sed で CR を消してしまった → CRLF に戻した

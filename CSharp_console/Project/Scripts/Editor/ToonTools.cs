@@ -11,6 +11,8 @@ namespace GameEngine_console.Editor;
 //                                (Samples/Toon の .hlsl と部位の見本の値。元のテクスチャ / 色を BaseMap / BaseColor に写す)
 //                                TS3 : Blender の Tsumugi FBX IO 1.3.0「Toon Parts」で分けたモデルは、サブメッシュのマテリアルが
 //                                Face / Skin / Hair / Eye / Cloth (.001 などの番号付きも) なので、そのまま部位ごとのシェーダー / 値になる
+//                                TS5 : Hair → ToonHair (天使の輪) / Eye → ToonEye (影なし、ハイライト) / Cloth は隣の <名前>_Metallic.png を光沢のマスクに。
+//                                前に作った Toon のマテリアルも、部位のシェーダーが変わっていれば付け替える (値は残し、無い見本の値だけ足す)
 //   Toon > Create Toon Demo    : 今のシーンに見本の球 / 箱 / 床を置く (Base / Skin / Cloth / 比べる PBR)
 //   Toon > Toon Preview (窓)   : 太陽の向きを回す / PBR と比べる / 見本の値 (やわらかい / くっきり / 夕方)
 // ==========================================================================
@@ -34,11 +36,13 @@ public static class ToonTools
         return Part.Base;
     }
 
-    /// <summary>部位のシェーダー (TS2 は Base / Skin / Cloth。Face / Hair / Eye は TS5 / TS6 まで Base に部位の値)</summary>
+    /// <summary>部位のシェーダー (TS2 : Base / Skin / Cloth、TS5 : Hair / Eye。Face は TS6 まで Base に部位の値)</summary>
     public static string ShaderFor(Part part) => part switch
     {
         Part.Skin  => $"{Folder}/ToonSkin.hlsl",
         Part.Cloth => $"{Folder}/ToonCloth.hlsl",
+        Part.Hair  => $"{Folder}/ToonHair.hlsl",
+        Part.Eye   => $"{Folder}/ToonEye.hlsl",
         _          => $"{Folder}/ToonBase.hlsl",
     };
 
@@ -47,7 +51,7 @@ public static class ToonTools
     {
         Part.Skin or Part.Face => new() { ["ShadowColor"] = new Vector4(0.96f, 0.76f, 0.74f, 1), ["ShadowSoftness"] = 0.03f, ["RimStrength"] = 0.2f },
         Part.Hair  => new() { ["ShadowColor"] = new Vector4(0.70f, 0.66f, 0.86f, 1), ["RimStrength"] = 0.35f },
-        Part.Eye   => new() { ["ShadowColor"] = new Vector4(0.92f, 0.92f, 0.96f, 1), ["ReceiveShadowStrength"] = 0.0f, ["RimStrength"] = 0.0f },
+        Part.Eye   => new() { ["ShadowColor"] = new Vector4(0.92f, 0.92f, 0.96f, 1), ["ReceiveShadowStrength"] = 0.0f, ["RimStrength"] = 0.0f, ["OutlineWidth"] = 0.0f },
         Part.Cloth => new() { ["ShadowColor"] = new Vector4(0.76f, 0.73f, 0.88f, 1), ["Shadow2Enabled"] = 1.0f, ["Shadow2Color"] = new Vector4(0.56f, 0.53f, 0.74f, 1),
                               ["ShadowSoftness"] = 0.06f },
         _          => new(),
@@ -69,6 +73,7 @@ public static class ToonTools
         if (source.Texture != null) toon.ShaderValues["BaseMap"] = source.Texture;
         toon.ShaderValues["BaseColor"] = source.Color;
         foreach (var (name, value) in PresetFor(kind)) toon.ShaderValues[name] = value;
+        if (kind == Part.Cloth && GlossMaskFor(source.Texture) is { } mask) { toon.ShaderValues["UseGlossMask"] = 1.0f; toon.ShaderValues["GlossMask"] = mask; }
         toon.Color = source.Color;
         toon.Texture = source.Texture;
         toon.DoubleSided = source.DoubleSided;
@@ -76,6 +81,41 @@ public static class ToonTools
         toon.Save();
         Console.WriteLine($"[Toon] {source.Path} ({kind}) -> {path} ({toon.Shader})");
         return toon;
+    }
+
+    /// <summary>TS5 : 色のテクスチャ (…_BaseColor.png など) の隣の …_Metallic.png (光沢のマスク)。無ければ null</summary>
+    public static string? GlossMaskFor(string? texture)
+    {
+        if (string.IsNullOrEmpty(texture)) return null;
+        var folder = Path.GetDirectoryName(texture)!.Replace('\\', '/');
+        var stem = Path.GetFileNameWithoutExtension(texture);
+        var cut = stem.LastIndexOf('_');
+        var path = $"{folder}/{(cut > 0 ? stem[..cut] : stem)}_Metallic.png";
+        return File.Exists(EditorApi.Assets.FullPath(path)) ? path : null;
+    }
+
+    /// <summary>
+    /// TS5 : 前に作った Toon のマテリアルの部位のシェーダーが、今の ShaderFor と違えば付け替える (Hair / Eye が ToonBase だった物)。
+    /// 値は残し、無い見本の値だけ足す。付け替えたら true
+    /// </summary>
+    public static bool UpgradeToon(Material toon)
+    {
+        var stem = Path.GetFileName(toon.Path);
+        if (!stem.EndsWith(Suffix + ".material.json", StringComparison.Ordinal)) return false;
+        var kind = Guess(stem[..^(Suffix.Length + ".material.json".Length)]);
+        var shader = ShaderFor(kind);
+        if (toon.Shader == shader) return false;
+        toon.Shader = shader;
+        foreach (var (name, value) in PresetFor(kind)) toon.ShaderValues.TryAdd(name, value);
+        if (kind == Part.Cloth && GlossMaskFor(toon.ShaderValues.TryGetValue("BaseMap", out var map) ? map as string : null) is { } mask)
+        {
+            toon.ShaderValues.TryAdd("UseGlossMask", 1.0f);
+            toon.ShaderValues.TryAdd("GlossMask", mask);
+        }
+        toon.Apply();
+        toon.Save();
+        Console.WriteLine($"[Toon] {toon.Path} ({kind}) : shader -> {shader}");
+        return true;
     }
 
     /// <summary>Toon のマテリアルの元 (名前_Toon → 名前)。無ければ null</summary>
@@ -107,6 +147,7 @@ public static class ToonTools
         var world = EditorApi.World;
         if (!world.IsAlive(root)) { Console.WriteLine("[Toon] Select a model (its children are included)"); return 0; }
         var made = new Dictionary<Material, Material>();
+        var upgraded = new HashSet<Material>();
         int count = 0;
         foreach (var e in WithChildren(root).Where(e => world.Has<MeshRenderer>(e)))
         {
@@ -115,7 +156,12 @@ public static class ToonTools
             for (int i = 0; i < materials.Length; i++)
             {
                 var m = materials[i];
-                if (m == null || IsToon(m)) continue;
+                if (m == null) continue;
+                if (IsToon(m))
+                {
+                    if (m.Path != "" && upgraded.Add(m) && UpgradeToon(m)) count++;   // TS5
+                    continue;
+                }
                 if (m.Path == "") { Console.WriteLine($"[Toon] {world.GetName(e)} : material {i} has no file (save it as a material asset first)"); continue; }
                 if (!made.TryGetValue(m, out var toon)) made[m] = toon = MakeToon(m);
                 materials[i] = toon;
@@ -188,7 +234,7 @@ public static class ToonTools
             ["Base"]   = get("Toon_Base",   m => toon(m, Part.Base,  new Vector4(0.55f, 0.75f, 1.00f, 1))),
             ["Skin"]   = get("Toon_Skin",   m => toon(m, Part.Skin,  new Vector4(1.00f, 0.86f, 0.78f, 1))),
             ["Cloth"]  = get("Toon_Cloth",  m => toon(m, Part.Cloth, new Vector4(0.95f, 0.45f, 0.55f, 1))),
-            ["Ground"] = get("Toon_Ground", m => { toon(m, Part.Base, new Vector4(0.80f, 0.86f, 0.78f, 1)); m.ShaderValues["RimStrength"] = 0.0f; }),
+            ["Ground"] = get("Toon_Ground", m => { toon(m, Part.Base, new Vector4(0.80f, 0.86f, 0.78f, 1)); m.ShaderValues["RimStrength"] = 0.0f; m.ShaderValues["OutlineWidth"] = 0.0f; }),
             ["Pbr"]    = get("Pbr_Compare", m => { m.Color = new Vector4(0.55f, 0.75f, 1.00f, 1); m.Roughness = 0.5f; }),
         };
     }

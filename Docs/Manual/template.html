@@ -170,7 +170,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#customshader-include">@include / まとまり / toggle (v7.2)</a></li>
     <li class="sub"><a href="#customshader-instance">実行時の写し / カリング / Neutral (v7.2)</a></li>
     <li class="sub"><a href="#customshader-outline">輪郭線のパス @outline (v7.3)</a></li>
-    <li class="sub"><a href="#customshader-toon">見本 : トゥーン (TS2)</a></li>
+    <li class="sub"><a href="#customshader-toon">見本 : トゥーン (TS2 / TS5)</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
 <!--COMPONENT_NAV-->
@@ -1088,21 +1088,25 @@ float4 Outline(SurfaceInput IN) { return float4(ToLinear(LineColor.rgb), 1); }  
 <li>決まり : 法線が割れた所 (角の硬い辺) では線が切れます (面ごとに押し出すため)。なめらかな法線のモデル (キャラクター) 向きです。</li>
 </ul>
 
-<h3 id="customshader-toon">見本 : トゥーン (アニメ調) のシェーダー (TS2)</h3>
-<p>見本のプロジェクト (SampleProject) の <code>Assets/Samples/Toon</code> に、上の機能で書いたトゥーンのシェーダーがあります。エンジンには入っていないので、他のプロジェクトで使う時はこのフォルダと <code>Scripts/Editor/ToonTools.cs</code> を写します。</p>
+<h3 id="customshader-toon">見本 : トゥーン (アニメ調) のシェーダー (TS2 / TS5)</h3>
+<p>見本のプロジェクト (SampleProject) の <code>Assets/Samples/Toon</code> に、上の機能で書いたトゥーンのシェーダーがあります。エンジンには入っていないので、他のプロジェクトで使う時はこのフォルダと <code>Scripts/Editor/ToonTools.cs</code>、<code>Scripts/ToonCharacter.cs</code> を写します。</p>
 <table>
 <tr><th>ファイル</th><th>中身</th></tr>
-<tr><td><code>ToonCommon.hlsl</code></td><td>共通 (<code>@include</code> で読む)。段の影 (2 段 / 3 段 / ランプのテクスチャ)、影の色 = 色 × Shadow Color (黒を混ぜない)、シャドーマップの影も同じ色、環境光 (平らにできる)、リム、段の鏡面、他のライト、光の明るさの上限、光る色</td></tr>
+<tr><td><code>ToonCommon.hlsl</code></td><td>共通 (<code>@include</code> で読む)。段の影 (2 段 / 3 段 / ランプのテクスチャ)、影の色 = 色 × Shadow Color (黒を混ぜない)、シャドーマップの影も同じ色、環境光 (平らにできる)、リム、段の鏡面、他のライト、光の明るさの上限、光る色。TS5 : <b>輪郭線</b> (v7.3 の <a href="#customshader-outline">@outline</a>。Outline Width px × 頂点の色の A、線の色 = Outline Color × 暗くした色、Outline Depth Offset / Outline Fade) と<b>頭の空間</b> (Character のまとまり。ToonCharacter が入れる。付けていない時は物の行列で近似し、頭の中心は Head Fallback Center)</td></tr>
 <tr><td><code>ToonBase.hlsl</code></td><td>共通だけ (小物、部位を分けていないモデル)</td></tr>
 <tr><td><code>ToonSkin.hlsl</code></td><td>肌。影の境目に赤い帯 (Terminator)</td></tr>
-<tr><td><code>ToonCloth.hlsl</code></td><td>服。法線マップ (しわ。頂点に接線が無いので画面の微分で作る。Normal Strength 0 で使わない)</td></tr>
+<tr><td><code>ToonCloth.hlsl</code></td><td>服。法線マップ (しわ。頂点に接線が無いので画面の微分で作る。Normal Strength 0 で使わない)。TS5 : 光沢 (Use Gloss Mask。Gloss Mask の白い所だけ段の鏡面と MatCap 風の映り込み。Girl は <code>Girl_Metallic.png</code>)</td></tr>
+<tr><td><code>ToonHair.hlsl</code> (TS5)</td><td>髪。天使の輪 : 頭の中心から見た仰角が Ring Height ± Ring Width の所に光の帯 (UV を使わないので、割れた UV のモデルでも出る)。カメラが上から見ると下がる (Ring View Shift)、筋のように途切れる (Ring Noise)</td></tr>
+<tr><td><code>ToonEye.hlsl</code> (TS5)</td><td>目。光と影で明るさがあまり変わらない (Light Influence。シャドーマップの影は受けない)、少し光る (Eye Emission)、頭の空間の丸いハイライト 2 つ (Eye Center は左右対称、カメラの向きで少し動く)</td></tr>
 </table>
 <ul>
 <li><b>Toon &gt; Make Toon Materials</b> : キャラクター (の一番上) を選んで使います。マテリアルの名前 (Face / Skin / Body / Hair / Eye / Cloth / Dress …) から部位を当て、隣に <code>名前_Toon.material.json</code> を作って付け替えます。元のテクスチャと色は BaseMap / BaseColor に写り、部位の見本の値 (肌は赤みの影、服は 3 段 …) が入ります。元のマテリアルは変えません。1 つのマテリアルのモデルは、Blender のアドオンの <a href="#blender-toon">Toon Parts</a> で部位ごとのマテリアルに分けてから使うと、部位ごとのシェーダーになります (Package の見本の Girl は分けてあります)。</li>
 <li><b>Toon &gt; Toon Preview</b> : 太陽を回して影の段の出方を見る (Restore the sun で戻す) / Compare with PBR (元のマテリアルと付け替えて比べる) / 見本の値 Soft・Crisp・Evening (Toon のマテリアルに保存します)。</li>
 <li><b>Toon &gt; Create Toon Demo</b> : 今のシーンに見本の球 (Base / Skin / Cloth / 比べる PBR)・柱・床を置きます。見本のシーンは <code>Assets/Scenes/toon_demo.scene.json</code> (Package の見本では Girl が歩きます)。</li>
 <li>カメラの Tonemapper を <b>Neutral</b> にすると、決めた影の色が変わりにくくなります。値の意味は Inspector で値にマウスを載せると出ます。</li>
-<li>Face / Hair / Eye は今は Base に部位の値を入れた物です (専用のシェーダー、輪郭線は後の段階で足します)。</li>
+<li><b>ToonCharacter</b> (TS5。見本のスクリプト <code>Scripts/ToonCharacter.cs</code>) : キャラクターの一番上 (Animator の物) に付けます。再生中、子の Toon のマテリアルをキャラごとの写し (<code>Material.CreateInstance</code>。ファイルに書かない) に替え、頭の骨 (Head Bone、既定 "Head") の位置と向きを毎フレーム入れます。同じマテリアルの 2 体でも頭の向きは別々です。骨の軸はスケルトンの置いた姿勢で直すので、Face Forward はモデルの軸で書きます (Girl は -Z)。Light Override でキャラだけ別の向きの光、Shadow Color Tint / Rim Tint / Outline Width Scale / Outline Color Tint でキャラ単位の色と線を変えます。外すと元のマテリアルに戻ります。編集中 (再生していない時) は使われず、物の行列で近似します。</li>
+<li>Make Toon Materials は、前に作った Toon のマテリアルの部位のシェーダーが変わっていれば付け替えます (TS2 で作った Hair / Eye が ToonHair / ToonEye になります。値は残します)。地面のように線の要らない物は Outline Width を 0 にします。</li>
+<li>Face は今は Base に部位の値を入れた物です (顔の影は TS6 で足します)。</li>
 </ul>
 
 <!-- ======================================================================= -->
