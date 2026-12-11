@@ -1,0 +1,309 @@
+using System.Numerics;
+using GameEngine;
+using GameEngine.Editor;
+using ImGuiNET;
+
+namespace GameEngine_console.Editor;
+
+// ==========================================================================
+// 見本 : トゥーンの道具 (TS2。SampleProject のエディターのスクリプト。エンジンには入っていない)
+//   Toon > Make Toon Materials : 選んだ物 (と子) のマテリアルの名前から部位を当て、隣に「名前_Toon.material.json」を作って付け替える
+//                                (Samples/Toon の .hlsl と部位の見本の値。元のテクスチャ / 色を BaseMap / BaseColor に写す)
+//   Toon > Create Toon Demo    : 今のシーンに見本の球 / 箱 / 床を置く (Base / Skin / Cloth / 比べる PBR)
+//   Toon > Toon Preview (窓)   : 太陽の向きを回す / PBR と比べる / 見本の値 (やわらかい / くっきり / 夕方)
+// ==========================================================================
+public static class ToonTools
+{
+    public const string Folder         = "Assets/Samples/Toon";
+    public const string MaterialFolder = "Assets/Samples/Toon/Materials";
+    public const string Suffix         = "_Toon";
+
+    public enum Part { Base, Skin, Face, Hair, Eye, Cloth }
+
+    /// <summary>マテリアルの名前から部位を当てる (大文字小文字 / "_1" ".001" などの後ろの番号は見ない)</summary>
+    public static Part Guess(string name)
+    {
+        var n = name.ToLowerInvariant();
+        if (n.Contains("face")) return Part.Face;
+        if (n.Contains("skin") || n.Contains("body")) return Part.Skin;
+        if (n.Contains("hair")) return Part.Hair;
+        if (n.Contains("eye")) return Part.Eye;
+        if (n.Contains("cloth") || n.Contains("dress") || n.Contains("shirt") || n.Contains("skirt")) return Part.Cloth;
+        return Part.Base;
+    }
+
+    /// <summary>部位のシェーダー (TS2 は Base / Skin / Cloth。Face / Hair / Eye は TS5 / TS6 まで Base に部位の値)</summary>
+    public static string ShaderFor(Part part) => part switch
+    {
+        Part.Skin  => $"{Folder}/ToonSkin.hlsl",
+        Part.Cloth => $"{Folder}/ToonCloth.hlsl",
+        _          => $"{Folder}/ToonBase.hlsl",
+    };
+
+    /// <summary>部位の見本の値 (シェーダーの既定と違う物だけ)</summary>
+    public static Dictionary<string, object> PresetFor(Part part) => part switch
+    {
+        Part.Skin or Part.Face => new() { ["ShadowColor"] = new Vector4(0.96f, 0.76f, 0.74f, 1), ["ShadowSoftness"] = 0.03f, ["RimStrength"] = 0.2f },
+        Part.Hair  => new() { ["ShadowColor"] = new Vector4(0.70f, 0.66f, 0.86f, 1), ["RimStrength"] = 0.35f },
+        Part.Eye   => new() { ["ShadowColor"] = new Vector4(0.92f, 0.92f, 0.96f, 1), ["ReceiveShadowStrength"] = 0.0f, ["RimStrength"] = 0.0f },
+        Part.Cloth => new() { ["ShadowColor"] = new Vector4(0.76f, 0.73f, 0.88f, 1), ["Shadow2Enabled"] = 1.0f, ["Shadow2Color"] = new Vector4(0.56f, 0.53f, 0.74f, 1),
+                              ["ShadowSoftness"] = 0.06f },
+        _          => new(),
+    };
+
+    public static bool IsToon(Material? m) => m?.Shader is { } s && s.StartsWith($"{Folder}/Toon", StringComparison.Ordinal);
+
+    /// <summary>元のマテリアルから Toon のマテリアルを作る / 直す (隣に 名前_Toon)。part を省くと名前から当てる</summary>
+    public static Material MakeToon(Material source, Part? part = null)
+    {
+        var assets = EditorApi.Engine.Assets;
+        var folder = Path.GetDirectoryName(source.Path)!.Replace('\\', '/');
+        var stem = Path.GetFileName(source.Path)[..^".material.json".Length];
+        var kind = part ?? Guess(stem);
+        var path = $"{folder}/{stem}{Suffix}.material.json";
+        var toon = File.Exists(EditorApi.Assets.FullPath(path)) ? assets.LoadMaterial(path) : assets.CreateMaterialAsset(folder, stem + Suffix);
+        toon.Shader = ShaderFor(kind);
+        toon.ShaderValues.Clear();
+        if (source.Texture != null) toon.ShaderValues["BaseMap"] = source.Texture;
+        toon.ShaderValues["BaseColor"] = source.Color;
+        foreach (var (name, value) in PresetFor(kind)) toon.ShaderValues[name] = value;
+        toon.Color = source.Color;
+        toon.Texture = source.Texture;
+        toon.DoubleSided = source.DoubleSided;
+        toon.Apply();
+        toon.Save();
+        Console.WriteLine($"[Toon] {source.Path} ({kind}) -> {path} ({toon.Shader})");
+        return toon;
+    }
+
+    /// <summary>Toon のマテリアルの元 (名前_Toon → 名前)。無ければ null</summary>
+    public static Material? SourceOf(Material toon)
+    {
+        if (!toon.Path.EndsWith(Suffix + ".material.json", StringComparison.Ordinal)) return null;
+        var path = toon.Path[..^(Suffix.Length + ".material.json".Length)] + ".material.json";
+        return File.Exists(EditorApi.Assets.FullPath(path)) ? EditorApi.Engine.Assets.LoadMaterial(path) : null;
+    }
+
+    public static List<Entity> WithChildren(Entity root)
+    {
+        var list = new List<Entity>();
+        void walk(Entity e)
+        {
+            list.Add(e);
+            foreach (var child in Hierarchy.GetChildren(EditorApi.World, e)) walk(child);
+        }
+        if (EditorApi.World.IsAlive(root)) walk(root);
+        return list;
+    }
+
+    /// <summary>選んだ物と子の MeshRenderer のマテリアルを Toon にする (元に戻せる)。作った / 付けた数を返す</summary>
+    [MenuItem("Toon/Make Toon Materials")]
+    public static void MakeToonMaterials() => MakeToonMaterialsFor(EditorApi.Selected);
+
+    public static int MakeToonMaterialsFor(Entity root)
+    {
+        var world = EditorApi.World;
+        if (!world.IsAlive(root)) { Console.WriteLine("[Toon] Select a model (its children are included)"); return 0; }
+        var made = new Dictionary<Material, Material>();
+        int count = 0;
+        foreach (var e in WithChildren(root).Where(e => world.Has<MeshRenderer>(e)))
+        {
+            var materials = (Material?[])world.Get<MeshRenderer>(e).Materials.Clone();
+            var changed = false;
+            for (int i = 0; i < materials.Length; i++)
+            {
+                var m = materials[i];
+                if (m == null || IsToon(m)) continue;
+                if (m.Path == "") { Console.WriteLine($"[Toon] {world.GetName(e)} : material {i} has no file (save it as a material asset first)"); continue; }
+                if (!made.TryGetValue(m, out var toon)) made[m] = toon = MakeToon(m);
+                materials[i] = toon;
+                changed = true;
+                count++;
+            }
+            if (changed) EditorApi.Modify<MeshRenderer>(e, r => { r.Materials = materials; return r; });
+        }
+        Console.WriteLine($"[Toon] Make Toon Materials : {made.Count} materials, {count} slots");
+        return count;
+    }
+
+    /// <summary>Toon ⇔ 元 (PBR) を付け替える (比べる時。元に戻せる)。toToon = false で元へ</summary>
+    public static int Swap(Entity root, bool toToon)
+    {
+        var world = EditorApi.World;
+        int count = 0;
+        foreach (var e in WithChildren(root).Where(e => world.Has<MeshRenderer>(e)))
+        {
+            var materials = (Material?[])world.Get<MeshRenderer>(e).Materials.Clone();
+            var changed = false;
+            for (int i = 0; i < materials.Length; i++)
+            {
+                var m = materials[i];
+                if (m == null) continue;
+                Material? other = null;
+                if (!toToon && IsToon(m)) other = SourceOf(m);
+                else if (toToon && !IsToon(m) && m.Path.EndsWith(".material.json", StringComparison.Ordinal))
+                {
+                    var path = m.Path[..^".material.json".Length] + Suffix + ".material.json";
+                    if (File.Exists(EditorApi.Assets.FullPath(path))) other = EditorApi.Engine.Assets.LoadMaterial(path);
+                }
+                if (other == null) continue;
+                materials[i] = other;
+                changed = true;
+                count++;
+            }
+            if (changed) EditorApi.Modify<MeshRenderer>(e, r => { r.Materials = materials; return r; });
+        }
+        return count;
+    }
+
+    // ---------------------------------------------------------------------
+    // 見本の物
+    // ---------------------------------------------------------------------
+    /// <summary>見本のマテリアル (Samples/Toon/Materials) を作る / 読む。名前 → マテリアル</summary>
+    public static Dictionary<string, Material> DemoMaterials()
+    {
+        var assets = EditorApi.Engine.Assets;
+        Directory.CreateDirectory(EditorApi.Assets.FullPath(MaterialFolder));
+        EditorApi.Assets.Refresh();
+        Material get(string name, Action<Material> setup)
+        {
+            var path = $"{MaterialFolder}/{name}.material.json";
+            if (File.Exists(EditorApi.Assets.FullPath(path))) return assets.LoadMaterial(path);
+            var m = assets.CreateMaterialAsset(MaterialFolder, name);
+            setup(m);
+            m.Apply();
+            m.Save();
+            return m;
+        }
+        void toon(Material m, Part part, Vector4 color)
+        {
+            m.Shader = ShaderFor(part);
+            m.ShaderValues["BaseColor"] = color;
+            foreach (var (k, v) in PresetFor(part)) m.ShaderValues[k] = v;
+        }
+        return new()
+        {
+            ["Base"]   = get("Toon_Base",   m => toon(m, Part.Base,  new Vector4(0.55f, 0.75f, 1.00f, 1))),
+            ["Skin"]   = get("Toon_Skin",   m => toon(m, Part.Skin,  new Vector4(1.00f, 0.86f, 0.78f, 1))),
+            ["Cloth"]  = get("Toon_Cloth",  m => toon(m, Part.Cloth, new Vector4(0.95f, 0.45f, 0.55f, 1))),
+            ["Ground"] = get("Toon_Ground", m => { toon(m, Part.Base, new Vector4(0.80f, 0.86f, 0.78f, 1)); m.ShaderValues["RimStrength"] = 0.0f; }),
+            ["Pbr"]    = get("Pbr_Compare", m => { m.Color = new Vector4(0.55f, 0.75f, 1.00f, 1); m.Roughness = 0.5f; }),
+        };
+    }
+
+    /// <summary>今のシーンに見本を置く (床 / 球 3 つ / 比べる PBR の球 / 影を落とす箱)。作った物の名前は "Toon ..."</summary>
+    [MenuItem("Toon/Create Toon Demo")]
+    public static void CreateToonDemo()
+    {
+        var assets = EditorApi.Engine.Assets;
+        var mats = DemoMaterials();
+        var sphere = assets.LoadPrimitive(PrimitiveShape.Sphere);
+        var cube = assets.LoadPrimitive(PrimitiveShape.Cube);
+        void place(string name, Model model, Material material, Vector3 position, Vector3 scale) =>
+            EditorApi.CreateEntity(name, position, e =>
+            {
+                ref var t = ref EditorApi.World.Get<Transform>(e);
+                t.Scale = scale;
+                t.MarkDirty();
+                EditorApi.World.Add(e, new MeshRenderer(model) { Materials = new Material?[] { material } });
+            });
+        place("Toon Ground",       cube,   mats["Ground"], new Vector3(0, -0.05f, 0),   new Vector3(14, 0.1f, 10));
+        place("Toon Base Sphere",  sphere, mats["Base"],   new Vector3(-3.0f, 1, 0),    new Vector3(1.6f));
+        place("Toon Skin Sphere",  sphere, mats["Skin"],   new Vector3(-1.0f, 1, 0),    new Vector3(1.6f));
+        place("Toon Cloth Sphere", sphere, mats["Cloth"],  new Vector3(1.0f, 1, 0),     new Vector3(1.6f));
+        place("PBR Sphere",        sphere, mats["Pbr"],    new Vector3(3.0f, 1, 0),     new Vector3(1.6f));
+        place("Toon Pillar",       cube,   mats["Base"],   new Vector3(-2.0f, 1.25f, 2.2f), new Vector3(0.5f, 2.5f, 0.5f));
+        Console.WriteLine("[Toon] Create Toon Demo : 6 objects (save the scene to keep them)");
+    }
+
+    // ---------------------------------------------------------------------
+    // Toon Preview の値
+    // ---------------------------------------------------------------------
+    public enum Look { Soft, Crisp, Evening }
+
+    /// <summary>見本の値を root の下の Toon のマテリアルへ (ファイルに保存する)。Evening は太陽の色も変える</summary>
+    public static int ApplyLook(Entity root, Look look)
+    {
+        var world = EditorApi.World;
+        var done = new HashSet<Material>();
+        foreach (var e in WithChildren(root).Where(e => world.Has<MeshRenderer>(e)))
+        {
+            foreach (var m in world.Get<MeshRenderer>(e).Materials)
+            {
+                if (m == null || !IsToon(m) || !done.Add(m)) continue;
+                switch (look)
+                {
+                    case Look.Soft:    m.ShaderValues["ShadowSoftness"] = 0.08f;  m.ShaderValues["RimStrength"] = 0.2f; m.ShaderValues["AmbientStrength"] = 1.2f; break;
+                    case Look.Crisp:   m.ShaderValues["ShadowSoftness"] = 0.005f; m.ShaderValues["RimStrength"] = 0.4f; m.ShaderValues["AmbientStrength"] = 1.0f; break;
+                    case Look.Evening: m.ShaderValues["ShadowColor"] = new Vector4(0.62f, 0.56f, 0.86f, 1); m.ShaderValues["RimColor"] = new Vector4(1.0f, 0.75f, 0.55f, 1);
+                                       m.ShaderValues["RimStrength"] = 0.5f; break;
+                }
+                m.Apply();
+                m.Save();
+            }
+        }
+        if (look == Look.Evening && Sun() is { } sun) EditorApi.Modify<DirectionalLight>(sun, l => { l.Color = new Vector3(1.0f, 0.72f, 0.5f); return l; });
+        return done.Count;
+    }
+
+    /// <summary>シーンの主の平行光源 (一番目)</summary>
+    public static Entity? Sun()
+    {
+        foreach (var e in EditorApi.World.Entities)
+            if (EditorApi.World.Has<DirectionalLight>(e) && EditorApi.World.Has<Transform>(e) && EditorApi.World.IsActive(e)) return e;
+        return null;
+    }
+
+    /// <summary>太陽を「左右の角度 / 高さ」に向ける (光の進む向き = 回転 × +Z)</summary>
+    public static Quaternion SunRotation(float yawDegrees, float elevationDegrees) =>
+        Quaternion.CreateFromYawPitchRoll(yawDegrees * MathF.PI / 180.0f, elevationDegrees * MathF.PI / 180.0f, 0.0f);
+}
+
+[EditorWindow("Toon/Toon Preview")]
+public sealed class ToonPreviewWindow : EditorWindow
+{
+    public override string Title => "Toon Preview";
+
+    private float _yaw = 30.0f, _elevation = 45.0f;
+    private Quaternion? _savedSun;   // 回す前の太陽の向き (Restore で戻す)
+    private bool _pbr;
+
+    public override void OnGUI()
+    {
+        var target = EditorApi.Selected;
+        var name = World.IsAlive(target) ? World.GetName(target) : "(nothing)";
+        ImGui.TextWrapped($"Character : {name}  (select the character's root; its children are included)");
+        if (ImGui.Button("Make Toon Materials")) ToonTools.MakeToonMaterialsFor(target);
+        ImGui.SameLine();
+        if (ImGui.Checkbox("Compare with PBR", ref _pbr)) ToonTools.Swap(target, !_pbr);
+
+        ImGui.SeparatorText("Sun");
+        if (ToonTools.Sun() is { } sun)
+        {
+            var changed = ImGui.SliderFloat("Around", ref _yaw, -180.0f, 180.0f, "%.0f deg");
+            changed |= ImGui.SliderFloat("Height", ref _elevation, 5.0f, 90.0f, "%.0f deg");
+            if (changed)
+            {
+                _savedSun ??= World.Get<Transform>(sun).Rotation;
+                var rotation = ToonTools.SunRotation(_yaw, _elevation);
+                EditorApi.Modify<Transform>(sun, t => { t.Rotation = rotation; t.MarkDirty(); return t; });
+            }
+            ImGui.BeginDisabled(_savedSun == null);
+            if (ImGui.Button("Restore the sun") && _savedSun is { } saved)
+            {
+                EditorApi.Modify<Transform>(sun, t => { t.Rotation = saved; t.MarkDirty(); return t; });
+                _savedSun = null;
+            }
+            ImGui.EndDisabled();
+        }
+        else ImGui.TextDisabled("No directional light in the scene");
+
+        ImGui.SeparatorText("Looks (saved to the Toon materials)");
+        if (ImGui.Button("Soft")) ToonTools.ApplyLook(target, ToonTools.Look.Soft);
+        ImGui.SameLine();
+        if (ImGui.Button("Crisp")) ToonTools.ApplyLook(target, ToonTools.Look.Crisp);
+        ImGui.SameLine();
+        if (ImGui.Button("Evening")) ToonTools.ApplyLook(target, ToonTools.Look.Evening);
+        ImGui.TextDisabled("Tip : Camera > Tonemapper = Neutral keeps the toon colors");
+    }
+}

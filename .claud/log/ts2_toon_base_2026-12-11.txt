@@ -1,0 +1,44 @@
+TS2 : トゥーンの土台のシェーダー (見本。2026-12-11)
+==========================================================================
+ブランチ : feature/ts2-toon-base (develop fcbb0e0 から)
+設計 : .claud/log/v7.2.0.0_toon_shader_design_2026-12-11.txt の TS2 (「TS2へ」)
+
+■ したこと (見本 = CSharp_console/Project。Package/Project/SampleProject へ写した)
+1. Assets/Samples/Toon : ToonCommon.hlsl (共通。@include で読む) / ToonBase.hlsl / ToonSkin.hlsl / ToonCloth.hlsl
+   - 段の影 : 半ランバートを ShadowThreshold で 2 段 (Shadow2Enabled で 3 段) / UseRamp でランプのテクスチャ
+   - 影の色 = 色 × ShadowColor (黒を混ぜない)。シャドーマップの影も同じ色 (境目は ShadowMapSoftness)
+   - 環境光 (AmbientFlatten で平ら) / リム (光の側 / 影の中で弱める) / 段の鏡面 / 他のライト (段にした N・L) / LightClamp / Emission
+   - 肌 : 影の境目の赤い帯 (Terminator)。服 : 法線マップ (ddx / ddy で接線の枠。NormalStrength 0 で使わない)
+   - 値は @group (Base / Shadow / Ambient / Rim / Specular / Lights / Emission / Skin / Cloth)、toggle、@if、@tooltip
+2. Scripts/Editor/ToonTools.cs (見本のエディターのスクリプト)
+   - Toon > Make Toon Materials : 名前から部位 (Face / Skin・Body / Hair / Eye / Cloth・Dress・Shirt・Skirt / 他は Base) を当て、
+     隣に 名前_Toon.material.json を作って付け替える (元のテクスチャ / 色を BaseMap / BaseColor へ、部位の見本の値)。元は変えない
+   - Toon > Create Toon Demo : 球 4 つ (Base / Skin / Cloth / 比べる PBR)・柱・床、Samples/Toon/Materials の見本のマテリアル
+   - Toon > Toon Preview (窓) : 太陽を回す (Restore で戻す) / Compare with PBR / 見本の値 Soft・Crisp・Evening
+3. Assets/Scenes/toon_demo.scene.json (Package の見本では Girl が歩く版を toon-write-demo で書いた)
+4. エディターのテスト EditorTest.Toon.cs : toon (全体に入る) / toon-view-<steps|steps3|forward|ssao|deferred|msaa> (撮る) /
+   toon-bench / toon-write-demo
+5. マニュアルの節「見本 : トゥーン (TS2)」
+6. エンジンの不具合を直した (C++ 1 か所) : 普通のシェーダーの物が 1 つも無いシーン (自分のシェーダーの物だけ) で影が出なかった。
+   CommandContext::DrawScene の最初の「frame.Written == 0 なら抜ける」が影の視点も抜けていた (TS1 より前から)。
+   影の視点で自分のシェーダーの物があれば続け、普通の物の描画だけを飛ばす。ユーザーの指示「7.2.1.0 に上げる」で v7.2.1.0 (Engine.props、リリースノート rereasenote_v7.2.1.0.md、Package を作り直した)
+
+■ 確かめた事
+- toon 12 / 0 (見本のプロジェクト : Arm、Package : Girl)。シェーダーのコンパイルとまとまり、Create Toon Demo (6 個、自分のシェーダー 5 回)、
+  Forward + SSAO / Deferred / MSAA 4x / Deferred + SSAO で同じ数、Make Toon Materials (部位 / 値 / テクスチャと色 / 2 回目は 0 / PBR と付け替え)、
+  スキンのモデルを Toon で描く
+- 撮った絵の画素 (白の Toon の球 / 床 / 柱、環境光 0、リム 0、トーンマップ無し、太陽 白 1。PowerShell の System.Drawing で数えた) :
+    steps  : 光 (255) 52.27 % / 影 (ShadowColor ± 2) 3.56 % / 2 段目 0 % / 背景 44.14 % / 他 0.03 % (輪郭の画素だけ)
+    steps3 : 光 52.27 % / 影 3.05 % / 2 段目 (Shadow2Color ± 2) 0.51 % / 他 0.03 %
+    柱と球の床への影 (シャドーマップ) も ShadowColor ± 2 に入る (黒くならない)
+    Forward と比べて SSAO / Deferred は差 0、MSAA 4x は輪郭だけ (差 > 8 の画素 0.23 %)
+- ベンチ (Package の Girl、Forward + SSAO + FXAA、エディター) : 1 体 PBR 0.732 ms / Toon 0.406 ms、10 体 PBR 2.296 ms / Toon 2.251 ms
+  (Toon は増えない。1 体の PBR は最初に測ったので温まる前の分を含むかもしれない)
+- Package の toon_demo (Girl が Toon で歩き、影を落とす) を開いて撮った
+- 全体の --editor-test (Release) 1433 / 1 (sprites「a ray hits the sprite quad」は前から。toon の 11 項目も入る)。
+  全体のテストが書き直した見本 (BonePhysics / Cutscenes / PostEffects / Scenes) は git checkout で戻した
+
+■ つまずいた所
+- 影が出なかった : 上の 6 (エンジンの不具合)。普通の箱を 1 つ置くと出たので分かった
+- 見本のテストの PNG を数えるのに Python の PIL / numpy が無い → PowerShell + System.Drawing
+- --scene はフルパスで渡す ("Assets/..." では Scene not found)

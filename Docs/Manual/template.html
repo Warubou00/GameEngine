@@ -168,6 +168,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#customshader-lights">ライトを自分で使う (v7.2)</a></li>
     <li class="sub"><a href="#customshader-include">@include / まとまり / toggle (v7.2)</a></li>
     <li class="sub"><a href="#customshader-instance">実行時の写し / カリング / Neutral (v7.2)</a></li>
+    <li class="sub"><a href="#customshader-toon">見本 : トゥーン (TS2)</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
 <!--COMPONENT_NAV-->
@@ -1040,6 +1041,23 @@ for (uint i = 0; i &lt; AdditionalLightCount(IN.WorldPosition); ++i)
 <li><code>material.CreateInstance()</code> : ファイルを変えない実行時の写しを作ります (キャラクターごとに色を変える時など)。使い終わったら <code>Dispose()</code>。元のマテリアルが変わると <code>Version</code> が増えるので、写しは <code>CopyFrom(元)</code> で追い付けます。シェーダーを読み直すと写しも描き直します。</li>
 <li>自分のシェーダーの物も画面の外 (と影の範囲の外) にあると描きません (カリングの設定に従います)。</li>
 <li>カメラの Tonemapper に <b>Neutral</b> を足しました。色合いをあまり変えずに明るさだけを丸めるので、トゥーンなど決めた色を保ちたい時に使います。</li>
+</ul>
+
+<h3 id="customshader-toon">見本 : トゥーン (アニメ調) のシェーダー (TS2)</h3>
+<p>見本のプロジェクト (SampleProject) の <code>Assets/Samples/Toon</code> に、上の機能で書いたトゥーンのシェーダーがあります。エンジンには入っていないので、他のプロジェクトで使う時はこのフォルダと <code>Scripts/Editor/ToonTools.cs</code> を写します。</p>
+<table>
+<tr><th>ファイル</th><th>中身</th></tr>
+<tr><td><code>ToonCommon.hlsl</code></td><td>共通 (<code>@include</code> で読む)。段の影 (2 段 / 3 段 / ランプのテクスチャ)、影の色 = 色 × Shadow Color (黒を混ぜない)、シャドーマップの影も同じ色、環境光 (平らにできる)、リム、段の鏡面、他のライト、光の明るさの上限、光る色</td></tr>
+<tr><td><code>ToonBase.hlsl</code></td><td>共通だけ (小物、部位を分けていないモデル)</td></tr>
+<tr><td><code>ToonSkin.hlsl</code></td><td>肌。影の境目に赤い帯 (Terminator)</td></tr>
+<tr><td><code>ToonCloth.hlsl</code></td><td>服。法線マップ (しわ。頂点に接線が無いので画面の微分で作る。Normal Strength 0 で使わない)</td></tr>
+</table>
+<ul>
+<li><b>Toon &gt; Make Toon Materials</b> : キャラクター (の一番上) を選んで使います。マテリアルの名前 (Face / Skin / Body / Hair / Eye / Cloth / Dress …) から部位を当て、隣に <code>名前_Toon.material.json</code> を作って付け替えます。元のテクスチャと色は BaseMap / BaseColor に写り、部位の見本の値 (肌は赤みの影、服は 3 段 …) が入ります。元のマテリアルは変えません。</li>
+<li><b>Toon &gt; Toon Preview</b> : 太陽を回して影の段の出方を見る (Restore the sun で戻す) / Compare with PBR (元のマテリアルと付け替えて比べる) / 見本の値 Soft・Crisp・Evening (Toon のマテリアルに保存します)。</li>
+<li><b>Toon &gt; Create Toon Demo</b> : 今のシーンに見本の球 (Base / Skin / Cloth / 比べる PBR)・柱・床を置きます。見本のシーンは <code>Assets/Scenes/toon_demo.scene.json</code> (Package の見本では Girl が歩きます)。</li>
+<li>カメラの Tonemapper を <b>Neutral</b> にすると、決めた影の色が変わりにくくなります。値の意味は Inspector で値にマウスを載せると出ます。</li>
+<li>Face / Hair / Eye は今は Base に部位の値を入れた物です (専用のシェーダー、輪郭線は後の段階で足します)。</li>
 </ul>
 
 <!-- ======================================================================= -->
