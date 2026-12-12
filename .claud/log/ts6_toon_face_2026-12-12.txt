@@ -38,8 +38,22 @@ TS6 : 見本のトゥーンの顔 (ToonFace) / Blender アドオン 1.4.0 Bake F
 ■ 落とし穴
 - System.Drawing の PNG は gAMA が付き、テクスチャの読み込み (WIC → BC1_UNORM) が sRGB として線形に直す → 地図の値が小さくなる。地図は色空間の印なしで書く
 - FBX のメッシュの物は回っている (Girl : X 90°) ので、物の行列での頭の近似は軸も物の空間の値が要る (Head Fallback Up / Forward)
-- Girl の Eye の部位は目のまわりの箱 (肌を含む) なので、顔の影の中で四角く明るく見える (TS3 の分け方。直すなら Eye を目の形に)
+- Girl の Eye の部位は目のまわりの箱 (肌を含む) で、顔の影の中で四角く明るく見えた → 直した (下の「Girl の Eye を目の形に」)
 
 ■ Package (git 外)
 - Samples/Toon、Scripts、Scripts/Editor を写した。Girl_Textures に FaceShadowMap.png / .json (Girl : 顔 1,691 面、34 cm 四方)、Face_Toon を作り直し、toon_demo を書き直し
 - Tools/Blender : tsumugi_fbx_io-1.4.0.zip (1.3.0 を消した)
+
+■ 追加 (マージ後) : Girl の Eye を目の形に (Blender の画面で操作、アドオン 1.4.0 をユーザーの Blender に入れた)
+- Eye の面 (目は大きな三角形にテクスチャで描いてある) を平らに 4 分割し、UV の中のテクスチャが肌の色から 0.12 より離れた点が 4 割以上の面だけを Eye、
+  目の外 (|x| > 6.8 cm、横の髪の隙間の暗い頬) は Face。輪郭線の A : Face 1 / Eye 0。Eye 169 → 277 面、Face 1,691 → 4,727 面 (全部 157,434 面)
+- Package の Girl.mod.fbx と FaceShadowMap.png / .json を置き換え (元は scratchpad に控え)。顔の画素 100,526 → 108,788
+- 手順 : Tools/Blender/tests/toon_girl_eye.py (同じ事を最初から。Eye 274 / Face 5,786)
+- 確かめ : 横 90 度の光で目のまわりの四角が消えた (目だけ明るい = ToonEye の Light Influence)。行ごとの切り替わり Sphere 1.05 / Sdf 1.10 / Normal 6.55、
+  toon (Package) 28 / 0
+
+■ 追加 : Girl の色のテクスチャの汚れ取り (Blender の画面で numpy。Package の Girl_BaseColor.png を置き換え、元は scratchpad の girl_backup に控え)
+- 髪 : 周りの髪の色より 0.25 暗い 40 px 以下の点 (青は除く) と、0.07 明るい 20〜3000 px で幅 4 px 以上のむら (細い光の筋は残す) を周りの髪の色で埋めた (13,579 px)
+- 全体 (顔 / 目 / 肌を除く) : 色を 14 色 → 5 つのまとまり (白 / 青 / 肌 / 金 / 灰) に分け、5×5 の多数決で違う 12 px 以下の点を周りの同じまとまりの色で埋めた (127,137 px)
+- 試してやめた事 : 全体を色のまとまりの中でならす (刺繍が薄くなる)、青の中の白い塊を青で塗る (アトラスで細切れの白い縁取りの線が点線になる)。
+  青い布の大きな白いはみ出しは、テクスチャの上では模様の白と見分けられず残った (面ごとに白く塗られている。直すなら場所を指して手で塗る)

@@ -882,7 +882,8 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>画素の値 = 「水平に回した光が正面 (0°) から右 (180°) へ回る時、その点が影に入る角度」÷ 180。光が顔の右から来る時の絵で、エンジンは左からの光で左右を反転して読むので、顔は左右対称になります。</li>
 <li><b>Smooth</b> (0.6) : 面の法線を頭の楕円体 (<b>Head Radius</b>) の向きと混ぜます。0 = モデルの法線のまま (鼻の下に小さな影が出る)、1 = ただの球。<b>Blur</b> (4 px) で境目をなめらかに、<b>Size</b> (512) は絵の大きさ。</li>
 <li><b>Folder</b> が空ならモデルのテクスチャのフォルダ (Girl なら <code>Girl_Textures</code>) に書きます。エンジンで <b>Toon &gt; Make Toon Materials</b> を押すと、色のテクスチャの隣にあれば Face に Use Face Shadow Map と地図の中心 / 大きさ / 頭の大きさを入れます。</li>
-<li>Girl の手順 : <code>Tools/Blender/tests/toon_girl_face.py</code> (Package の Girl を読んで焼く。顔 1,691 面、約 34 cm 四方)。</li>
+<li>Girl の手順 : <code>Tools/Blender/tests/toon_girl_face.py</code> (Package の Girl を読んで焼く。約 34 cm 四方)。</li>
+<li>Girl の Eye の部位は、目のまわりの大きな三角形 (目はテクスチャに描いてある) を選んだ箱で肌を含み、顔の影の中で四角く明るく見えたので、目の形に直しました (<code>Tools/Blender/tests/toon_girl_eye.py</code> : Eye の面だけを平らに 4 分割し、UV の中のテクスチャが肌の色でない点が 4 割以上の面だけを Eye に。Eye 169 → 277 面、Face 4,727 面)。目のようにテクスチャに描いた部位は、面が大きいと部位の境目が絵に沿いません。細かく分けてから分けます。</li>
 </ul>
 
 <h3 id="blender-rules">決まりとできない事</h3>
