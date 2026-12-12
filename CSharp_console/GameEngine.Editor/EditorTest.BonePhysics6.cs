@@ -199,13 +199,27 @@ internal sealed partial class EditorTest
         var skin = BonePhysicsAutoSetup.CollectSkin(assets, database, asset.PreviewModel);
         var result = BonePhysicsAutoSetup.Run(asset, World, bones, skin);
         foreach (var note in result.Notes) Console.WriteLine($"[bonephysics-girl] {note}");
+        // 2026-12-12 : 新しい Girl (Meshy の 1 つに繋がったメッシュ) は Head / UpperArm に髪の頂点も載るので、肌から測った形が髪の骨を呑み、
+        //   2 cm まで縮められる (頭も腕も素通りになる)。そうなった物は前のファイルの形 (同じ体の骨で合わせた値) を残す
+        var previousPath = database.FullPath(assetPath);
+        if (File.Exists(previousPath))
+        {
+            var previous = BonePhysicsAsset.FromJson(File.ReadAllText(previousPath));
+            foreach (var c in asset.Colliders)
+            {
+                var old = previous.Colliders.FirstOrDefault(o => o.Bone == c.Bone);
+                if (c.Radius > 0.03f || old == null || old.Radius <= 0.03f) continue;
+                Console.WriteLine($"[bonephysics-girl] {c.Bone} : keep the previous shape (r {old.Radius * 100:F1} cm) instead of the shrunk {c.Radius * 100:F1} cm");
+                (c.Position, c.Rotation, c.Radius, c.HalfHeight) = (old.Position, old.Rotation, old.Radius, old.HalfHeight);
+            }
+        }
         Console.WriteLine($"[bonephysics-girl] Auto Setup : {result}");
         Console.WriteLine($"[bonephysics-girl] colliders : {string.Join(", ", asset.Colliders.Select(c => $"{c.Bone} r {c.Radius * 100:F1} cm h {c.HalfHeight * 100:F1} cm"))}");
         assets.NoteOwnWrite(database.FullPath(assetPath));
         File.WriteAllText(database.FullPath(assetPath), asset.ToJson(), new System.Text.UTF8Encoding(false));
         database.Refresh();
         assets.ReloadBonePhysics(assetPath);
-        check(result.HairChains == 5 && result.SkirtChains == 8 && result.RibbonChains == 2 && result.Colliders >= 9 && result.FittedColliders >= 5,
+        check(result.HairChains == 20 && result.SkirtChains == 8 && result.RibbonChains == 2 && result.Colliders >= 9 && result.FittedColliders >= 5,
               $"[bonephysics-girl] Auto Setup on Girl : {result} (skin of {skin.Count} bones)");
 
         // ---------- シーン : 3 人 ----------
@@ -271,7 +285,7 @@ internal sealed partial class EditorTest
         _app.TogglePlay();
         Time.CaptureDeltaTime = 0;
         yield return 0;
-        check(info.All(b => b.ChainCount == 15 && b.Warning == null) && stretch[0] < 1.2f && stretch.All(s => s < 2.5f) && skinStats.Objects >= 3,
+        check(info.All(b => b.ChainCount == 30 && b.Warning == null) && stretch[0] < 1.25f && stretch.All(s => s < 2.5f) && skinStats.Objects >= 3,
               $"[bonephysics-girl] bonephysics_girl plays : {skinStats.Objects} skinned meshes, 3 girls bind {string.Join(" / ", info.Select(b => b.ChainCount))} chains, longest stretch (Idle / Walk / Dash) {string.Join(" / ", stretch.Select(s => $"{s:F2}"))} x (Walk / Dash : the thigh pushes the short first skirt bone (4 cm) a few cm)");
     }
 

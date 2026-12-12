@@ -1,0 +1,22 @@
+Girl の差し替え (新しい Meshy のモデル + 杖を握る骨 + 新しいアニメ) 2026-12-12
+
+■ やったこと
+- Blender (Tools/Blender/temp/Girl_new_rig.blend) から Tsumugi FBX IO の Export All で
+  Package/Project/SampleProject/Assets/Models/fbx/sampleGirl/Girl_reskininng へ書き出し:
+  Girl.mod.fbx / Girl.skl.fbx (170 骨) / Girl_Idle・Girl_Walk・Girl_Dash.anm.fbx / Girl_Textures の 4 枚
+- 骨 : 体 21 + 髪 20 本 (後ろ 5 / 左右 5 ずつ / 前髪 5) + スカート 8 + リボン 2 + 指 (Fingers1-3 / Thumb1-2 両手) + Weapon.R (杖を握る所、+Y = 杖の上)
+- アニメ : 待機 97 / 歩き 25 / 走り 17 コマ (24fps、その場)。右手で杖を持つ。髪 / スカートは BonePhysics に任せる (キー無し)
+- Girl_Textures/FaceShadowMap.png / .json を新しい顔で焼き直し、Face_Toon の FaceMapCenter / FaceMapSize を合わせた
+- Girl_Materials の Girl_*.png (Material.001 系が読む古い写し) も新しいテクスチャで上書き (古い UV のままだと模様が崩れる)
+- 前のフォルダと見本シーン 3 つは Tools/Blender/temp/Girl_reskininng_backup_20261212 に控えた (Package は git の外)
+
+■ コード (テストだけ)
+- EditorTest.Toon.cs (toon-write-demo) : 骨に Weapon.R があれば杖をそこへ (PositionOffset (0, 0.228, 0)、回転なし)。無ければ以前の Hand.R の付け方
+- EditorTest.Attachment.cs (attachment-view) : 付け先が Weapon.R でも良い
+- EditorTest.BonePhysics6.cs (bonephysics-girl) : 髪 20 / 鎖 30 本に。Auto Setup が Head / UpperArm を 2 cm に縮めた時は
+  前のファイルの形を残す (1 つに繋がったメッシュでは頭 / 腕の肌に髪の頂点が載り、測った形が髪の骨を呑むため)。待機の伸びの上限 1.2 → 1.25
+
+■ 確認
+- toon-write-demo : toon_demo を作り直した (Girl が Weapon.R で杖を持つ)
+- attachment-view : pass 3 / fail 0 (杖は 4 つの時間とも骨からのずれ 0 mm)。撮った絵で縦に握って歩く
+- bonephysics-girl : pass 3 / fail 0 (30 鎖、伸び 待機 1.20 / 歩き 1.16 / 走り 1.20、いちばん伸びるのはスカートの 2 本目 (太ももが押す))

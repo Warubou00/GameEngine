@@ -178,7 +178,7 @@ internal sealed partial class EditorTest
         var weapon = World.Entities.FirstOrDefault(e => World.Has<Attachment>(e));
         if (girl.IsNull || weapon.IsNull) { check(false, "[attachment-view] toon_demo has the Girl and an object with Attachment"); yield break; }
         var bone = World.Get<Attachment>(weapon).AttachedTo;
-        check(!bone.IsNull && World.GetName(bone) == "Hand.R", $"[attachment-view] the staff '{World.GetName(weapon)}' is attached to '{World.GetName(bone)}'");
+        check(!bone.IsNull && World.GetName(bone) is "Weapon.R" or "Hand.R", $"[attachment-view] the staff '{World.GetName(weapon)}' is attached to '{World.GetName(bone)}'");
         var angle = Environment.GetEnvironmentVariable("AT_VIEW_ANGLE") ?? "front";
         var camera = angle == "side" ? (new Vector3(-1.7f, 1.25f, -2.3f), 90.0f, 8.0f) : (new Vector3(-0.45f, 1.25f, -3.6f), 8.0f, 6.0f);
         _app.Selected = Entity.Null;
