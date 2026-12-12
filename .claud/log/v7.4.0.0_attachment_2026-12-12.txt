@@ -1,0 +1,53 @@
+v7.4.0.0 付ける (Attachment) 2026-12-12
+ブランチ feature/girl-weapon-attach (develop 5683051 から)
+
+■ 頼まれた事
+- toon_demo の Girl が歩く時、杖 (Package の Models/fbx/sampleWapon/weapon.mod.fbx、Meshy の Magical Star Wand) を手に持たせる
+- (追加) 骨に付ける汎用のコンポーネントが無ければエンジンの機能として作り、版を上げる → 設計を出して承認を得てから実装
+
+■ 調べた事
+- エンジンの Joint は物理 (剛体どうし) 用。物を骨 / 物に毎フレーム合わせるコンポーネントは無かった
+  (骨はシーンのエンティティなので、骨の子にする親子でも付くが、コンポーネントではない)
+- 歩き (Girl_Walk、29 フレーム 24 fps) の Hand.R : 胸の高さで前に出し、骨の +Y が前 (指の向き)、+Z がほぼ真上。杖を縦に握る姿勢
+- 杖のモデル : 長さ 1.9 m (+Y が星の頭、-Y が柄の下)。一番細い所 (柄) は y = -0.38 前後
+- Girl の Hand.R の重みの頂点 (骨の空間) : 骨の +Y に 0〜0.12 m、手の幅は +Z (-0.05〜0.03)。指の中ほどは y = 0.05〜0.07
+
+■ やった事 (エンジン)
+- Components/Attachment.cs : Target (GameObject) / Bone (名前。空なら Target) / PositionOffset (付ける先の行列で動かす) /
+  RotationOffset / FollowPosition / FollowRotation。状態 AttachedTo / Status (AttachmentStatus) は保存しない。
+  SetOffsetFromCurrent(world, entity) で今の姿勢を保つずれを決める
+- Systems/AttachmentSystem.cs : 揺れもの (Bone Physics) の後、LateUpdate の前 (編集中も)。付ける先を名前で探す (Target / Bone が
+  変わった時、付けた物が消えた時だけ。子の表は探す時に 1 回作る) → 自分の Transform の Position / Rotation を書く (親がいれば親から
+  見た値)。書いた物があれば TransformSystem.UpdateAgain (子も付いてくる)。大きさは自分の Transform.Scale
+- Engine.cs : AttachmentSystem を呼ぶ / AttachmentStats / Profiler の区間「Attachments」
+- Inspector : 付いている物 / 注意 (無い骨) / Set Offset From Current (元に戻せる。Follow を両方入れる)
+- Script Reference は自動 (ソースのコメント)。マニュアル : 節「Attachment : 骨や物に付けて動かす (v7.4)」とコンポーネントの説明、
+  フレームの流れの表 / Profiler の区間の名前。Docs/Manual・Docs/Reference の index.html を作り直し
+- Engine.props 7.4.0.0
+
+■ やった事 (見本)
+- Package の toon_demo.scene.json の weapon (ユーザーが置いた物。Id そのまま) : 親なし、Scale 0.6 (長さ 1.14 m)、
+  Attachment (Target = Toon Girl、Bone = Hand.R、PositionOffset (0, 0.055, 0.216)、RotationOffset = X 軸 90 度)。
+  杖の +Y (星) → 骨の +Z (上)。柄 (y = -0.38) が骨の空間の (0, 0.055, -0.012) = 指の中ほどに来る
+- EditorTest.Toon.cs の toon-write-demo : weapon.mod.fbx があれば同じ杖を作る (作り直しても消えない)
+  ※流して確かめた後、Package のシーンは元の Id の版に戻した (Girl の _Toon マテリアル 5 つはプリセットから書き直されたが、
+    前後の画面の差は平均 0.86 / 765 で、値は変わっていない)
+
+■ 確かめた事
+- テスト attachment (全体にも入る) : 13 / 0。全体の --editor-test (Release) : 1469 / 1 (sprites「a ray hits the sprite quad」は前の版から)。
+  全体のテストが書き換えた CSharp_console/Project の見本 (シーン / マテリアル / ProjectVersion.txt) は git checkout で戻した
+- attachment-view (--project Package/Project/SampleProject、AT_VIEW_ANGLE=front|side) : 歩きの 4 つの時間で止めて撮った。
+  杖は右手と一緒に動き、骨から見たずれは 4 つとも 0.000 mm。横から : 柄が指の中ほどを通る (最初の y = 0.07 は指先寄りだったので 0.055 に)
+- 速さ : 1001 個を動く骨に付けて 0.24 ms / フレーム (1 個 約 0.24 µs)。付けた物が無いシーンは 0 (プールが空なら何もしない)
+
+■ つまずいた所
+- ワークツリーには C++ の DLL と、git に入らないモデル (Project/Assets/Models など) が無い : 同じコミットでビルド済みの
+  main のチェックアウトから x64/Release の DLL と管理外のアセットを写した (全体のテストが Models 無しで止まった)
+- 編集中のエディターは窓が前に無いと描かない (背景で止める) : --quit-after か --editor-test で起動して撮る
+- AttachmentSystem は internal なので、テストの回転の取り出しはテストの中に書いた
+
+■ できていない所 (正直に)
+- 付けた物どうしを繋ぐ (A を B に、B を C に) と、並びによって 1 フレーム遅れることがある
+- 付ける先の大きさは PositionOffset にだけ掛かる (自分の大きさは変えない。FollowScale は作っていない)
+- LateUpdate で付ける先を動かすと 1 フレーム遅れる
+- Girl の指は骨が無いので握った形にはならない (開いた指の間を杖が通る)

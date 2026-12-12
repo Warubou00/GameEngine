@@ -135,12 +135,16 @@
                    float4 Outline(SurfaceInput)。裏面を画面の px で押し出して描く (太さ × 頂点の色 A、影には入らない、
                    Forward / SSAO / Deferred / MSAA)。Render Graph の「Outline (custom)」/ Frame Debugger の Draw custom outline、
                    GraphicsSettings.CustomOutlineCount。テスト customshader-outline
+         7.4.0.0 : 付ける (Attachment) : 物を Target (またはその子孫の Bone の名前の骨) に毎フレーム合わせるコンポーネントと
+                   AttachmentSystem (揺れものの後 / LateUpdate の前、編集中も)。PositionOffset / RotationOffset / Follow、
+                   Inspector の状態と Set Offset From Current、Engine.AttachmentStats、Profiler の Attachments。テスト attachment、
+                   見本 toon_demo の Girl が右手に杖を持つ (attachment-view)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>7.3.0.0</EngineVersion>
+    <EngineVersion>7.4.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

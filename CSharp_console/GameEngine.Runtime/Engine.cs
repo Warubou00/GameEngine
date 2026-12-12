@@ -789,6 +789,7 @@ public sealed class Engine : IDisposable
     private readonly AnimationSystem  _animationSystem = new();   // AN3
     private readonly SkinningSystem   _skinningSystem = new();    // AN4
     private readonly BonePhysicsSystem _bonePhysicsSystem;       // v6.3 BP1 : 揺れもの (Physics.dll の BoneSim)
+    private readonly AttachmentSystem _attachmentSystem = new();  // v7.4 : 付ける (Attachment。手の骨に武器など)
 
     /// <summary>確認用 (AN4) : 曲げる物の GPU で曲げた頂点を読み戻す。Request の 2 フレーム以上後に Read (GPU を待つ。戻り値 = 位置と法線、まだなら空)</summary>
     public void RequestSkinReadback(Entity entity)
@@ -828,6 +829,8 @@ public sealed class Engine : IDisposable
 
     /// <summary>アニメーション (AN3) : 動かした Animator の数 / このフレームで書いた骨の数 / かかった時間 (ms)</summary>
     public (int Animators, int BonesWritten, double Milliseconds) AnimationStats => (_animationSystem.AnimatorCount, _animationSystem.BonesWritten, _animationSystem.LastMilliseconds);
+    /// <summary>v7.4 : 付ける (Attachment) : 全部の数 / 付いている数 / このフレームで書いた数 / かかった時間 (ms)</summary>
+    public (int Attachments, int Attached, int Written, double Milliseconds) AttachmentStats => (_attachmentSystem.AttachmentCount, _attachmentSystem.AttachedCount, _attachmentSystem.Written, _attachmentSystem.LastMilliseconds);
     /// <summary>v6.3 BP1 : 揺れもの (確認 / プロファイラー用) : 解いたインスタンス / 粒 / 書いた骨 / 刻み / 結び直し / C# と C++ の時間 / C++ だけの時間</summary>
     public (int Instances, int Particles, int BonesWritten, int Steps, int Rebinds, double Milliseconds, double NativeMilliseconds, int Contacts, int Teleports,
             int Culled, int Sleeping, int HalfRate, int Winds, int Workers) BonePhysicsStats =>
@@ -1285,6 +1288,10 @@ public sealed class Engine : IDisposable
             // v6.3 BP1 : 揺れもの (アニメーション + 剛体の後の骨の行列を見て、骨のローカルの回転を書く → 子の行列を作り直す)。LateUpdate / スキンに間に合う
             Profiler.BeginSample("Bone physics");
             if (_bonePhysicsSystem.Update(World, IsPlaying, Time.DeltaTime) > 0) _transformSystem.UpdateAgain(World);
+            Profiler.EndSample();
+            // v7.4 : 付ける (Attachment)。アニメーション / 剛体 / 揺れものの後の付ける先の行列に合わせる → 書いた物 (と子) の行列を作り直す。LateUpdate / スキン / 描画に間に合う
+            Profiler.BeginSample("Attachments");
+            if (_attachmentSystem.Update(World) > 0) _transformSystem.UpdateAgain(World);
             Profiler.EndSample();
             _animationSystem.DrawBones(World);   // AN3 : ShowBones の骨を線で (行列ができた後)
             // v1.4 : ゲームの LateUpdate (Update / アニメーション / 物理の後)。変えた Transform の行列を計算し直して、このフレームの描画に間に合わせる
