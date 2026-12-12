@@ -48,6 +48,7 @@ pre code { background: none; padding: 0; }
 h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: .01em; }
 h2 { font-size: 19px; margin: 32px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 h3 { font-size: 15.5px; margin: 22px 0 8px; }
+h4 { font-size: 14px; margin: 16px 0 6px; color: var(--muted, inherit); }
 .layout { display: grid; grid-template-columns: 290px 1fr; height: 100vh; }
 .side { border-right: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
 .brand { padding: 16px 16px 10px; border-bottom: 1px solid var(--border); }
@@ -381,6 +382,185 @@ float4 Surface(SurfaceInput IN)
   <li>共通の HLSL の関数は <code>Helpers</code> に書く (名前は <code>_sg</code> で始める)</li>
   <li>EditorTest の「every node type generates HLSL that compiles」が全部のノードを 1 回でコンパイルして確かめる</li>
 </ul>
+</article>
+
+<article data-id="model-shader" data-title="モデル → シェーダー → マテリアル (使い方)">
+<h2>モデル → シェーダー → マテリアル (使い方のリファレンス)</h2>
+<p>新しいモデルを入れて自分のシェーダー (<code>.hlsl</code>) で描くまでの流れと、シェーダーの書き方の一覧。仕組み (C# / C++ の中) は <a href="#/g/shader">シェーダー / シェーダーグラフのノード</a> を見る。見本は <code>Assets/Samples/Toon/</code> (ToonCommon / ToonSkin / ToonCloth / ToonHair / ToonEye / ToonFace)。</p>
+
+<h3>全体の流れ</h3>
+<ol class="steps">
+  <li><b>Blender でモデルを用意する</b><small>部位ごとにマテリアルを分ける (1 マテリアル = エンジンの 1 サブメッシュ)。Base Color に色の画像を直接つなぐ</small></li>
+  <li><b>Tsumugi FBX IO で書き出す</b><small><code>Hero.mod.fbx</code> (モデル) / <code>Hero.skl.fbx</code> (骨) / <code>Hero_Walk.anm.fbx</code> (1 クリップ 1 ファイル)。画像は <code>Hero_Textures/</code></small></li>
+  <li><b>プロジェクトの Assets に置く</b><small>エディターが <code>Hero_Materials/&lt;材質名&gt;.material.json</code> をサブメッシュごとに作る (最初の 1 回だけ。後から書き換えない)</small></li>
+  <li><b>シェーダーを作る</b><small>Project の右クリック &gt; Create &gt; Shader (Unlit Shader / PBR Shader の雛形もある)。<code>float4 Surface(SurfaceInput IN)</code> と <code>// @param</code> を書く</small></li>
+  <li><b>マテリアルに付ける</b><small>マテリアルの Inspector の Shader に <code>.hlsl</code> を選ぶ。<code>@param</code> が値の欄になる。保存するとすぐ描き直す</small></li>
+  <li><b>物に付ける</b><small><code>.skl.fbx</code> をシーンへドラッグ (骨 + Animator)、部品 <code>Hero.mod.fbx#部品</code> を骨の子に。MeshRenderer の Materials (サブメッシュごと) にマテリアルを入れる</small></li>
+</ol>
+
+<h3>1. モデルの用意 (Blender)</h3>
+<table>
+<tr><th>こと</th><th>決まり</th></tr>
+<tr><td>単位</td><td>キャラクター 1 体 = アーマチュア 1 つが書き出しの単位。設定 (名前 / 書き出し先 / クリップ) は <code>.blend</code> に残る</td></tr>
+<tr><td>部位を分ける</td><td>マテリアルごとにサブメッシュになる。部位ごとに違うシェーダーにしたいなら、ここで分ける。1 マテリアルのメッシュはアドオンの <b>Toon Parts</b> で Face / Skin / Hair / Eye / Cloth に分けられる (元のマテリアルの写しで、テクスチャのアトラスは 1 枚のまま)</td></tr>
+<tr><td>テクスチャ</td><td>エンジンが使うのは Principled BSDF の <b>Base Color</b> の画像だけ (法線 / 粗さ / 金属の画像は読まない。シェーダーの <code>texture</code> の <code>@param</code> で別に渡す)。間に Mix などがあると FBX に書かれない</td></tr>
+<tr><td>Textures の設定</td><td>Copy to <code>&lt;Base&gt;_Textures</code> (既定。相対パス) / Embed in FBX (FBX に入れる。エンジンが取り出してマテリアルの隣に写す)</td></tr>
+<tr><td>名前</td><td>部品 (メッシュの物) の名前に <code>#</code> は使えない (エンジンは <code>xxx.mod.fbx#部品</code> で呼ぶ)。アドオンのチェックが Replace # with _ を出す</td></tr>
+<tr><td>頂点の色</td><td>Export Model は頂点の色も書く (<code>Col</code> を最初に)。シェーダーでは <code>IN.Color</code>。A は輪郭線の太さに掛かる (<code>@outline</code>)</td></tr>
+<tr><td>向き</td><td>FBX のメッシュの物は回っていることがある (Blender の Z が上 → 例 : Girl の Mesh_0 は X に 90°)。<code>IN.LocalPosition</code> / 物の空間の値を使う時は気を付ける</td></tr>
+</table>
+
+<h3>2. エンジンに入れた時にできる物</h3>
+<pre><code>Assets/Characters/Hero/
+  Hero.mod.fbx            モデル (部品 = Hero.mod.fbx#Body …)
+  Hero.skl.fbx            骨 (シーンへドラッグ → 骨の物 + Animator)
+  Hero_Walk.anm.fbx       クリップ
+  Hero_Textures/          画像 (アドオンが写す)
+  Hero_Materials/         エディターが作る (サブメッシュごと)
+    Body.material.json
+    Hair.material.json</code></pre>
+<ul>
+  <li>マテリアルは <code>AssetManager.CreateModelMaterialAssets</code> が作る。あるファイルは書き換えないので、作り直したい時は json を消す</li>
+  <li><a href="#/t/GameEngine.MeshRenderer">MeshRenderer</a>.<code>Materials[s]</code> がサブメッシュ s のマテリアル。null / 足りない所はモデルに付いているマテリアル。シーンが一部のサブメッシュだけを書いていると、残りはモデルの物になる (モデルを分け直したらシーンの Materials も直す)</li>
+  <li>Project からマテリアルを物へドロップすると、全部のサブメッシュに入る</li>
+</ul>
+
+<h3>3. シェーダーの書き方 (.hlsl)</h3>
+<pre><code>// @include "ToonCommon.hlsl"
+// @queue opaque
+// @cull back
+// @group Main
+// @tooltip 色 (sRGB)
+// @param color   BaseColor (1, 1, 1, 1)
+// @param texture BaseMap   white
+// @param float   Softness  0.05 range(0, 0.5)
+// @param toggle  UseRim    1
+// @if UseRim
+// @param float   RimStrength 0.3 range(0, 2)
+// @endif
+// @group
+float4 Surface(SurfaceInput IN)
+{
+    float3 albedo = ToLinear(BaseColor.rgb) * BaseMap.Sample(g_Sampler, IN.UV).rgb;
+    return float4(Lit(albedo, IN.Normal, IN.WorldPosition, 0.0f, 0.5f), 1.0f);   // 色 (線形の HDR) と不透明度
+}</code></pre>
+
+<h4>描き方の指定</h4>
+<table>
+<tr><th>行</th><th>値 (太字が既定)</th><th>意味</th></tr>
+<tr><td><code>// @queue</code></td><td><b>opaque</b> | transparent</td><td>transparent は不透明の後に遠い順に描く</td></tr>
+<tr><td><code>// @blend</code></td><td>opaque | alpha | additive | premultiplied</td><td>既定は opaque (transparent なら alpha)</td></tr>
+<tr><td><code>// @cull</code></td><td><b>back</b> | front | none</td><td>none で両面</td></tr>
+<tr><td><code>// @zwrite</code></td><td>on | off</td><td>既定は opaque で on / transparent で off</td></tr>
+<tr><td><code>// @depth</code></td><td><b>test</b> | read</td><td>read はシーンの深度を <code>SceneDepth</code> / <code>SceneWorldPosition</code> で読む (深度のテストはしない。<code>@queue transparent</code> が要る)</td></tr>
+<tr><td><code>// @include "x.hlsl"</code></td><td>同じフォルダ / <code>"Assets/..."</code></td><td>中身をその場所に入れる。同じファイルは 1 回だけ。中の <code>@param</code> も使える。直すと使っているシェーダーが全部コンパイルし直す (v7.2)</td></tr>
+<tr><td><code>// @outline on</code></td><td>on | <b>off</b></td><td>輪郭線のパス (Inverted Hull。opaque だけ。影には入らない)。<code>@outline-width</code> が要る (v7.3)</td></tr>
+<tr><td><code>// @outline-width</code> 名前</td><td>float の <code>@param</code> の名前</td><td>太さ (画面の px)。頂点の色の A を掛ける。0 なら描かない</td></tr>
+<tr><td><code>// @outline-offset</code> 名前</td><td>同上 (省略可)</td><td>カメラから遠ざける長さ (前髪の線が顔に刺さる時)</td></tr>
+<tr><td><code>// @outline-fade</code> 名前</td><td>同上 (省略可)</td><td>これより遠いと距離に合わせて細くする。0 = しない</td></tr>
+</table>
+
+<h4>パラメーター (@param。最大 64 個)</h4>
+<table>
+<tr><th>書き方</th><th>シェーダーの中</th><th>既定値</th></tr>
+<tr><td><code>// @param float Name 1.0 range(0, 4)</code></td><td><code>float</code></td><td>0。range でスライダー</td></tr>
+<tr><td><code>// @param color Name (1, 0.5, 0.2, 1)</code></td><td><code>float4</code> (sRGB のまま来る。<code>ToLinear</code> で線形へ)</td><td>(1,1,1,1)。3 つなら A = 1</td></tr>
+<tr><td><code>// @param vector Name (1, 0, 0, 0)</code></td><td><code>float4</code></td><td>0</td></tr>
+<tr><td><code>// @param toggle Name 1</code></td><td><code>float</code> (0 / 1)。Inspector はチェックボックス</td><td>0</td></tr>
+<tr><td><code>// @param texture Name white</code></td><td><code>Texture2D</code> : <code>Name.Sample(g_Sampler, uv)</code></td><td>white / アセットのパス (black は使えない)</td></tr>
+<tr><td><code>// @param texture3d Name builtin:PerlinWorley3D:64</code></td><td><code>Texture3D</code></td><td>エンジンが作るノイズ (ValueNoise3D など)</td></tr>
+</table>
+<p>Inspector の見せ方 : <code>// @group 見出し</code> (以後の @param を畳めるまとまりに。<code>// @group</code> だけで終わり) / <code>// @tooltip 説明</code> (次の @param) / <code>// @if Toggle</code> 〜 <code>// @endif</code> (toggle が ON の時だけ出す。<code>!Toggle</code> で OFF の時。シェーダーの中ではいつも使える)。見出しを右クリックすると、まとまりの値を写す / 貼る / 元に戻す。</p>
+<p>使えない名前 (予約) : <code>Surface</code> <code>SurfaceInput</code> <code>Lit</code> <code>ToLinear</code> <code>IN</code> <code>Time</code> <code>MainLight</code> <code>MainLightShadow</code> <code>AdditionalLight</code> <code>AdditionalLightCount</code> <code>AmbientColor</code> <code>LightingModel</code> <code>SceneDepth</code> <code>SceneWorldPosition</code> <code>HasSceneDepth</code> <code>Outline</code>。</p>
+
+<h4>SurfaceInput IN</h4>
+<table>
+<tr><th>値</th><th>型</th><th>意味</th></tr>
+<tr><td><code>WorldPosition</code> / <code>LocalPosition</code></td><td>float3</td><td>この点のワールド / 物の空間の位置</td></tr>
+<tr><td><code>Normal</code></td><td>float3</td><td>カメラ側を向けたワールドの法線</td></tr>
+<tr><td><code>VertexNormal</code></td><td>float3</td><td>補間しただけの法線 (向け直す前。v7.2)</td></tr>
+<tr><td><code>FrontFacing</code></td><td>bool</td><td>表の面か (両面の物の裏は false。v7.2)</td></tr>
+<tr><td><code>ViewDirection</code> / <code>CameraPosition</code></td><td>float3</td><td>カメラ → この点 (長さ 1) / カメラの位置</td></tr>
+<tr><td><code>UV</code> / <code>ScreenUV</code></td><td>float2</td><td>テクスチャの座標 / 画面の 0〜1</td></tr>
+<tr><td><code>Color</code></td><td>float4</td><td>頂点の色</td></tr>
+<tr><td><code>Time</code></td><td>float</td><td>秒</td></tr>
+<tr><td><code>LocalToWorld</code> / <code>WorldToLocal</code></td><td>float4x4</td><td>行ベクトル : <code>mul(float4(p, 1), M)</code></td></tr>
+<tr><td><code>Particle*</code></td><td>-</td><td>VFX の粒に付けた時だけ (Color / Age / Random / Size / Velocity / Corner)。マテリアルでは色 1、他は 0</td></tr>
+</table>
+
+<h4>使える関数</h4>
+<table>
+<tr><th>関数</th><th>返す物</th></tr>
+<tr><td><code>Lit(albedo, normal, position, metallic, roughness)</code></td><td>シーンと同じライティング (ライト / 環境光 / 影)。一番手軽</td></tr>
+<tr><td><code>ToLinear(rgb)</code></td><td>sRGB → 線形 (color の @param に使う)</td></tr>
+<tr><td><code>MainLight(out dir, out color)</code></td><td>一番目の平行光源 (dir = 光の進む向き、color = 色 × 強さ)。無ければ false</td></tr>
+<tr><td><code>MainLightShadow(position, normal)</code></td><td>太陽の影だけ (1 = 光、0 = 影。N・L は含まない)</td></tr>
+<tr><td><code>AdditionalLightCount(position)</code> / <code>AdditionalLight(n, position, normal, out dir, out color, out atten)</code></td><td>点 / スポット / 2 つ目からの平行光源。dir = 点 → ライト、atten = 距離 / スポット × 影。数を先に同じ position で呼ぶ</td></tr>
+<tr><td><code>AmbientColor(normal)</code></td><td>環境光 (線形。Unlit なら 0)</td></tr>
+<tr><td><code>LightingModel()</code></td><td>0 Unlit / 1 Lambert / 2 PBR (シーンビューの描き方)</td></tr>
+<tr><td><code>SceneDepth(screenUV)</code> / <code>SceneWorldPosition(screenUV)</code></td><td><code>@depth read</code> の時だけ (それ以外は 1 = 一番奥)</td></tr>
+<tr><td><code>g_Sampler</code> / <code>g_LinearClamp</code></td><td>サンプラー (線形・繰り返し / 線形・端で止める)</td></tr>
+<tr><td><code>float4 Outline(SurfaceInput IN)</code> (自分で書く)</td><td><code>@outline on</code> の線の色 (線形)。書かなければ黒</td></tr>
+</table>
+<p>エラーは「ファイル:行」で Console に出る (<code>@include</code> したファイルはそのファイルの行)。<code>Surface</code> が無い / 予約の名前 / 同じ名前 2 回 / <code>@if</code> の名前が toggle でない、もエラー。</p>
+
+<h3>4. マテリアル (.material.json)</h3>
+<p>Shader を付けると、色 / テクスチャ / 金属 / 粗さ の欄は使わず、シェーダーが色を決める (<code>Transparent</code> / <code>DoubleSided</code> もシェーダーの <code>@queue</code> / <code>@cull</code> が決める)。<code>values</code> に無い値はシェーダーの既定値。</p>
+<pre><code>{
+  "format": "GameEngineMaterial",
+  "version": 1,
+  "color": [1, 1, 1, 1], "texture": null, "metallic": 0, "roughness": 0.6,
+  "transparent": false, "doubleSided": false,
+  "shader": { "guid": "df1c8410-…", "path": "Assets/Samples/Toon/ToonSkin.hlsl" },
+  "values": {
+    "BaseColor": [1, 0.86, 0.78, 1],                 // color / vector
+    "ShadowSoftness": 0.03,                          // float / toggle
+    "BaseMap": { "guid": "…", "path": "Assets/…/Hero_Textures/body.png" }   // texture (white / builtin:… は文字列)
+  }
+}</code></pre>
+<table>
+<tr><th>付け方</th><th>する事</th></tr>
+<tr><td>モデルのマテリアルを使う</td><td><code>Hero_Materials/xxx.material.json</code> を選び、Inspector の Shader に <code>.hlsl</code>。元のテクスチャは自分で <code>texture</code> の @param に入れ直す</td></tr>
+<tr><td>新しく作る</td><td>Assets &gt; Create Material (または Project の右クリック) → Shader を選ぶ → 物へドロップ / Materials の欄へ</td></tr>
+<tr><td>トゥーンの見本</td><td>キャラクターの一番上を選んで <b>Toon &gt; Make Toon Materials</b>。マテリアルの名前 (Face / Skin / Body / Hair / Eye / Cloth / Dress …) で部位を当て、隣に <code>名前_Toon.material.json</code> を作って付け替える (元のテクスチャと色は BaseMap / BaseColor へ。元のマテリアルは変えない)</td></tr>
+</table>
+
+<h3>5. コードから</h3>
+<pre><code>var mat = assets.LoadMaterial("Assets/Characters/Hero/Hero_Materials/Body.material.json");   // AssetManager
+mat.ShaderValues["BaseColor"] = new Vector4(1, 0.8f, 0.8f, 1);   // float / Vector4 / テクスチャのパス string
+mat.Apply();                                                       // C++ へ送る (Save() でファイルへ)
+
+// キャラごとに値を変える : 実行時の写し (ファイルに書かない)
+var instance = renderer.Materials[0]!.CreateInstance();
+renderer.Materials[0] = instance;
+// 元が変わったら (元の Version が増えたら) instance.CopyFrom(元); instance.Apply();  使い終わったら instance.Dispose();</code></pre>
+<p>例 : <code>Scripts/ToonCharacter.cs</code> (サブメッシュごとに写しを作り、頭の向きを毎フレーム入れる)。</p>
+
+<h3>6. 部位ごとのシェーダーを足す (トゥーンの見本から)</h3>
+<p>共通の光の計算は <code>ToonCommon.hlsl</code> にある。<code>@include</code> して <code>ToonParts</code> の値を変えるだけで新しい部位になる (<code>ToonSkin.hlsl</code> が 16 行ほどの例)。</p>
+<pre><code>// @include "ToonCommon.hlsl"
+// @group Skin
+// @param color TerminatorColor (0.55, 0.16, 0.10, 1)
+// @param float TerminatorWidth 0.08 range(0, 0.3)
+// @group
+float4 Surface(SurfaceInput IN)
+{
+    ToonParts p = ToonDefaults(IN);
+    p.TerminatorColor = ToLinear(TerminatorColor.rgb);
+    p.TerminatorWidth = TerminatorWidth;
+    return ToonLighting(IN, p);
+}</code></pre>
+
+<h3>困った時</h3>
+<table>
+<tr><th>こと</th><th>見る所</th></tr>
+<tr><td>Blender で直したのにマテリアルが変わらない</td><td>マテリアルの json は最初の 1 回しか作らない。消して作り直させるか、Inspector で直す</td></tr>
+<tr><td>一部の部位だけ元のマテリアルのまま</td><td>シーンの MeshRenderer の Materials がそのサブメッシュを持っていない (分け直した後など)</td></tr>
+<tr><td>テクスチャが付かない</td><td>Base Color に画像を直接つないだか / <code>&lt;Base&gt;_Textures</code> があるか。シェーダーでは <code>texture</code> の @param に入れたか</td></tr>
+<tr><td>色が明るすぎ / 白っぽい</td><td>color の @param は sRGB のまま来るので <code>ToLinear</code> を通す。決めた色を保ちたい時はカメラの Tonemapper を Neutral に</td></tr>
+<tr><td>シェーダーを直したのに古いまま</td><td>Console のエラー (ファイル:行) を見る。<code>.shader</code> (エンジンの雛形) を変えた時は GameEngine_console をビルドし直す</td></tr>
+<tr><td>線が出ない</td><td><code>@queue opaque</code> か / 太さの値が 0 でないか / 頂点の色の A が 0 でないか</td></tr>
+</table>
 </article>
 
 <article data-id="camera" data-title="カメラ / 描画の設定 / マテリアル (v1.5)">
