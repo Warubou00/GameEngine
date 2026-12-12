@@ -1,0 +1,45 @@
+TS6 : 見本のトゥーンの顔 (ToonFace) / Blender アドオン 1.4.0 Bake Face Shadow / toon_demo の仕上げ  2026-12-12
+================================================================================
+版 : エンジンは 7.3.0.0 のまま (見本と Blender のアドオンだけ。リリースノートなし)。アドオン 1.3.0 → 1.4.0
+
+■ 見本 (SampleProject / CSharp_console/Project)
+- Assets/Samples/Toon/ToonFace.hlsl (新) : 顔。@include ToonCommon
+  - Sphere (既定) : Face Normal Blend 0.85 で法線を頭の楕円体 (Head Radius) の向きと混ぜる
+  - Sdf : Use Face Shadow Map。頭の空間の右 / 上で地図を読み、光の水平の角度 (正面 0〜180) < 値 × 180 なら光。左からの光は左右反転。上下からの光は Sphere
+  - Normal : Face Normal Blend 0
+  - Blush (頬の赤み、既定 0) / Receive Hair Shadow (既定 OFF)
+  - 地図は G を読む (BC1 で 6 bit)
+- ToonCommon.hlsl : ToonParts.LitOverride (-1 = N・L、0〜1 = 光の割合を段の前後へ)、Head Fallback Up / Forward (物の空間。既定 Y / -Z)
+- Scripts/ToonSunDemo.cs (新) : 太陽を回す (TurnSpeed 20°/s、L 回す / 止める、E 昼 ⇔ 夕方 (高さ 12°、橙))
+- Scripts/Editor/ToonTools.cs : Face → ToonFace。FaceMapFor / ApplyFaceMap (色のテクスチャの隣の FaceShadowMap.png / .json → Use Face Shadow Map / 地図 / 頭の大きさ)、
+  HeadFallbackFor (json の頭の中心とキャラの上 / 前をメッシュの物の空間へ。Girl のメッシュは X に 90 度回っている)、UpgradeToon でも足す
+- Assets/Scenes/toon_demo.scene.json : 太陽に ToonSunDemo (Package では Girl Toon + ToonCharacter + Sdf の顔、Neutral)
+
+■ Blender アドオン 1.4.0 (Tools/Blender/tsumugi_fbx_io)
+- face_shadow.py (新) : Bake Face Shadow。Face の部位を頭の正面の 2D に描き、画素ごとに θ* = atan2(前, -右) (法線を Smooth で楕円体と混ぜる)、Blur、
+  8 bit の白黒 PNG を直に書く (gAMA なし) + FaceShadowMap.json (center / size / headCenter (エンジンの空間) / headRadius …)
+- toon_parts.py : 設定 (Head Center Up 0.08 / Head Radius / Smooth 0.6 / Blur 4 / Size 512 / Folder)、ui.py : パネル Face Shadow (ToonFace)
+- tests/toon_face_bake.py (新、run_tests.ps1 に追加)、tests/toon_girl_face.py (Girl の手順。全体には入れない)
+
+■ テスト
+- toon (見本) : toonFaceChecks (EditorTest.ToonFace.cs) : ToonFace のコンパイル / まとまり、Make Toon Materials の顔の地図の値、
+  Build Game で toon_demo (見本の .hlsl と @include / Package は ToonFace / Hair / Eye / FaceShadowMap.png も Data に、プレイヤーのログにシェーダー / テクスチャのエラー無し、
+  ToonSunDemo ready、エディターの再生と同じ (Package 91 物、誤差 0))
+  リポジトリ 26 / 0、Package 28 / 0
+- 撮る (toon-view-face-…) :
+  Sdf の式の球 (半径 1、地図 2.2 m) 光 0 / 45 / 90 / -45 度 : 光の割合 1.000 / 0.894 / 0.500 / 0.894 (式の白黒 1.000 / 0.892 / 0.500)、-45 は +45 の左右反転 (同じ画素数、平均 x 反転)
+  Girl の顔 (顔以外を緑、顔 = マゼンタ / 青) : 行ごとの光 ⇔ 影の切り替わりの数 (1 = 境目 1 本)
+    光 45° : Sphere 0.62 / Normal 5.07 / Sdf 1.56
+    光 75° : Sphere 1.18 / Normal 5.04 / Sdf 1.10
+    光 90° : Sphere 1.05 / Normal 5.29 / Sdf 1.10
+    顔の色に囲まれた影の島 : Sphere 0〜1、Normal 1〜3、Sdf 0〜1
+- アドオン run_tests.ps1 : ALL PASS (face shadow : 0 / 45 / 90 / 135 度の面積が式と一致、左右対称、PNG の値、Blur、Smooth 1 = 球、ボタン)
+
+■ 落とし穴
+- System.Drawing の PNG は gAMA が付き、テクスチャの読み込み (WIC → BC1_UNORM) が sRGB として線形に直す → 地図の値が小さくなる。地図は色空間の印なしで書く
+- FBX のメッシュの物は回っている (Girl : X 90°) ので、物の行列での頭の近似は軸も物の空間の値が要る (Head Fallback Up / Forward)
+- Girl の Eye の部位は目のまわりの箱 (肌を含む) なので、顔の影の中で四角く明るく見える (TS3 の分け方。直すなら Eye を目の形に)
+
+■ Package (git 外)
+- Samples/Toon、Scripts、Scripts/Editor を写した。Girl_Textures に FaceShadowMap.png / .json (Girl : 顔 1,691 面、34 cm 四方)、Face_Toon を作り直し、toon_demo を書き直し
+- Tools/Blender : tsumugi_fbx_io-1.4.0.zip (1.3.0 を消した)

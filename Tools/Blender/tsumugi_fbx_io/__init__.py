@@ -16,7 +16,7 @@
 bl_info = {
     "name": "Tsumugi FBX IO",
     "author": "Tsumugi Engine",
-    "version": (1, 3, 0),
+    "version": (1, 4, 0),
     "blender": (4, 4, 0),
     "location": "View3D > Sidebar > Tsumugi, File > Import",
     "description": "Import / export .mod.fbx / .skl.fbx / .anm.fbx for Tsumugi Engine, and make hair bones",
@@ -37,13 +37,14 @@ if "bpy" in locals():   # Blender の「スクリプトの読み直し」
     importlib.reload(hair_weights)
     importlib.reload(hair_ops)
     importlib.reload(toon_parts)
+    importlib.reload(face_shadow)
     importlib.reload(ui)
 
 import bpy
 
-from . import fbx_settings, properties, texture_io, export_ops, clip_ops, check_ops, retarget, import_ops, hair_build, hair_weights, hair_ops, toon_parts, ui
+from . import fbx_settings, properties, texture_io, export_ops, clip_ops, check_ops, retarget, import_ops, hair_build, hair_weights, hair_ops, toon_parts, face_shadow, ui
 
-_modules = (properties, export_ops, clip_ops, check_ops, import_ops, hair_ops, toon_parts, ui)
+_modules = (properties, export_ops, clip_ops, check_ops, import_ops, hair_ops, toon_parts, face_shadow, ui)
 
 
 def register():

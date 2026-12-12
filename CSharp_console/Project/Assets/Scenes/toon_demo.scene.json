@@ -3,7 +3,7 @@
   "version": 1,
   "entities": [
     {
-      "id": "daf6611f-1ae5-4a46-a03f-d6f960e5e279",
+      "id": "3dd222a4-9af6-445a-bf37-b71dfe69b904",
       "name": "Directional Light",
       "active": true,
       "components": [
@@ -36,11 +36,30 @@
             1
           ],
           "Parent": null
+        },
+        {
+          "type": "GameEngine_console.ToonSunDemo",
+          "TurnSpeed": 20,
+          "Height": 40,
+          "EveningHeight": 12,
+          "DayColor": [
+            1,
+            1,
+            1
+          ],
+          "EveningColor": [
+            1,
+            0.62,
+            0.38
+          ],
+          "Evening": false,
+          "Yaw": 0,
+          "Stopped": false
         }
       ]
     },
     {
-      "id": "d87b55cd-5621-466c-8904-35bc98378d32",
+      "id": "72613351-601a-4435-bb2e-b04527fa1487",
       "name": "Main Camera",
       "active": true,
       "components": [
@@ -109,7 +128,7 @@
       ]
     },
     {
-      "id": "018f2340-f025-4263-9243-158ffa0c67ec",
+      "id": "b1b0ebd6-f6b8-4c84-a549-bf6af3ab5a6e",
       "name": "Toon Ground",
       "active": true,
       "components": [
@@ -151,7 +170,7 @@
       ]
     },
     {
-      "id": "9775b2c3-8335-4cae-854b-64b43f73c86d",
+      "id": "0c96be81-f27b-4d22-bcd3-6fd5c0ba9019",
       "name": "Toon Base Sphere",
       "active": true,
       "components": [
@@ -193,7 +212,7 @@
       ]
     },
     {
-      "id": "d2ef52ea-7914-4e2c-a950-145fb297a4b7",
+      "id": "4cb3368b-2b0f-439b-a5ed-f37a663038f8",
       "name": "Toon Skin Sphere",
       "active": true,
       "components": [
@@ -235,7 +254,7 @@
       ]
     },
     {
-      "id": "29fe35a7-8655-40c3-ab7b-1fd7b58dbbf6",
+      "id": "8603bf5e-5f17-4e94-8fb0-89e81610808e",
       "name": "Toon Cloth Sphere",
       "active": true,
       "components": [
@@ -277,7 +296,7 @@
       ]
     },
     {
-      "id": "7a7f5067-41ba-4e49-aa5b-1f8fe17f758a",
+      "id": "34450151-724d-4a7c-9be8-fd0e0be4fd85",
       "name": "PBR Sphere",
       "active": true,
       "components": [
@@ -319,7 +338,7 @@
       ]
     },
     {
-      "id": "a8005fb5-26d0-4815-99be-471761517ba2",
+      "id": "d032d268-bf69-4d8f-838e-d98b86ffa288",
       "name": "Toon Pillar",
       "active": true,
       "components": [

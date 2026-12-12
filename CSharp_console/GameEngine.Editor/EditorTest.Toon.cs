@@ -190,7 +190,7 @@ internal sealed partial class EditorTest
         var toon = World.Get<MeshRenderer>(holder).Materials;
         string shaderOf(int i) => Path.GetFileNameWithoutExtension(toon[i]?.Shader ?? "");
         check(count == 6 && toon.Select(m => m!.Path).SequenceEqual(new[] { "Face", "Hair_1", "Skin", "Cloth.001", "Eye", "Prop" }.Select(n => $"{ToonTestFolder}/{n}_Toon.material.json")) &&
-              shaderOf(0) == "ToonBase" && shaderOf(1) == "ToonHair" && shaderOf(4) == "ToonEye" && shaderOf(2) == "ToonSkin" && shaderOf(3) == "ToonCloth" && shaderOf(5) == "ToonBase" &&
+              shaderOf(0) == "ToonFace" && shaderOf(1) == "ToonHair" && shaderOf(4) == "ToonEye" && shaderOf(2) == "ToonSkin" && shaderOf(3) == "ToonCloth" && shaderOf(5) == "ToonBase" &&
               toon[0]!.ShaderValues["ShadowColor"] is Vector4 faceShadow && faceShadow.X > 0.9f && toon[3]!.ShaderValues["Shadow2Enabled"] is float on && on == 1.0f &&
               toon[4]!.ShaderValues["ReceiveShadowStrength"] is float eye && eye == 0.0f,
               $"[toon] Make Toon Materials guesses the part from the name ({count} : {string.Join(", ", Enumerable.Range(0, toon.Length).Select(shaderOf))})");
@@ -228,7 +228,7 @@ internal sealed partial class EditorTest
             string shaderOfPart(string part) => Path.GetFileNameWithoutExtension(toonOf(part).Shader ?? "");
             var drawn = World.Get<MeshRenderer>(EditorWorld.WithDescendants(World, character).First(e => World.Has<MeshRenderer>(e))).Materials;
             check(slots == 5 && drawn.Length == 5 && drawn.All(ToonIs) && shaderOfPart("Skin") == "ToonSkin" && shaderOfPart("Cloth") == "ToonCloth" &&
-                  shaderOfPart("Face") == "ToonBase" && shaderOfPart("Hair") == "ToonHair" && shaderOfPart("Eye") == "ToonEye" &&   // TS5 : Hair / Eye
+                  shaderOfPart("Face") == "ToonFace" && shaderOfPart("Hair") == "ToonHair" && shaderOfPart("Eye") == "ToonEye" &&   // TS5 : Hair / Eye
                   toonOf("Eye").ShaderValues["ReceiveShadowStrength"] is float eyeShadow && eyeShadow == 0.0f &&
                   toonOf("Hair").ShaderValues["ShadowColor"] is Vector4 hairShadow && hairShadow.Z > hairShadow.X,
                   $"[toon] the Girl's Toon Parts get their own shaders ({string.Join(", ", partNames.Select(p => $"{p} {shaderOfPart(p)}"))})");
@@ -252,6 +252,11 @@ internal sealed partial class EditorTest
     // ---------------------------------------------------------------------
     private IEnumerable<int> toonView(string mode)
     {
+        if (mode.StartsWith("face-", StringComparison.Ordinal))   // TS6
+        {
+            foreach (var step in toonFaceView(mode[5..])) yield return step;
+            yield break;
+        }
         if (mode is "ring" or "ring-tilt" or "eye" or "gloss")   // TS5
         {
             foreach (var step in toonView5(mode)) yield return step;
@@ -376,6 +381,8 @@ internal sealed partial class EditorTest
                 ref var t = ref World.Get<Transform>(e);
                 t.Rotation = Quaternion.CreateFromYawPitchRoll(30.0f * MathF.PI / 180.0f, 45.0f * MathF.PI / 180.0f, 0.0f);
                 t.MarkDirty();
+                if (ComponentRegistry.Find("GameEngine_console.ToonSunDemo") != null)   // TS6 : 再生中に太陽を回す (L / E)
+                    World.GetPool(gameType("ToonSunDemo")).SetBoxed(e, Activator.CreateInstance(gameType("ToonSunDemo"))!);
             }
         }
         if (toonHasGirl)
