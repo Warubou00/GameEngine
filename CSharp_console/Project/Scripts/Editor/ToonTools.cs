@@ -13,6 +13,8 @@ namespace GameEngine_console.Editor;
 //                                Face / Skin / Hair / Eye / Cloth (.001 などの番号付きも) なので、そのまま部位ごとのシェーダー / 値になる
 //                                TS5 : Hair → ToonHair (天使の輪) / Eye → ToonEye (影なし、ハイライト) / Cloth は隣の <名前>_Metallic.png を光沢のマスクに。
 //                                前に作った Toon のマテリアルも、部位のシェーダーが変わっていれば付け替える (値は残し、無い見本の値だけ足す)
+//                                TS6 : Face → ToonFace。テクスチャの隣に FaceShadowMap.png / .json (Blender の Bake Face Shadow) があれば
+//                                Use Face Shadow Map と地図の中心 / 大きさ / 頭の大きさ、全部の部位の Head Fallback Center (ToonCharacter の無い時) を入れる
 //   Toon > Create Toon Demo    : 今のシーンに見本の球 / 箱 / 床を置く (Base / Skin / Cloth / 比べる PBR)
 //   Toon > Toon Preview (窓)   : 太陽の向きを回す / PBR と比べる / 見本の値 (やわらかい / くっきり / 夕方)
 // ==========================================================================
@@ -36,12 +38,13 @@ public static class ToonTools
         return Part.Base;
     }
 
-    /// <summary>部位のシェーダー (TS2 : Base / Skin / Cloth、TS5 : Hair / Eye。Face は TS6 まで Base に部位の値)</summary>
+    /// <summary>部位のシェーダー (TS2 : Base / Skin / Cloth、TS5 : Hair / Eye、TS6 : Face)</summary>
     public static string ShaderFor(Part part) => part switch
     {
         Part.Skin  => $"{Folder}/ToonSkin.hlsl",
         Part.Cloth => $"{Folder}/ToonCloth.hlsl",
         Part.Hair  => $"{Folder}/ToonHair.hlsl",
+        Part.Face  => $"{Folder}/ToonFace.hlsl",
         Part.Eye   => $"{Folder}/ToonEye.hlsl",
         _          => $"{Folder}/ToonBase.hlsl",
     };
@@ -74,6 +77,7 @@ public static class ToonTools
         toon.ShaderValues["BaseColor"] = source.Color;
         foreach (var (name, value) in PresetFor(kind)) toon.ShaderValues[name] = value;
         if (kind == Part.Cloth && GlossMaskFor(source.Texture) is { } mask) { toon.ShaderValues["UseGlossMask"] = 1.0f; toon.ShaderValues["GlossMask"] = mask; }
+        ApplyFaceMap(toon, kind, source.Texture, overwrite: true);
         toon.Color = source.Color;
         toon.Texture = source.Texture;
         toon.DoubleSided = source.DoubleSided;
@@ -94,6 +98,66 @@ public static class ToonTools
         return File.Exists(EditorApi.Assets.FullPath(path)) ? path : null;
     }
 
+    /// <summary>TS6 : 色のテクスチャの隣の FaceShadowMap.png / .json (Blender の Bake Face Shadow)。無ければ null</summary>
+    public static (string Png, Vector2 Center, float Size, Vector3 HeadRadius, Vector3 HeadCenter)? FaceMapFor(string? texture)
+    {
+        if (string.IsNullOrEmpty(texture)) return null;
+        var folder = Path.GetDirectoryName(texture)!.Replace('\\', '/');
+        var png = $"{folder}/FaceShadowMap.png";
+        var json = EditorApi.Assets.FullPath($"{folder}/FaceShadowMap.json");
+        if (!File.Exists(EditorApi.Assets.FullPath(png)) || !File.Exists(json)) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(json));
+            var r = doc.RootElement;
+            float at(string name, int i) => r.GetProperty(name)[i].GetSingle();
+            return (png, new Vector2(at("center", 0), at("center", 1)), r.GetProperty("size").GetSingle(),
+                    new Vector3(at("headRadius", 0), at("headRadius", 1), at("headRadius", 2)), new Vector3(at("headCenter", 0), at("headCenter", 1), at("headCenter", 2)));
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
+        {
+            Console.WriteLine($"[Toon] {json} : {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>TS6 : 顔の影の地図の値を入れる (Face : Use Face Shadow Map / 地図 / 頭の大きさ、全部の部位 : Head Fallback Center)。overwrite = false なら無い値だけ</summary>
+    public static void ApplyFaceMap(Material toon, Part kind, string? texture, bool overwrite)
+    {
+        if (FaceMapFor(texture) is not { } map) return;
+        void set(string name, object value) { if (overwrite) toon.ShaderValues[name] = value; else toon.ShaderValues.TryAdd(name, value); }
+        set("HeadFallbackCenter", new Vector4(map.HeadCenter, 0));
+        if (kind != Part.Face) return;
+        set("UseFaceShadowMap", 1.0f);
+        set("FaceShadowMap", map.Png);
+        set("FaceMapCenter", new Vector4(map.Center, 0, 0));
+        set("FaceMapSize", map.Size);
+        set("HeadRadius", new Vector4(map.HeadRadius, 0));
+    }
+
+    /// <summary>
+    /// TS6 : ToonCharacter の無い時 (編集中) の頭の空間を、メッシュの物の空間で入れる (Head Fallback Center / Up / Forward)。
+    /// FBX のメッシュは物が回っている事がある (Girl は Blender の Z 上のまま X に 90 度) ので、キャラクター (root) の空間 (上 Y / 前 -Z) の値を
+    /// メッシュの物の空間へ直す。値は FaceShadowMap.json の頭の中心 (色のテクスチャの隣にある時だけ)
+    /// </summary>
+    public static void HeadFallbackFor(Entity root, Entity mesh, Material?[] materials)
+    {
+        var world = EditorApi.World;
+        if (!Matrix4x4.Invert(Hierarchy.GetWorldMatrix(world, mesh), out var worldToMesh)) return;
+        var rootToMesh = Hierarchy.GetWorldMatrix(world, root) * worldToMesh;
+        foreach (var toon in materials.Distinct())
+        {
+            if (toon == null || !IsToon(toon) || toon.Path == "") continue;
+            var texture = toon.ShaderValues.TryGetValue("BaseMap", out var b) ? b as string : null;
+            if (FaceMapFor(texture) is not { } map) continue;
+            toon.ShaderValues["HeadFallbackCenter"] = new Vector4(Vector3.Transform(map.HeadCenter, rootToMesh), 0);
+            toon.ShaderValues["HeadFallbackUp"] = new Vector4(Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitY, rootToMesh)), 0);
+            toon.ShaderValues["HeadFallbackForward"] = new Vector4(Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, rootToMesh)), 0);
+            toon.Apply();
+            toon.Save();
+        }
+    }
+
     /// <summary>
     /// TS5 : 前に作った Toon のマテリアルの部位のシェーダーが、今の ShaderFor と違えば付け替える (Hair / Eye が ToonBase だった物)。
     /// 値は残し、無い見本の値だけ足す。付け替えたら true
@@ -112,6 +176,7 @@ public static class ToonTools
             toon.ShaderValues.TryAdd("UseGlossMask", 1.0f);
             toon.ShaderValues.TryAdd("GlossMask", mask);
         }
+        ApplyFaceMap(toon, kind, toon.ShaderValues.TryGetValue("BaseMap", out var baseMap) ? baseMap as string : null, overwrite: false);   // TS6
         toon.Apply();
         toon.Save();
         Console.WriteLine($"[Toon] {toon.Path} ({kind}) : shader -> {shader}");
@@ -169,6 +234,7 @@ public static class ToonTools
                 count++;
             }
             if (changed) EditorApi.Modify<MeshRenderer>(e, r => { r.Materials = materials; return r; });
+            HeadFallbackFor(root, e, materials);   // TS6
         }
         Console.WriteLine($"[Toon] Make Toon Materials : {made.Count} materials, {count} slots");
         return count;

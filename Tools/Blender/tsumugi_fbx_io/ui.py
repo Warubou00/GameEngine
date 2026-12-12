@@ -12,7 +12,7 @@ import bpy
 
 import textwrap
 
-from . import check_ops, export_ops, hair_ops, toon_parts
+from . import check_ops, export_ops, hair_ops, toon_parts, face_shadow
 
 
 class TSUMUGI_UL_clips(bpy.types.UIList):
@@ -316,6 +316,18 @@ class TSUMUGI_PT_toon(bpy.types.Panel):
         row = box.row(align=True)
         row.prop(s, "outline_width")
         row.operator("tsumugi.toon_outline_width", text="Set")
+
+        box = layout.box()   # TS6
+        box.label(text="Face Shadow (ToonFace)", icon="LIGHT_SUN")
+        col = box.column(align=True)
+        col.prop(s, "face_center_up")
+        col.prop(s, "head_radius")
+        row = col.row(align=True)
+        row.prop(s, "face_bake_smooth")
+        row.prop(s, "face_bake_blur")
+        col.prop(s, "face_map_resolution")
+        col.prop(s, "face_map_folder")
+        box.operator("tsumugi.toon_bake_face_shadow", icon="RENDER_STILL")
 
 
 classes = (TSUMUGI_UL_clips, TSUMUGI_PT_export, TSUMUGI_PT_check, TSUMUGI_PT_hair, TSUMUGI_PT_toon)

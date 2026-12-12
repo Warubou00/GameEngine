@@ -151,7 +151,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#blender-textures">テクスチャ</a></li>
     <li class="sub"><a href="#blender-check">チェック</a></li>
     <li class="sub"><a href="#blender-hair">髪のボーン</a></li>
-    <li class="sub"><a href="#blender-toon">Toon Parts (部位分け)</a></li>
+    <li class="sub"><a href="#blender-toon">Toon Parts (部位分け / 顔の影)</a></li>
     <li class="sub"><a href="#blender-rules">決まりとできない事</a></li>
     <li class="head">揺れもの</li>
     <li><a href="#bonephysics">Bone Physics (骨の揺れ)</a></li>
@@ -170,7 +170,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#customshader-include">@include / まとまり / toggle (v7.2)</a></li>
     <li class="sub"><a href="#customshader-instance">実行時の写し / カリング / Neutral (v7.2)</a></li>
     <li class="sub"><a href="#customshader-outline">輪郭線のパス @outline (v7.3)</a></li>
-    <li class="sub"><a href="#customshader-toon">見本 : トゥーン (TS2 / TS5)</a></li>
+    <li class="sub"><a href="#customshader-toon">見本 : トゥーン (TS2 / TS5 / TS6)</a></li>
     <li class="head">組み込みのコンポーネント</li>
     <li><a href="#components">コンポーネントの使い方</a></li>
 <!--COMPONENT_NAV-->
@@ -718,7 +718,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <p><b>View &gt; Analysis &gt; VFX Profiler</b> : 生きている粒 / 容量、画面に映った数 (スプライトだけ)、エミッター、エフェクトの数、リボンの点の枠 / メッシュの種類 (v5.3)、CPU の時間、GPU の時間 (VFX Update / 描画) と、その移り変わりのグラフ。下の表は動いているエフェクト (持ち主 / アセット / 粒 / 時間 / 状態 / LOD / 距離 / 位置。v5.8 : 状態の culled / budget は止めた物) で、見出しで並べ替え、行をクリックで持ち主を選びます (<code>Vfx.PlayAt</code> と VFX Editor のプレビューは持ち主なし)。開いている間だけ GPU の時間を計ります。</p>
 
 <!-- ======================================================================= -->
-<h2 id="blender">Blender アドオン : Tsumugi FBX IO (v6.1、髪のボーン v6.2、テクスチャ v7.1、Toon Parts 1.3.0)</h2>
+<h2 id="blender">Blender アドオン : Tsumugi FBX IO (v6.1、髪のボーン v6.2、テクスチャ v7.1、Toon Parts 1.3.0、顔の影 1.4.0)</h2>
 <p>Blender (4.4 以上。5.3 で確認) から、エンジンのモデル <code>.mod.fbx</code>・骨 <code>.skl.fbx</code>・アニメーション <code>.anm.fbx</code> を決まった設定で書き出し、また読み込むアドオンです。キャラクター 1 体 = アーマチュア 1 つが書き出しの単位で、設定 (名前 / 書き出し先 / クリップの一覧) は <code>.blend</code> に残ります。エンジンは 1 つの <code>.anm.fbx</code> の最初のアニメーションしか読まないので、<b>1 クリップ = 1 ファイル</b> (<code>&lt;名前&gt;_&lt;クリップ&gt;.anm.fbx</code>) にします。</p>
 
 <h3 id="blender-install">入れ方</h3>
@@ -819,7 +819,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>速さの目安 : 24 万頂点・200 本の髪で、骨と重みまで約 4 秒。</li>
 </ul>
 
-<h3 id="blender-toon">Toon Parts : 部位のマテリアル分け (アドオン 1.3.0)</h3>
+<h3 id="blender-toon">Toon Parts : 部位のマテリアル分け (アドオン 1.3.0) / 顔の影 (1.4.0)</h3>
 <p>1 つのメッシュの面を <b>Face / Skin / Hair / Eye / Cloth</b> の 5 つのマテリアルに分けます。どれも元のマテリアルの写し (同じテクスチャ・アトラス 1 枚のまま) で、名前だけが違います。エンジンでは 1 つのスキンのメッシュのサブメッシュになり、見本の <b>Toon &gt; Make Toon Materials</b> (<a href="#customshader-toon">トゥーン</a>) が名前で部位ごとのシェーダーと見本の値を付けます。サイドバー <b>Tsumugi</b> の <b>Toon Parts</b> のパネル (メッシュを選ぶと出る。最初は閉じている) で使います。</p>
 <ol>
 <li><b>Create Slots</b> : 5 つの枠を作ります。最初は全部の面が Cloth です。元の枠は外します (もう一度押すと、部位でない枠の面を Cloth へ移します)。</li>
@@ -836,6 +836,15 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>見本の Girl (Package の <code>Girl_reskininng</code>) はこの道具で分けた物です。手順は <code>Tools/Blender/tests/toon_girl.py</code> (Auto Hair 29,758 面 + 候補のうち首より上、Select Face、目のまわりの箱、首 / 手 / 脚の Auto Skin、Eye の線 0)。15 万面で Auto Hair は約 2 秒です。</li>
 <li>部位を分けると描く回数がサブメッシュの数だけ増えます (Girl は 1 → 5。同じテクスチャなので形とスキンは変わりません)。</li>
 </ul>
+<h4>Bake Face Shadow : 顔の影の地図 (アドオン 1.4.0)</h4>
+<p>Toon Parts のパネルの下の <b>Face Shadow (ToonFace)</b> で、Face の部位から見本の <b>ToonFace</b> の <b>Use Face Shadow Map</b> が読む <code>FaceShadowMap.png</code> と <code>FaceShadowMap.json</code> を作ります。アニメの顔のように、光が横へ回るにつれて影の境目が鼻の横から頬へ 1 本の線で動きます。</p>
+<ul>
+<li>頭の空間 : 中心 = 頭の骨 (Toon Parts の Head Bone) の根元 + 上へ <b>Head Center Up</b> (8 cm。ToonCharacter の Head Center Offset と同じ)、上 = Z、前 = -Y、右 = キャラの右。Face の部位の正面から見える面を、この右 / 上の 2D に描きます (大きさは顔に合わせて自動)。</li>
+<li>画素の値 = 「水平に回した光が正面 (0°) から右 (180°) へ回る時、その点が影に入る角度」÷ 180。光が顔の右から来る時の絵で、エンジンは左からの光で左右を反転して読むので、顔は左右対称になります。</li>
+<li><b>Smooth</b> (0.6) : 面の法線を頭の楕円体 (<b>Head Radius</b>) の向きと混ぜます。0 = モデルの法線のまま (鼻の下に小さな影が出る)、1 = ただの球。<b>Blur</b> (4 px) で境目をなめらかに、<b>Size</b> (512) は絵の大きさ。</li>
+<li><b>Folder</b> が空ならモデルのテクスチャのフォルダ (Girl なら <code>Girl_Textures</code>) に書きます。エンジンで <b>Toon &gt; Make Toon Materials</b> を押すと、色のテクスチャの隣にあれば Face に Use Face Shadow Map と地図の中心 / 大きさ / 頭の大きさを入れます。</li>
+<li>Girl の手順 : <code>Tools/Blender/tests/toon_girl_face.py</code> (Package の Girl を読んで焼く。顔 1,691 面、約 34 cm 四方)。</li>
+</ul>
 
 <h3 id="blender-rules">決まりとできない事</h3>
 <ul>
@@ -845,7 +854,7 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>読み込みの付け替えは骨の世界の姿勢を写すので、骨の長さが違うアーマチュアに読むと、子の骨は元の位置へ動きます (同じ骨組みなら正しく動きます)。</li>
 <li>エンジンの見本 (Assets &gt; Create FBX Samples) の <code>Arm_Wave.anm.fbx</code> / <code>Robot_Walk.anm.fbx</code> は Blender の FBX 読み込みが読めません (「読めなかった」と出て、何も残しません)。モデルは読めます。Blender で書いた FBX は往復できます。</li>
 <li>髪のボーン : 枝分かれした塊 (Y の字) も 1 本の鎖になり、芯が枝の間を通ります (枝ごとに Mark で分けてください)。</li>
-<li>テスト : <code>Tools/Blender/tests/run_tests.ps1</code> (Blender をバックグラウンドで動かして書き出し / 読み込み / 髪のボーン / テクスチャ / Toon Parts を試し、エンジンの FBX の読み込みで骨と頂点、テクスチャが見つかるか、部位のサブメッシュと頂点の色の A を確かめます)。</li>
+<li>テスト : <code>Tools/Blender/tests/run_tests.ps1</code> (Blender をバックグラウンドで動かして書き出し / 読み込み / 髪のボーン / テクスチャ / Toon Parts / 顔の影 (合成の球の頭で式と比べる) を試し、エンジンの FBX の読み込みで骨と頂点、テクスチャが見つかるか、部位のサブメッシュと頂点の色の A を確かめます)。</li>
 </ul>
 
 <!-- ======================================================================= -->
@@ -1088,8 +1097,8 @@ float4 Outline(SurfaceInput IN) { return float4(ToLinear(LineColor.rgb), 1); }  
 <li>決まり : 法線が割れた所 (角の硬い辺) では線が切れます (面ごとに押し出すため)。なめらかな法線のモデル (キャラクター) 向きです。</li>
 </ul>
 
-<h3 id="customshader-toon">見本 : トゥーン (アニメ調) のシェーダー (TS2 / TS5)</h3>
-<p>見本のプロジェクト (SampleProject) の <code>Assets/Samples/Toon</code> に、上の機能で書いたトゥーンのシェーダーがあります。エンジンには入っていないので、他のプロジェクトで使う時はこのフォルダと <code>Scripts/Editor/ToonTools.cs</code>、<code>Scripts/ToonCharacter.cs</code> を写します。</p>
+<h3 id="customshader-toon">見本 : トゥーン (アニメ調) のシェーダー (TS2 / TS5 / TS6)</h3>
+<p>見本のプロジェクト (SampleProject) の <code>Assets/Samples/Toon</code> に、上の機能で書いたトゥーンのシェーダーがあります。エンジンには入っていないので、他のプロジェクトで使う時はこのフォルダと <code>Scripts/Editor/ToonTools.cs</code>、<code>Scripts/ToonCharacter.cs</code> (と見本のシーンの <code>Scripts/ToonSunDemo.cs</code>) を写します。</p>
 <table>
 <tr><th>ファイル</th><th>中身</th></tr>
 <tr><td><code>ToonCommon.hlsl</code></td><td>共通 (<code>@include</code> で読む)。段の影 (2 段 / 3 段 / ランプのテクスチャ)、影の色 = 色 × Shadow Color (黒を混ぜない)、シャドーマップの影も同じ色、環境光 (平らにできる)、リム、段の鏡面、他のライト、光の明るさの上限、光る色。TS5 : <b>輪郭線</b> (v7.3 の <a href="#customshader-outline">@outline</a>。Outline Width px × 頂点の色の A、線の色 = Outline Color × 暗くした色、Outline Depth Offset / Outline Fade) と<b>頭の空間</b> (Character のまとまり。ToonCharacter が入れる。付けていない時は物の行列で近似し、頭の中心は Head Fallback Center)</td></tr>
@@ -1098,6 +1107,11 @@ float4 Outline(SurfaceInput IN) { return float4(ToLinear(LineColor.rgb), 1); }  
 <tr><td><code>ToonCloth.hlsl</code></td><td>服。法線マップ (しわ。頂点に接線が無いので画面の微分で作る。Normal Strength 0 で使わない)。TS5 : 光沢 (Use Gloss Mask。Gloss Mask の白い所だけ段の鏡面と MatCap 風の映り込み。Girl は <code>Girl_Metallic.png</code>)</td></tr>
 <tr><td><code>ToonHair.hlsl</code> (TS5)</td><td>髪。天使の輪 : 頭の中心から見た仰角が Ring Height ± Ring Width の所に光の帯 (UV を使わないので、割れた UV のモデルでも出る)。カメラが上から見ると下がる (Ring View Shift)、筋のように途切れる (Ring Noise)</td></tr>
 <tr><td><code>ToonEye.hlsl</code> (TS5)</td><td>目。光と影で明るさがあまり変わらない (Light Influence。シャドーマップの影は受けない)、少し光る (Eye Emission)、頭の空間の丸いハイライト 2 つ (Eye Center は左右対称、カメラの向きで少し動く)</td></tr>
+<tr><td><code>ToonFace.hlsl</code> (TS6)</td><td>顔。鼻 / 唇 / 頬の細かい影を消し、顔全体を 1 つの面のように段にします。3 つの決め方 :<br>
+<b>Sphere</b> (既定) : 法線を頭の楕円体 (Head Radius) の向きと <b>Face Normal Blend</b> (0.85) で混ぜる。テクスチャ不要<br>
+<b>Sdf</b> (<b>Use Face Shadow Map</b>) : Blender の <a href="#blender-toon">Bake Face Shadow</a> で焼いた地図。光の水平の角度で影の境目が 1 本の線で動く (上 / 下からの光では使わず Sphere)<br>
+<b>Normal</b> : Face Normal Blend 0 (モデルの法線のまま)<br>
+頬の赤み (Blush。頭の空間の左右の楕円、既定 0)、髪の影を受けるか (Receive Hair Shadow、既定 OFF)</td></tr>
 </table>
 <ul>
 <li><b>Toon &gt; Make Toon Materials</b> : キャラクター (の一番上) を選んで使います。マテリアルの名前 (Face / Skin / Body / Hair / Eye / Cloth / Dress …) から部位を当て、隣に <code>名前_Toon.material.json</code> を作って付け替えます。元のテクスチャと色は BaseMap / BaseColor に写り、部位の見本の値 (肌は赤みの影、服は 3 段 …) が入ります。元のマテリアルは変えません。1 つのマテリアルのモデルは、Blender のアドオンの <a href="#blender-toon">Toon Parts</a> で部位ごとのマテリアルに分けてから使うと、部位ごとのシェーダーになります (Package の見本の Girl は分けてあります)。</li>
@@ -1105,9 +1119,28 @@ float4 Outline(SurfaceInput IN) { return float4(ToLinear(LineColor.rgb), 1); }  
 <li><b>Toon &gt; Create Toon Demo</b> : 今のシーンに見本の球 (Base / Skin / Cloth / 比べる PBR)・柱・床を置きます。見本のシーンは <code>Assets/Scenes/toon_demo.scene.json</code> (Package の見本では Girl が歩きます)。</li>
 <li>カメラの Tonemapper を <b>Neutral</b> にすると、決めた影の色が変わりにくくなります。値の意味は Inspector で値にマウスを載せると出ます。</li>
 <li><b>ToonCharacter</b> (TS5。見本のスクリプト <code>Scripts/ToonCharacter.cs</code>) : キャラクターの一番上 (Animator の物) に付けます。再生中、子の Toon のマテリアルをキャラごとの写し (<code>Material.CreateInstance</code>。ファイルに書かない) に替え、頭の骨 (Head Bone、既定 "Head") の位置と向きを毎フレーム入れます。同じマテリアルの 2 体でも頭の向きは別々です。骨の軸はスケルトンの置いた姿勢で直すので、Face Forward はモデルの軸で書きます (Girl は -Z)。Light Override でキャラだけ別の向きの光、Shadow Color Tint / Rim Tint / Outline Width Scale / Outline Color Tint でキャラ単位の色と線を変えます。外すと元のマテリアルに戻ります。編集中 (再生していない時) は使われず、物の行列で近似します。</li>
+<li>TS6 : 編集中 (ToonCharacter が動いていない時) の頭の空間は、物の行列と <b>Head Fallback Center / Up / Forward</b> (物の空間) で近似します。FBX のメッシュは物が回っていることがある (Girl は X に 90°) ので、Make Toon Materials が FaceShadowMap.json の頭の中心からメッシュの空間の値を入れます。</li>
 <li>Make Toon Materials は、前に作った Toon のマテリアルの部位のシェーダーが変わっていれば付け替えます (TS2 で作った Hair / Eye が ToonHair / ToonEye になります。値は残します)。地面のように線の要らない物は Outline Width を 0 にします。</li>
-<li>Face は今は Base に部位の値を入れた物です (顔の影は TS6 で足します)。</li>
+<li>TS6 : Make Toon Materials は Face に ToonFace を付けます。色のテクスチャの隣に <code>FaceShadowMap.png</code> / <code>.json</code> があれば Sdf にし、全部の部位の Head Fallback Center (ToonCharacter の無い時の頭の中心) も入れます。</li>
+<li><b>見本のシーン</b> <code>toon_demo</code> : Package の見本では Girl (Toon、ToonCharacter、Sdf の顔) が歩き、太陽が回ります (<code>ToonSunDemo</code>。再生中 <b>L</b> で回す / 止める、<b>E</b> で昼 ⇔ 夕方)。カメラは Neutral。</li>
 </ul>
+<h4>部位の分け方と値の意味 (まとめ)</h4>
+<table>
+<tr><th>部位</th><th>シェーダー</th><th>主な値</th></tr>
+<tr><td>Face</td><td>ToonFace</td><td>Face Normal Blend (丸さ) / Use Face Shadow Map / Face Shadow Softness (境目のぼけ、度) / Blush / Receive Hair Shadow</td></tr>
+<tr><td>Skin</td><td>ToonSkin</td><td>Shadow Color (赤みの影) / Terminator (境目の赤い帯)</td></tr>
+<tr><td>Hair</td><td>ToonHair</td><td>Ring Height / Width / Noise (天使の輪) / Outline Width × 頂点の色 A (毛先を細く)</td></tr>
+<tr><td>Eye</td><td>ToonEye</td><td>Light Influence (影で暗くしない) / Eye Highlight / Outline Width 0</td></tr>
+<tr><td>Cloth</td><td>ToonCloth</td><td>Shadow 2 (3 段目の影) / Normal Strength (しわ) / Gloss Mask (光沢)</td></tr>
+<tr><td>全部</td><td>ToonCommon</td><td>Shadow Threshold / Softness (段の位置とぼけ) / Shadow Color / Ambient / Rim / Outline Width・Color</td></tr>
+</table>
+<h4>うまくいかない時</h4>
+<table>
+<tr><th>見え方</th><th>直し方</th></tr>
+<tr><td><b>線が切れる</b> / 角で線が割れる</td><td>輪郭線は法線の向きへ押し出すので、法線の割れた角 (Flat / 鋭い辺) で隙間ができます。Blender でスムーズにする、または Outline Width を細く。毛先だけ切れる時は頂点の色 A (Toon Parts の Outline Width) を見ます。線が地面に刺さる時は Outline Depth Offset を上げます。目のまわりの線は Eye の Outline Width 0</td></tr>
+<tr><td><b>顔が汚い</b> (鼻の下 / 口のまわりに小さな影の島)</td><td>Face が ToonFace か (Make Toon Materials をもう一度)。Face Normal Blend を上げる (0.85〜1)。Sdf なら Bake Face Shadow の Smooth / Blur を上げて焼き直す。頭の中心がずれていると影が片寄るので、ToonCharacter の Head Bone / Head Center Offset を見ます (付けていない時は Head Fallback Center)。髪の影が顔に落ちてまだらな時は Receive Hair Shadow を OFF</td></tr>
+<tr><td><b>色がくすむ</b> / 影が灰色</td><td>カメラの Tonemapper を Neutral に (ACES は色が変わります)。影の色は Shadow Color (黒を混ぜない色)、Ambient Strength が高いと全体が白っぽくなります。Post Effect の Bloom / 色の補正が強すぎないかも見ます</td></tr>
+</table>
 
 <!-- ======================================================================= -->
 <h2 id="components">組み込みのコンポーネント</h2>

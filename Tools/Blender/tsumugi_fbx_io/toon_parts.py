@@ -1,5 +1,5 @@
 # ==========================================================================
-# TS3 : Toon Parts (トゥーンの部位のマテリアル分け)。1.3.0
+# TS3 : Toon Parts (トゥーンの部位のマテリアル分け)。1.3.0 (TS6 1.4.0 : 顔の影の設定は face_shadow.py の Bake Face Shadow が使う)
 #   1 つのメッシュの面を Face / Skin / Hair / Eye / Cloth の 5 つのマテリアル (どれも元のマテリアルの写し = 同じテクスチャ) に分ける
 #   エンジンでは 1 つのスキンのメッシュのサブメッシュになり、見本の Toon > Make Toon Materials が名前で部位のシェーダーを当てる
 #   - Create Slots : 5 つの枠を作る (元のマテリアルを写す)。最初は全部の面が Cloth。元の枠は外す
@@ -51,6 +51,17 @@ class TSUMUGI_ToonSettings(bpy.types.PropertyGroup):
                                   default=0.06, min=0.0, max=1.0)
     outline_width: FloatProperty(name="Width", description="Outline width written to the vertex color alpha (1 = the material's width, 0 = no line)",
                                  default=1.0, min=0.0, max=1.0, subtype="FACTOR")
+    # TS6 : Bake Face Shadow (face_shadow.py)
+    face_center_up: FloatProperty(name="Head Center Up", description="Head center above the head bone's root (the same as ToonCharacter's Head Center Offset)",
+                                  default=0.08, soft_min=-0.2, soft_max=0.3, subtype="DISTANCE", unit="LENGTH")
+    head_radius: FloatVectorProperty(name="Head Radius", description="Half size of the head ball: right / up / forward (the same as ToonFace's Head Radius)",
+                                     size=3, default=(0.085, 0.1, 0.095), min=0.001, soft_max=0.5, subtype="XYZ_LENGTH", unit="LENGTH")
+    face_bake_smooth: FloatProperty(name="Smooth", description="Mix the face normals with the head ball (1 = a ball, 0 = the model's normals: small shadows under the nose)",
+                                    default=0.6, min=0.0, max=1.0, subtype="FACTOR")
+    face_bake_blur: FloatProperty(name="Blur", description="Blur of the map in pixels (smooth shadow edges)", default=4.0, min=0.0, soft_max=20.0)
+    face_map_resolution: bpy.props.IntProperty(name="Size", description="Width and height of FaceShadowMap.png", default=512, min=64, max=2048)
+    face_map_folder: StringProperty(name="Folder", description="Where to write FaceShadowMap.png / .json (empty = the folder of the model's texture)",
+                                    default="", subtype="DIR_PATH")
     counts: StringProperty(default="")   # 最後の操作の後の部位ごとの面の数 (画面に出す。毎回の描画で数えない)
 
 

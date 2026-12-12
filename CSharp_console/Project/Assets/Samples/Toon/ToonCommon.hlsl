@@ -1,5 +1,5 @@
 // ==========================================================================
-// 見本 : トゥーン (アニメ調) の共通 (TS2 / TS5)。ToonBase / ToonSkin / ToonCloth / ToonHair / ToonEye が // @include "ToonCommon.hlsl" で読む
+// 見本 : トゥーン (アニメ調) の共通 (TS2 / TS5 / TS6)。ToonBase / ToonSkin / ToonCloth / ToonHair / ToonEye / ToonFace が // @include "ToonCommon.hlsl" で読む
 //   エンジンには入っていない (SampleProject の自分のシェーダー)。他のプロジェクトで使う時は Samples/Toon のフォルダを写す
 //   - 段の影 : 半ランバート (N・L × 0.5 + 0.5) を ShadowThreshold で 2 段 (Shadow2Enabled で 3 段)。影の色 = 色 × ShadowColor (黒を混ぜない)
 //   - シャドーマップの影も同じ ShadowColor で塗る (段の影と同じ色。境目は ShadowMapSoftness で段にそろえる)
@@ -84,6 +84,9 @@
 // @param vector HeadForward (0, 0, -1, 0)
 // @tooltip Without ToonCharacter : the head center in the object's own space (m). The object's axes are used (face = -Z)
 // @param vector HeadFallbackCenter (0, 1.6, 0, 0)
+// @tooltip Without ToonCharacter : up and face directions in the object's own space (Make Toon Materials sets them for rotated FBX meshes)
+// @param vector HeadFallbackUp (0, 1, 0, 0)
+// @param vector HeadFallbackForward (0, 0, -1, 0)
 // @tooltip ToonCharacter's light override : the direction the light travels (w = 1 : used)
 // @param vector ToonLightDirection (0, -1, 0, 0)
 // @tooltip ToonCharacter's light override : the light color (linear, w = 1 : used)
@@ -106,6 +109,7 @@ struct ToonParts
     float3 AddEmission;       // そのまま足す (線形)
     float  ShadowMapScale;    // シャドーマップの影の強さの倍率 (目は 0)
     float  LightInfluence;    // 1 = 普通 / 0 = 光と影で明るさが変わらない (色のまま)
+    float  LitOverride;       // TS6 : -1 = 主の光の段は N・L で / 0〜1 = 光の割合をこの値にする (顔の影の Sdf)
 };
 
 // 頭の空間 (TS5)。ToonCharacter が入れた値 (HeadPosition.w = 1)、無ければ物の行列 (HeadFallbackCenter、顔は -Z)
@@ -126,8 +130,8 @@ ToonHeadFrame ToonHead(SurfaceInput IN)
         return h;
     }
     h.Center  = mul(float4(HeadFallbackCenter.xyz, 1.0f), IN.LocalToWorld).xyz;
-    h.Up      = normalize(mul(float4(0.0f, 1.0f, 0.0f, 0.0f), IN.LocalToWorld).xyz);
-    h.Forward = normalize(mul(float4(0.0f, 0.0f, -1.0f, 0.0f), IN.LocalToWorld).xyz);
+    h.Up      = normalize(mul(float4(HeadFallbackUp.xyz, 0.0f), IN.LocalToWorld).xyz + 1e-6f);
+    h.Forward = normalize(mul(float4(HeadFallbackForward.xyz, 0.0f), IN.LocalToWorld).xyz + 1e-6f);
     h.Right   = normalize(cross(h.Up, h.Forward));
     return h;
 }
@@ -154,6 +158,7 @@ ToonParts ToonDefaults(SurfaceInput IN)
     p.AddEmission     = 0.0f.xxx;
     p.ShadowMapScale  = 1.0f;
     p.LightInfluence  = 1.0f;
+    p.LitOverride     = -1.0f;
     return p;
 }
 
@@ -201,7 +206,9 @@ float4 ToonLighting(SurfaceInput IN, ToonParts p)
     lightColor = ToonClampLight(lightColor);
 
     // 主の光 : 段の影 + シャドーマップ
-    const float halfLambert = dot(N, L) * 0.5f + 0.5f;
+    float halfLambert = dot(N, L) * 0.5f + 0.5f;
+    if (p.LitOverride >= 0.0f)   // TS6 : 段の境目の前後へ (Sdf の顔の影)
+        halfLambert = lerp(ShadowThreshold - ShadowSoftness - 0.05f, ShadowThreshold + ShadowSoftness + 0.05f, saturate(p.LitOverride));
     const float shadowMap = lerp(1.0f, ToonStep(MainLightShadow(IN.WorldPosition, N), 0.5f, ShadowMapSoftness), ReceiveShadowStrength * p.ShadowMapScale);
     float lit;
     const float3 shade = ToonShade(p, halfLambert, shadowMap, lit);

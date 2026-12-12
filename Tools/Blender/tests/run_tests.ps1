@@ -9,6 +9,7 @@
 #                  COPY (<Base>_Textures, relative paths, still found after moving the folder) / EMBED, import back (+ .material.json)
 #   TS3 toon     : Toon Parts on a synthetic character (slots / Auto Hair / candidates / Select Face / Pick Skin + Auto Skin / Assign /
 #                  Outline Width / Check), export, read the parts and vertex color A with the engine (FbxCheck parts)
+#   TS6 face     : Bake Face Shadow on a synthetic head ball (the map against the formula, symmetry, the PNG)
 #   2. roundtrip : import an existing .mod.fbx / .anm.fbx with the add-on, export again, compare with the original
 #                  (default: the Girl sample in Package/Project/SampleProject, which is not in git; skipped if missing)
 # Needs: Blender 5.x, the Release editor build (FbxCheck references its GameEngine.Runtime.dll), dotnet SDK.
@@ -97,6 +98,12 @@ if (Test-Path $toon) { Remove-Item -Recurse -Force $toon }
 if (-not (Invoke-Blender "toon_synthetic.py" @($toon))) { $failed++ }
 & dotnet $checkDll parts (Join-Path $toon "ToonTest.mod.fbx") (Join-Path $toon "expected_parts.json")
 if ($LASTEXITCODE -ne 0) { $failed++ }
+
+# TS6 : Bake Face Shadow
+Write-Host "== face shadow (synthetic)"
+$face = Join-Path $Out "face"
+if (Test-Path $face) { Remove-Item -Recurse -Force $face }
+if (-not (Invoke-Blender "toon_face_bake.py" @($face))) { $failed++ }
 
 # 2. roundtrip
 Write-Host "== roundtrip ($RoundTripBase)"
