@@ -153,6 +153,8 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#blender-hair">髪のボーン</a></li>
     <li class="sub"><a href="#blender-toon">Toon Parts (部位分け / 顔の影)</a></li>
     <li class="sub"><a href="#blender-rules">決まりとできない事</a></li>
+    <li class="head">付ける</li>
+    <li><a href="#attachment">Attachment (骨に武器を持たせる)</a></li>
     <li class="head">揺れもの</li>
     <li><a href="#bonephysics">Bone Physics (骨の揺れ)</a></li>
     <li class="sub"><a href="#bonephysics-asset">.bonephysics.json</a></li>
@@ -388,7 +390,7 @@ public sealed class SpinSystem : Behaviour&lt;Spin&gt;
 <tr><td>③</td><td>衝突のメソッド → ゲームの Update</td><td><code>OnCollision*</code> / <code>OnTrigger*</code> → <code>ISystem.Update</code></td><td>System は登録した順。<code>[GameSystem]</code> は自動で登録。再生中だけ</td></tr>
 <tr><td>④</td><td>スプライト / カットシーン / 骨のアニメーション</td><td><code>SpriteAnimationSystem</code> / <code>CutsceneSystem</code> / <code>AnimationSystem</code></td><td>このフレームの Update で Play した物も今のフレームから。<code>OnSpriteEvent</code> / <code>OnSpriteFinished</code> / <code>OnCutsceneEvent</code> / <code>OnCutsceneFinished</code> もここ。カットシーンが書いた Transform / Animator はこの後の骨のアニメーションと行列に間に合う (v3.1)</td></tr>
 <tr><td>⑤</td><td>Transform の行列</td><td><code>TransformSystem</code></td><td>値を変えた物だけ計算する。<code>Static</code> の物は最初の 1 回だけ</td></tr>
-<tr><td>⑥</td><td>物理 (固定の時間刻み)</td><td><code>IFixedSystem.FixedUpdate</code> → <code>Physics_Simulate</code></td><td><a href="#loop-fixed">固定の時間刻み</a> を見てください</td></tr>
+<tr><td>⑥</td><td>物理 (固定の時間刻み)</td><td><code>IFixedSystem.FixedUpdate</code> → <code>Physics_Simulate</code></td><td><a href="#loop-fixed">固定の時間刻み</a> を見てください。その後に 揺れもの (<code>BonePhysicsSystem</code>) と 付ける (<code>AttachmentSystem</code>。v7.4 <a href="#attachment">Attachment</a>) が骨 / 付けた物の Transform を書き、行列を計算し直す (編集中も)</td></tr>
 <tr><td>⑦</td><td>ゲームの LateUpdate</td><td><code>ILateSystem.LateUpdate</code></td><td>Update / アニメーション / 物理の後。カメラを追いかけさせる時など。書いた Transform はこのフレームの描画に間に合う</td></tr>
 <tr><td>⑧</td><td>UI</td><td><code>UI.Manager.Update</code></td><td>UIWidget の反映 / 並べる / クリック。クリックのイベントはゲームのコード</td></tr>
 <tr><td>⑨</td><td>エディターの GUI</td><td><code>Engine.LateUpdate</code> (イベント)</td><td>エディターだけ。ImGui の窓とエディターの操作</td></tr>
@@ -399,7 +401,7 @@ public sealed class SpinSystem : Behaviour&lt;Spin&gt;
 <tr><td>⑭</td><td>描く</td><td><code>Graphics.RenderFrame</code> (C++)</td><td>前のフレームの GPU を待ち、命令を記録して Present。<code>DebugDraw</code> の線はこのフレームの最後</td></tr>
 <tr><td>⑮</td><td>後始末</td><td><code>Input.EndFrame</code> / <code>Profiler.EndFrame</code></td><td><code>Input.GetKeyDown</code> などの「押した瞬間」はここで下ろす</td></tr>
 </table>
-<p>Profiler の CPU Usage の窓には、この順番と同じ名前の区間 (Gamepad / Scenes / Update (game systems) / Sprite animation / Cutscenes / Animation / Transform / Physics (FixedUpdate + step) / LateUpdate (game systems) / UI / Editor GUI / Cameras + render settings / Render sync / Skinning + previews / Lights + particles + audio / Render pipeline (commands) / Render (native)) が出ます。窓を開いている間は System ごとの時間も出ます。</p>
+<p>Profiler の CPU Usage の窓には、この順番と同じ名前の区間 (Gamepad / Scenes / Update (game systems) / Sprite animation / Cutscenes / Animation / Transform / Physics (FixedUpdate + step) / Bone physics / Attachments / LateUpdate (game systems) / UI / Editor GUI / Cameras + render settings / Render sync / Skinning + previews / Lights + particles + audio / Render pipeline (commands) / Render (native)) が出ます。窓を開いている間は System ごとの時間も出ます。</p>
 
 <h3 id="loop-fixed">固定の時間刻み (物理)</h3>
 <p>物理は描画のフレームと関係なく、<code>Time.FixedDeltaTime</code> (既定 1/60 秒。Project Settings の Time で変えられる) の刻みで進みます。速さの違う PC でも同じ動きになります。</p>
@@ -859,6 +861,27 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 </ul>
 
 <!-- ======================================================================= -->
+<h2 id="attachment">Attachment : 骨や物に付けて動かす (v7.4)</h2>
+<p>物 (武器 / 帽子 / 飾りなど) を、キャラクターの骨やほかの物に付けて、毎フレーム一緒に動かします (Unity の Parent Constraint / UE のソケットに当たります)。付ける物に <a href="#comp-Attachment">Attachment</a> のコンポーネントを付け、<b>Target</b> に付ける先 (キャラクターの根の物など)、<b>Bone</b> に骨の名前 (例 <code>Hand.R</code>) を入れます。Bone が空なら Target そのものに付きます。</p>
+<ol>
+<li>武器のモデル (<code>.mod.fbx</code>) をシーンへドラッグし、Inspector の <b>Add Component</b> で <b>Attachment</b> を付けます。</li>
+<li><b>Target</b> にキャラクター (Animator の物) を Hierarchy からドラッグし、<b>Bone</b> に手の骨の名前を書きます。Inspector に <i>Attached to Hand.R</i> と出れば付いています (無い名前なら黄色の注意)。</li>
+<li><b>Position Offset</b> / <b>Rotation Offset</b> で、骨の空間でのずれを決めます。編集中もアニメーションの <b>Time</b> の姿勢に付くので、Animator の Time を動かして確かめられます。</li>
+<li>手で置きたい時は <b>Follow Position</b> / <b>Follow Rotation</b> を切って、ギズモで握らせたい所へ動かし、<b>Set Offset From Current</b> を押します (今の位置 / 回転を保つずれになり、Follow が両方入ります)。</li>
+</ol>
+<ul>
+<li>動く時 : アニメーション → 剛体 → 揺れもの (Bone Physics) の後、LateUpdate の前です。揺れる髪の骨に付けた飾りも、揺れた後の位置に付きます。付けた物の子も一緒に動きます。</li>
+<li>大きさは自分の Transform の Scale のままです (付ける先の大きさは Position Offset にだけ掛かります)。</li>
+<li>骨の物を消して作り直しても (モデルの入れ直し / シーンの読み直し)、同じ名前で探し直します。保存すると Target はシーンの中の Id、Bone は名前で書かれます。</li>
+<li>骨の子に置く (親子) のと違い、付ける物はキャラクターの外 (シーンの上の方) に置けるので、持ち替え (Bone を変える) や外す (Target を空にする) がスクリプトから 1 行でできます。</li>
+<li>見本 : SampleProject の <code>toon_demo</code> で、Girl が右手 (<code>Hand.R</code>) に杖 (<code>weapon.mod.fbx</code>) を持って歩きます。</li>
+</ul>
+<pre><code>// スクリプトから : 右手に持たせる / 左手に持ち替える / 外す
+world.Add(sword, new Attachment(hero, "Hand.R") { PositionOffset = new Vector3(0, 0.06f, 0) });
+world.Get&lt;Attachment&gt;(sword).Bone = "Hand.L";
+world.Get&lt;Attachment&gt;(sword).Target = default;   // 外す (その場に残る)</code></pre>
+
+<!-- ======================================================================= -->
 <h2 id="bonephysics">Bone Physics : 髪 / スカート / リボンの骨の揺れ (v6.3〜v7.0)</h2>
 <p>スキンのキャラクターの骨の鎖 (髪・スカート・リボンなど) を、アニメーションの姿勢の上で物理で揺らします。粒と拘束で解く XPBD (C++ の Physics.dll) で、アニメーションの後・描画の前に骨の回転を書き換えます。設定は <code>.bonephysics.json</code> のアセットに書き、キャラクターの根元の物 (骨を子に持つ物) に <b>BonePhysics</b> のコンポーネントを付けて、そのアセットを選びます。</p>
 <ol>
@@ -1257,6 +1280,9 @@ protected override void OnCutsceneFinished(ref Director d, Cutscene cutscene) { 
 <section data-comp="SkinnedMesh">
 <p>骨で曲がるメッシュ (GPU スキニング)。<a href="#comp-MeshRenderer">Mesh Renderer</a> と一緒に付けます。MeshRenderer のモデルがスキンのある部品なら、<b>Root</b> の子孫の骨 (名前で探す) の動きで曲げます。Root が空なら、親をたどって最初の <a href="#comp-Animator">Animator</a> の物です。</p>
 <p>曲げるのは GPU (コンピュートシェーダー) で 1 フレームに 1 回、姿勢が変わった時だけです。影 / 深度 / 自分のシェーダーも曲げた後の形を使います。</p>
+</section>
+<section data-comp="Attachment">
+<p>この物の位置 / 回転を、毎フレーム <b>Target</b> (または Target の子孫の <b>Bone</b> の名前の物。例 <code>Hand.R</code>) に合わせます (v7.4。<a href="#attachment">Attachment</a>)。<b>Position Offset</b> は付ける先の空間の位置 (付ける先の大きさも掛かる)、<b>Rotation Offset</b> は付ける先から見た回転です。<b>Follow Position</b> / <b>Follow Rotation</b> を切った方は自分の Transform の値のままです。Inspector に付いている物と状態が出て、<b>Set Offset From Current</b> で今の位置 / 回転をずれにします。スクリプトからは <code>AttachedTo</code> / <code>Status</code> で状態を、<code>SetOffsetFromCurrent(world, entity)</code> でずれを決められます。編集中も動きます。</p>
 </section>
 <section data-comp="Collider">
 <p>当たり判定の形 (<a href="#comp-Transform">Transform</a> と一緒に)。位置 / 回転 / 大きさは Transform から取り、Center と Size にも Transform の大きさが掛かります。</p>

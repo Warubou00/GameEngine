@@ -169,6 +169,7 @@ internal sealed partial class Inspector
                 if (pool.ComponentType == typeof(ParticleEmitter)) drawParticleEmitterInfo(entity);   // v5.1 VX1 : Convert to Visual Effect
                 if (pool.ComponentType == typeof(BonePhysics)) drawBonePhysicsInfo(entity);   // v6.6 BP4 : 結べた鎖 / 注意 / Open Bone Physics Editor
                 if (pool.ComponentType == typeof(Animator)) drawAnimatorInfo(entity);   // AN3   // 以前は pool.SetBoxed (元に戻せず、Static な物の行列も作り直されなかった)
+                if (pool.ComponentType == typeof(Attachment)) drawAttachmentInfo(entity);   // v7.4 : 付いている物 / 状態 / Set Offset From Current
             }
             ImGui.PopID();
         }
@@ -779,6 +780,33 @@ internal sealed partial class Inspector
         if (bp.Warning is { } warning) ImGui.TextColored(new Vector4(1, 0.75f, 0.3f, 1), warning);
         var path = bp.Assets?.FirstOrDefault(a => a?.Path != null)?.Path;
         if (OpenBonePhysics != null && path != null && ImGui.Button("Open Bone Physics Editor")) OpenBonePhysics(path);
+    }
+
+    // v7.4 : 付ける (Attachment) の状態と、今の位置 / 回転からずれを決めるボタン
+    private void drawAttachmentInfo(Entity entity)
+    {
+        var a = World.Get<Attachment>(entity);
+        switch (a.Status)
+        {
+            case AttachmentStatus.Attached:
+                ImGui.TextColored(new Vector4(0.5f, 1.0f, 0.5f, 1.0f), $"Attached to {World.GetName(a.AttachedTo)}");
+                if (a.FollowPosition || a.FollowRotation) ImGui.TextDisabled("Position / Rotation are driven by this. To place by hand, turn Follow off, move it, then Set Offset From Current.");
+                break;
+            case AttachmentStatus.BoneNotFound: ImGui.TextColored(new Vector4(1.0f, 0.8f, 0.3f, 1.0f), $"No object named '{a.Bone}' under {World.GetName(a.Target.Entity)}"); break;
+            case AttachmentStatus.NoTransform:  ImGui.TextColored(new Vector4(1.0f, 0.8f, 0.3f, 1.0f), "This object or the followed one has no Transform"); break;
+            default: ImGui.TextDisabled("Set a Target (and a Bone name to follow a bone)"); break;
+        }
+        if (a.Status == AttachmentStatus.Attached && ImGui.Button("Set Offset From Current"))
+        {
+            // 今の位置 / 回転を保つずれにして、Follow を両方入れる (元に戻せる)
+            var before = SceneSerializer.SaveComponent(World, entity, typeof(Attachment));
+            if (a.SetOffsetFromCurrent(World, entity))
+            {
+                a.FollowPosition = true;
+                a.FollowRotation = true;
+                write(entity, typeof(Attachment), a, before);
+            }
+        }
     }
 
     private void drawAnimatorInfo(Entity entity)

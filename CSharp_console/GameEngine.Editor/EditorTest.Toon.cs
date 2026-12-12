@@ -391,6 +391,22 @@ internal sealed partial class EditorTest
             World.SetName(girl, "Toon Girl");
             toonCall("MakeToonMaterialsFor", girl);
             if (ComponentRegistry.Find("GameEngine_console.ToonCharacter") != null) toonAddCharacter(girl, "Head", new Vector3(0, 0.08f, 0));   // TS5 : 頭の空間 (再生中)
+            // v7.4 : 杖 (Package の weapon.mod.fbx があれば) を右手の骨に付ける (Attachment)。縦に握る : 杖の +Y (星の方) → 手の骨の +Z (歩きで上を向く)。
+            //   握る所 = 杖の柄 (モデルの y = -0.38) を、手の骨の空間の (0, 0.055, -0.012) (指の中ほど) に。大きさ 0.6 (長さ 1.9 m → 1.14 m)
+            const string weaponPath = "Assets/Models/fbx/sampleWapon/weapon.mod.fbx";
+            if (database.Find(weaponPath) != null)
+            {
+                const float weaponScale = 0.6f;
+                var weapon = World.CreateEntity("weapon");
+                World.Add(weapon, new Transform(Vector3.Zero) { Scale = new Vector3(weaponScale) });
+                var weaponModel = _app.Engine.Assets.LoadModel(weaponPath);
+                World.Add(weapon, new MeshRenderer { Model = weaponModel, Materials = _app.Engine.Assets.CreateModelMaterialAssets(weaponModel) });
+                World.Add(weapon, new Attachment(new GameObject(World, girl), "Hand.R")
+                {
+                    PositionOffset = new Vector3(0, 0.055f, -0.012f + 0.38f * weaponScale),
+                    RotationOffset = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2),
+                });
+            }
         }
         var scenePath = "Assets/Scenes/toon_demo.scene.json";
         _app.SaveSceneTo(database.FullPath(scenePath));

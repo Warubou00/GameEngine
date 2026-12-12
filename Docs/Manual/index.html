@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v7.3.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v7.4.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    7.3.0.0 / 2026-12-12 / 30 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    7.4.0.0 / 2026-12-12 / 31 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v7.3.0.0</div>
+  <div class="ver">エディター マニュアル v7.4.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -153,6 +153,8 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
     <li class="sub"><a href="#blender-hair">髪のボーン</a></li>
     <li class="sub"><a href="#blender-toon">Toon Parts (部位分け / 顔の影)</a></li>
     <li class="sub"><a href="#blender-rules">決まりとできない事</a></li>
+    <li class="head">付ける</li>
+    <li><a href="#attachment">Attachment (骨に武器を持たせる)</a></li>
     <li class="head">揺れもの</li>
     <li><a href="#bonephysics">Bone Physics (骨の揺れ)</a></li>
     <li class="sub"><a href="#bonephysics-asset">.bonephysics.json</a></li>
@@ -197,6 +199,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li><a href="#comp-VisualEffect">Visual Effect</a></li>
 <li class="navcat">Animation (アニメーション)</li>
 <li><a href="#comp-Animator">Animator</a></li>
+<li><a href="#comp-Attachment">Attachment</a></li>
 <li><a href="#comp-BonePhysics">Bone Physics</a></li>
 <li><a href="#comp-CutscenePlayer">Cutscene Player</a></li>
 <li><a href="#comp-SkinnedMesh">Skinned Mesh</a></li>
@@ -220,7 +223,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v7.3.0.0 ・ 2026-12-12 に作成 ・ 組み込みのコンポーネント 30 個</p>
+<p class="lead">Tsumugi Engine v7.4.0.0 ・ 2026-12-12 に作成 ・ 組み込みのコンポーネント 31 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -427,7 +430,7 @@ public sealed class SpinSystem : Behaviour&lt;Spin&gt;
 <tr><td>③</td><td>衝突のメソッド → ゲームの Update</td><td><code>OnCollision*</code> / <code>OnTrigger*</code> → <code>ISystem.Update</code></td><td>System は登録した順。<code>[GameSystem]</code> は自動で登録。再生中だけ</td></tr>
 <tr><td>④</td><td>スプライト / カットシーン / 骨のアニメーション</td><td><code>SpriteAnimationSystem</code> / <code>CutsceneSystem</code> / <code>AnimationSystem</code></td><td>このフレームの Update で Play した物も今のフレームから。<code>OnSpriteEvent</code> / <code>OnSpriteFinished</code> / <code>OnCutsceneEvent</code> / <code>OnCutsceneFinished</code> もここ。カットシーンが書いた Transform / Animator はこの後の骨のアニメーションと行列に間に合う (v3.1)</td></tr>
 <tr><td>⑤</td><td>Transform の行列</td><td><code>TransformSystem</code></td><td>値を変えた物だけ計算する。<code>Static</code> の物は最初の 1 回だけ</td></tr>
-<tr><td>⑥</td><td>物理 (固定の時間刻み)</td><td><code>IFixedSystem.FixedUpdate</code> → <code>Physics_Simulate</code></td><td><a href="#loop-fixed">固定の時間刻み</a> を見てください</td></tr>
+<tr><td>⑥</td><td>物理 (固定の時間刻み)</td><td><code>IFixedSystem.FixedUpdate</code> → <code>Physics_Simulate</code></td><td><a href="#loop-fixed">固定の時間刻み</a> を見てください。その後に 揺れもの (<code>BonePhysicsSystem</code>) と 付ける (<code>AttachmentSystem</code>。v7.4 <a href="#attachment">Attachment</a>) が骨 / 付けた物の Transform を書き、行列を計算し直す (編集中も)</td></tr>
 <tr><td>⑦</td><td>ゲームの LateUpdate</td><td><code>ILateSystem.LateUpdate</code></td><td>Update / アニメーション / 物理の後。カメラを追いかけさせる時など。書いた Transform はこのフレームの描画に間に合う</td></tr>
 <tr><td>⑧</td><td>UI</td><td><code>UI.Manager.Update</code></td><td>UIWidget の反映 / 並べる / クリック。クリックのイベントはゲームのコード</td></tr>
 <tr><td>⑨</td><td>エディターの GUI</td><td><code>Engine.LateUpdate</code> (イベント)</td><td>エディターだけ。ImGui の窓とエディターの操作</td></tr>
@@ -438,7 +441,7 @@ public sealed class SpinSystem : Behaviour&lt;Spin&gt;
 <tr><td>⑭</td><td>描く</td><td><code>Graphics.RenderFrame</code> (C++)</td><td>前のフレームの GPU を待ち、命令を記録して Present。<code>DebugDraw</code> の線はこのフレームの最後</td></tr>
 <tr><td>⑮</td><td>後始末</td><td><code>Input.EndFrame</code> / <code>Profiler.EndFrame</code></td><td><code>Input.GetKeyDown</code> などの「押した瞬間」はここで下ろす</td></tr>
 </table>
-<p>Profiler の CPU Usage の窓には、この順番と同じ名前の区間 (Gamepad / Scenes / Update (game systems) / Sprite animation / Cutscenes / Animation / Transform / Physics (FixedUpdate + step) / LateUpdate (game systems) / UI / Editor GUI / Cameras + render settings / Render sync / Skinning + previews / Lights + particles + audio / Render pipeline (commands) / Render (native)) が出ます。窓を開いている間は System ごとの時間も出ます。</p>
+<p>Profiler の CPU Usage の窓には、この順番と同じ名前の区間 (Gamepad / Scenes / Update (game systems) / Sprite animation / Cutscenes / Animation / Transform / Physics (FixedUpdate + step) / Bone physics / Attachments / LateUpdate (game systems) / UI / Editor GUI / Cameras + render settings / Render sync / Skinning + previews / Lights + particles + audio / Render pipeline (commands) / Render (native)) が出ます。窓を開いている間は System ごとの時間も出ます。</p>
 
 <h3 id="loop-fixed">固定の時間刻み (物理)</h3>
 <p>物理は描画のフレームと関係なく、<code>Time.FixedDeltaTime</code> (既定 1/60 秒。Project Settings の Time で変えられる) の刻みで進みます。速さの違う PC でも同じ動きになります。</p>
@@ -896,6 +899,27 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <li>髪のボーン : 枝分かれした塊 (Y の字) も 1 本の鎖になり、芯が枝の間を通ります (枝ごとに Mark で分けてください)。</li>
 <li>テスト : <code>Tools/Blender/tests/run_tests.ps1</code> (Blender をバックグラウンドで動かして書き出し / 読み込み / 髪のボーン / テクスチャ / Toon Parts / 顔の影 (合成の球の頭で式と比べる) を試し、エンジンの FBX の読み込みで骨と頂点、テクスチャが見つかるか、部位のサブメッシュと頂点の色の A を確かめます)。</li>
 </ul>
+
+<!-- ======================================================================= -->
+<h2 id="attachment">Attachment : 骨や物に付けて動かす (v7.4)</h2>
+<p>物 (武器 / 帽子 / 飾りなど) を、キャラクターの骨やほかの物に付けて、毎フレーム一緒に動かします (Unity の Parent Constraint / UE のソケットに当たります)。付ける物に <a href="#comp-Attachment">Attachment</a> のコンポーネントを付け、<b>Target</b> に付ける先 (キャラクターの根の物など)、<b>Bone</b> に骨の名前 (例 <code>Hand.R</code>) を入れます。Bone が空なら Target そのものに付きます。</p>
+<ol>
+<li>武器のモデル (<code>.mod.fbx</code>) をシーンへドラッグし、Inspector の <b>Add Component</b> で <b>Attachment</b> を付けます。</li>
+<li><b>Target</b> にキャラクター (Animator の物) を Hierarchy からドラッグし、<b>Bone</b> に手の骨の名前を書きます。Inspector に <i>Attached to Hand.R</i> と出れば付いています (無い名前なら黄色の注意)。</li>
+<li><b>Position Offset</b> / <b>Rotation Offset</b> で、骨の空間でのずれを決めます。編集中もアニメーションの <b>Time</b> の姿勢に付くので、Animator の Time を動かして確かめられます。</li>
+<li>手で置きたい時は <b>Follow Position</b> / <b>Follow Rotation</b> を切って、ギズモで握らせたい所へ動かし、<b>Set Offset From Current</b> を押します (今の位置 / 回転を保つずれになり、Follow が両方入ります)。</li>
+</ol>
+<ul>
+<li>動く時 : アニメーション → 剛体 → 揺れもの (Bone Physics) の後、LateUpdate の前です。揺れる髪の骨に付けた飾りも、揺れた後の位置に付きます。付けた物の子も一緒に動きます。</li>
+<li>大きさは自分の Transform の Scale のままです (付ける先の大きさは Position Offset にだけ掛かります)。</li>
+<li>骨の物を消して作り直しても (モデルの入れ直し / シーンの読み直し)、同じ名前で探し直します。保存すると Target はシーンの中の Id、Bone は名前で書かれます。</li>
+<li>骨の子に置く (親子) のと違い、付ける物はキャラクターの外 (シーンの上の方) に置けるので、持ち替え (Bone を変える) や外す (Target を空にする) がスクリプトから 1 行でできます。</li>
+<li>見本 : SampleProject の <code>toon_demo</code> で、Girl が右手 (<code>Hand.R</code>) に杖 (<code>weapon.mod.fbx</code>) を持って歩きます。</li>
+</ul>
+<pre><code>// スクリプトから : 右手に持たせる / 左手に持ち替える / 外す
+world.Add(sword, new Attachment(hero, "Hand.R") { PositionOffset = new Vector3(0, 0.06f, 0) });
+world.Get&lt;Attachment&gt;(sword).Bone = "Hand.L";
+world.Get&lt;Attachment&gt;(sword).Target = default;   // 外す (その場に残る)</code></pre>
 
 <!-- ======================================================================= -->
 <h2 id="bonephysics">Bone Physics : 髪 / スカート / リボンの骨の揺れ (v6.3〜v7.0)</h2>
@@ -1614,6 +1638,32 @@ AudioSource と同じく、フィールドに取っておいたコピー (Visual
 時間 (Time) は再生中だけ進む (Speed 倍。Loop なら最初に戻る)。編集中は Time の姿勢を見せる (Inspector で動かせる)
 動かすのは Clip に曲線がある骨だけ (他の骨は置いた時の値のまま)</pre></details>
 </section>
+<section class="comp" id="comp-Attachment" data-search="attachment attachment animation">
+<h3>Attachment <span class="tname">Attachment</span></h3>
+<p class="meta">分類 : Animation ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/Attachment.cs</code> 30 行目</p>
+<div class="note"><p>この物の位置 / 回転を、毎フレーム <b>Target</b> (または Target の子孫の <b>Bone</b> の名前の物。例 <code>Hand.R</code>) に合わせます (v7.4。<a href="#attachment">Attachment</a>)。<b>Position Offset</b> は付ける先の空間の位置 (付ける先の大きさも掛かる)、<b>Rotation Offset</b> は付ける先から見た回転です。<b>Follow Position</b> / <b>Follow Rotation</b> を切った方は自分の Transform の値のままです。Inspector に付いている物と状態が出て、<b>Set Offset From Current</b> で今の位置 / 回転をずれにします。スクリプトからは <code>AttachedTo</code> / <code>Status</code> で状態を、<code>SetOffsetFromCurrent(world, entity)</code> でずれを決められます。編集中も動きます。</p></div>
+<table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
+<tr data-field="Target"><td><b>Target</b></td><td><code>GameObject</code></td><td><code></code></td><td></td><td>Object to follow (a character root, a bone or any object)</td></tr>
+<tr data-field="Bone"><td><b>Bone</b></td><td><code>string</code></td><td><code>&quot;&quot;</code></td><td></td><td>If set, follow the descendant of Target with this name (a bone like Hand.R)</td></tr>
+<tr data-field="PositionOffset"><td><b>PositionOffset</b></td><td><code>Vector3</code></td><td><code></code></td><td></td><td>Position in the space of the followed object (its scale applies)</td></tr>
+<tr data-field="RotationOffset"><td><b>RotationOffset</b></td><td><code>Quaternion</code></td><td><code>Quaternion.Identity</code></td><td></td><td>Rotation relative to the followed object</td></tr>
+<tr data-field="FollowPosition"><td><b>FollowPosition</b></td><td><code>bool</code></td><td><code>true</code></td><td></td><td>Follow the position</td></tr>
+<tr data-field="FollowRotation"><td><b>FollowRotation</b></td><td><code>bool</code></td><td><code>true</code></td><td></td><td>Follow the rotation</td></tr>
+</tbody></table>
+<details><summary>ソースのコメント</summary><pre class="srcdoc">v7.4 : 付ける (Attachment。Unity の ParentConstraint / UE のソケットに当たる物)
+この物の位置 / 回転を、毎フレーム 付ける先 (Target、または Target の子孫の Bone の名前の物) に合わせる。
+キャラクターの手の骨に武器を持たせる / 頭の骨に帽子を乗せる / 揺れる髪の骨に飾りを付ける など
+
+- 付ける先の空間でのずれ : PositionOffset (付ける先の行列で動かす = 付ける先の大きさも掛かる) と RotationOffset
+- Bone : 空でなければ、Target の子孫から この名前のエンティティを探す (幅優先。近い方)。
+骨のエンティティが作り直されても (モデルの入れ直し / シーンの読み直し) 探し直す。Target 自身の名前でもよい
+- FollowPosition / FollowRotation : 合わせる物 (切った方は自分の Transform の値のまま)。大きさは自分の Transform.Scale のまま
+- 動く時 : アニメーション → 剛体 → 揺れもの (Bone Physics) の後、LateUpdate の前 (編集中も。エディターでも手に付いて見える)
+- 自分の Transform の Position / Rotation を書く (親があれば親から見た値に直す)。手で動かしても次のフレームで戻る。
+置き直す時は Follow を切って動かし、インスペクターの &quot;Set Offset From Current&quot; でずれにする
+- 付ける先の行列は、このフレームの最後の値 (LateUpdate で付ける先を動かした時は、1 フレーム遅れる)
+以前は (v7.3 まで) 骨の子にするか、Behaviour で骨の行列を毎フレーム写すしか無かった</pre></details>
+</section>
 <section class="comp" id="comp-BonePhysics" data-search="bonephysics bone physics animation">
 <h3>Bone Physics <span class="tname">BonePhysics</span></h3>
 <p class="meta">分類 : Animation ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/BonePhysics.cs</code> 17 行目</p>
@@ -1937,7 +1987,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v7.3.0.0 ・ Docs/Manual/make_manual.py が 2026-12-12 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v7.4.0.0 ・ Docs/Manual/make_manual.py が 2026-12-12 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 
