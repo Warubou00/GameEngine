@@ -551,6 +551,155 @@ float4 Surface(SurfaceInput IN)
     return ToonLighting(IN, p);
 }</code></pre>
 
+<h3>7. 仕組み : シェーダーはどう組み立てられるか</h3>
+<p><code>#include</code> を書かなくても <code>SurfaceInput</code> / <code>g_Sampler</code> / <code>Lit</code> などが使えるのは、別にリンクしているのではなく、<b>コンパイルの前にエンジンのシェーダーの全文の後ろへ、あなたのファイルをつないで 1 つのソースにしている</b>から。</p>
+<pre><code>あなたの .hlsl
+  │ ① C# ShaderAsset.Compile
+  │    ・@include を中身で置き換え、#line を入れる
+  │    ・// @xxx の行を読む (@param / @queue / @outline …)
+  │    ・generate() が前後に HLSL を足す
+  ▼
+[生成ソース]
+  #line 1 "(engine)"
+  struct SurfaceInput {...}
+  static float Softness;                                 ← @param ごと
+  #define BaseMap (g_Textures[...])                      ← テクスチャの @param
+  ToLinear / MainLight / AdditionalLight / Lit ... の関数
+  #line 1 "Assets/.../MyShader.hlsl"
+  (あなたのコード)
+  #line 1 "(engine entry)"
+  _initShaderParams() / _surfaceInput() / PSCustom()     ← 入口
+  │ ② C++ Pipeline::compileCustomShader
+  │    hlslTemplate.shader の全文を毎回読み、生成ソースを後ろにつなぐ
+  ▼
+[hlslTemplate.shader 全文 + 生成ソース] ── DXC で "PSCustom" をコンパイル (@outline なら "PSCustomOutline" も)
+  │ ③ Pipeline::GetCustomPso
+  ▼
+PSO = エンジンの VSMain (頂点) + あなたの PSCustom (ピクセル)</code></pre>
+<table>
+<tr><th>書いていないのに使える物</th><th>出どころ</th></tr>
+<tr><td><code>VSOutput</code> / <code>g_Lights</code> / <code>g_Textures[]</code> / <code>g_Sampler</code> / <code>g_CameraPosition</code> / <code>shade()</code> / <code>toLinear()</code> …</td><td><code>RHI/Source/Shader/hlslTemplate.shader</code> の全文 (前につなぐ)</td></tr>
+<tr><td><code>SurfaceInput</code> / <code>Lit</code> / <code>ToLinear</code> / <code>MainLight*</code> / <code>AdditionalLight*</code> / <code>AmbientColor</code> / <code>SceneDepth</code></td><td>C# の <code>ShaderAsset.generate()</code> が書き足す</td></tr>
+<tr><td><code>@param</code> の名前 (<code>BaseColor</code> …)</td><td><code>generate()</code> が <code>static</code> の変数 / <code>#define</code> にする。値は <code>PSCustom</code> の始めに <code>g_CustomData</code> (t5) から読む</td></tr>
+<tr><td><code>PSCustom</code> (入口)</td><td><code>generate()</code> が最後に書く。中身は <code>return Surface(_surfaceInput(...));</code></td></tr>
+</table>
+<ul>
+  <li><b>名前がぶつかる</b> : エンジンの全部の関数と同じ所に入る。<code>@param</code> の予約の名前は先に弾くが、関数の名前は弾かない。エンジンの中は小文字始まり (<code>shade</code>)、公開は大文字始まり (<code>Lit</code>)。自分の物は <code>My</code> / <code>Toon</code> などを前に付ける</li>
+  <li><b>エンジンの中も見えてしまう</b> : <code>g_Lights</code> や <code>shade()</code> も呼べるが約束ではない (版で変わる)。<code>Surface</code> / <code>SurfaceInput</code> と公開の関数だけを使う</li>
+  <li><b>エラーの行</b> : <code>#line</code> で元のファイルの行に戻すので「<code>MyShader.hlsl(12)</code>」と出る。<code>(engine)</code> / <code>(engine entry)</code> は生成した所のエラー (多くは <code>@param</code> の書き方)</li>
+  <li><b>エンジンのシェーダーを変えた時</b> : <code>hlslTemplate.shader</code> は毎回ファイルから読むので自分のシェーダーも合う。エディターは GameEngine_console の出力の <code>../Shader/</code> を読むので、そちらをビルドし直す</li>
+  <li><b><code>@include</code> は HLSL の <code>#include</code> ではない</b> : C# が文字として中身を入れる (同じファイルは 1 回、中の <code>@param</code> も読む)。<code>#include</code> は使えない (DXC にファイルの場所を渡していない)</li>
+  <li>同じ形 : ポストエフェクト (<code>.posteffect.hlsl</code>) は <code>postEffectTemplate.shader</code> + 生成ソースを <code>VSFullscreen</code> と組む。VFX の粒は同じ <code>Surface()</code> を <code>PSVfxCustom</code> から呼ぶ (<code>IN.Particle*</code> が入る)。シェーダーグラフ (<code>.shadergraph.json</code>) は同じ形の <code>.hlsl</code> を作るだけ</li>
+</ul>
+
+<h3>8. 頂点シェーダー</h3>
+<p>頂点シェーダーはエンジンの中だけ (<code>RHI/Source/Shader/*.shader</code>。ビルドで出力の <code>../Shader/</code> へ写る)。<b>プロジェクトの <code>.hlsl</code> で頂点シェーダーを書く仕組みは無い</b>。書けるのはピクセルの所 (<code>Surface()</code> と輪郭線の色 <code>Outline()</code>) だけ。</p>
+<table>
+<tr><th>ファイル</th><th>頂点シェーダー</th></tr>
+<tr><td><code>hlslTemplate.shader</code></td><td><code>VSMain</code> (シーンの物全部。自分のシェーダーもこれ) / <code>VSOutline</code> (輪郭線) / <code>VSFullscreen</code></td></tr>
+<tr><td><code>skinning.shader</code></td><td>無し。<code>CSSkin</code> (コンピュート) が骨で曲げた頂点をメガ頂点バッファに書き、<code>VSMain</code> は普通の頂点として読む</td></tr>
+<tr><td><code>particleDraw</code> / <code>vfxDraw</code> / <code>ui</code> / <code>debug</code> …</td><td>それぞれ専用 (<code>VSParticle</code> / <code>VSVfx</code> / <code>VSUI</code> …)</td></tr>
+</table>
+<ul>
+  <li><code>VSMain</code> : 入力レイアウトを使わず、<code>SV_VertexID</code> と <code>DRAWID</code> でメガ頂点バッファ <code>g_MegaVB</code> (t0) から頂点を読む (バインドレスの頂点プル)。物の行列 (<code>g_Objects</code> t2) でクリップ空間へ、法線は余因子行列で。色 / UV / マテリアルの番号を渡す。ワールド座標はピクセルシェーダーが <code>SV_Position</code> から戻す</li>
+  <li>頂点を動かす (風で揺れる草 / 波) は今はできない。足すなら <code>// @vertex on</code> + <code>float3 Vertex(VertexInput IN)</code> を C# が <code>VSCustom</code> にし、影 / 深度 / 輪郭線のパスにも通す必要がある (通さないと影の形がずれる)</li>
+</ul>
+
+<h3>9. 自分の構造体 / データの入口</h3>
+<p>自分のファイルはそのままの HLSL なので、<b>ピクセルシェーダーの中で使う構造体 / 関数 / 定数は自由に書ける</b>。<code>@include</code> する共通のファイルに書けば、複数のシェーダーで同じ物を使える (見本 : <code>ToonCommon.hlsl</code> の <code>struct ToonParts</code> / <code>ToonDefaults()</code> / <code>ToonLighting()</code>)。</p>
+<pre><code>// @param color BaseColor (1, 1, 1, 1)
+
+struct MyShading            // 自分の構造体
+{
+    float3 Albedo;
+    float  Ramp;
+    float3 RimColor;
+};
+
+static const float3 MY_SKY = float3(0.4, 0.6, 1.0);   // 定数
+
+MyShading MyDefaults(SurfaceInput IN)                  // 構造体を返す関数
+{
+    MyShading s = (MyShading)0;
+    s.Albedo = ToLinear(BaseColor.rgb);
+    s.Ramp   = 0.5;
+    return s;
+}
+
+float4 Surface(SurfaceInput IN)
+{
+    MyShading s = MyDefaults(IN);
+    ...
+}</code></pre>
+<p>名前は <code>Surface</code> / <code>SurfaceInput</code> / <code>VSOutput</code> / <code>Vertex</code> / <code>ObjectData</code> / <code>LightData</code> など、もうある物を避ける。</p>
+<p><b>増やせないのは GPU へ届くデータの入口</b> (頂点シェーダーとルートシグネチャが決まっているため)。</p>
+<table>
+<tr><th>したいこと</th><th>今</th><th>代わり</th></tr>
+<tr><td>頂点 → ピクセルへ渡す値を増やす (<code>VSOutput</code>)</td><td>✕ VSMain が固定</td><td>今ある値に意味を持たせる (下)</td></tr>
+<tr><td>頂点のデータを増やす (UV2 / 接線 …)</td><td>✕ 位置 / 法線 / 色 / UV の 1 組だけ</td><td><b>頂点の色</b>の RGBA に入れる (A は輪郭線の太さ) / UV で引くテクスチャに入れる</td></tr>
+<tr><td>自分の <code>cbuffer</code> / <code>StructuredBuffer</code></td><td>✕ ルートシグネチャが固定 (つながる所が無い)</td><td><code>@param</code> (1 マテリアル float4 × 64 まで)。大きな表は <code>texture</code> の <code>@param</code> に入れて <code>Load</code> で読む</td></tr>
+<tr><td>物ごとに違う値</td><td>△</td><td><code>Material.CreateInstance()</code> の写しで値を変える (<code>ToonCharacter.cs</code> が頭の向きをこれで渡している)</td></tr>
+<tr><td>位置 / 法線をずらす</td><td>✕</td><td>エンジンを広げる (8. の <code>@vertex</code> の案)</td></tr>
+</table>
+
+<h3>10. スクリプトから値を送る</h3>
+<p>入口は<b>マテリアルの <code>@param</code> だけ</b>。全部のシェーダーに一度に送る口 (Unity の <code>Shader.SetGlobalFloat</code> のような物) は無い。</p>
+<h4>マテリアルごと (基本)</h4>
+<pre><code>var mat = renderer.Materials[0]!;
+mat.ShaderValues["BaseColor"] = new Vector4(1, 0.5f, 0.5f, 1);   // color / vector
+mat.ShaderValues["Softness"]  = 0.1f;                            // float / toggle (0 / 1)
+mat.ShaderValues["BaseMap"]   = "Assets/Tex/red.png";            // texture (アセットのパス)
+mat.Apply();                                                     // C++ へ送る (毎フレーム呼んでよい)</code></pre>
+<ul>
+  <li>名前は <code>@param</code> の名前。<code>ShaderValues</code> に無い値はシェーダーに書いた既定値</li>
+  <li>型 : <code>float</code> / <code>double</code> / <code>Vector4</code> / <code>Vector3</code> (w = 1) / <code>string</code> (テクスチャのパス)</li>
+  <li>値は GPU の <code>g_CustomData</code> (t5) に入り、シェーダーでは <code>@param</code> の名前で読める</li>
+  <li><code>Save()</code> で <code>.material.json</code> へ書く。呼ばなければ実行中だけ</li>
+</ul>
+<h4>物ごと</h4>
+<p>同じマテリアルの物には全部同じ値が届く。物ごとに変えたい時は写しを作る。</p>
+<pre><code>var inst = renderer.Materials[0]!.CreateInstance();   // ファイルに書かない写し
+renderer.Materials[0] = inst;
+inst.ShaderValues["HeadPosition"] = headPos;
+inst.Apply();
+// 使い終わったら inst.Dispose()</code></pre>
+<p>例 : <code>ToonCharacter.cs</code> が頭の位置 / 向きを毎フレームこれで送っている。</p>
+<h4>エンジンが自動で入れる値</h4>
+<p><code>IN.Time</code> / カメラの位置 / ライト (<code>MainLight</code> など) / 物の行列 (<code>IN.LocalToWorld</code>) は何もしなくても毎フレーム届く。</p>
+<h4>マテリアル以外の似た口</h4>
+<table>
+<tr><th>種類</th><th>送り方</th></tr>
+<tr><td>ポストエフェクト (<code>.posteffect.hlsl</code>)</td><td>同じく <code>@param</code>。値は Volume / カメラのプロファイルに入れる (<code>ShaderPostEffectSettings.Values</code> / <code>PostProcessProfile.SetOverride</code>)</td></tr>
+<tr><td>VFX のグラフ</td><td><code>VisualEffect.SetFloat</code> / <code>SetVector</code> / <code>SetColor</code> / <code>SetBool</code>。グラフの Parameter ノードに同じ名前で届く</td></tr>
+</table>
+<h4>できないこと</h4>
+<ul>
+  <li><b>全部のシェーダーに共通の値 (グローバル)</b> : 口が無い。使うマテリアルを集めて、それぞれ <code>ShaderValues</code> に入れて <code>Apply</code> する。足すなら <code>Graphics.SetGlobal("WindDir", v)</code> で送り、シェーダーは <code>// @global float4 WindDir</code> で受ける形 (エンジンを広げる)</li>
+  <li><b>自分の <code>cbuffer</code> / <code>StructuredBuffer</code></b> : ルートシグネチャが固定 (9. を見る)</li>
+  <li><b>1 マテリアル 65 個以上の値</b> : <code>@param</code> は 64 個まで</li>
+</ul>
+
+<h3>11. リフレクションの代わり : ShaderAsset.Parameters</h3>
+<p>DXC / D3D12 のシェーダーリフレクション (<code>ID3D12ShaderReflection</code> など) は使っていない。C# が <code>// @param</code> の行から作る<b>パラメーターの一覧</b>がその役をする。</p>
+<pre><code>var shader = mat.ShaderAsset!;                 // Apply の後。コンパイルに失敗したら shader.Error を見る
+foreach (var p in shader.Parameters)
+{
+    // p.Name / p.Type (Float, Color, Vector, Texture, Texture3D) / p.Slot (g_CustomData の何番目)
+    // p.DefaultValue / p.DefaultTexture / p.Range / p.Group / p.Tooltip / p.Condition / p.Toggle
+}
+// 描き方の設定 : shader.Transparent / Blend / Cull / DepthWrite / ReadsDepth / Outline …
+// 生成した HLSL の全文 : shader.GeneratedSource (エラーを調べる時に)</code></pre>
+<ul>
+  <li>エディターの Inspector はこの一覧からマテリアルの値の欄を作る (名前 / 種類 / 範囲のスライダー / グループ / ツールチップ / <code>@if</code> の出し分け)</li>
+  <li>ポストエフェクトにも同じ <code>ShaderPostEffect.Parameters</code> がある</li>
+</ul>
+<table>
+<tr><th>本物のリフレクションとの違い</th><th>この一覧</th></tr>
+<tr><td>出る物</td><td><code>@param</code> で宣言した物だけ。HLSL の中に自分で書いた変数 / 構造体は出ない</td></tr>
+<tr><td>使っていない値</td><td>HLSL を読まずにコメントの行から作るので、宣言して使っていない値もそのまま残る (DXC が消すことはない)</td></tr>
+<tr><td>値の並び</td><td><code>@param</code> 1 つ = float4 1 つ。<code>p.Slot</code> がその番号</td></tr>
+</table>
+
 <h3>困った時</h3>
 <table>
 <tr><th>こと</th><th>見る所</th></tr>
