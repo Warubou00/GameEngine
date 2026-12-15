@@ -166,6 +166,7 @@ internal sealed partial class EditorTest
     // ======================================================================
     // bonephysics-girl : Package の SampleProject の Girl で見本を作る (--project <SampleProject>。Girl が無いプロジェクトでは何もしない)
     //   Girl.bonephysics.json : Auto Setup (骨の名前 + スキンの頂点) → 髪 5 / スカート 8 / リボン 2 + 体のカプセル
+    //     2026-12-16 : 手で合わせたファイル (鎖の根が全部今の骨にある) があれば、それを使い書き換えない (Auto Setup は無い時だけ)
     //   Assets/Scenes/bonephysics_girl.scene.json : fbx_girl を元に Girl を 3 人 (Idle / Walk / Dash) に揺れものを付ける
     // ======================================================================
     private const string GirlFolder = "Assets/Models/fbx/sampleGirl/Girl_reskininng";
@@ -192,35 +193,54 @@ internal sealed partial class EditorTest
 
         // ---------- アセット ----------
         var assetPath = $"{GirlFolder}/Girl.bonephysics.json";
-        var asset = BonePhysicsAsset.FromJson(BonePhysicsAsset.DefaultJson());
-        asset.Skeleton = $"{GirlFolder}/Girl.skl.fbx";
-        asset.PreviewModel = $"{GirlFolder}/Girl.mod.fbx";
-        asset.PreviewClips = new() { $"{GirlFolder}/Girl_Idle.anm.fbx", $"{GirlFolder}/Girl_Walk.anm.fbx", $"{GirlFolder}/Girl_Dash.anm.fbx" };
-        var skin = BonePhysicsAutoSetup.CollectSkin(assets, database, asset.PreviewModel);
-        var result = BonePhysicsAutoSetup.Run(asset, World, bones, skin);
-        foreach (var note in result.Notes) Console.WriteLine($"[bonephysics-girl] {note}");
-        // 2026-12-12 : 新しい Girl (Meshy の 1 つに繋がったメッシュ) は Head / UpperArm に髪の頂点も載るので、肌から測った形が髪の骨を呑み、
-        //   2 cm まで縮められる (頭も腕も素通りになる)。そうなった物は前のファイルの形 (同じ体の骨で合わせた値) を残す
-        var previousPath = database.FullPath(assetPath);
-        if (File.Exists(previousPath))
+        var boneNames = bones.Select(b => World.GetName(b)).ToHashSet();
+        var existingPath = database.FullPath(assetPath);
+        var existing = File.Exists(existingPath) ? BonePhysicsAsset.FromJson(File.ReadAllText(existingPath)) : null;
+        var handTuned = existing != null && existing.Chains.Count > 0 && existing.Chains.All(c => boneNames.Contains(c.Root)) &&
+                        existing.Colliders.All(c => boneNames.Contains(c.Bone));
+        int hairChains, skirtChains, ribbonChains;
+        if (handTuned)
         {
-            var previous = BonePhysicsAsset.FromJson(File.ReadAllText(previousPath));
-            foreach (var c in asset.Colliders)
-            {
-                var old = previous.Colliders.FirstOrDefault(o => o.Bone == c.Bone);
-                if (c.Radius > 0.03f || old == null || old.Radius <= 0.03f) continue;
-                Console.WriteLine($"[bonephysics-girl] {c.Bone} : keep the previous shape (r {old.Radius * 100:F1} cm) instead of the shrunk {c.Radius * 100:F1} cm");
-                (c.Position, c.Rotation, c.Radius, c.HalfHeight) = (old.Position, old.Rotation, old.Radius, old.HalfHeight);
-            }
+            int countOf(string prefix) => existing!.Chains.Count(c => c.Enabled && c.Root.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+            (hairChains, skirtChains, ribbonChains) = (countOf("Hair_"), countOf("Skirt_"), countOf("Ribbon_"));
+            Console.WriteLine($"[bonephysics-girl] keep the tuned {assetPath} : groups {string.Join(", ", existing!.Groups.Select(g => g.Name))}, {existing.Chains.Count} chains, {existing.Colliders.Count} colliders");
+            check(hairChains == 20 && skirtChains >= 8 && ribbonChains == 2 && existing.Colliders.Count >= 9,
+                  $"[bonephysics-girl] Girl.bonephysics.json fits the skeleton : hair {hairChains} / skirt {skirtChains} / ribbon {ribbonChains} chains, {existing.Colliders.Count} colliders");
         }
-        Console.WriteLine($"[bonephysics-girl] Auto Setup : {result}");
-        Console.WriteLine($"[bonephysics-girl] colliders : {string.Join(", ", asset.Colliders.Select(c => $"{c.Bone} r {c.Radius * 100:F1} cm h {c.HalfHeight * 100:F1} cm"))}");
-        assets.NoteOwnWrite(database.FullPath(assetPath));
-        File.WriteAllText(database.FullPath(assetPath), asset.ToJson(), new System.Text.UTF8Encoding(false));
-        database.Refresh();
-        assets.ReloadBonePhysics(assetPath);
-        check(result.HairChains == 20 && result.SkirtChains == 8 && result.RibbonChains == 2 && result.Colliders >= 9 && result.FittedColliders >= 5,
-              $"[bonephysics-girl] Auto Setup on Girl : {result} (skin of {skin.Count} bones)");
+        else
+        {
+            var asset = BonePhysicsAsset.FromJson(BonePhysicsAsset.DefaultJson());
+            asset.Skeleton = $"{GirlFolder}/Girl.skl.fbx";
+            asset.PreviewModel = $"{GirlFolder}/Girl.mod.fbx";
+            asset.PreviewClips = new() { $"{GirlFolder}/Girl_Idle.anm.fbx", $"{GirlFolder}/Girl_Walk.anm.fbx", $"{GirlFolder}/Girl_Dash.anm.fbx" };
+            var skin = BonePhysicsAutoSetup.CollectSkin(assets, database, asset.PreviewModel);
+            var result = BonePhysicsAutoSetup.Run(asset, World, bones, skin);
+            foreach (var note in result.Notes) Console.WriteLine($"[bonephysics-girl] {note}");
+            // 2026-12-12 : 新しい Girl (Meshy の 1 つに繋がったメッシュ) は Head / UpperArm に髪の頂点も載るので、肌から測った形が髪の骨を呑み、
+            //   2 cm まで縮められる (頭も腕も素通りになる)。そうなった物は前のファイルの形 (同じ体の骨で合わせた値) を残す
+            var previousPath = database.FullPath(assetPath);
+            if (File.Exists(previousPath))
+            {
+                var previous = BonePhysicsAsset.FromJson(File.ReadAllText(previousPath));
+                foreach (var c in asset.Colliders)
+                {
+                    var old = previous.Colliders.FirstOrDefault(o => o.Bone == c.Bone);
+                    if (c.Radius > 0.03f || old == null || old.Radius <= 0.03f) continue;
+                    Console.WriteLine($"[bonephysics-girl] {c.Bone} : keep the previous shape (r {old.Radius * 100:F1} cm) instead of the shrunk {c.Radius * 100:F1} cm");
+                    (c.Position, c.Rotation, c.Radius, c.HalfHeight) = (old.Position, old.Rotation, old.Radius, old.HalfHeight);
+                }
+            }
+            Console.WriteLine($"[bonephysics-girl] Auto Setup : {result}");
+            Console.WriteLine($"[bonephysics-girl] colliders : {string.Join(", ", asset.Colliders.Select(c => $"{c.Bone} r {c.Radius * 100:F1} cm h {c.HalfHeight * 100:F1} cm"))}");
+            assets.NoteOwnWrite(database.FullPath(assetPath));
+            File.WriteAllText(database.FullPath(assetPath), asset.ToJson(), new System.Text.UTF8Encoding(false));
+            database.Refresh();
+            assets.ReloadBonePhysics(assetPath);
+            check(result.HairChains == 20 && result.SkirtChains >= 8 && result.RibbonChains == 2 && result.Colliders >= 9 && result.FittedColliders >= 5,
+                  $"[bonephysics-girl] Auto Setup on Girl : {result} (skin of {skin.Count} bones)");
+            (hairChains, skirtChains, ribbonChains) = (result.HairChains, result.SkirtChains, result.RibbonChains);
+        }
+        var chainCount = hairChains + skirtChains + ribbonChains;
 
         // ---------- シーン : 3 人 ----------
         var clips = new[] { ("Girl Idle", "Girl_Idle", -1.3f), ("Girl Walk", "Girl_Walk", 0.0f), ("Girl Dash", "Girl_Dash", 1.3f) };
@@ -285,7 +305,7 @@ internal sealed partial class EditorTest
         _app.TogglePlay();
         Time.CaptureDeltaTime = 0;
         yield return 0;
-        check(info.All(b => b.ChainCount == 30 && b.Warning == null) && stretch[0] < 1.25f && stretch.All(s => s < 2.5f) && skinStats.Objects >= 3,
+        check(info.All(b => b.ChainCount == chainCount && b.Warning == null) && stretch[0] < 1.25f && stretch.All(s => s < 2.5f) && skinStats.Objects >= 3,
               $"[bonephysics-girl] bonephysics_girl plays : {skinStats.Objects} skinned meshes, 3 girls bind {string.Join(" / ", info.Select(b => b.ChainCount))} chains, longest stretch (Idle / Walk / Dash) {string.Join(" / ", stretch.Select(s => $"{s:F2}"))} x (Walk / Dash : the thigh pushes the short first skirt bone (4 cm) a few cm)");
     }
 

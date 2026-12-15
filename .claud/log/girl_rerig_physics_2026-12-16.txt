@@ -1,0 +1,25 @@
+Girl の骨の置き直し / 歩き (両手杖) / 髪とスカートの揺れ を書き出し、見本シーンを合わせた 2026-12-16
+
+■ やったこと (Blender : Tools/Blender/temp/walk2_staff、作業の状態 exported_20261216.blend)
+- 体の骨 21 本を体の関節の位置へ置き直し、ウェイトを新しい関節で混ぜ直した
+- Walk2 : 両手で杖を前に持つ歩き (walk_gen.py / walk_keys.py / final_cfg_rerig.txt)
+- スカート : 12 本 (30 度ずつ) x 3 段に作り直した (skirt_rig.py)。かぼちゃパンツは脚 / 腰の骨へ
+- 1 つに繋がった Meshy のメッシュで、髪と服 (スカート / リボン) の頂点が共有され、ウェイトが混ざっていた
+  → 髪の部分 (面の属性 tsumugi_hairpart) と残りの境目で頂点を分け、ウェイトを分けた (part_weights.py)
+- 当たり : colliders.py (エンジンの骨の空間 = Blender の骨の空間の Z を反転)
+- 揺れの値 : physics_params.py → make_bonephysics.py (HairLong / HairFront / Skirt / Ribbon、鎖 34、当たり 13)
+- 書き出し (Tsumugi FBX IO) : Girl.mod.fbx / Girl.skl.fbx (183) / 11 本のアニメ (+Walk2)。前のアニメは retarget_clips.py で
+  前の骨 → 新しい骨へ (骨ごとに世界の向きを同じに、関節の位置は新しい骨)。30 fps の物は 24 fps に取り直し (同じ秒数)
+- Girl.bonephysics.json を置き換えた
+- 控え : Tools/Blender/temp/walk2_staff/backup_girl_reskininng_20261216 (フォルダー全部) / backup_scenes_20261216 (シーン 3 つ)
+
+■ コード (テストだけ)
+- EditorTest.GirlRebone.cs (girl-rebone、新規) : fbx_girl / toon_demo / bonephysics_girl の Girl の骨のエンティティだけを今の
+  Girl.skl.fbx で作り直す (Girl に付けた物 / 他の物はそのまま。骨の下の部品は根へ)
+- EditorTest.BonePhysics6.cs (bonephysics-girl) : 鎖の根と当たりの骨が全部今の骨にある Girl.bonephysics.json があれば、それを使い
+  書き換えない (Auto Setup は無い時だけ)。鎖の数はファイルから数える (以前は 30 決め打ち)。スカートは 8 本以上
+
+■ 確認 (Release エディター、--project Package/Project/SampleProject)
+- girl-rebone : pass 4 / fail 0 (3 つのシーンとも骨 183。コンポーネントの数は Transform が増えただけ)
+- bonephysics-girl : pass 3 / fail 0 (34 鎖、伸び 待機 1.06 / 歩き 1.69 / 走り 1.55。歩きの最大は Skirt_L03 の 1 本目 (4.7 cm))
+- 絵での確認はユーザーが行う
