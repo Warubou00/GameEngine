@@ -1,0 +1,42 @@
+v7.5.0.0 ST1 : FBX をノードごとに置く (Place by Nodes)  2026-12-17
+ブランチ : feature/fbx-node-place
+
+■ 目的
+  350 万頂点の Meshy のステージを Blender で 41 万三角形 / 4x6 ブロック + 当たり用 (Stage_COL) に分けた。
+  エンジンの GPU / 隠れのカリングは「描く 1 回 (MeshRenderer 1 つ)」の包み球で判定するので、FBX をまるごと 1 つのモデルで
+  置くとブロックに分けた意味が無い (画面の外も全部描く)。ブロックごと (xxx.mod.fbx#ノード) に置けば省ける。
+  今まではスケルトンの部品 (AnimationRig) でしかノードごとに置けず、手でシーンの JSON を書き換えていた。
+
+■ 変えた所
+  GameEngine.Runtime/Assets/ModelNodes.cs (新規)
+    ModelNodes.Build(world, assets, root, modelPath) : メッシュのノード 1 つにつき root の子を 1 つ作る
+      位置 / 回転 / 大きさ = FbxTransforms.Global をエンジンの空間に (AnimationRig と同じ計算)。
+      #ノード で読んだ形はノードの空間 (Geometric だけ) なので、Transform に入れないと Blender の FBX (ノードに -90 度) は横倒し
+      名前が _COL で終わるノード : Collider.FromMesh(LoadCollisionMesh) + Static (MeshRenderer は無い)
+      見た目のノード : MeshRenderer + CreateModelMaterialAssets (<モデル>_Materials を全ノードで共有)
+    ModelNodes.MeshNodeNames / IsCollisionNode / CollisionSuffix
+  GameEngine.Editor/EditorApp.Edit.cs
+    PlaceModelByNodes(asset, position, parent) : 根 (モデル名、Transform だけ) + ModelNodes.Build。Undo 1 回で全部
+    placeDroppedModel : Shift を押して落とした FBX のモデルはノードごと、でなければ PlaceModel (以前と同じ)
+  GameEngine.Editor/EditorApp.cs : シーンビュー / Hierarchy の空き / Hierarchy の物 の 3 か所の落とし先を placeDroppedModel に、
+    Project の PlaceByNodes を原点に置くようにつなぐ
+  GameEngine.Editor/ProjectPanel.cs : .mod.fbx の右クリックに Place by Nodes
+  GameEngine.Editor/Fbx/FbxSamples.cs : Pieces (Blender の書き出しと同じ形 : Y 上 / ノードに -90 度 / Z 上の箱 3 つ、1 つは _COL)
+  GameEngine.Editor/EditorTest.ModelNodes.cs (新規) / EditorTest.cs : 節 modelnodes (全体にも入る)
+  Engine.props : 7.5.0.0
+  Docs/Manual/template.html : 節「FBX をノードごとに置く (Place by Nodes, v7.5)」、Project からドラッグの行に Shift
+  Docs/Manual/index.html / Docs/Reference/index.html : 作り直し
+
+■ ビルド
+  GameEngine.Editor (Debug / Release, x64) : エラー 0。警告は前からある物だけ (EditorApp.cs 149 / 643、WidgetDesigner.cs 504、EditorTest.cs 1945)
+
+■ テスト
+  --editor-test-section modelnodes (Release) : 15 / 0
+    根と子 (FBX の順) / MeshRenderer #ノード + マテリアル / _COL = Mesh collider (12 三角形) + Static、MeshRenderer なし /
+    世界の範囲 = Blender (x, y, z) → (x, z, y) + 根の位置 (3 つとも 1 mm 以内) / 全部合わせた範囲 = まるごと読んだ範囲 /
+    Undo で 4 つ消える / Redo で戻る (当たりのメッシュも読み直し) / .obj は 1 つのモデル
+  全体の --editor-test (Release) : 1482 / 2 (sprites は前の版から。help はマニュアルを作り直す前のビルドのため。作り直し後 help 18 / 0)
+
+■ できていない所
+  Shift を押して落とす操作そのものは自動テストしていない (ImGui の入力を送れない)。中身の PlaceModelByNodes はテスト済み
+  FBX のノードの親子 (空のノードの下のメッシュ) は平らにして根の直下に置く (位置は世界の値で合う)

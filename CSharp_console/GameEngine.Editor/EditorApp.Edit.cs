@@ -85,6 +85,46 @@ internal sealed partial class EditorApp
         return entity;
     }
 
+    // v7.5 ST1 : Project から落としたモデル。Shift を押していれば FBX のモデルはノードごと、でなければ 1 つのモデル (以前と同じ)
+    private Entity placeDroppedModel(AssetEntry asset, Vector3 position, Entity parent) =>
+        asset.Kind == AssetKind.FbxModel && ImGuiNET.ImGui.GetIO().KeyShift ? PlaceModelByNodes(asset, position, parent) : PlaceModel(asset, position, parent);
+
+    /// <summary>
+    /// v7.5 ST1 : FBX のモデルをノードごとに置く (Place by Nodes)。根 (Transform だけ。名前 = モデル名) の子に、
+    /// メッシュのノード 1 つにつき 1 つのエンティティ (ModelNodes.Build。_COL で終わる名前は Collider (Mesh) + Static)。
+    /// 根の位置 = position (ノードの位置は FBX のとおり、根から見た値)。元に戻せる (1 回で全部)
+    ///   大きなステージをブロックに分けた FBX を、ブロックごとに画面の外で省けるように置く
+    /// </summary>
+    public Entity PlaceModelByNodes(AssetEntry asset, Vector3 position, Entity parent)
+    {
+        if (asset.Kind != AssetKind.FbxModel) return PlaceModel(asset, position, parent);
+        var stem = AssetDatabase.SplitName(asset.Name, false).Stem;
+        var root = World.CreateEntity(stem);
+        var transform = new Transform(position);
+        if (World.IsAlive(parent) && World.Has<Transform>(parent) && Matrix4x4.Invert(Hierarchy.GetWorldMatrix(World, parent), out var inverse))
+        {
+            transform.Parent   = parent;
+            transform.Position = Vector3.Transform(position, inverse);
+        }
+        World.Add(root, transform);
+        List<Entity> created;
+        try { created = ModelNodes.Build(World, _engine.Assets, root, asset.Path); }
+        catch (Exception ex) { Console.WriteLine($"[Editor] {ex.Message}"); created = new List<Entity>(); }
+        if (created.Count == 0)
+        {
+            World.DestroyEntity(root);
+            Console.WriteLine($"[Editor] {asset.Path} has no mesh node to place");
+            return Entity.Null;
+        }
+        var all = new List<Entity> { root };
+        all.AddRange(created);
+        Selected = root;
+        _undo.Record(new EntitiesEdit($"Place {asset.Name} by Nodes", SceneSerializer.Save(World, all), all.Select(e => EditorWorld.IdOf(World, e)).ToList(), create: true));
+        var colliders = created.Count(e => World.Has<Collider>(e));
+        Console.WriteLine($"[Editor] Placed {asset.Path} by nodes at {position:F2} : {created.Count - colliders} meshes, {colliders} colliders");
+        return root;
+    }
+
     // ---------------------------------------------------------------------
     // AN3 : アニメーション
     // ---------------------------------------------------------------------

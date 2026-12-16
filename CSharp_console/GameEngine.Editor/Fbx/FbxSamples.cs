@@ -311,6 +311,37 @@ public static class FbxSamples
         return Finish(Document(version, "GameEngine FbxSamples (AN1)", Count(objects), objects, connections, null, 0), version, compress);
     }
 
+    /// <summary>v7.5 ST1 : ノードごとに置く確認用の部品 (Blender の名前 / 位置 (Z 上, m) / 箱の大きさ)。_COL は当たりだけ</summary>
+    public static readonly (string Name, Vector3 BlenderPosition, Vector3 Size)[] PieceNodes =
+    {
+        ("Piece_A", new Vector3(2, 1, 0.5f), new Vector3(1, 2, 3)),
+        ("Piece_B", new Vector3(-3, 4, 0), new Vector3(2, 1, 1)),
+        ("Pieces_COL", new Vector3(0, 2, -0.6f), new Vector3(6, 6, 0.2f)),
+    };
+
+    /// <summary>
+    /// v7.5 ST1 : Blender の書き出し (前 -Z / 上 Y / FBX_SCALE_UNITS) と同じ形の、メッシュのノードが 3 つのモデル (.mod.fbx の中身)
+    ///   ファイルは Y 上 / 1 単位 = 1 m (UnitScaleFactor 100)。ノードは Lcl Translation = (x, z, -y) と Lcl Rotation = (-90, 0, 0)、
+    ///   メッシュは Blender のまま (Z 上) の箱。エンジンでの位置は Blender の (x, y, z) → (x, z, y)
+    /// </summary>
+    public static byte[] Pieces(bool compress = true, int version = 7400)
+    {
+        var ids = new Ids();
+        long material = ids.Next();
+        var objects = new List<FbxNode> { MaterialNode(material, "PieceMaterial", new Vector3(0.4f, 0.6f, 0.3f)) };
+        var connections = new List<FbxNode>();
+        foreach (var (name, at, size) in PieceNodes)
+        {
+            long model = ids.Next(), geometry = ids.Next();
+            objects.Add(GeometryNode(geometry, name, BoxMesh(Vector3.Zero, size), null, new GeometryOptions { UvScale = 1.0f }));
+            objects.Add(ModelNode(model, name, "Mesh", new Vector3(at.X, at.Z, -at.Y), new Vector3(-90, 0, 0)));
+            connections.Add(ConnectOO(model, 0));
+            connections.Add(ConnectOO(geometry, model));
+            connections.Add(ConnectOO(material, model));
+        }
+        return Finish(Document(version, "GameEngine FbxSamples (ST1)", Count(objects), objects, connections, null, 0, new AxisSettings(1, 1, 2, 1, 0, 1, 100.0)), version, compress);
+    }
+
     /// <summary>平らな格子 (n × n の四角形。大きなメッシュの時間を測る用)。少し波打たせる</summary>
     public static MeshData Grid(int n, float size)
     {

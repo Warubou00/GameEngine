@@ -217,9 +217,18 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><td>左クリック</td><td>物を選ぶ (モデルの三角形と Collider に当てて、近い方)</td></tr>
 <tr><td><kbd>W</kbd> / <kbd>E</kbd> / <kbd>R</kbd></td><td>移動 / 回転 / 拡大縮小のハンドル (バーの Move / Rotate / Scale と同じ)。Snap で決まった量ずつ動く</td></tr>
 <tr><td><kbd>F</kbd></td><td>選んでいる物が画面に入るようにカメラを寄せる</td></tr>
-<tr><td>Project からドラッグ</td><td>モデル / プレハブはマウスの下に置く。シーンは開く。マテリアルは当たった物に付ける。<code>.skl.fbx</code> は骨と Animator を作る</td></tr>
+<tr><td>Project からドラッグ</td><td>モデル / プレハブはマウスの下に置く。シーンは開く。マテリアルは当たった物に付ける。<code>.skl.fbx</code> は骨と Animator を作る。<kbd>Shift</kbd> を押しながら <code>.mod.fbx</code> を落とすと<a href="#editor-place-nodes">ノードごと</a>に置く (v7.5)</td></tr>
 </table>
 <p>バーの <b>View</b> では表示モード (Default / DrawMap / CollisionMap など) を、<b>Post FX</b> ではシーンビューのポストエフェクトの on / off を選べます (シーンには保存しません)。</p>
+
+<h3 id="editor-place-nodes">FBX をノードごとに置く (Place by Nodes, v7.5)</h3>
+<p>ふつうに置いた FBX のモデルは、中のメッシュが全部 1 つのモデルにまとまります。描く / 画面の外で省く の単位も 1 つなので、大きなステージを 1 つで置くと、画面に映っていない所まで毎フレーム全部描かれます。ステージを Blender でブロックに分けて別々のオブジェクトにしておき、<b>ノードごと</b>に置くと、ブロックごとに省かれて軽くなります。</p>
+<ul>
+<li>Project の <code>.mod.fbx</code> を右クリック &gt; <b>Place by Nodes</b> (原点に置く)、または <kbd>Shift</kbd> を押しながらシーンビュー / Hierarchy へ落とします。</li>
+<li>モデル名の物 (Transform だけ) の子に、メッシュのオブジェクト 1 つにつき 1 つの物ができます。モデルは <code>xxx.mod.fbx#オブジェクト名</code>、位置 / 回転 / 大きさは Blender での置き方のとおりです。</li>
+<li>名前が <code>_COL</code> で終わるオブジェクト (例 : <code>Stage_COL</code>) は見た目を作らず、<a href="#comp-Collider">Collider</a> (Shape = Mesh) と Static を付けます。粗くした当たり用の形をここに入れます。</li>
+<li>Ctrl+Z で全部まとめて戻せます。ゲームのコードからは <code>ModelNodes.Build(world, assets, root, "Assets/.../Stage.mod.fbx")</code> で同じことができます。</li>
+</ul>
 
 <h3 id="editor-hierarchy">Hierarchy</h3>
 <ul>
