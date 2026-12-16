@@ -43,7 +43,7 @@ struct ObjectData
 struct CullInstance
 {
     float4 Sphere;   // メッシュのローカル座標での境界球 (xyz = 中心, w = 半径。負なら常に描く)
-    uint   Draw;     // 自分が属する描画の番号 (引数の番号)
+    uint   Draw;     // 自分が属する描画の番号 (引数の番号。下位 16bit)。ST3 (v7.7) : 上位 2bit = 影の LOD の印 (RHI::DrawShadowMode)
 };
 
 // [0] ルート定数 (CommandContext::CullConstants と同じ並び)
@@ -67,6 +67,8 @@ cbuffer CullConstants : register(b0)
                                      // 詰め直しのカウンターと書く場所を分ける (PSO が違うので別の ExecuteIndirect で描く)
     uint   g_CullingMask;      // v1.5 : カメラが写すレイヤー (物の Info.y と & して 0 なら外す)
     uint   g_ShadowView;       // v1.5 : 1 = 影の視点 (影を落とさない物 (Info.x の 1) を外す。レイヤーは見ない)
+                               // ST3 (v7.7) : 2 のビット = この視点は影の LOD を使う (粗い形の印 2 を残し、印 1 を外す)
+    float  g_MinCasterSize;    // ST3 (v7.7) : 影の視点で、包み球の直径がこれより小さい物を外す (ワールドの長さ。0 = 外さない)
 };
 
 // [1] フレームの定数 (描画用の GlobalData と同じもの。後段で Hi-Z と比べる時に、このフレームのカメラで投影する)
@@ -101,6 +103,7 @@ void CSClear(uint3 id : SV_DispatchThreadID)
     if (draw == 0)
     {
         g_OutArgs.Store4(g_CounterOffset, uint4(0, 0, 0, 0));   // 映ったオブジェクトの数 / 詰めた描画の数 (不透明 / 半透明 / 両面の不透明)
+        g_OutArgs.Store2(g_CounterOffset + 16, uint2(0, 0));    // ST3 : 映った三角形の数 / 小さくて外した数
     }
     if (draw >= g_DrawCount) return;
 
@@ -185,11 +188,13 @@ bool isOccluded(float3 center, float radius)
 // プロファイラー用の「映った数」は、グループの中で数えてから 1 回だけ全体のカウンターに足す
 // (1 個ずつ全体のカウンターに足すと、同じ場所への atomic が集中して遅くなるため)
 groupshared uint gs_Visible;
+groupshared uint gs_Triangles;   // ST3 : 映った三角形の数 (影の視点の統計)
+groupshared uint gs_Small;       // ST3 : 小さくて外した数
 
 [numthreads(64, 1, 1)]
 void CSCull(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
 {
-    if (groupIndex == 0) gs_Visible = 0;
+    if (groupIndex == 0) { gs_Visible = 0; gs_Triangles = 0; gs_Small = 0; }
     GroupMemoryBarrierWithGroupSync();
 
     // ※途中で return しない (下の GroupMemoryBarrierWithGroupSync に全スレッドが来る必要がある)
@@ -226,6 +231,13 @@ void CSCull(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
                 if (dot(g_Planes[i].xyz, center) + g_Planes[i].w < -radius) inFrustum = false;
             }
 
+            // ST3 (v7.7) : 影の視点で小さすぎる物 (直径がシャドーマップの数 texel より小さい) は外す
+            if (g_ShadowView != 0 && inFrustum && 2.0f * radius < g_MinCasterSize)
+            {
+                inFrustum = false;
+                InterlockedAdd(gs_Small, 1);
+            }
+
             // 後段だけ : 視錐台の中にあるものを、前段の深度 (Hi-Z) に隠れていないか調べる
             if (g_Phase == 2 && inFrustum && isOccluded(center, radius)) occluded = true;
         }
@@ -234,6 +246,14 @@ void CSCull(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
             const uint4 info = g_Objects[draw.ObjectIndex].Info;
             if (g_ShadowView != 0 ? (info.x & 1u) != 0 : (info.y & g_CullingMask) == 0) inFrustum = false;
         }
+        // ST3 (v7.7) : 影の LOD の印。1 = カメラと LOD を使わない影の視点だけ / 2 = LOD を使う影の視点だけ
+        {
+            const uint shadowMode = cull.Draw >> 30;
+            const bool lodView    = (g_ShadowView & 2u) != 0;
+            if (shadowMode == 1u && lodView)  inFrustum = false;
+            if (shadowMode == 2u && !lodView) inFrustum = false;
+        }
+        cull.Draw &= 0xFFFFu;
 
         const bool transparent = cull.Draw >= g_AlphaDrawStart;
         if (g_Phase == 0)
@@ -263,6 +283,7 @@ void CSCull(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
         const uint start = g_InArgs.Load(argsOffset + 16);
         g_OutDraws[start + slot] = draw;
         InterlockedAdd(gs_Visible, 1);
+        InterlockedAdd(gs_Triangles, g_InArgs.Load(argsOffset) / 3);   // ST3 : IndexCountPerInstance
     }
 
     GroupMemoryBarrierWithGroupSync();
@@ -270,6 +291,12 @@ void CSCull(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
     {
         uint dummy;
         g_OutArgs.InterlockedAdd(g_CounterOffset, gs_Visible, dummy);
+        g_OutArgs.InterlockedAdd(g_CounterOffset + 16, gs_Triangles, dummy);
+    }
+    if (groupIndex == 0 && gs_Small > 0)
+    {
+        uint dummy;
+        g_OutArgs.InterlockedAdd(g_CounterOffset + 20, gs_Small, dummy);
     }
 }
 

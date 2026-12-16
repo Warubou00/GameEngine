@@ -228,6 +228,16 @@ namespace RHI
 		uint32_t       IndexCount = 0;   // IndexRange::Count
 		ObjectHandle   Object;           // ワールド行列
 		MaterialHandle Material;         // テクスチャ / 色 / ブレンドの方法 (以前はオブジェクトがテクスチャを持っていた)
+		uint32_t       ShadowMode = 0;   // ST3 (v7.7) : DrawShadowMode。影の LOD で、影の視点によって描く形を替える
+	};
+
+	// ST3 (v7.7) : 影の LOD。同じ物の「カメラの形」と「影だけの粗い形」を両方リストに入れ、GPU カリングで視点ごとに片方だけ残す
+	//   GPU カリングをしない時 (Frame Debugger / カリングを切った時) は RHI が影だけの形を捨てる (= 今までどおり同じ形)
+	enum DrawShadowMode : uint32_t
+	{
+		DRAW_SHADOW_ALWAYS     = 0,   // どの視点でも描く (今まで)
+		DRAW_SHADOW_NOT_IN_LOD = 1,   // カメラと、影の LOD を使わない影の視点 (近いカスケードなど) だけ。粗い形の代わりがある物
+		DRAW_SHADOW_LOD_ONLY   = 2,   // 影の LOD を使う影の視点だけ (粗い形)
 	};
 
 	// ==========================================================================
@@ -498,8 +508,9 @@ namespace RHI
 		uint32_t LocalShadowMap  = RenderTargetHandle::INVALID;   // Depth32 の配列 (LightData.ShadowIndex 番目の枚から読む)
 		float    LocalSoftness   = 1.0f;                          // PCF で読む間隔 (texel)
 		uint32_t LocalSliceCount = 0;                             // 使う枚数 (視点の数。MAX_LOCAL_SHADOW_SLICES まで)
-		uint32_t Padding         = 0;
-		uint32_t Padding1        = 0;
+		// ---------- ST3 (v7.7) : 影の LOD (以前はここが Padding) ----------
+		float    MinCasterTexels = 0.0f;   // 包み球の直径がカスケードのこの texel 数より小さい物は、その段に描かない (0 = 省かない)。LodFromCascade の段から
+		uint32_t LodFromCascade  = 1;      // この番号のカスケードから、影だけの粗い形 (DRAW_SHADOW_LOD_ONLY) を使う。点光源 / スポットはいつも使う
 	};
 	static_assert(sizeof(ShadowSettings) == 64, "ShadowSettings must be 64 bytes (same as C#)");
 

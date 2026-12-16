@@ -27,6 +27,15 @@ public sealed class ShadowSettings
     public bool  UnionCulling { get; set; } = true;
     // 遠い段の描き直しを間引く (3 段目 : 2 フレームに 1 回 / 4 段目 : 4 フレームに 1 回)。動く物の遠くの影が少し遅れる
     public bool  ThrottleFarCascades { get; set; } = true;
+
+    // ---------- v7.7 ST3 : 影の LOD (GPU カリングの時だけ効く。Frame Debugger / カリングを切った時はカメラと同じ形) ----------
+    // 影はカメラの LOD より LodOffset 段粗い形で描く (一番粗い LOD まで。0 = カメラと同じ)。LOD の無いモデルは変わらない
+    public int   LodOffset       { get; set; } = 1;
+    // 粗い形と小さい物を省くのは、この番号のカスケードから (0 にすると一番近い段も粗くなる)。点光源 / スポットの影はいつも粗い形
+    // UnionCulling でも、この段からは段ごとにカリングする (近い段は今までどおり 1 回)
+    public int   LodFromCascade  { get; set; } = 1;
+    // 包み球の直径がシャドーマップのこの texel 数より小さい物は、LodFromCascade からの段に描かない (0 = 省かない)
+    public float MinCasterTexels { get; set; } = 2.0f;
 }
 
 // ==========================================================================
@@ -71,10 +80,13 @@ public sealed class ShadowPass : IDisposable
 
         var settings = graphics.Shadows;
         var use = settings.Enabled && graphics.ShadowLightIndex >= 0 && graphics.LightingModel != LightingModel.Unlit;
+        // v7.7 ST3 : 影の LOD の段の差 (影を描かない時は 0。影だけの形を描画リストに入れない)
+        SendShadowLodOffset(use || localSlices > 0 ? settings.LodOffset : 0);
         if (!use)
         {
             // 平行光源の影なし (変わった時だけ送る)
-            Send(new NativeMethods.ShadowSettings { LocalShadowMap = localMap, LocalSoftness = localSoftness, LocalSliceCount = (uint)localSlices });
+            Send(new NativeMethods.ShadowSettings { LocalShadowMap = localMap, LocalSoftness = localSoftness, LocalSliceCount = (uint)localSlices,
+                                                    LodFromCascade = (uint)Math.Clamp(settings.LodFromCascade, 0, 4) });
             _drawAll = true;
             if (localSlices == 0) return false;
             using var localOnly = cmd.BeginPass("Shadows");
@@ -125,6 +137,8 @@ public sealed class ShadowPass : IDisposable
             LocalShadowMap  = localMap,        // v2.2
             LocalSoftness   = localSoftness,
             LocalSliceCount = (uint)localSlices,
+            MinCasterTexels = MathF.Max(settings.MinCasterTexels, 0.0f),   // v7.7 ST3
+            LodFromCascade  = (uint)Math.Clamp(settings.LodFromCascade, 0, 4),
         });
 
         // 段ごとに : 配列の c 枚目を消して、視点 c + 1 (ライトのカスケード c) で描く。カリングは C++ が段ごと (または 1 回) に行う
@@ -176,6 +190,16 @@ public sealed class ShadowPass : IDisposable
             cmd.DrawScene(ScenePass.Shadow, RenderQueue.Opaque, view: NativeMethods.LocalShadowViewBegin + s);
             cmd.DrawScene(ScenePass.Shadow, RenderQueue.Transparent, view: NativeMethods.LocalShadowViewBegin + s);
         }
+    }
+
+    // v7.7 ST3 : 影の LOD の段の差 (変わった時だけ。C++ は描画リストを作り直す)
+    private int _sentLodOffset = -1;
+    private void SendShadowLodOffset(int offset)
+    {
+        offset = Math.Clamp(offset, 0, 7);
+        if (offset == _sentLodOffset) return;
+        NativeMethods.Renderer_SetShadowLodOffset((uint)offset);
+        _sentLodOffset = offset;
     }
 
     private void Send(NativeMethods.ShadowSettings settings)

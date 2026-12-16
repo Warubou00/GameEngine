@@ -245,6 +245,10 @@ namespace Renderer
 		void SetModelLods(uint32_t model, const uint32_t* lods, uint32_t count);
 		// ST2 (v7.6) : 描画オブジェクトごとの LOD の番号 (0 = モデルそのもの)。変わった物だけ描画リストを作り直す
 		void SetRenderObjectLods(const uint32_t* objects, const uint32_t* levels, uint32_t count);
+		// ST3 (v7.7) : 影は「カメラの LOD + offset」の形で描く (一番粗い LOD まで。0 = カメラと同じ)。どの影の視点で使うかは RHI の ShadowSettings
+		void SetShadowLodOffset(uint32_t offset);
+		void SetModelShadowLod(uint32_t model, bool enabled);   // ST3 (v7.7) : モデルごとに影の LOD を使うか
+		uint32_t GetShadowLodOffset()const { return _shadowLodOffset; }
 
 		/***********************************************************************************
 		 * @brief 1 フレーム描画する (描画オブジェクトが増減していたら、描画リストを作り直してから渡す)
@@ -330,6 +334,7 @@ namespace Renderer
 			uint32_t                         SkinBones = 0;
 			// ST2 (v7.6) : LOD1〜 の形 (別のモデルの番号。サブメッシュはこのモデルと同じ並び。無い所は IndexCount = 0)
 			std::vector<uint32_t>            Lods;
+			bool                             ShadowLod = true;   // ST3 (v7.7) : 影を粗い LOD で描いてよいか (地形など自分に影を落とす大きな物は false)
 		};
 
 		// 描画オブジェクト : どのモデルを、どの RHI のオブジェクト (ワールド行列) で描くか
@@ -383,6 +388,7 @@ namespace Renderer
 		std::vector<RHI::DrawItem>     _drawItems;              // 毎フレーム RHI に渡す描画リスト
 		std::vector<RHI::DrawItem>     _previewItems[RHI::MAX_PREVIEW_VIEWS];   // AN5 : 窓ごとの描画リスト (0 番は使わない)
 		bool                           _drawListDirty = false;  // 描画オブジェクトが増減した
+		uint32_t                       _shadowLodOffset = 0;    // ST3 (v7.7) : 影の LOD をカメラより何段粗くするか
 
 		CameraDesc                     _camera    = {};
 		std::vector<CameraDesc>        _cameras;                // v1.5 : 全部のカメラ (0 番 = _camera)

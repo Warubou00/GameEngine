@@ -371,6 +371,10 @@ namespace RHI
             const ::DirectX::XMFLOAT4* GetShadowUnionPlanes()const { return _shadowUnionPlanes; }   // 全カスケードを囲む箱
             // v2.2 : 影の視点のカリング (view : 1〜)。key が同じ視点は同じカリングの結果を使ってよい (点光源の 6 面はライトを囲む箱で 1 回)
             const ::DirectX::XMFLOAT4* GetShadowCullPlanes(uint32_t view, uint32_t& key);
+            // ST3 (v7.7) : 影の LOD を見た影の視点のカリング。lodView = 影だけの粗い形を使う / minCaster = これより直径の小さい物を外す
+            //   hasShadowLod : 描画リストに影だけの形がある。LodFromCascade より遠いカスケードは、影の LOD / 小さい物を外す時は
+            //   全カスケードを囲む箱を使わず段ごとにカリングする (近い段は今までどおり)
+            const ::DirectX::XMFLOAT4* GetShadowLodCull(uint32_t view, bool hasShadowLod, uint32_t& key, bool& lodView, float& minCaster);
             bool     IsLocalShadowView(uint32_t view)const { return view >= RHI::LOCAL_SHADOW_VIEW_BEGIN && view < VIEW_COUNT; }
             bool     IsLocalShadowViewValid(uint32_t view)const
             {

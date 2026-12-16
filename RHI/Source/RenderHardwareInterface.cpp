@@ -646,6 +646,13 @@ namespace RHI
         stats.UiMs          = uiMs;
         stats.Objects       = _buffer->GetObjectCount();
         if (frameMs > 0.0) _profiler.AddFrame(stats);
+        // ST3 (v7.7) : 影の視点の GPU カリングの結果 (FRAME_COUNT フレーム前)
+        if (stats.ShadowValid)
+        {
+            _profiler.SetValue("Shadow triangles", static_cast<double>(stats.ShadowTriangles));
+            _profiler.SetValue("Shadow small casters culled", static_cast<double>(stats.ShadowSmallCulled));
+            _profiler.SetValue("Shadow cull views", static_cast<double>(stats.ShadowCullViews));
+        }
 
         // GPU パーティクル (使っている時だけ。GPU の値は FRAME_COUNT フレーム前)
         const ParticleStats particles = _commandContext->GetParticleStats();

@@ -150,14 +150,17 @@ internal static unsafe class NativeMethods
         public uint  LocalShadowMap;   // Depth32 の配列 (InvalidHandle なら無し)
         public float LocalSoftness;
         public uint  LocalSliceCount;  // 使う枚数
-        public uint  Padding0, Padding1;
+        // ---------- ST3 (v7.7) : 影の LOD (以前はここが Padding) ----------
+        public float MinCasterTexels;  // 包み球の直径がこの texel 数より小さい物は LodFromCascade からの段に描かない (0 = 省かない)
+        public uint  LodFromCascade;   // この番号のカスケードから影だけの粗い形を使う (点光源 / スポットはいつも)
 
         // 値の比較 (Equals は object を受け取るので箱詰めが起きる。毎フレーム比べるので自分で比べる)
         public readonly bool SameAs(in ShadowSettings o) =>
             Enabled == o.Enabled && LightIndex == o.LightIndex && ShadowMap == o.ShadowMap && CascadeCount == o.CascadeCount &&
             Distance == o.Distance && NormalBias == o.NormalBias && Softness == o.Softness && SplitLambda == o.SplitLambda &&
             CascadeBlend == o.CascadeBlend && Flags == o.Flags && FrozenMask == o.FrozenMask &&
-            LocalShadowMap == o.LocalShadowMap && LocalSoftness == o.LocalSoftness && LocalSliceCount == o.LocalSliceCount;
+            LocalShadowMap == o.LocalShadowMap && LocalSoftness == o.LocalSoftness && LocalSliceCount == o.LocalSliceCount &&
+            MinCasterTexels == o.MinCasterTexels && LodFromCascade == o.LodFromCascade;
     }
 
     // C++ の RHI::DebugLineVertex と同じ並び (16byte)
@@ -900,6 +903,12 @@ internal static unsafe class NativeMethods
     public static extern unsafe void Renderer_SetModelLods(uint model, uint* lods, uint count);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern unsafe void Renderer_SetRenderObjectLods(uint* objects, uint* levels, uint count);
+    // ST3 (v7.7) : 影は「カメラの LOD + offset」の形で描く (0 = カメラと同じ)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetShadowLodOffset(uint offset);
+    // ST3 (v7.7) : このモデルの影を粗い LOD で描いてよいか (1 / 0。既定 1。地形など自分に影を落とす大きな物は 0)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetModelShadowLod(uint model, uint enabled);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern ulong Renderer_GetMeshBytesUsed();

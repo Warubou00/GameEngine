@@ -6,6 +6,7 @@ namespace GameEngine.Editor;
 // v7.6 ST2 : メッシュの LOD の速さ (--editor-test-section lod-bench。全体のテストには入らない)
 //   環境変数 LOD_BENCH_FBX の .mod.fbx (LOD 付きのステージなど) を Place by Nodes で置き、
 //   いくつかの視点で「全部 LOD0 (Force LOD 0)」と「画面の大きさで選ぶ」の三角形の数 / GPU の時間 / LOD の内訳を比べる
+//   v7.7 ST3 : 「画面の大きさで選ぶ + 影の LOD (Lod Offset 1 / Min Caster Texels 2)」も比べ、影の三角形の数も出す
 // ==========================================================================
 internal sealed partial class EditorTest
 {
@@ -53,9 +54,12 @@ internal sealed partial class EditorTest
         {
             _app.SetEditorCamera(view.Position, view.Yaw, view.Pitch);
             var results = new List<string>();
-            foreach (var force in new[] { 0, -1 })
+            var savedShadows = ProjectSettings.Current.Rendering.Shadows;
+            foreach (var (force, shadowLod) in new[] { (0, false), (-1, false), (-1, true) })
             {
                 foreach (var p in parts) world.Get<MeshRenderer>(p).ForceLod = force;
+                ProjectSettings.Current.Rendering.Shadows.LodOffset = shadowLod ? 1 : 0;
+                ProjectSettings.Current.Rendering.Shadows.MinCasterTexels = shadowLod ? 2.0f : 0.0f;
                 for (int i = 0; i < 20; i++) yield return 0;
                 double gpu = 0; ulong triangles = 0; var n = 0;
                 for (int i = 0; i < 60; i++)
@@ -65,10 +69,22 @@ internal sealed partial class EditorTest
                     gpu += frame.GpuSceneMs; triangles = Math.Max(triangles, frame.Triangles); n++;
                 }
                 var levels = string.Join(" ", parts.GroupBy(p => world.Get<MeshRenderer>(p).CurrentLod).OrderBy(g => g.Key).Select(g => $"L{g.Key}:{g.Count()}"));
-                results.Add($"{(force == 0 ? "all LOD0" : "auto")} : {triangles:N0} tris, GPU scene {(n > 0 ? gpu / n : double.NaN):F3} ms ({levels})");
+                var shadowTriangles = profilerValue("Shadow triangles");
+                results.Add($"{(force == 0 ? "all LOD0" : shadowLod ? "auto + shadow LOD" : "auto")} : {triangles:N0} tris, shadow {shadowTriangles:N0} tris, GPU scene {(n > 0 ? gpu / n : double.NaN):F3} ms ({levels})");
             }
+            ProjectSettings.Current.Rendering.Shadows = savedShadows;
             Console.WriteLine($"[lod-bench] {view.Name} : {string.Join(" | ", results)}");
             check(true, $"[lod-bench] {view.Name} : {string.Join(" | ", results)}");
+        }
+        if (Environment.GetEnvironmentVariable("SHADOW_LOD_VIEW") is { } hold)
+        {
+            // v7.7 ST3 : 目で見る用 (SHADOW_LOD_VIEW=影の Lod Offset)。地面の中の視点で 30 秒止める
+            _app.SetEditorCamera(views[0].Position, views[0].Yaw, views[0].Pitch);
+            foreach (var p in parts) world.Get<MeshRenderer>(p).ForceLod = -1;
+            ProjectSettings.Current.Rendering.Shadows.LodOffset = int.TryParse(hold, out var offset) ? offset : 1;
+            Console.WriteLine($"[lod-bench] holding the ground view with shadow Lod Offset {ProjectSettings.Current.Rendering.Shadows.LodOffset}");
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (watch.Elapsed.TotalSeconds < 30) yield return 0;
         }
         _app.RequestNewScene();
         if (_app.PendingPrompt != null) _app.ResolvePrompt(UnsavedChoice.DontSave);

@@ -45,6 +45,11 @@ namespace RHI
 		uint32_t VisibleInstances = 0;  // GPU カリングで映った数 (FRAME_COUNT フレーム前の値)
 		uint32_t VisibleDraws  = 0;     // GPU カリングで詰め直した後の描画数 (FRAME_COUNT フレーム前の値)
 		bool     VisibleValid  = false;
+		// ST3 (v7.7) : 影の視点の GPU カリングの結果 (FRAME_COUNT フレーム前の値。全部の影の視点を足す)
+		bool     ShadowValid       = false;
+		uint64_t ShadowTriangles   = 0;   // 影で描いた三角形
+		uint64_t ShadowSmallCulled = 0;   // 小さくて影に描かなかった物の数 (視点ごとに数える)
+		uint32_t ShadowCullViews   = 0;   // カリングした影の視点の数 (全カスケードを 1 回でカリングする時は 1)
 		uint64_t Triangles     = 0;
 		uint32_t Objects       = 0;     // 登録されている描画オブジェクトの数
 		bool     IndirectDraw  = false; // ExecuteIndirect で描いたか

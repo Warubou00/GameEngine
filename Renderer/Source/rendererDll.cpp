@@ -391,6 +391,18 @@ extern "C"
 		if (g_renderer) g_renderer->SetRenderObjectLods(objects, levels, count);
 	}
 
+	// ST3 (v7.7) : 影は「カメラの LOD + offset」の形で描く (0 = カメラと同じ)。変わった時だけ描画リストを作り直す
+	RENDERER_API void Renderer_SetShadowLodOffset(uint32_t offset)
+	{
+		if (g_renderer) g_renderer->SetShadowLodOffset(offset);
+	}
+
+	// ST3 (v7.7) : このモデルの影を粗い LOD で描いてよいか (1 / 0。既定 1)
+	RENDERER_API void Renderer_SetModelShadowLod(uint32_t model, uint32_t enabled)
+	{
+		if (g_renderer) g_renderer->SetModelShadowLod(model, enabled != 0);
+	}
+
 	// v1.5 : 物ごとの印 (1 影を落とさない / 2 影を受けない) とレイヤーのビット
 	RENDERER_API void Renderer_SetRenderObjectFlags(uint32_t object, uint32_t flags, uint32_t layerMask)
 	{
