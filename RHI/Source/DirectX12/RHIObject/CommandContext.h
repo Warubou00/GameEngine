@@ -371,8 +371,10 @@ namespace RHI
             struct CullInstance
             {
                 float    Sphere[4];   // メッシュのローカル座標での境界球 (w < 0 なら常に描く)
-                uint32_t Draw;        // 属する描画 (引数) の番号
+                uint32_t Draw;        // 属する描画 (引数) の番号 (下位 16bit)。ST3 (v7.7) : 上位 2bit = RHI::DrawShadowMode
             };
+            static constexpr uint32_t CULL_SHADOW_MODE_SHIFT = 30;   // ST3 : CullInstance::Draw の影の LOD の印の位置
+            static_assert(MAX_DRAWS <= 65536, "CullInstance::Draw keeps the draw index in 16 bits");
             static_assert(sizeof(CullInstance) == 20, "CullInstance must be 20 bytes (same as HLSL)");
             // Staging / Gpu の中で CullInstance が始まる位置 (引数の後ろ)
             static constexpr UINT64 CULL_DATA_OFFSET = DRAW_ARGS_OFFSET + DRAW_ARGS_SIZE;
@@ -398,8 +400,12 @@ namespace RHI
                 uint32_t AlphaDrawStart;     // 半透明の描画の先頭 (無ければ 0xFFFFFFFF)
                 uint32_t DoubleSidedDrawStart;   // 両面の不透明の描画の先頭 (無ければ 0xFFFFFFFF)
                 uint32_t CullingMask;        // v1.5 : 写すレイヤー (カメラの視点だけ。物の LayerMask と & して 0 なら外す)
-                uint32_t ShadowView;         // v1.5 : 1 = 影の視点 (影を落とさない物を外す。レイヤーは見ない)
+                uint32_t ShadowView;         // v1.5 : 1 = 影の視点 (影を落とさない物を外す。レイヤーは見ない)。ST3 : | 2 = 影の LOD を使う視点
+                float    MinCasterSize;      // ST3 (v7.7) : 影の視点で、包み球の直径がこれより小さい物を外す (0 = 外さない)
             };
+            // ST3 : 影の視点のカリングの統計を読み戻す数 (1 フレームでこれより多い影の視点は数えない)
+            static constexpr uint32_t MAX_SHADOW_CULL_STATS = 32;
+            static constexpr UINT64   SHADOW_STATS_READBACK_OFFSET = 32;   // Readback の [0, 32) はカメラの映った数
 
             // フレームごとの DrawData と ExecuteIndirect の引数 (GPU が前のフレームで読んでいる間に書き換えないよう分ける)
             //   Staging : UPLOAD ヒープ。CPU が書き込む
@@ -418,6 +424,8 @@ namespace RHI
                 std::unique_ptr<RHI::DirectX12::ResourceBuffer> Readback;
                 bool                       CullRecorded = false;    // このフレームでカリングを記録したか (読み戻しの有無)
                 uint32_t                   CullPhases   = 0;        // カリングを何回したか (2 = オクルージョンの前段と後段。読み戻しは 2 回分を足す)
+                uint32_t                   ShadowCulls  = 0;        // ST3 : このフレームで読み戻しに写した影の視点のカリングの数
+                uint32_t                   ShadowCullUses[MAX_SHADOW_CULL_STATS] = {};   // ST3 : そのカリングの結果で描いた影の視点の数 (全カスケードの箱は段の数)
                 uint8_t*                   Cpu       = nullptr;     // Staging を Map したままのアドレス
                 // 前回このフレームに書いた内容。描画リストが同じなら書き込みを省く
                 std::vector<RHI::DrawItem> LastItems;
@@ -427,7 +435,9 @@ namespace RHI
                 uint32_t                   GroupStart[GROUP_COUNT] = {};   // 描き方 (PSO) ごとの引数の先頭
                 uint32_t                   GroupCount[GROUP_COUNT] = {};   // 描き方ごとの描画の数 (空の描画は含まない)
                 uint32_t                   Instances = 0;           // 描くオブジェクトの数 (DrawData の数)
-                uint64_t                   Triangles = 0;
+                uint64_t                   Triangles = 0;           // カメラで描く三角形 (影だけの形は含まない)
+                uint32_t                   ShadowOnlyInstances = 0; // ST3 : 影だけの粗い形の DrawData の数 (Instances に含まれる)
+                bool                       CullLayout = false;      // ST3 : 書いた時に GPU カリングを使う前提だったか (違えば影だけの形を入れる / 捨てるが変わる)
                 bool                       Instanced = false;       // インスタンシングでまとめて書いたか
                 uint64_t                   Layout    = 0;           // 書いた時の Buffer::GetDrawLayoutVersion (ED5)
                 bool                       Valid     = false;
@@ -589,6 +599,10 @@ namespace RHI
             // GPU カリングの結果 (Culled) が今どの視点のものか (カメラ 0 / 影 1〜。フレームの初めは無し)
             uint32_t                                             _culledView      = 0xFFFFFFFFu;
             bool                                                 _cullShadowView  = false;   // v1.5 : 今のカリングは影の視点 (影を落とさない物を外す)
+            bool                                                 _cullShadowLod   = false;   // ST3 : 今の影の視点は影の LOD を使う
+            bool                                                 _drawCullLayout  = false;   // ST3 : このフレームの描画リストは GPU カリングで描く (影だけの形を入れる)
+            int32_t                                              _shadowCullSlot  = -1;      // ST3 : 今の Culled の結果の読み戻しの場所 (-1 = 無い)
+            float                                                _cullMinCaster   = 0.0f;    // ST3 : 今の影の視点で外す小さな物の直径
             D3D12_RESOURCE_STATES                                _culledState     = D3D12_RESOURCE_STATE_COMMON;
             RHI::DirectX12::DescriptorHeapManager*               _heapManager = nullptr;   // SRV の置き場 (Buffer が持つ。所有しない)
 

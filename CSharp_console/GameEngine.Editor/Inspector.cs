@@ -819,6 +819,12 @@ internal sealed partial class Inspector
         var count = info.Levels.Length + 1;
         var triangles = renderer.CurrentLod < info.Triangles.Length ? info.Triangles[renderer.CurrentLod] : 0;
         ImGui.TextColored(LodColor(renderer.CurrentLod), $"LOD {renderer.CurrentLod} / {count - 1}  ({triangles:N0} triangles)");
+        // v7.7 ST3 : 影の LOD (遠いカスケード / 点光源・スポットの影)
+        var shadows = _engine.Graphics.Shadows;
+        var shadowLod = info.ShadowLod ? ModelLods.ShadowLevel(renderer.CurrentLod, info.Levels.Length, shadows.LodOffset) : renderer.CurrentLod;
+        var shadowTriangles = shadowLod < info.Triangles.Length ? info.Triangles[shadowLod] : 0;
+        ImGui.TextColored(LodColor(shadowLod), $"Shadow LOD {shadowLod}  ({shadowTriangles:N0} triangles){(info.ShadowLod ? "" : "  - same as the camera (off for this model)")}");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip($"Used from cascade {shadows.LodFromCascade} and in point / spot shadows (Project Settings > Rendering > Shadows > Lod Offset = {shadows.LodOffset}). Needs GPU culling");
         var labels = new[] { "Auto (screen size)" }.Concat(Enumerable.Range(0, count).Select(k => $"LOD {k}  ({(k < info.Triangles.Length ? info.Triangles[k] : 0):N0} tris)")).ToArray();
         var selected = renderer.ForceLod + 1;
         ImGui.SetNextItemWidth(220);
@@ -837,6 +843,8 @@ internal sealed partial class Inspector
     // v7.6 ST2 : FBX の LOD (_LOD1 以降のノード) と切り替えの値 (.meta の "lod")
     private float[]? _lodEdit;
     private string? _lodEditPath;
+    private bool _shadowLodEdit = true;
+    private string? _shadowLodPath;
     private void drawFbxLod(GameEngine.Fbx.FbxAsset fbx, GameEngine.Fbx.FbxScene scene)
     {
         var levels = ModelLods.LevelCount(scene);
@@ -861,6 +869,12 @@ internal sealed partial class Inspector
             changed = true;
         }
         if (changed && !_engine.Assets.SetLodScreenHeights(fbx.Path, _lodEdit)) ImGui.TextColored(new Vector4(1.0f, 0.45f, 0.4f, 1.0f), "Could not write the .meta");
+        // v7.7 ST3 : 影を粗い LOD で描いてよいか (.meta の "lod" の "shadowLod")
+        if (_shadowLodPath != fbx.Path) { _shadowLodEdit = _engine.Assets.GetShadowLod(fbx.Path); _shadowLodPath = fbx.Path; }
+        if (ImGui.Checkbox("Coarser LOD for shadows##shadowlod", ref _shadowLodEdit) && !_engine.Assets.SetShadowLod(fbx.Path, _shadowLodEdit))
+            ImGui.TextColored(new Vector4(1.0f, 0.45f, 0.4f, 1.0f), "Could not write the .meta");
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Far cascades and point / spot shadows use a coarser LOD (Project Settings > Rendering > Shadows > Lod Offset).\nTurn it off for terrain and other large objects that shadow themselves:\nwhere the coarse mesh sticks out above the fine one, it leaves shadow patches on itself.");
         var names = ModelLods.MeshNodes(scene);
         var groups = names.Select(ModelLods.Split).Where(s => s.Level >= 0).GroupBy(s => s.Base).ToList();
         ImGui.TextDisabled($"{groups.Count} objects with LOD nodes (Name_LOD0, Name_LOD1, ...)");

@@ -982,24 +982,41 @@ namespace Renderer
 			const RHI::VertexRange skinned = object.Skin.IsValid() ? _rhi->GetSkinOutput(object.Skin) : RHI::VertexRange();
 			const auto& subMeshes = _models[object.Model].SubMeshes;
 			// ST2 (v7.6) : LOD の形 (曲げる物は使わない。サブメッシュの並びはモデルと同じ)
-			const std::vector<RHI::DrawItem>* lodSubMeshes = nullptr;
-			if (object.Lod > 0 && !skinned.IsValid())
+			const auto& lods = _models[object.Model].Lods;
+			auto lodSubMeshesOf = [&](uint32_t level) -> const std::vector<RHI::DrawItem>*
 			{
-				const auto& lods = _models[object.Model].Lods;
-				const uint32_t lod = object.Lod <= lods.size() ? lods[object.Lod - 1] : INVALID_HANDLE;
-				if (lod < _models.size() && !_models[lod].Path.empty() && _models[lod].SubMeshes.size() == subMeshes.size()) lodSubMeshes = &_models[lod].SubMeshes;
-			}
-			for (size_t s = 0; s < subMeshes.size(); ++s)
+				if (level == 0 || skinned.IsValid()) return nullptr;
+				const uint32_t lod = level <= lods.size() ? lods[level - 1] : INVALID_HANDLE;
+				if (lod < _models.size() && !_models[lod].Path.empty() && _models[lod].SubMeshes.size() == subMeshes.size()) return &_models[lod].SubMeshes;
+				return nullptr;
+			};
+			const std::vector<RHI::DrawItem>* lodSubMeshes = lodSubMeshesOf(object.Lod);
+			// ST3 (v7.7) : 影だけの粗い形 (カメラの LOD + offset。一番粗い LOD まで)。カメラと同じ形なら作らない
+			//   シーンの物だけ (プレビューの窓は影の LOD を使わない)。どの影の視点で替えるかは RHI が決める
+			const std::vector<RHI::DrawItem>* shadowSubMeshes = nullptr;
+			if (_shadowLodOffset > 0 && object.View == 0 && !lods.empty() && !skinned.IsValid() && _models[object.Model].ShadowLod)
 			{
-				RHI::DrawItem item = lodSubMeshes ? (*lodSubMeshes)[s] : subMeshes[s];
-				if (item.IndexCount == 0) continue;   // ST2 : LOD に無いマテリアル
-				item.Object = object.Object;
-				if (skinned.IsValid()) item.BaseVertex = skinned.BaseVertex;
-				if (object.MaterialOverride != INVALID_HANDLE) item.Material.Index = object.MaterialOverride;   // ED5 : マテリアルのアセット
-				// v1.5 : サブメッシュごとのマテリアル (1 Mesh / 1 Material。MeshRenderer.Materials[s])
-				if (s < object.MaterialOverrides.size() && object.MaterialOverrides[s] != INVALID_HANDLE) item.Material.Index = object.MaterialOverrides[s];
-				list.push_back(item);
+				const uint32_t cameraLevel = lodSubMeshes ? object.Lod : 0;
+				const uint32_t shadowLevel = (std::min)(cameraLevel + _shadowLodOffset, static_cast<uint32_t>(lods.size()));
+				if (shadowLevel != cameraLevel) shadowSubMeshes = lodSubMeshesOf(shadowLevel);
 			}
+			auto push = [&](const std::vector<RHI::DrawItem>* source, uint32_t shadowMode)
+			{
+				for (size_t s = 0; s < subMeshes.size(); ++s)
+				{
+					RHI::DrawItem item = source ? (*source)[s] : subMeshes[s];
+					if (item.IndexCount == 0) continue;   // ST2 : LOD に無いマテリアル
+					item.Object = object.Object;
+					item.ShadowMode = shadowMode;
+					if (skinned.IsValid()) item.BaseVertex = skinned.BaseVertex;
+					if (object.MaterialOverride != INVALID_HANDLE) item.Material.Index = object.MaterialOverride;   // ED5 : マテリアルのアセット
+					// v1.5 : サブメッシュごとのマテリアル (1 Mesh / 1 Material。MeshRenderer.Materials[s])
+					if (s < object.MaterialOverrides.size() && object.MaterialOverrides[s] != INVALID_HANDLE) item.Material.Index = object.MaterialOverrides[s];
+					list.push_back(item);
+				}
+			};
+			push(lodSubMeshes, shadowSubMeshes ? RHI::DRAW_SHADOW_NOT_IN_LOD : RHI::DRAW_SHADOW_ALWAYS);
+			if (shadowSubMeshes) push(shadowSubMeshes, RHI::DRAW_SHADOW_LOD_ONLY);
 		}
 		for (uint32_t v = 1; v < RHI::MAX_PREVIEW_VIEWS; ++v)
 		{
@@ -1092,6 +1109,21 @@ namespace Renderer
 			_renderObjects[handle].Lod = levels[i];
 			_drawListDirty = true;
 		}
+	}
+
+	void SceneRenderer::SetShadowLodOffset(uint32_t offset)
+	{
+		offset = (std::min)(offset, 7u);
+		if (_shadowLodOffset == offset) return;
+		_shadowLodOffset = offset;
+		_drawListDirty   = true;
+	}
+
+	void SceneRenderer::SetModelShadowLod(uint32_t model, bool enabled)
+	{
+		if (model >= _models.size() || _models[model].ShadowLod == enabled) return;
+		_models[model].ShadowLod = enabled;
+		_drawListDirty = true;
 	}
 
 	bool SceneRenderer::Render(const RHI::RenderCommand* commands, uint32_t commandCount)

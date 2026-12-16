@@ -61,6 +61,13 @@ public struct ShadowValues
     [Range(1, 4)]        public int   CascadeCount = 3;
     [Range(0.0f, 1.0f)]  public float SplitLambda  = 0.75f;
     [Range(0.0f, 0.5f)]  public float CascadeBlend = 0.1f;
+    // v7.7 ST3 : 影の LOD
+    [Range(0, 3), Tooltip("Shadow LOD : shadows use a mesh this many LOD levels coarser than the camera (0 = same mesh). Needs GPU culling")]
+    public int   LodOffset = 1;
+    [Range(0, 3), Tooltip("Shadow LOD : the coarser mesh and small caster culling start at this cascade (point / spot shadows always use the coarser mesh)")]
+    public int   LodFromCascade = 1;
+    [Range(0.0f, 16.0f), Tooltip("Shadow LOD : objects smaller than this many shadow map texels are not drawn into far cascades (0 = draw all)")]
+    public float MinCasterTexels = 2.0f;
     public ShadowValues() { }
 }
 

@@ -32,7 +32,9 @@ internal sealed partial class EditorTest
         var engine = _app.Engine;
         var assets = engine.Assets;
         var bias = ProjectSettings.Current.Rendering.LodBias;
+        var shadowLodOffset = ProjectSettings.Current.Rendering.Shadows.LodOffset;
         ProjectSettings.Current.Rendering.LodBias = 1.0f;
+        ProjectSettings.Current.Rendering.Shadows.LodOffset = 0;   // v7.7 : 影だけの形を描画リストに入れない (項目の数を比べるため。影の LOD は shadowlod で確かめる)
         Directory.CreateDirectory(database.FullPath(MeshLodTestFolder));
         var modelPath = $"{MeshLodTestFolder}/LodRock.mod.fbx";
         File.WriteAllBytes(database.FullPath(modelPath), FbxSamples.LodRock());
@@ -189,6 +191,7 @@ internal sealed partial class EditorTest
 
         // 片付け
         ProjectSettings.Current.Rendering.LodBias = bias;
+        ProjectSettings.Current.Rendering.Shadows.LodOffset = shadowLodOffset;
         _app.RequestNewScene();
         if (_app.PendingPrompt != null) _app.ResolvePrompt(UnsavedChoice.DontSave);
         for (int i = 0; i < 3; i++) yield return 0;

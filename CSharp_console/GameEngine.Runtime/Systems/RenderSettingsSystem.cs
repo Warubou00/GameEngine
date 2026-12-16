@@ -207,6 +207,9 @@ internal sealed class RenderSettingsSystem
         if (s.Shadows.CascadeCount != last.Shadows.CascadeCount) shadows.CascadeCount = Math.Clamp(s.Shadows.CascadeCount, 1, 4);
         if (s.Shadows.SplitLambda != last.Shadows.SplitLambda)   shadows.SplitLambda  = s.Shadows.SplitLambda;
         if (s.Shadows.CascadeBlend != last.Shadows.CascadeBlend) shadows.CascadeBlend = s.Shadows.CascadeBlend;
+        if (s.Shadows.LodOffset != last.Shadows.LodOffset)             shadows.LodOffset       = Math.Clamp(s.Shadows.LodOffset, 0, 7);   // v7.7 ST3
+        if (s.Shadows.LodFromCascade != last.Shadows.LodFromCascade)   shadows.LodFromCascade  = Math.Clamp(s.Shadows.LodFromCascade, 0, 4);
+        if (s.Shadows.MinCasterTexels != last.Shadows.MinCasterTexels) shadows.MinCasterTexels = Math.Max(s.Shadows.MinCasterTexels, 0.0f);
 
         var local = g.LocalLights;   // v2.2
         if (s.LocalLights.Clustered != last.LocalLights.Clustered)               local.Clustered        = s.LocalLights.Clustered;

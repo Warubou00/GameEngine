@@ -13,7 +13,7 @@ namespace GameEngine;
 //     xxx.mod.fbx (まるごと)             : _LOD1 以降を除いた物が本体、LOD k = 各ノードの k 以下で一番細かい物 (_LOD の無いノードはそのまま)
 //   LOD の形のサブメッシュは、本体と同じマテリアルの名前に並べ直す (MeshRenderer.Materials をそのまま使う)
 //   切り替え : 包み球の直径が画面の高さの何割か (Screen Relative Height)。ScreenHeights[k] より小さいと LOD k+1
-//     設定は FBX の .meta の "lod" : { "screenHeights": [0.4, 0.15] } (無ければ既定)
+//     設定は FBX の .meta の "lod" : { "screenHeights": [0.4, 0.15], "shadowLod": false } (無ければ既定。shadowLod は v7.7)
 // ==========================================================================
 public static class ModelLods
 {
@@ -142,15 +142,35 @@ public static class ModelLods
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>.meta の "lod" を書く (他の項目はそのまま)。null なら消す。.meta が無ければ false</summary>
-    public static bool WriteMeta(string metaPath, float[]? screenHeights)
+    /// <summary>
+    /// v7.7 ST3 : .meta の "lod" の "shadowLod" (影を粗い LOD で描いてよいか。無ければ true)。
+    /// 地形のように自分に影を落とす大きな物は false にする (粗い面が細かい面の上に出た所に、自分の影のしみが出る)
+    /// </summary>
+    public static bool ReadShadowLodMeta(string metaPath)
+    {
+        try
+        {
+            if (!File.Exists(metaPath)) return true;
+            using var document = JsonDocument.Parse(File.ReadAllText(metaPath, Encoding.UTF8));
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("lod", out var lod) || lod.ValueKind != JsonValueKind.Object) return true;
+            return !(lod.TryGetProperty("shadowLod", out var value) && value.ValueKind == JsonValueKind.False);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return true; }
+    }
+
+    /// <summary>
+    /// .meta の "lod" を書く (他の項目はそのまま)。screenHeights が null で shadowLod が true (既定) なら消す。.meta が無ければ false
+    /// v7.7 : shadowLod が false の時だけ "shadowLod": false を書く
+    /// </summary>
+    public static bool WriteMeta(string metaPath, float[]? screenHeights, bool shadowLod = true)
     {
         if (!File.Exists(metaPath)) return false;
         using var document = JsonDocument.Parse(File.ReadAllText(metaPath, Encoding.UTF8));
         if (document.RootElement.ValueKind != JsonValueKind.Object) return false;
-        var json = screenHeights is { Length: > 0 }
-            ? "{ \"screenHeights\": [" + string.Join(", ", screenHeights.Select(v => v.ToString("R", CultureInfo.InvariantCulture))) + "] }"
-            : null;
+        var parts = new List<string>();
+        if (screenHeights is { Length: > 0 }) parts.Add("\"screenHeights\": [" + string.Join(", ", screenHeights.Select(v => v.ToString("R", CultureInfo.InvariantCulture))) + "]");
+        if (!shadowLod) parts.Add("\"shadowLod\": false");
+        var json = parts.Count > 0 ? "{ " + string.Join(", ", parts) + " }" : null;
         var lines = new List<string>();
         var wrote = false;
         foreach (var property in document.RootElement.EnumerateObject())
@@ -176,6 +196,13 @@ public static class ModelLods
     /// <summary>
     /// 画面に占める高さの割合 (包み球の直径 / 画面の高さ)。projectionScaleY = 投影の M22 (透視 : 1 / tan(視野の半分) / 平行 : 2 / 高さ)
     /// </summary>
+    /// <summary>
+    /// v7.7 ST3 : 影で使う LOD (カメラの LOD + offset。一番粗い LOD = lodLevels まで)。
+    /// 遠いカスケード (Shadows.LodFromCascade から) と点光源 / スポットの影で使う。近い段はカメラと同じ形
+    /// </summary>
+    public static int ShadowLevel(int cameraLevel, int lodLevels, int offset) =>
+        Math.Clamp(cameraLevel + Math.Max(offset, 0), 0, Math.Max(lodLevels, 0));
+
     public static float ScreenHeight(float worldRadius, float distance, float projectionScaleY, bool orthographic) =>
         orthographic ? worldRadius * projectionScaleY : worldRadius * projectionScaleY / MathF.Max(distance, 1e-4f);
 
@@ -211,4 +238,6 @@ public sealed class ModelLodInfo
     public Vector3 Extents;
     /// <summary>LOD ごとの三角形の数 (0 = 本体)</summary>
     public int[] Triangles = Array.Empty<int>();
+    /// <summary>v7.7 ST3 : 影を粗い LOD で描いてよいか (.meta の "lod" の "shadowLod"。既定 true。地形は false 推奨)</summary>
+    public bool ShadowLod = true;
 }

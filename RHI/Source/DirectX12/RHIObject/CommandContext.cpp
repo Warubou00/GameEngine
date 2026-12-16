@@ -264,7 +264,7 @@ namespace RHI
 					frame.Culled   = std::make_unique<DirectX12::ResourceBuffer>();
 					frame.Readback = std::make_unique<DirectX12::ResourceBuffer>();
 					if (FAILED(frame.Culled->Create(dx12Device, culledSize, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)) ||
-						FAILED(frame.Readback->Create(dx12Device, 32, D3D12_HEAP_TYPE_READBACK)))
+						FAILED(frame.Readback->Create(dx12Device, SHADOW_STATS_READBACK_OFFSET + sizeof(uint32_t) * 2 * MAX_SHADOW_CULL_STATS, D3D12_HEAP_TYPE_READBACK)))
 					{
 						Core::Logger::Log("[CommandContext] Failed create culling buffer. GPU culling disabled.");
 						frame.Culled.reset();
@@ -374,6 +374,29 @@ namespace RHI
 			{
 				DrawFrame& draws = _draws[_frameIndex];
 				_stats.VisibleValid = false;
+				_stats.ShadowValid  = false;
+				if (draws.ShadowCulls > 0 && draws.Readback)
+				{
+					// ST3 (v7.7) : 影の視点ごとの [三角形の数, 小さくて外した数] を足す
+					void* mapped = nullptr;
+					const SIZE_T bytes = static_cast<SIZE_T>(SHADOW_STATS_READBACK_OFFSET + sizeof(uint32_t) * 2 * draws.ShadowCulls);
+					const D3D12_RANGE readRange = { static_cast<SIZE_T>(SHADOW_STATS_READBACK_OFFSET), bytes };
+					if (SUCCEEDED(draws.Readback->Get()->Map(0, &readRange, &mapped)))
+					{
+						const uint32_t* counters = reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(mapped) + SHADOW_STATS_READBACK_OFFSET);
+						uint64_t triangles = 0, smallCasters = 0;
+						// 三角形は、そのカリングの結果で描いた影の視点の数を掛ける (全カスケードを囲む箱は 1 回で段の数だけ描く)
+						for (uint32_t i = 0; i < draws.ShadowCulls; ++i) { triangles += static_cast<uint64_t>(counters[i * 2]) * draws.ShadowCullUses[i]; smallCasters += counters[i * 2 + 1]; }
+						_stats.ShadowTriangles   = triangles;
+						_stats.ShadowSmallCulled = smallCasters;
+						_stats.ShadowCullViews   = draws.ShadowCulls;
+						_stats.ShadowValid       = true;
+						const D3D12_RANGE noWrite = { 0, 0 };
+						draws.Readback->Get()->Unmap(0, &noWrite);
+					}
+				}
+				draws.ShadowCulls = 0;
+				std::memset(draws.ShadowCullUses, 0, sizeof(draws.ShadowCullUses));
 				if (draws.CullRecorded && draws.Readback)
 				{
 					void* mapped = nullptr;
@@ -585,10 +608,15 @@ namespace RHI
 			buffer->WriteClusters(_frameIndex, cmdList);
 			cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_CLUSTER_SRV,  buffer->GetClusterAddress(_frameIndex));
 
+			ID3D12CommandSignature* signature = _currentPipeline ? _currentPipeline->GetIndirectDrawSignature() : nullptr;
+			// ST3 (v7.7) : GPU カリングで描くか (下の _scene.Culling と同じ条件。描いた数より前に決める)。
+			//   カリングしない時は影だけの粗い形を捨てる (視点ごとに選べないので、今までどおりカメラの形で影も描く)
+			_drawCullLayout = _useIndirectDraw && signature && !_fdSettings.Enabled && _useGpuCulling && frame.Culled &&
+			                  _currentPipeline->IsGpuCullingAvailable();
+
 			// 描画ごとのデータ (DrawData) と引数を用意する (描画リストが同じなら前回のものを使い回す)
 			_scene.Reused = updateDraws(frame, buffer, items, count);
 
-			ID3D12CommandSignature* signature = _currentPipeline ? _currentPipeline->GetIndirectDrawSignature() : nullptr;
 			_scene.Indirect = _useIndirectDraw && signature;
 			// v1.13 P4 : Frame Debugger の間は 1 個ずつ描く (描画ごとに止められるように。GPU カリング / オクルージョンもしない)
 			if (_fdSettings.Enabled) _scene.Indirect = false;
@@ -602,7 +630,7 @@ namespace RHI
 			_stats.IndirectDraw       = _scene.Indirect;
 			_stats.IndirectArgsReused = _scene.Reused;
 			_stats.DrawCalls          = frame.GroupCount[0] + frame.GroupCount[1] + frame.GroupCount[2];
-			_stats.Instances          = frame.Instances;
+			_stats.Instances          = frame.Instances - frame.ShadowOnlyInstances;   // ST3 : 影だけの形は数えない
 			_stats.Instancing         = frame.Instanced;
 			_stats.GpuCulling         = _scene.Culling;
 			_stats.Triangles          = frame.Triangles;
@@ -1658,15 +1686,23 @@ namespace RHI
 				{
 					// 段ごとにカリングする (既定) / 全カスケードを囲む箱で 1 回だけ数えて全段で使う (SHADOW_FLAG_UNION_CULLING)
 					// v2.2 : 点光源の 6 面はライトを囲む箱で 1 回 (key が同じ視点は数え直さない)
+					// ST3 (v7.7) : 遠いカスケード / 点光源・スポットは影だけの粗い形を使い、遠いカスケードでは小さい物を外す
 					uint32_t cullKey = 0;
-					const ::DirectX::XMFLOAT4* cullPlanes = buffer->GetShadowCullPlanes(view, cullKey);
+					bool     lodView = false;
+					float    minCaster = 0.0f;
+					const ::DirectX::XMFLOAT4* cullPlanes = buffer->GetShadowLodCull(view, frame.ShadowOnlyInstances > 0, cullKey, lodView, minCaster);
 					if (_culledView != cullKey)
 					{
 						_cullShadowView = true;   // v1.5 : 影を落とさない物を外す
+						_cullShadowLod  = lodView;
+						_cullMinCaster  = minCaster;
 						recordCulling(frame, buffer, _scene.ObjectData, 0, true, cullPlanes, false);
 						_cullShadowView = false;
+						_cullShadowLod  = false;
+						_cullMinCaster  = 0.0f;
 						_culledView = cullKey;
 					}
+					if (opaque && _shadowCullSlot >= 0) frame.ShadowCullUses[_shadowCullSlot]++;   // ST3 : 統計 (この視点で描いた)
 					if (opaque) drawOpaque(drawCulled);
 					else        drawCulled(GROUP_ALPHA);
 				}
@@ -1755,6 +1791,7 @@ namespace RHI
 			for (size_t i = 0; i < count; ++i)
 			{
 				const RHI::ObjectConstants* object = buffer->GetObjectConstants(items[i].Object.Index);
+				if (items[i].ShadowMode == RHI::DRAW_SHADOW_LOD_ONLY) continue;   // ST3 : 影だけの粗い形
 				if (!object || ((object->Flags >> RHI::OBJECT_FLAG_OUTLINE_SHIFT) & 0xFFu) == 0) continue;
 				if ((object->LayerMask & buffer->GetCullingMask()) == 0) continue;   // カメラの Culling Mask に入らない物は描かない
 				const uint32_t batch = _itemBatch[i];
@@ -2386,7 +2423,8 @@ namespace RHI
 			// 描画リスト (とインスタンシングの ON / OFF) が前回このフレームで書いたものと同じなら、書き込みもコピーも省く
 			// (止まっているシーンでは毎フレーム同じなので、UPLOAD ヒープにも触らず、コピーも走らない)
 			// マテリアルのブレンド / 両面が変わった時 (ED5) は、描画リストが同じでも PSO のまとまりが変わるので書き直す
-			if (frame.Valid && frame.Instanced == _useInstancing && frame.Layout == buffer->GetDrawLayoutVersion() && frame.LastItems.size() == count &&
+			if (frame.Valid && frame.Instanced == _useInstancing && frame.CullLayout == _drawCullLayout &&
+				frame.Layout == buffer->GetDrawLayoutVersion() && frame.LastItems.size() == count &&
 				(count == 0 || std::memcmp(frame.LastItems.data(), items, sizeof(RHI::DrawItem) * count) == 0))
 			{
 				return true;
@@ -2407,6 +2445,7 @@ namespace RHI
 			frame.Written   = written;
 			frame.Instances = instances;
 			frame.Instanced = _useInstancing;
+			frame.CullLayout = _drawCullLayout;
 			frame.Layout    = buffer->GetDrawLayoutVersion();
 			frame.Valid     = true;
 
@@ -2704,17 +2743,29 @@ namespace RHI
 			frame.Custom.clear();
 			constexpr uint32_t CUSTOM_ITEM = UINT32_MAX - 1;   // 自分のシェーダーの物 (SH2。まとまりに入れない)
 
+			// ST3 (v7.7) : 影の LOD の印。GPU カリングで描かない時は影だけの形を捨て、ほかは今までどおり (印 0)
+			//   影だけの形は別のまとまりにする (Group の 0x100。アウトラインの印などカメラで描く所に混ざらないように)
+			//   自分のシェーダーの物 (SH2) は影を 1 個ずつ描くので影の LOD を使わない (影だけの形を捨てる)
+			constexpr uint32_t SHADOW_ONLY_GROUP = 0x100;
+			auto shadowModeOf = [&](const RHI::DrawItem& item) -> uint32_t
+			{
+				return _drawCullLayout && item.ShadowMode <= RHI::DRAW_SHADOW_LOD_ONLY ? item.ShadowMode : RHI::DRAW_SHADOW_ALWAYS;
+			};
+			frame.ShadowOnlyInstances = 0;
+
 			// 1. まとまりに分ける
 			for (uint32_t i = 0; i < count; ++i)
 			{
 				const RHI::DrawItem& item = items[i];
 				if (!item.Object.IsValid() || item.IndexCount == 0) { _itemBatch[i] = UINT32_MAX; continue; }
-				if (buffer->GetMaterialShader(item.Material.Index) != 0) { _itemBatch[i] = CUSTOM_ITEM; continue; }
+				const bool shadowOnly = item.ShadowMode == RHI::DRAW_SHADOW_LOD_ONLY;
+				if (shadowOnly && !_drawCullLayout) { _itemBatch[i] = UINT32_MAX; continue; }
+				if (buffer->GetMaterialShader(item.Material.Index) != 0) { _itemBatch[i] = shadowOnly ? UINT32_MAX : CUSTOM_ITEM; continue; }
 
 				uint32_t group = Pipeline::PIPELINE_OPAQUE;
 				if (buffer->GetMaterialBlend(item.Material.Index) == RHI::BlendMode::AlphaBlend) group = Pipeline::PIPELINE_ALPHA_BLEND;
 				else if (buffer->GetMaterialDoubleSided(item.Material.Index))                    group = Pipeline::PIPELINE_OPAQUE_DOUBLE_SIDED;
-				const MeshKey key = { item.BaseVertex, item.FirstIndex, item.IndexCount, group };
+				const MeshKey key = { item.BaseVertex, item.FirstIndex, item.IndexCount, shadowOnly ? (group | SHADOW_ONLY_GROUP) : group };
 				auto open = _openBatch.find(key);
 				if (open == _openBatch.end() || _batches[open->second].Count >= batchSize)
 				{
@@ -2757,7 +2808,7 @@ namespace RHI
 				frame.GroupStart[g] = static_cast<uint32_t>(frame.Args.size());
 				for (auto& batch : _batches)
 				{
-					if (batch.Count == 0 || batch.Key.Group != g) continue;
+					if (batch.Count == 0 || (batch.Key.Group & ~SHADOW_ONLY_GROUP) != g) continue;
 					D3D12_DRAW_INDEXED_ARGUMENTS args;
 					args.IndexCountPerInstance = batch.Key.IndexCount;
 					args.InstanceCount         = batch.Count;
@@ -2767,7 +2818,8 @@ namespace RHI
 					batch.Draw   = static_cast<uint32_t>(frame.Args.size());
 					batch.Sphere = buffer->GetVertexBounds(batch.Key.BaseVertex);   // メッシュごとに 1 回だけ引く
 					frame.Args.push_back(args);
-					frame.Triangles += static_cast<uint64_t>(batch.Key.IndexCount / 3) * batch.Count;
+					if ((batch.Key.Group & SHADOW_ONLY_GROUP) == 0) frame.Triangles += static_cast<uint64_t>(batch.Key.IndexCount / 3) * batch.Count;
+					else                                           frame.ShadowOnlyInstances += batch.Count;
 				}
 				frame.GroupCount[g] = static_cast<uint32_t>(frame.Args.size()) - frame.GroupStart[g];
 				if (frame.GroupCount[g] == 0)
@@ -2796,7 +2848,8 @@ namespace RHI
 				if (_itemBatch[i] == UINT32_MAX) continue;
 				InstanceBatch& batch = _batches[_itemBatch[i]];
 				if (batch.Cursor >= batch.Start + batch.Count) continue;   // 入りきらなかった分
-				cullData[batch.Cursor] = { { batch.Sphere.x, batch.Sphere.y, batch.Sphere.z, batch.Sphere.w }, batch.Draw };
+				cullData[batch.Cursor] = { { batch.Sphere.x, batch.Sphere.y, batch.Sphere.z, batch.Sphere.w },
+				                           batch.Draw | (shadowModeOf(items[i]) << CULL_SHADOW_MODE_SHIFT) };
 				drawData[batch.Cursor] = { items[i].Object.Index, items[i].BaseVertex, items[i].Material.Index, 0 };
 				batch.Cursor++;
 			}
@@ -2818,6 +2871,7 @@ namespace RHI
 			// ==============================================================
 			auto cmdList = _frameCommandList->GetCmdList();
 			ID3D12Resource* culled = frame.Culled->Get();
+			_shadowCullSlot = -1;   // ST3 : Culled を書き直すので、前の影の視点の結果ではなくなる
 			const D3D12_GPU_VIRTUAL_ADDRESS input  = frame.Gpu->GetGPUVirtualAddress();
 			const D3D12_GPU_VIRTUAL_ADDRESS output = culled->GetGPUVirtualAddress();
 
@@ -2840,7 +2894,8 @@ namespace RHI
 			constants.ResetVisibility = resetVisibility ? 1 : 0;
 			constants.AlphaDrawStart  = frame.GroupCount[Pipeline::PIPELINE_ALPHA_BLEND] > 0 ? frame.GroupStart[Pipeline::PIPELINE_ALPHA_BLEND] : 0xFFFFFFFFu;
 			constants.CullingMask = _cullShadowView ? 0xFFFFFFFFu : buffer->GetCullingMask();   // v1.5
-			constants.ShadowView  = _cullShadowView ? 1u : 0u;
+			constants.ShadowView  = _cullShadowView ? (_cullShadowLod ? 3u : 1u) : 0u;   // ST3 : 2 のビット = 影の LOD
+			constants.MinCasterSize = _cullShadowView ? _cullMinCaster : 0.0f;
 			constants.DoubleSidedDrawStart = frame.GroupCount[Pipeline::PIPELINE_OPAQUE_DOUBLE_SIDED] > 0
 				? frame.GroupStart[Pipeline::PIPELINE_OPAQUE_DOUBLE_SIDED] : 0xFFFFFFFFu;
 			static_assert(sizeof(CullConstants) == Pipeline::CULL_CONSTANT_COUNT * sizeof(uint32_t), "CullConstants size mismatch");
@@ -2926,6 +2981,14 @@ namespace RHI
 					DRAW_ARGS_OFFSET + CULL_COUNTER_OFFSET, sizeof(uint32_t) * 4);
 				frame.CullRecorded = true;
 				frame.CullPhases   = phase == 0 ? 1 : 2;
+			}
+			else if (_cullShadowView && frame.ShadowCulls < MAX_SHADOW_CULL_STATS)
+			{
+				// ST3 (v7.7) : 影の視点の [三角形の数, 小さくて外した数] (プロファイラー用。FRAME_COUNT フレーム後に足す)
+				cmdList->CopyBufferRegion(frame.Readback->Get(), SHADOW_STATS_READBACK_OFFSET + sizeof(uint32_t) * 2 * frame.ShadowCulls, culled,
+					DRAW_ARGS_OFFSET + CULL_COUNTER_OFFSET + 16, sizeof(uint32_t) * 2);
+				_shadowCullSlot = static_cast<int32_t>(frame.ShadowCulls);
+				frame.ShadowCulls++;
 			}
 
 			// 描画用の PSO に戻す (ルートシグネチャはグラフィックス用とコンピュート用で別なので、描画側の設定はそのまま)

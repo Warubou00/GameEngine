@@ -1,0 +1,30 @@
+v7.7.0.0 影の LOD (ST3) 2026-12-17  ブランチ feature/shadow-lod-st3
+
+■ 目的
+  ST2 (メッシュの LOD) の次。影は形が粗くても気づきにくいので、遠い影を粗い LOD で描き、小さすぎる物を影に描かない。
+  設計案 (既定 +1 段 / カスケード 1 から / 2 テクセル未満を省く / 点光源・スポットも粗く) は会話で承認
+
+■ やったこと
+  RHI
+    - DrawItem.ShadowMode : 0 いつも / 1 カメラと LOD を使わない影の視点 / 2 LOD を使う影の視点だけ。CullInstance.Draw の上位 2bit に入れて GPU カリングで選ぶ
+    - 影だけの形は別のまとまり (Group | 0x100)。GPU カリングで描かない時 (Frame Debugger / 切った時) は捨てる (描画リストのキャッシュの鍵に入れた)
+    - Buffer::GetShadowLodCull : 遠い段 (LodFromCascade から) は段ごとにカリング (Union Culling の時も)、MinCasterTexels × 1 テクセル (2 / (_11 × 解像度))
+    - gpuCulling.shader : 小さな物を外す、影の三角形 / 外した数を数え、読み戻して Profiler の値に
+  Renderer : 影だけの形 (カメラの LOD + offset) を描画リストに足す。SetShadowLodOffset / SetModelShadowLod
+  C# : Project Settings の 3 つ、ShadowPass から送る、.meta の "shadowLod"、Inspector、View > LOD
+  テスト shadowlod (19)、lod-bench に比較と見る用
+
+■ つまずいた所
+  - windows.h の far / small マクロとぶつかった (変数名)
+  - Union Culling だと 1 回のカリングの結果で全段を描くので、三角形の数を段の数だけ掛けないと比べられない (ShadowCullUses)
+  - LOD の行ったり来たり防ぎで、Force LOD の後はカメラの LOD が前と変わる (テストは直前の値と比べる)
+  - --editor-test-section は --editor-test と一緒に渡す (無いとテストが動かず、後ろに回ると止まる)
+  - ステージで見ると、地形に影の LOD を使うと自分の影のしみが出た → ユーザーと相談して FBX ごとに切れるようにした (地形は切る)
+
+■ 測った値 (Release、RTX 2070)
+  - 岩 216 個 : 影 116,064 → 54,816 三角形、GPU 0.425 → 0.396 ms
+  - ステージ 地面の中 : 影 1,208,139 → 561,824、0.784 → 0.655 ms (地形にも使った時。本当は切る)
+
+■ 残り
+  - sampleStage の FBX を LOD 付きに差し替える時は shadowLod を切る
+  - 粗い形の影を光から遠ざけてしみを消す方法 (やるなら影の頂点シェーダー)

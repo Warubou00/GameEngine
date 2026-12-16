@@ -330,7 +330,9 @@ public sealed partial class AssetManager
             Radius = (baseData.BoundsMax - baseData.BoundsMin).Length() * 0.5f,
             Extents = (baseData.BoundsMax - baseData.BoundsMin) * 0.5f,
             Triangles = triangles.ToArray(),
+            ShadowLod = ModelLods.ReadShadowLodMeta(file + ".meta"),   // v7.7 ST3
         };
+        NativeMethods.Renderer_SetModelShadowLod(handle, info.ShadowLod ? 1u : 0u);
         _lods[handle] = info;
         LodVersion++;
     }
@@ -360,12 +362,36 @@ public sealed partial class AssetManager
         var file = resolve(basePath).File;
         var values = screenHeights.Select(v => Math.Clamp(v, 0.0f, 1.0f)).ToArray();
         var defaults = Enumerable.Range(0, values.Length).All(k => values[k] == ModelLods.DefaultScreenHeight(k + 1));
-        if (!ModelLods.WriteMeta(file + ".meta", defaults ? null : values)) return false;
+        if (!ModelLods.WriteMeta(file + ".meta", defaults ? null : values, ModelLods.ReadShadowLodMeta(file + ".meta"))) return false;
         NoteOwnWrite(file + ".meta");
         foreach (var (key, other) in _models)
         {
             if (!key.Split('#')[0].Equals(basePath, StringComparison.OrdinalIgnoreCase) || GetLods(other) is not { } o) continue;
             for (int k = 0; k < o.ScreenHeights.Length; k++) o.ScreenHeights[k] = k < values.Length ? values[k] : ModelLods.DefaultScreenHeight(k + 1);
+        }
+        LodVersion++;
+        return true;
+    }
+
+    /// <summary>v7.7 ST3 : FBX のモデルの影を粗い LOD で描いてよいか (.meta の "lod" の "shadowLod"。無ければ true)</summary>
+    public bool GetShadowLod(string fbxPath) => ModelLods.ReadShadowLodMeta(resolve(fbxPath.Split('#')[0]).File + ".meta");
+
+    /// <summary>
+    /// v7.7 ST3 : FBX のモデルの影を粗い LOD で描いてよいかを .meta に書き、読み込んだ物 (同じ FBX の部品全部) にも入れる。
+    /// 地形のように自分に影を落とす大きな物は false にする。戻り値 = 書けたか
+    /// </summary>
+    public unsafe bool SetShadowLod(string fbxPath, bool enabled)
+    {
+        var basePath = resolve(fbxPath.Split('#')[0]).Key;
+        var file = resolve(basePath).File;
+        var heights = ModelLods.ReadMeta(file + ".meta");
+        if (!ModelLods.WriteMeta(file + ".meta", heights, enabled)) return false;
+        NoteOwnWrite(file + ".meta");
+        foreach (var (key, other) in _models)
+        {
+            if (!key.Split('#')[0].Equals(basePath, StringComparison.OrdinalIgnoreCase) || GetLods(other) is not { } o) continue;
+            o.ShadowLod = enabled;
+            NativeMethods.Renderer_SetModelShadowLod(other.Handle, enabled ? 1u : 0u);
         }
         LodVersion++;
         return true;

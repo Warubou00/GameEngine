@@ -1029,6 +1029,32 @@ namespace RHI
 			return unionCulling ? _shadowUnionPlanes : GetFrustumPlanes(view);
 		}
 
+		const ::DirectX::XMFLOAT4* Buffer::GetShadowLodCull(uint32_t view, bool hasShadowLod, uint32_t& key, bool& lodView, float& minCaster)
+		{
+			lodView   = false;
+			minCaster = 0.0f;
+			if (IsLocalShadowView(view))
+			{
+				// 点光源 / スポット : いつも影の LOD を使う (小さい物は外さない。透視投影で texel の大きさが場所で変わるため)
+				lodView = true;
+				return GetShadowCullPlanes(view, key);
+			}
+			const uint32_t cascade = view - 1;
+			const bool lodCascade = view >= 1 && view <= _shadowViewCount && cascade >= _shadowSettings.LodFromCascade;
+			if (!lodCascade || (!hasShadowLod && _shadowSettings.MinCasterTexels <= 0.0f)) return GetShadowCullPlanes(view, key);
+
+			// 遠いカスケード : その段の視錐台で 1 回 (key = 視点の番号。囲む箱 0xFFFFFFF0 / 点光源 0x10000〜 と重ならない)
+			key     = view;
+			lodView = hasShadowLod;
+			if (_shadowSettings.MinCasterTexels > 0.0f && _shadowProj[cascade]._11 > 0.0f)
+			{
+				// 正射影の幅 = 2 / _11。1 texel の長さ = 幅 / 解像度
+				const float texelWorld = 2.0f / (_shadowProj[cascade]._11 * static_cast<float>(_shadowResolution));
+				minCaster = _shadowSettings.MinCasterTexels * texelWorld;
+			}
+			return GetFrustumPlanes(view);
+		}
+
 		// ==============================================================
 		// v2.2 : クラスター (Clustered shading。UE のローカルライトの分け方と同じ考え方)
 		//   画面を 16 x 9 の区画と、奥行き 24 段 (対数。近くほど細かい) に分け、各段に届く点光源 / スポットライトの番号を並べる
