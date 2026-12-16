@@ -139,12 +139,15 @@
                    AttachmentSystem (揺れものの後 / LateUpdate の前、編集中も)。PositionOffset / RotationOffset / Follow、
                    Inspector の状態と Set Offset From Current、Engine.AttachmentStats、Profiler の Attachments。テスト attachment、
                    見本 toon_demo の Girl が右手に杖を持つ (attachment-view)
+         7.5.0.0 : FBX をノードごとに置く (ST1 Place by Nodes) : Project の右クリック Place by Nodes / Shift を押して落とす で、
+                   メッシュのノードごとの子エンティティ (xxx.mod.fbx#ノード、位置 / 回転は FBX のノードから)。名前が _COL で終わる
+                   ノードは Collider (Mesh) + Static。ModelNodes.Build / MeshNodeNames (ゲームからも使える)。テスト modelnodes
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>7.4.0.0</EngineVersion>
+    <EngineVersion>7.5.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

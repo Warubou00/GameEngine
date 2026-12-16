@@ -136,6 +136,7 @@ internal sealed partial class EditorApp
         _project.OpenImage = path => OpenImage(path);   // v2.3
         _project.OpenSpriteAnimation = path => OpenSpriteAnimation(path);   // v2.4
         _project.OpenCutscene = path => OpenCutscene(path);   // v3.3
+        _project.PlaceByNodes = entry => PlaceModelByNodes(entry, Vector3.Zero, Entity.Null);   // v7.5 ST1 : 原点 (FBX のノードの位置のまま)
         _audioMixer = new AudioMixerWindow(this, engine);   // v4.4
         _project.OpenAudioMixer = path => _audioMixer.Open(path);   // v4.4
         _audioImport = new AudioImportWindow(engine, _database);      // v4.6
@@ -657,7 +658,7 @@ internal sealed partial class EditorApp
                     else if (asset.Kind == AssetKind.Prefab) InstantiatePrefab(asset, dropPoint(ray), Entity.Null);              // ED8
                     else if (asset.Kind == AssetKind.FbxSkeleton) CreateAnimated(asset, dropPoint(ray), Entity.Null);              // AN3 : 骨 (と部品) を作る
                     else if (asset.Kind == AssetKind.FbxAnimation) AssignClip(_picker.Pick(_cameraPosition, ray, out _), asset);   // AN3 : マウスの下の物 (の Animator) に
-                    else PlaceModel(asset, dropPoint(ray), Entity.Null);
+                    else placeDroppedModel(asset, dropPoint(ray), Entity.Null);   // v7.5 ST1 : Shift を押していればノードごと
                 }
                 ImGui.EndDragDropTarget();
             }
@@ -1074,7 +1075,7 @@ internal sealed partial class EditorApp
                     else if (asset.Kind == AssetKind.SoundEvent) CreateSoundEventSource(asset, Vector3.Zero, Entity.Null);   // v4.5 : AudioSource (Event) の物
                     else if (asset.Kind == AssetKind.VisualEffect) CreateVisualEffectObject(asset, Vector3.Zero, Entity.Null);   // v5.1
                     else if (asset.Kind == AssetKind.Prefab) InstantiatePrefab(asset, Vector3.Zero, Entity.Null);
-                    else PlaceModel(asset, Vector3.Zero, Entity.Null);
+                    else placeDroppedModel(asset, Vector3.Zero, Entity.Null);   // v7.5 ST1 : Shift を押していればノードごと
                 }
                 ImGui.EndDragDropTarget();
             }
@@ -1137,7 +1138,7 @@ internal sealed partial class EditorApp
                 else if (asset.Kind == AssetKind.FbxAnimation) AssignClip(entity, asset);   // AN3
                 else if (asset.Kind == AssetKind.FbxSkeleton) CreateAnimated(asset, Hierarchy.GetWorldMatrix(World, entity).Translation, entity);
                 else if (asset.Kind == AssetKind.Prefab) InstantiatePrefab(asset, Hierarchy.GetWorldMatrix(World, entity).Translation, entity);   // 子として (ED8)
-                else PlaceModel(asset, Hierarchy.GetWorldMatrix(World, entity).Translation, entity);   // 子として親の位置に
+                else placeDroppedModel(asset, Hierarchy.GetWorldMatrix(World, entity).Translation, entity);   // 子として親の位置に (v7.5 ST1 : Shift ならノードごと)
             }
             ImGui.EndDragDropTarget();
         }

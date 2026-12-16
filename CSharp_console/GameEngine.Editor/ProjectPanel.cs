@@ -56,6 +56,7 @@ internal sealed class ProjectPanel : IDisposable
     public Action<string>? OpenSpriteAnimation;   // v2.4 : スプライトのアニメーションの窓
     public Action<string>? OpenCutscene;          // v3.3 : カットシーンの窓
     public Action<string>? OpenAudioMixer;        // v4.4 : Audio Mixer の窓
+    public Action<AssetEntry>? PlaceByNodes;      // v7.5 ST1 : FBX のモデルをノードごとに置く (右クリックの Place by Nodes)
     public Action<string>? OpenAudioImport;       // v4.6 : 音の取り込みの設定をまとめて変える窓 (フォルダー)
     public Action<string>? OpenVisualEffect;   // v5.2 VX2 : VFX Editor
     public Action<string>? OpenVfxGraph;       // v5.5 VX5 : VFX のグラフの窓
@@ -458,6 +459,8 @@ internal sealed class ProjectPanel : IDisposable
             ImGui.Separator();
             if (entry.Kind == AssetKind.Script && ImGui.MenuItem("Open")) OpenScript(entry.Path);
             // v2.4 : この画像 (1 コマ) からスプライトのアニメーションを作る (窓でシートを切る)
+            // v7.5 ST1 : FBX のモデルをノードごとのエンティティで原点に置く (シーンへ Shift を押して落としても同じ)
+            if (entry.Kind == AssetKind.FbxModel && ImGui.MenuItem("Place by Nodes")) PlaceByNodes?.Invoke(entry);
             if (entry.Kind == AssetKind.Texture && ImGui.MenuItem("Create Sprite Animation")) { _folder = parentOf(entry.Path); if (CreateSpriteAnimation(System.IO.Path.GetFileNameWithoutExtension(entry.Path), entry.Path) is { } sprite) OpenSpriteAnimation?.Invoke(sprite); }
             if (ImGui.MenuItem("Rename", "F2")) BeginRename(entry);
             displayNameMenu(entry);
