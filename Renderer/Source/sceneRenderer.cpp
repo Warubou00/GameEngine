@@ -525,7 +525,19 @@ namespace Renderer
 		for (uint32_t s = 0; s < subMeshCount; ++s)
 		{
 			const ModelSubMeshDesc& sub = subMeshes[s];
-			if (sub.IndexCount == 0) continue;
+			if (sub.IndexCount == 0)
+			{
+				// ST2 (v7.6) : 印 4 = 空でも場所を残す (LOD の形。モデルと同じサブメッシュの並びにするため。描く時は飛ばす)
+				if (sub.Flags & 4u)
+				{
+					RHI::DrawItem empty;
+					empty.BaseVertex = model.Vertices.BaseVertex;
+					empty.IndexCount = 0;
+					model.SubMeshes.push_back(empty);
+					model.SubMeshMaterials.push_back(ModelResource::SubMeshMaterial());
+				}
+				continue;
+			}
 			const RHI::IndexRange range = _rhi->UploadIndices(indices + sub.FirstIndex, sub.IndexCount);
 			if (!range.IsValid())
 			{
@@ -630,6 +642,10 @@ namespace Renderer
 		for (const auto& object : _renderObjects)
 		{
 			if (object.Model == handle) return false;   // まだ置いてある
+		}
+		for (const auto& model : _models)
+		{
+			for (uint32_t lod : model.Lods) if (lod == handle) return false;   // ST2 : まだ LOD として使われている
 		}
 		releaseModelResource(_models[handle]);
 		_freeModels.push_back(handle);
@@ -965,9 +981,18 @@ namespace Renderer
 			// AN4 : 曲げる物はその物専用の頂点の場所 (インデックスは同じ)
 			const RHI::VertexRange skinned = object.Skin.IsValid() ? _rhi->GetSkinOutput(object.Skin) : RHI::VertexRange();
 			const auto& subMeshes = _models[object.Model].SubMeshes;
+			// ST2 (v7.6) : LOD の形 (曲げる物は使わない。サブメッシュの並びはモデルと同じ)
+			const std::vector<RHI::DrawItem>* lodSubMeshes = nullptr;
+			if (object.Lod > 0 && !skinned.IsValid())
+			{
+				const auto& lods = _models[object.Model].Lods;
+				const uint32_t lod = object.Lod <= lods.size() ? lods[object.Lod - 1] : INVALID_HANDLE;
+				if (lod < _models.size() && !_models[lod].Path.empty() && _models[lod].SubMeshes.size() == subMeshes.size()) lodSubMeshes = &_models[lod].SubMeshes;
+			}
 			for (size_t s = 0; s < subMeshes.size(); ++s)
 			{
-				RHI::DrawItem item = subMeshes[s];
+				RHI::DrawItem item = lodSubMeshes ? (*lodSubMeshes)[s] : subMeshes[s];
+				if (item.IndexCount == 0) continue;   // ST2 : LOD に無いマテリアル
 				item.Object = object.Object;
 				if (skinned.IsValid()) item.BaseVertex = skinned.BaseVertex;
 				if (object.MaterialOverride != INVALID_HANDLE) item.Material.Index = object.MaterialOverride;   // ED5 : マテリアルのアセット
@@ -1045,6 +1070,28 @@ namespace Renderer
 		if (_renderObjects[handle].MaterialOverrides == overrides) return;
 		_renderObjects[handle].MaterialOverrides = std::move(overrides);
 		_drawListDirty = true;
+	}
+
+	void SceneRenderer::SetModelLods(uint32_t model, const uint32_t* lods, uint32_t count)
+	{
+		if (model >= _models.size() || _models[model].Path.empty()) return;
+		std::vector<uint32_t> list(lods, lods + (lods ? count : 0));
+		if (_models[model].Lods == list) return;
+		_models[model].Lods = std::move(list);
+		_drawListDirty = true;
+	}
+
+	void SceneRenderer::SetRenderObjectLods(const uint32_t* objects, const uint32_t* levels, uint32_t count)
+	{
+		if (!objects || !levels) return;
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			const uint32_t handle = objects[i];
+			if (handle >= _renderObjects.size() || _renderObjects[handle].Model == INVALID_HANDLE) continue;
+			if (_renderObjects[handle].Lod == levels[i]) continue;
+			_renderObjects[handle].Lod = levels[i];
+			_drawListDirty = true;
+		}
 	}
 
 	bool SceneRenderer::Render(const RHI::RenderCommand* commands, uint32_t commandCount)

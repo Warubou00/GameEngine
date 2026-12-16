@@ -379,6 +379,18 @@ extern "C"
 		if (g_renderer) g_renderer->SetRenderObjectMaterials(object, materials, count);
 	}
 
+	// ST2 (v7.6) : モデルの LOD (lods[k] = LOD k+1 のモデル。count = 0 で外す)
+	RENDERER_API void Renderer_SetModelLods(uint32_t model, const uint32_t* lods, uint32_t count)
+	{
+		if (g_renderer) g_renderer->SetModelLods(model, lods, count);
+	}
+
+	// ST2 (v7.6) : 描画オブジェクトごとの LOD の番号 (まとめて。0 = モデルそのもの)
+	RENDERER_API void Renderer_SetRenderObjectLods(const uint32_t* objects, const uint32_t* levels, uint32_t count)
+	{
+		if (g_renderer) g_renderer->SetRenderObjectLods(objects, levels, count);
+	}
+
 	// v1.5 : 物ごとの印 (1 影を落とさない / 2 影を受けない) とレイヤーのビット
 	RENDERER_API void Renderer_SetRenderObjectFlags(uint32_t object, uint32_t flags, uint32_t layerMask)
 	{

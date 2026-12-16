@@ -1,0 +1,40 @@
+v7.6.0.0 メッシュの LOD (ST2) 2026-12-17  ブランチ feature/mesh-lod-st2
+
+■ 目的
+  ST1 (ノードごとに置く) の次。遠くのブロックを粗い形で描いて三角形を減らす。設計案は会話で承認 (切り替えの既定 0.4 / 0.15、アドオンの Make LODs も入れる)
+
+■ やったこと
+  C++ (Renderer)
+    - ModelResource.Lods (LOD k のモデルの番号) / RenderObject.Lod
+    - SetModelLods / SetRenderObjectLods (変わった物だけ描画リストを作り直す)
+    - rebuildDrawList : Lod > 0 なら Lods[Lod-1] のサブメッシュを使う (曲げる物は使わない)。IndexCount 0 の項目は飛ばす
+    - CreateModel : Flags bit2 = 空でも場所を残す (LOD に無いマテリアル)
+    - UnloadModel : LOD として使われているモデルは解放しない
+  C# (Runtime)
+    - ModelLod.cs : 名前の決まり (Split)、読み込みの計画 (MakePlan)、.meta の "lod"、ScreenHeight / Select (余裕 1.1 倍)
+    - Model.cs : createFbxModel が計画で本体を読み、createFbxLods が LOD を作る (マテリアルの名前で並べ直す)。読み直しは同じ番号、UnloadUnused で LOD も返す
+    - LodSystem : RenderSync の後。LOD のあるモデルの MeshRenderer だけ見て、変わった物をまとめて C++ へ
+    - CameraSystem : ProjectionScaleY (M22) / Orthographic
+    - MeshRenderer.CurrentLod / ForceLod、RenderingProjectValues.LodBias、Engine.MeshLod* と Profiler
+    - ModelNodes : _LOD1 以降を飛ばす、_LOD0 は名前から取る
+  エディター
+    - Inspector : MeshRenderer の LOD の行と Force LOD / FBX の LOD の欄 (切り替えの値)
+    - View > LOD (色の箱と凡例、Lod Bias)
+    - テスト lod (42) / lod-bench (環境変数 LOD_BENCH_FBX)
+  Blender アドオン 1.5.0 : lod_ops.py (Make LODs / Check LODs / パネル)、書き出しのチェックに LOD、テスト lod_synthetic + FbxCheck lod
+
+■ つまずいた所
+  - C++ の CreateModel は IndexCount 0 のサブメッシュを詰めていた → LOD のサブメッシュの並びがずれる。bit2 で場所を残すようにした
+  - エディターの出力の Renderer.dll は Renderer\x64\<構成> から写す (sln の x64\<構成> ではない)。Renderer.vcxproj を直にビルドしてから C# をビルドし直す
+  - Blender 5.3 の FloatVectorProperty に subtype FACTOR は無い
+  - Blender のテストで location を変えた後は view_layer.update() しないと matrix_world が古い
+  - テストの値 : 0.3 × 0.5 = 0.15 は境目ちょうど (LOD1 のまま) が正しい
+
+■ 測った値 (Release、RTX 2070)
+  - 選ぶ時間 : 1000 個で 0.048 ms / フレーム
+  - ステージ (LOD0 409,930 / LOD1 102,465 / LOD2 32,777) : 全体を遠くから 409,930 → 99,924 三角形、GPU シーン 0.362 → 0.308 ms
+    地面の中 0.896 → 0.753 ms、端から 0.556 → 0.499 ms
+
+■ 残り
+  - ST3 : 影の LOD (影は 1 段粗く / 遠いカスケードで小さい物を省く)
+  - sampleStage の FBX を LOD 付きに差し替える (ユーザーの確認の後)

@@ -75,7 +75,7 @@ internal sealed class SceneViewModes
     public SceneViewModes(Engine engine)
     {
         _engine = engine;
-        _builtIn = [new DrawMapViewMode { Name = "DrawMap" }, new CollisionMapViewMode { Name = "CollisionMap" }];
+        _builtIn = [new DrawMapViewMode { Name = "DrawMap" }, new CollisionMapViewMode { Name = "CollisionMap" }, new LodViewMode { Name = LodViewMode.ModeName }];   // v7.6 ST2 : LOD
         EditorExtensions.BeforeClear += beforeExtensionsClear;
     }
 
@@ -85,7 +85,7 @@ internal sealed class SceneViewModes
 
     /// <summary>選べるモード (Default を除く。組み込み → プロジェクトの物。order の順)</summary>
     public IEnumerable<SceneViewMode> Modes =>
-        _builtIn.Select(m => (Mode: m, Order: m is DrawMapViewMode ? 0 : 10))
+        _builtIn.Select(m => (Mode: m, Order: m is DrawMapViewMode ? 0 : m is LodViewMode ? 20 : 10))
                 .Concat(EditorExtensions.ViewModes.Select(v => (Mode: v.Mode, Order: v.Order)))
                 .OrderBy(x => x.Order).Select(x => x.Mode);
 

@@ -17,6 +17,9 @@ using GameEngine.Fbx;
 //   FbxCheck parts <mod.fbx> <expected.json>   (TS3)
 //       Toon Parts : expected.json = { "parts": { "マテリアル名": { "triangles": 数, "alpha": 頂点の色の A } } }
 //       マテリアルの名前 / サブメッシュごとの三角形の数 / そのサブメッシュの頂点の色の A (1/255 の差まで) を確かめる
+//   FbxCheck lod <mod.fbx> <expected.json>   (ST2)
+//       Mesh LOD : expected.json = { "nodes": { "名前": [LOD0 の三角形, LOD1, ...] }, "whole": [まるごとの LOD ごと], "placed": [Place by Nodes の名前] }
+//       エンジンの読み込みの計画 (ModelLods.MakePlan) で #名前 / まるごとの各 LOD を読み、三角形の数とマテリアルを確かめる
 //   終了コード 0 = 全部合った
 // ==========================================================================
 
@@ -34,6 +37,7 @@ static class Program
                 case "expect": Expect(args[1], args[2], args[3], args[4]); break;
                 case "textures": Textures(args[1], args[2]); break;
                 case "parts": Parts(args[1], args[2]); break;
+                case "lod": Lod(args[1], args[2]); break;
                 case "compare": Compare(args[1], args[2], args[3], args[4], args[5], args[6], args.Skip(7).Select(float.Parse).ToArray()); break;
                 default: Console.WriteLine("usage: FbxCheck expect <dir> <base> <anm> <expected.json> | textures <mod.fbx> <expected.json> | parts <mod.fbx> <expected.json> | compare <dirA> <baseA> <anmA> <dirB> <baseB> <anmB> <seconds...>"); return 2;
             }
@@ -318,5 +322,53 @@ static class Program
             Check(bad == 0, $"'{e.Name}' : vertex color A = {alpha:F3} on all {verts.Count} vertices (got {range}, {bad} differ)");
         }
         Check(total == data.TriangleCount, $"the parts hold all triangles ({total} / {data.TriangleCount})");
+    }
+
+    // ST2 : Mesh LOD
+    static void Lod(string modFile, string expectedJson)
+    {
+        var asset = Load(modFile);
+        var scene = asset.Scene!;
+        var temp = Path.Combine(Path.GetTempPath(), "FbxCheckLod");
+        var expected = JsonDocument.Parse(File.ReadAllText(expectedJson)).RootElement;
+        Console.WriteLine($"  nodes : {string.Join(", ", GameEngine.ModelLods.MeshNodes(scene))}");
+        Check(GameEngine.ModelLods.LevelCount(scene) == 2, $"LOD levels in the FBX = {GameEngine.ModelLods.LevelCount(scene)} (2)");
+        foreach (var e in expected.GetProperty("nodes").EnumerateObject())
+        {
+            var want = e.Value.EnumerateArray().Select(v => v.GetInt32()).ToArray();
+            var plan = GameEngine.ModelLods.MakePlan(scene, e.Name);
+            Check(plan.BaseNode == e.Name + "_LOD0", $"#{e.Name} : the body is {plan.BaseNode}");
+            Check(plan.Levels.Count == want.Length - 1, $"#{e.Name} : {plan.Levels.Count} lower LODs ({want.Length - 1})");
+            var body = FbxModelImporter.Import(scene, modFile, null, temp, plan.BaseNode);
+            Check(body.TriangleCount == want[0], $"#{e.Name} LOD0 : {body.TriangleCount} triangles == {want[0]}");
+            var bodyMaterials = body.SubMeshes.Select(s => body.Materials[s.Material].Name).ToHashSet();
+            for (int k = 0; k < plan.Levels.Count && k + 1 < want.Length; k++)
+            {
+                var lod = FbxModelImporter.Import(scene, modFile, null, temp, plan.Levels[k].Node, plan.Levels[k].Filter);
+                Check(lod.TriangleCount == want[k + 1], $"#{e.Name} LOD{k + 1} ({plan.Levels[k].Node}) : {lod.TriangleCount} triangles == {want[k + 1]}");
+                var materials = lod.SubMeshes.Select(s => lod.Materials[s.Material].Name).ToHashSet();
+                Check(materials.SetEquals(bodyMaterials), $"#{e.Name} LOD{k + 1} : materials {string.Join(", ", materials)} == LOD0");
+                var size0 = body.BoundsMax - body.BoundsMin;
+                var size = lod.BoundsMax - lod.BoundsMin;
+                Check(Vector3.Distance(size0, size) < size0.Length() * 0.1f && Vector3.Distance(body.BoundsMin, lod.BoundsMin) < size0.Length() * 0.1f,
+                      $"#{e.Name} LOD{k + 1} : in the same place as LOD0 (bounds {lod.BoundsMin} .. {lod.BoundsMax})");
+            }
+            // #名前_LOD0 で置いても同じ LOD / #名前_LOD1 を直に置くと LOD は無い
+            Check(GameEngine.ModelLods.MakePlan(scene, e.Name + "_LOD0").Levels.Count == want.Length - 1, $"#{e.Name}_LOD0 also has the LODs");
+            Check(GameEngine.ModelLods.MakePlan(scene, e.Name + "_LOD1").Levels.Count == 0, $"#{e.Name}_LOD1 alone has no LOD");
+        }
+        var whole = expected.GetProperty("whole").EnumerateArray().Select(v => v.GetInt32()).ToArray();
+        var all = GameEngine.ModelLods.MakePlan(scene, null);
+        var wholeBody = FbxModelImporter.Import(scene, modFile, null, temp, null, all.BaseFilter);
+        Check(wholeBody.TriangleCount == whole[0], $"whole LOD0 : {wholeBody.TriangleCount} triangles == {whole[0]}");
+        for (int k = 0; k < all.Levels.Count && k + 1 < whole.Length; k++)
+        {
+            var lod = FbxModelImporter.Import(scene, modFile, null, temp, null, all.Levels[k].Filter);
+            Check(lod.TriangleCount == whole[k + 1], $"whole LOD{k + 1} : {lod.TriangleCount} triangles == {whole[k + 1]}");
+        }
+        var placed = GameEngine.ModelLods.MeshNodes(scene).Where(n => !GameEngine.ModelLods.IsLowerLod(n))
+            .Select(n => GameEngine.ModelLods.Split(n) is var s && s.Level == 0 ? s.Base : n).OrderBy(n => n).ToArray();
+        var wantPlaced = expected.GetProperty("placed").EnumerateArray().Select(v => v.GetString()!).OrderBy(n => n).ToArray();
+        Check(placed.SequenceEqual(wantPlaced), $"Place by Nodes makes {string.Join(", ", placed)}");
     }
 }

@@ -342,6 +342,41 @@ public static class FbxSamples
         return Finish(Document(version, "GameEngine FbxSamples (ST1)", Count(objects), objects, connections, null, 0, new AxisSettings(1, 1, 2, 1, 0, 1, 100.0)), version, compress);
     }
 
+    /// <summary>
+    /// v7.6 ST2 : LOD の確認用 (cm / Y 上)。Rock_LOD0 / LOD1 / LOD2 (2 m 四方の格子 16 / 8 / 4 分割、同じ位置) と LOD の無い Plain (箱)
+    ///   LOD0 : 前半の面 Stone / 後半 Moss (マテリアルの並び Stone, Moss)
+    ///   LOD1 : 同じ分け方だが、マテリアルの並びが Moss, Stone (エンジンが名前で LOD0 の並びに直すか)
+    ///   LOD2 : Stone だけ (Moss の所は空)
+    /// </summary>
+    public static readonly Vector3 LodRockPosition = new(500, 0, 0), LodPlainPosition = new(-500, 50, 0);
+    public static readonly Vector3 LodStoneColor = new(0.5f, 0.5f, 0.5f), LodMossColor = new(0.2f, 0.6f, 0.2f);
+    public static readonly int[] LodRockTriangles = { 512, 128, 32 };
+
+    public static byte[] LodRock(bool compress = true, int version = 7400)
+    {
+        var ids = new Ids();
+        long stone = ids.Next(), moss = ids.Next();
+        var objects = new List<FbxNode> { MaterialNode(stone, "Stone", LodStoneColor), MaterialNode(moss, "Moss", LodMossColor) };
+        var connections = new List<FbxNode>();
+        void add(string name, MeshData mesh, Vector3 at, int[]? polygonMaterials, params long[] materials)
+        {
+            long model = ids.Next(), geometry = ids.Next();
+            objects.Add(GeometryNode(geometry, name, mesh, polygonMaterials));
+            objects.Add(ModelNode(model, name, "Mesh", at));
+            connections.Add(ConnectOO(model, 0));
+            connections.Add(ConnectOO(geometry, model));
+            foreach (var m in materials) connections.Add(ConnectOO(m, model));
+        }
+        int[] halves(MeshData mesh, int first, int second) => Enumerable.Range(0, mesh.Polygons.Count).Select(i => i < mesh.Polygons.Count / 2 ? first : second).ToArray();
+        var lod0 = Grid(16, 200);
+        add("Rock_LOD0", lod0, LodRockPosition, halves(lod0, 0, 1), stone, moss);
+        var lod1 = Grid(8, 200);
+        add("Rock_LOD1", lod1, LodRockPosition, halves(lod1, 1, 0), moss, stone);   // 並びが逆 (Moss = 0, Stone = 1)
+        add("Rock_LOD2", Grid(4, 200), LodRockPosition, null, stone);
+        add("Plain", BoxMesh(Vector3.Zero, new Vector3(100)), LodPlainPosition, null, stone);
+        return Finish(Document(version, "GameEngine FbxSamples (ST2)", Count(objects), objects, connections, null, 0), version, compress);
+    }
+
     /// <summary>平らな格子 (n × n の四角形。大きなメッシュの時間を測る用)。少し波打たせる</summary>
     public static MeshData Grid(int n, float size)
     {
