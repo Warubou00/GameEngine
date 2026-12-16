@@ -31,6 +31,10 @@ public struct RenderingProjectValues
     public ParticleValues Particles = new();
     public LocalLightValues LocalLights = new();   // v2.2 : 点光源 / スポットライト (クラスター / 影)
 
+    // v7.6 ST2 : メッシュの LOD の倍率 (画面に占める大きさに掛ける。大きいほど細かい形が遠くまで続く / 小さいほど早く粗くなる)
+    [Tooltip("Mesh LOD : multiplies the screen height of every object (larger = finer meshes farther away)")]
+    [Range(0.1f, 10.0f)] public float LodBias = 1.0f;
+
     public RenderingProjectValues()
     {
     }

@@ -10,6 +10,7 @@
 #   TS3 toon     : Toon Parts on a synthetic character (slots / Auto Hair / candidates / Select Face / Pick Skin + Auto Skin / Assign /
 #                  Outline Width / Check), export, read the parts and vertex color A with the engine (FbxCheck parts)
 #   TS6 face     : Bake Face Shadow on a synthetic head ball (the map against the formula, symmetry, the PNG)
+#   ST2 lod      : Make LODs / Check LODs on synthetic meshes, export, read the LODs with the engine (FbxCheck lod)
 #   2. roundtrip : import an existing .mod.fbx / .anm.fbx with the add-on, export again, compare with the original
 #                  (default: the Girl sample in Package/Project/SampleProject, which is not in git; skipped if missing)
 # Needs: Blender 5.x, the Release editor build (FbxCheck references its GameEngine.Runtime.dll), dotnet SDK.
@@ -104,6 +105,14 @@ Write-Host "== face shadow (synthetic)"
 $face = Join-Path $Out "face"
 if (Test-Path $face) { Remove-Item -Recurse -Force $face }
 if (-not (Invoke-Blender "toon_face_bake.py" @($face))) { $failed++ }
+
+# ST2 : Mesh LOD
+Write-Host "== mesh lod (synthetic)"
+$lod = Join-Path $Out "lod"
+if (Test-Path $lod) { Remove-Item -Recurse -Force $lod }
+if (-not (Invoke-Blender "lod_synthetic.py" @($lod))) { $failed++ }
+& dotnet $checkDll lod (Join-Path $lod "LodTest.mod.fbx") (Join-Path $lod "expected_lod.json")
+if ($LASTEXITCODE -ne 0) { $failed++ }
 
 # 2. roundtrip
 Write-Host "== roundtrip ($RoundTripBase)"

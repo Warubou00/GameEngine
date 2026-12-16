@@ -163,6 +163,7 @@ internal sealed unsafe class RenderSyncSystem : ISystem
                     renderer.AppliedMaterialPlusOne = 0;   // 新しい描画オブジェクトはモデルのマテリアル (次のフレームで syncObjectSettings が付ける)
                     renderer.AppliedMaterialsHash   = 0;
                     renderer.AppliedFlagsPlusOne    = 0;
+                    renderer.AppliedLod             = 0;   // v7.6 ST2 : 新しい描画オブジェクトは本体の形 (LodSystem が選び直す)
                     // 作ったばかりの物は、行列が変わっていなくても送る
                     if (transforms.Has(entities[list[n]].Id)) transforms.Get(entities[list[n]].Id).Changed = true;
                 }

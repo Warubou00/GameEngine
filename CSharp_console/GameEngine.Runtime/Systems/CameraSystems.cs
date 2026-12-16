@@ -158,6 +158,8 @@ internal sealed class CameraSystem : ISystem
     //   Motion Blur が前のフレームの物と比べる (GraphicsSettings.UpdateCameraMatrices)
     internal readonly Matrix4x4[] ViewProjections = new Matrix4x4[NativeMethods.MaxCameras];
     internal readonly Vector3[]   ViewPositions   = new Vector3[NativeMethods.MaxCameras];
+    internal readonly float[]     ProjectionScaleY = new float[NativeMethods.MaxCameras];   // v7.6 ST2 : 投影の M22 (メッシュの LOD の画面の大きさ)
+    internal readonly bool[]      Orthographic     = new bool[NativeMethods.MaxCameras];
     internal int ViewCount { get; private set; }
     private (int Width, int Height) _screen;
 
@@ -177,6 +179,8 @@ internal sealed class CameraSystem : ISystem
                 : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(d.FieldOfViewY, aspect, nearZ, farZ);
             ViewProjections[i] = view * projection;
             ViewPositions[i] = d.Position;
+            ProjectionScaleY[i] = projection.M22;
+            Orthographic[i] = d.Orthographic != 0;
         }
         ViewCount = count;
     }

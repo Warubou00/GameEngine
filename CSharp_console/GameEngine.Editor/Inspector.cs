@@ -169,6 +169,7 @@ internal sealed partial class Inspector
                 if (pool.ComponentType == typeof(ParticleEmitter)) drawParticleEmitterInfo(entity);   // v5.1 VX1 : Convert to Visual Effect
                 if (pool.ComponentType == typeof(BonePhysics)) drawBonePhysicsInfo(entity);   // v6.6 BP4 : 結べた鎖 / 注意 / Open Bone Physics Editor
                 if (pool.ComponentType == typeof(Animator)) drawAnimatorInfo(entity);   // AN3   // 以前は pool.SetBoxed (元に戻せず、Static な物の行列も作り直されなかった)
+                if (pool.ComponentType == typeof(MeshRenderer)) drawMeshRendererLod(entity);   // v7.6 ST2 : 今の LOD / 確認用に固定
                 if (pool.ComponentType == typeof(Attachment)) drawAttachmentInfo(entity);   // v7.4 : 付いている物 / 状態 / Set Offset From Current
             }
             ImGui.PopID();
@@ -738,6 +739,7 @@ internal sealed partial class Inspector
             }
             else ImGui.TextDisabled("Drag it into the Scene or the Hierarchy to place it");
         }
+        if (fbx.Type == GameEngine.Fbx.FbxAssetType.Model && fbx.IsValid && fbx.Scene is { } lodScene) drawFbxLod(fbx, lodScene);   // v7.6 ST2
         if (fbx.Scene is { } scene && ImGui.CollapsingHeader($"Objects ({scene.Objects.Count})"))
         {
             foreach (var group in scene.Objects.Values.GroupBy(o => o.Kind).OrderBy(g => g.Key))
@@ -807,6 +809,61 @@ internal sealed partial class Inspector
                 write(entity, typeof(Attachment), a, before);
             }
         }
+    }
+
+    // v7.6 ST2 : MeshRenderer の LOD (LOD のあるモデルだけ)。Force LOD はシーンに保存しない (確認用)
+    private void drawMeshRendererLod(Entity entity)
+    {
+        ref var renderer = ref World.Get<MeshRenderer>(entity);
+        if (_engine.Assets.GetLods(renderer.Model) is not { } info) return;
+        var count = info.Levels.Length + 1;
+        var triangles = renderer.CurrentLod < info.Triangles.Length ? info.Triangles[renderer.CurrentLod] : 0;
+        ImGui.TextColored(LodColor(renderer.CurrentLod), $"LOD {renderer.CurrentLod} / {count - 1}  ({triangles:N0} triangles)");
+        var labels = new[] { "Auto (screen size)" }.Concat(Enumerable.Range(0, count).Select(k => $"LOD {k}  ({(k < info.Triangles.Length ? info.Triangles[k] : 0):N0} tris)")).ToArray();
+        var selected = renderer.ForceLod + 1;
+        ImGui.SetNextItemWidth(220);
+        if (ImGui.Combo("Force LOD (not saved)", ref selected, labels, labels.Length)) renderer.ForceLod = selected - 1;
+    }
+
+    /// <summary>v7.6 ST2 : LOD の色 (Inspector / シーンビューの LOD の表示。0 緑 / 1 黄 / 2 橙 / 3〜 赤)</summary>
+    public static Vector4 LodColor(int level) => level switch
+    {
+        0 => new Vector4(0.45f, 1.0f, 0.45f, 1.0f),
+        1 => new Vector4(1.0f, 0.95f, 0.35f, 1.0f),
+        2 => new Vector4(1.0f, 0.6f, 0.25f, 1.0f),
+        _ => new Vector4(1.0f, 0.35f, 0.35f, 1.0f),
+    };
+
+    // v7.6 ST2 : FBX の LOD (_LOD1 以降のノード) と切り替えの値 (.meta の "lod")
+    private float[]? _lodEdit;
+    private string? _lodEditPath;
+    private void drawFbxLod(GameEngine.Fbx.FbxAsset fbx, GameEngine.Fbx.FbxScene scene)
+    {
+        var levels = ModelLods.LevelCount(scene);
+        if (levels == 0) return;
+        ImGui.SeparatorText("LOD");
+        if (_lodEditPath != fbx.Path || _lodEdit == null || _lodEdit.Length != levels)
+        {
+            _lodEdit = _engine.Assets.GetLodScreenHeights(fbx.Path, levels);
+            _lodEditPath = fbx.Path;
+        }
+        ImGui.TextDisabled("Switch to LOD k when the object's height on screen is below the value (1 = the whole screen)");
+        var changed = false;
+        for (int k = 0; k < levels; k++)
+        {
+            ImGui.SetNextItemWidth(200);
+            ImGui.SliderFloat($"LOD {k + 1} below##lod{k}", ref _lodEdit[k], 0.001f, 1.0f, "%.3f", ImGuiSliderFlags.Logarithmic);
+            if (ImGui.IsItemDeactivatedAfterEdit()) changed = true;
+        }
+        if (ImGui.Button("Reset to defaults"))
+        {
+            for (int k = 0; k < levels; k++) _lodEdit[k] = ModelLods.DefaultScreenHeight(k + 1);
+            changed = true;
+        }
+        if (changed && !_engine.Assets.SetLodScreenHeights(fbx.Path, _lodEdit)) ImGui.TextColored(new Vector4(1.0f, 0.45f, 0.4f, 1.0f), "Could not write the .meta");
+        var names = ModelLods.MeshNodes(scene);
+        var groups = names.Select(ModelLods.Split).Where(s => s.Level >= 0).GroupBy(s => s.Base).ToList();
+        ImGui.TextDisabled($"{groups.Count} objects with LOD nodes (Name_LOD0, Name_LOD1, ...)");
     }
 
     private void drawAnimatorInfo(Entity entity)

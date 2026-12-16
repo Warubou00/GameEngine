@@ -782,6 +782,12 @@ public sealed class Engine : IDisposable
         (_spriteRenderSystem.SpriteCount, _spriteRenderSystem.MatricesSent, _spriteRenderSystem.MaterialCount, _spriteAnimationSystem.AnimatorCount, _spriteAnimationSystem.EventsSent,
          _spriteAnimationSystem.LastMilliseconds + _spriteRenderSystem.LastMilliseconds);
     private readonly RenderSyncSystem _renderSyncSystem;
+    private readonly LodSystem _lodSystem;   // v7.6 ST2 : メッシュの LOD
+
+    /// <summary>v7.6 ST2 : LOD のあるモデルの描画オブジェクトの数 / 前のフレームに LOD が変わった数 / 選ぶのにかかった時間 (ms)</summary>
+    public int MeshLodObjects => _lodSystem.LodObjects;
+    public int MeshLodSwitches => _lodSystem.SwitchedLastFrame;
+    public double MeshLodMilliseconds => _lodSystem.LastMilliseconds;
     private readonly LightSystem      _lightSystem     = new();
     private readonly RenderSettingsSystem _renderSettingsSystem = new();   // カメラ / Project Settings / Volume → Graphics (ED6 / v1.5)
     private readonly ParticleSystem   _particleSystem;
@@ -978,6 +984,7 @@ public sealed class Engine : IDisposable
         // ゲームパッド (Core.dll。XInput + DirectInput)。パッドが無くてもそのまま動く (何も繋がっていない扱い)
         Gamepad.Initialize();
         _renderSyncSystem = new RenderSyncSystem(World, _transformSystem);
+        _lodSystem = new LodSystem();   // v7.6 ST2
         _spriteRenderSystem = new SpriteRenderSystem(World, Assets);   // v2.4
         GameEngine.UI.Manager = new UIManager(this);   // v1.7 : UI (Widget)
         Scenes = new SceneManager(World, Assets);      // v1.14 : シーンの管理
@@ -1326,6 +1333,9 @@ public sealed class Engine : IDisposable
             _spriteRenderSystem.Update(World, _cameraSystem.Forward, _cameraSystem.Up);   // v2.4 : 板 (Transform.Changed は下ろさない。RenderSync より前)
             _renderSyncSystem.Update(World);
             Profiler.EndSample();
+            Profiler.BeginSample("Mesh LOD");
+            _lodSystem.Update(World, Assets, _cameraSystem, ProjectSettings.Current.Rendering.LodBias);   // v7.6 ST2 : 描画オブジェクトができた後 / カメラの後
+            Profiler.EndSample();
             Profiler.BeginSample("Skinning + previews");
             _skinningSystem.Update(World, Assets);   // AN4 : 曲げる物の骨の行列を C++ へ (描画オブジェクトができた後)
             Graphics.UpdatePreviews(Time.DeltaTime);   // AN5 : プレビューの窓の世界 (骨 / 行列 / 描画オブジェクト / 曲げる)
@@ -1353,6 +1363,11 @@ public sealed class Engine : IDisposable
             if (Time.TotalTime >= 1.0) { _updateTotalMs += UpdateMilliseconds; _updateFrames++; }   // 起動直後は除く
             NativeMethods.Renderer_ReportProfilerValue("C# update (ms)", UpdateMilliseconds);
             NativeMethods.Renderer_ReportProfilerValue("C# transforms sent", _renderSyncSystem.TransformsSentLastFrame);
+            if (_lodSystem.LodObjects > 0)   // v7.6 ST2
+            {
+                NativeMethods.Renderer_ReportProfilerValue("Mesh LOD objects", _lodSystem.LodObjects);
+                NativeMethods.Renderer_ReportProfilerValue("Mesh LOD switches", _lodSystem.SwitchedLastFrame);
+            }
             NativeMethods.Renderer_ReportProfilerValue("Lights", _lightSystem.LightCount);
             NativeMethods.Renderer_ReportProfilerValue("Shadowed local lights", _lightSystem.LocalShadowLights);   // v2.2
             NativeMethods.Renderer_ReportProfilerValue("Sounds playing", _audioSystem.PlayingCount);

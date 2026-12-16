@@ -558,7 +558,7 @@ internal static unsafe class NativeMethods
         public Vector4 Color;       // テクスチャがあれば掛ける色 (w = 不透明度)
         public float   Metallic;
         public float   Roughness;
-        public uint    Flags;       // bit0 : 半透明 / bit1 : 両面
+        public uint    Flags;       // bit0 : 半透明 / bit1 : 両面 / bit2 : 空でも場所を残す (ST2 の LOD)
         public uint    Padding;
     }
 
@@ -894,6 +894,12 @@ internal static unsafe class NativeMethods
     public static extern unsafe void Renderer_SetRenderObjectMaterials(uint renderObject, uint* materials, uint count);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_SetRenderObjectFlags(uint renderObject, uint flags, uint layerMask);
+
+    // ST2 (v7.6) : モデルの LOD (lods[k] = LOD k+1 のモデル。count = 0 で外す) / 描画オブジェクトごとの LOD の番号 (0 = モデルそのもの)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern unsafe void Renderer_SetModelLods(uint model, uint* lods, uint count);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern unsafe void Renderer_SetRenderObjectLods(uint* objects, uint* levels, uint count);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern ulong Renderer_GetMeshBytesUsed();

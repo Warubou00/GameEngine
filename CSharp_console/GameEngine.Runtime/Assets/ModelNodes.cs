@@ -12,6 +12,7 @@ namespace GameEngine;
 //   Transform に入れないと Blender の FBX (ノードに -90 度の回転が付く) は横倒しになる
 //   1 つのモデル (ファイルまるごと) で置くと、描く / 隠れて省く の単位が 1 つになり、大きなステージは画面の外でも全部描かれる
 //   → ノードごとにすると、ブロックごとに省ける
+//   v7.6 ST2 : 名前が _LOD1 / _LOD2 ... のノードは飛ばす (_LOD0 のノードの LOD として読まれる)。_LOD0 は名前から _LOD0 を取る
 //   戻り値 = 作ったエンティティ (FBX の順)
 // ==========================================================================
 public static class ModelNodes
@@ -47,13 +48,16 @@ public static class ModelNodes
         foreach (var node in scene.OfKind("Model", "Mesh"))
         {
             if (!node.Children.Any(c => c.Child.Kind == "Geometry") || !done.Add(node.Name)) continue;   // #ノード は名前で引くので、同じ名前は 1 つ目だけ
+            if (ModelLods.IsLowerLod(node.Name)) continue;   // v7.6 ST2 : LOD1 以降は本体 (_LOD0) と一緒に読まれる
+            var (lodBase, lodLevel) = ModelLods.Split(node.Name);
+            var name = lodLevel == 0 ? lodBase : node.Name;   // Rock_LOD0 → Rock (#Rock で Rock_LOD0 と LOD を読む)
             FbxAnimationImporter.Decompose(FbxAnimationImporter.ToEngine(FbxTransforms.Global(node, globals), space, spaceInverse), out var position, out var rotation, out var scale);
             Model model;
-            try { model = assets.LoadModel($"{modelPath}#{node.Name}"); }
+            try { model = assets.LoadModel($"{modelPath}#{name}"); }
             catch (Exception ex) when (ex is InvalidDataException or FileNotFoundException) { Console.WriteLine($"[ModelNodes] {ex.Message}"); continue; }
-            var part = world.CreateEntity(node.Name);
+            var part = world.CreateEntity(name);
             world.Add(part, new Transform { Position = position, Rotation = rotation, Scale = scale, Parent = root });
-            if (IsCollisionNode(node.Name))
+            if (IsCollisionNode(name))
             {
                 if (assets.PhysicsLoaded) world.Add(part, Collider.FromMesh(assets.LoadCollisionMesh(model)));
                 else Console.WriteLine($"[ModelNodes] {node.Name} : Physics.dll is not loaded, the collision node has no collider");

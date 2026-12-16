@@ -75,7 +75,9 @@ public static class FbxModelImporter
     /// <param name="findTexture">名前でテクスチャを探す (Assets の中。無ければ null)</param>
     /// <param name="embeddedFolder">FBX に入っているテクスチャを書き出す所 (null なら一時フォルダ)</param>
     /// <param name="onlyNode">そのノード (Model の名前) のメッシュだけを、ノードの空間で作る (部品。AN3 : xxx.mod.fbx#ノード)。null なら全部を焼き込む</param>
-    public static FbxModelData Import(FbxScene scene, string fbxFile, Func<string, string?>? findTexture = null, string? embeddedFolder = null, string? onlyNode = null)
+    /// <param name="includeNode">全部を焼き込む時に、入れるノード (Model の名前) を選ぶ (ST2 : LOD ごとに分ける)。null なら全部</param>
+    public static FbxModelData Import(FbxScene scene, string fbxFile, Func<string, string?>? findTexture = null, string? embeddedFolder = null, string? onlyNode = null,
+                                      Func<string?, bool>? includeNode = null)
     {
         var start = Stopwatch.GetTimestamp();
         var data = new FbxModelData();
@@ -116,6 +118,7 @@ public static class FbxModelImporter
             data.MeshCount++;
             var model = geometry.Parents.Select(p => p.Parent).FirstOrDefault(p => p.Kind == "Model");
             if (onlyNode != null && model?.Name != onlyNode) { data.MeshCount--; continue; }   // 部品 : そのノードの物だけ
+            if (onlyNode == null && includeNode != null && !includeNode(model?.Name)) { data.MeshCount--; continue; }   // ST2 : LOD ごと
             if (model == null) data.Warnings.Add($"mesh '{geometry.Name}' is not attached to a node : placed at the origin");
             var matrix = model == null ? Matrix4x4.Identity :
                          onlyNode != null ? FbxTransforms.Geometric(model) :   // 部品はノードの空間 (ノードの位置はエンティティの Transform が持つ)

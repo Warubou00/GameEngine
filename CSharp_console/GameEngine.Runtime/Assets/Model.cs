@@ -199,31 +199,11 @@ public sealed partial class AssetManager
         var embedded = _database != null ? Path.Combine(_database.ProjectRoot, "Library", "FbxTextures") : null;
         var hash = path.IndexOf('#');
         var node = hash >= 0 ? path[(hash + 1)..] : null;
-        var data = Fbx.FbxModelImporter.Import(asset.Scene, file, findTextureByName, embedded, node);
+        var plan = ModelLods.MakePlan(asset.Scene, node);   // ST2 : #Rock → Rock_LOD0 を本体に / まるごとは _LOD1 以降を除く
+        var data = Fbx.FbxModelImporter.Import(asset.Scene, file, findTextureByName, embedded, plan.BaseNode, plan.BaseFilter);
         foreach (var warning in data.Warnings) Console.WriteLine($"[FBX] {path} : warning : {warning}");
         if (data.SubMeshes.Count == 0) throw new InvalidDataException(node != null ? $"{path} : no mesh in the node '{node}'" : $"{path} : no triangles");
-        var vertices = new Primitives.NativeVertex[data.Positions.Count];
-        for (int i = 0; i < vertices.Length; i++)
-            vertices[i] = new Primitives.NativeVertex { Position = data.Positions[i], Normal = data.Normals[i], Color = data.Colors[i], UV = data.UVs[i] };
-        var indices = data.Indices.ToArray();
-        var subMeshes = new NativeMethods.ModelSubMeshDesc[data.SubMeshes.Count];
-        var textures = new string?[data.SubMeshes.Count];
-        for (int s = 0; s < subMeshes.Length; s++)
-        {
-            var sub = data.SubMeshes[s];
-            var material = data.Materials[sub.Material];
-            subMeshes[s] = new NativeMethods.ModelSubMeshDesc
-            {
-                FirstIndex = (uint)sub.FirstIndex, IndexCount = (uint)sub.IndexCount, Color = material.Color,
-                Metallic = material.Metallic, Roughness = material.Roughness, Flags = material.Transparent ? 1u : 0u,
-            };
-            textures[s] = material.TexturePath;
-        }
-        uint handle, subMeshCount;
-        fixed (Primitives.NativeVertex* v = vertices)
-        fixed (uint* i = indices)
-        fixed (NativeMethods.ModelSubMeshDesc* s = subMeshes)
-            handle = NativeMethods.Renderer_CreateModel(v, (uint)vertices.Length, i, (uint)indices.Length, s, (uint)subMeshes.Length, textures, path, replace, out subMeshCount);
+        var handle = uploadFbxData(data, path, replace, null, out var subMeshCount);
         if (handle == NativeMethods.InvalidHandle) throw new InvalidDataException($"{path} : the renderer could not create the model");
         if (node == null) asset.ModelData = data;   // Inspector に出すのはモデル全体の形
         _subMeshNames[path] = data.SubMeshes.Select(sub => data.Materials[sub.Material].Name).ToArray();   // v1.5 : マテリアルのアセットの名前
@@ -256,7 +236,139 @@ public sealed partial class AssetManager
             skin.Version++;
         }
         else _modelSkins.Remove(path);
+        // ST2 : LOD (曲げる物には付けない)
+        if (!data.HasSkin && plan.Levels.Count > 0) createFbxLods(path, file, asset.Scene, embedded, plan, data, handle);
+        else if (data.HasSkin && plan.Levels.Count > 0) { Console.WriteLine($"[FBX] {path} : LOD is not used for skinned meshes"); removeLods(handle); }
+        else removeLods(handle);
         return new Model(handle, (int)subMeshCount, path);
+    }
+
+    // FBX から読んだ形を C++ のモデルにする。order があれば、サブメッシュを baseNames (本体のマテリアルの名前) の並びにする
+    //   (LOD の形 : 本体に無いマテリアルは描かない / LOD に無いマテリアルは空の場所)
+    private unsafe uint uploadFbxData(Fbx.FbxModelData data, string name, uint replace, string[]? baseNames, out uint subMeshCount)
+    {
+        var vertices = new Primitives.NativeVertex[data.Positions.Count];
+        for (int i = 0; i < vertices.Length; i++)
+            vertices[i] = new Primitives.NativeVertex { Position = data.Positions[i], Normal = data.Normals[i], Color = data.Colors[i], UV = data.UVs[i] };
+        var indices = data.Indices.ToArray();
+        var order = new List<Fbx.FbxSubMeshData?>();
+        if (baseNames == null) order.AddRange(data.SubMeshes);
+        else
+        {
+            foreach (var baseName in baseNames)
+                order.Add(data.SubMeshes.FirstOrDefault(sub => data.Materials[sub.Material].Name == baseName));
+            foreach (var sub in data.SubMeshes.Where(sub => !baseNames.Contains(data.Materials[sub.Material].Name)))
+                Console.WriteLine($"[FBX] {name} : the material '{data.Materials[sub.Material].Name}' is not in LOD0 (not drawn)");
+        }
+        var subMeshes = new NativeMethods.ModelSubMeshDesc[order.Count];
+        var textures = new string?[order.Count];
+        for (int s = 0; s < subMeshes.Length; s++)
+        {
+            if (order[s] is not { } sub) { subMeshes[s] = new NativeMethods.ModelSubMeshDesc { Flags = 4u, Color = Vector4.One }; continue; }   // 空でも場所を残す
+            var material = data.Materials[sub.Material];
+            subMeshes[s] = new NativeMethods.ModelSubMeshDesc
+            {
+                FirstIndex = (uint)sub.FirstIndex, IndexCount = (uint)sub.IndexCount, Color = material.Color,
+                Metallic = material.Metallic, Roughness = material.Roughness, Flags = material.Transparent ? 1u : 0u,
+            };
+            textures[s] = material.TexturePath;
+        }
+        fixed (Primitives.NativeVertex* v = vertices)
+        fixed (uint* i = indices)
+        fixed (NativeMethods.ModelSubMeshDesc* s = subMeshes)
+            return NativeMethods.Renderer_CreateModel(v, (uint)vertices.Length, i, (uint)indices.Length, s, (uint)subMeshes.Length, textures, name, replace, out subMeshCount);
+    }
+
+    // ---------------------------------------------------------------------
+    // ST2 (v7.6) : メッシュの LOD
+    // ---------------------------------------------------------------------
+
+    private readonly Dictionary<uint, ModelLodInfo> _lods = new();
+
+    /// <summary>LOD のあるモデルの数 (0 なら LodSystem は何もしない)</summary>
+    public int LodModelCount => _lods.Count;
+
+    /// <summary>モデルの LOD (無ければ null)</summary>
+    public ModelLodInfo? GetLods(Model model) => model.IsValid && _lods.TryGetValue(model.Handle, out var info) ? info : null;
+    internal ModelLodInfo? GetLods(uint handle) => _lods.TryGetValue(handle, out var info) ? info : null;
+
+    /// <summary>モデルの形の数 (本体 + LOD。LOD が無ければ 1)</summary>
+    public int GetLodCount(Model model) => 1 + (GetLods(model)?.Levels.Length ?? 0);
+
+    /// <summary>LOD が変わった回数 (読み直し / 設定の変更。LodSystem が選び直す)</summary>
+    internal int LodVersion { get; private set; }
+
+    private unsafe void createFbxLods(string path, string file, Fbx.FbxScene scene, string? embedded, ModelLods.Plan plan, Fbx.FbxModelData baseData, uint handle)
+    {
+        var old = _lods.TryGetValue(handle, out var previous) ? previous.Levels : Array.Empty<Model>();
+        var baseNames = baseData.SubMeshes.Select(sub => baseData.Materials[sub.Material].Name).ToArray();
+        var levels = new List<Model>();
+        var triangles = new List<int> { baseData.TriangleCount };
+        for (int k = 0; k < plan.Levels.Count; k++)
+        {
+            var (lodNode, filter) = plan.Levels[k];
+            var data = Fbx.FbxModelImporter.Import(scene, file, findTextureByName, embedded, lodNode, filter);
+            if (data.SubMeshes.Count == 0) { Console.WriteLine($"[FBX] {path} : LOD{k + 1} has no triangles (LOD{k + 1} and later are not used)"); break; }
+            var name = $"{path}|LOD{k + 1}";
+            var replace = k < old.Length ? old[k].Handle : NativeMethods.InvalidHandle;
+            var lod = uploadFbxData(data, name, replace, baseNames, out var count);
+            if (lod == NativeMethods.InvalidHandle) { Console.WriteLine($"[FBX] {name} : the renderer could not create the LOD"); break; }
+            levels.Add(new Model(lod, (int)count, name));
+            triangles.Add(data.TriangleCount);
+        }
+        // 前より減った LOD を返す
+        for (int k = levels.Count; k < old.Length; k++) NativeMethods.Renderer_UnloadModel(old[k].Handle);
+        if (levels.Count == 0) { removeLods(handle); return; }
+        var lods = levels.Select(m => m.Handle).ToArray();
+        fixed (uint* p = lods) NativeMethods.Renderer_SetModelLods(handle, p, (uint)lods.Length);
+        var heights = ModelLods.ReadMeta(file + ".meta");
+        var info = new ModelLodInfo
+        {
+            Levels = levels.ToArray(),
+            ScreenHeights = Enumerable.Range(0, levels.Count).Select(k => heights != null && k < heights.Length ? heights[k] : ModelLods.DefaultScreenHeight(k + 1)).ToArray(),
+            Center = (baseData.BoundsMin + baseData.BoundsMax) * 0.5f,
+            Radius = (baseData.BoundsMax - baseData.BoundsMin).Length() * 0.5f,
+            Extents = (baseData.BoundsMax - baseData.BoundsMin) * 0.5f,
+            Triangles = triangles.ToArray(),
+        };
+        _lods[handle] = info;
+        LodVersion++;
+    }
+
+    private unsafe void removeLods(uint handle)
+    {
+        if (!_lods.Remove(handle, out var info)) return;
+        NativeMethods.Renderer_SetModelLods(handle, null, 0);
+        foreach (var level in info.Levels) NativeMethods.Renderer_UnloadModel(level.Handle);
+        LodVersion++;
+    }
+
+    /// <summary>FBX のモデルの LOD の切り替えの値 (.meta の "lod"。無い所は既定)。count = 欲しい数</summary>
+    public float[] GetLodScreenHeights(string fbxPath, int count)
+    {
+        var heights = ModelLods.ReadMeta(resolve(fbxPath.Split('#')[0]).File + ".meta");
+        return Enumerable.Range(0, Math.Max(count, 0)).Select(k => heights != null && k < heights.Length ? heights[k] : ModelLods.DefaultScreenHeight(k + 1)).ToArray();
+    }
+
+    /// <summary>
+    /// FBX のモデルの LOD の切り替えの値 (screenHeights[k] より小さいと LOD k+1) を .meta の "lod" に書き、読み込んだ物にも入れる
+    /// (同じ FBX の部品は同じ設定。既定と同じなら "lod" を消す)。戻り値 = 書けたか
+    /// </summary>
+    public bool SetLodScreenHeights(string fbxPath, float[] screenHeights)
+    {
+        var basePath = resolve(fbxPath.Split('#')[0]).Key;
+        var file = resolve(basePath).File;
+        var values = screenHeights.Select(v => Math.Clamp(v, 0.0f, 1.0f)).ToArray();
+        var defaults = Enumerable.Range(0, values.Length).All(k => values[k] == ModelLods.DefaultScreenHeight(k + 1));
+        if (!ModelLods.WriteMeta(file + ".meta", defaults ? null : values)) return false;
+        NoteOwnWrite(file + ".meta");
+        foreach (var (key, other) in _models)
+        {
+            if (!key.Split('#')[0].Equals(basePath, StringComparison.OrdinalIgnoreCase) || GetLods(other) is not { } o) continue;
+            for (int k = 0; k < o.ScreenHeights.Length; k++) o.ScreenHeights[k] = k < values.Length ? values[k] : ModelLods.DefaultScreenHeight(k + 1);
+        }
+        LodVersion++;
+        return true;
     }
 
     // FBX に書いてあるテクスチャの名前で Assets の中を探す (FBX の隣に無い時)
@@ -559,6 +671,7 @@ public sealed partial class AssetManager
         {
             if (usedModels.Contains(model.Handle) || !NativeMethods.Renderer_UnloadModel(model.Handle)) continue;
             _models.Remove(path);
+            removeLods(model.Handle);   // ST2 : LOD の形も返す
             models++;
         }
         var materials = 0;

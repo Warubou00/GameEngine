@@ -230,6 +230,18 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li>Ctrl+Z で全部まとめて戻せます。ゲームのコードからは <code>ModelNodes.Build(world, assets, root, "Assets/.../Stage.mod.fbx")</code> で同じことができます。</li>
 </ul>
 
+<h3 id="editor-mesh-lod">メッシュの LOD (v7.6)</h3>
+<p>遠くの物を粗い形で描いて、三角形の数を減らします。Blender で同じ物の粗い形を作り、名前の終わりに <code>_LOD0</code> (いちばん細かい本体) / <code>_LOD1</code> / <code>_LOD2</code> ... を付けて、1 つの <code>.mod.fbx</code> に書き出します。</p>
+<ul>
+<li><code>xxx.mod.fbx#Rock</code> (または <code>#Rock_LOD0</code>) を置くと、<code>Rock_LOD0</code> が本体になり、<code>Rock_LOD1</code> から番号が続く所までが LOD になります。<a href="#editor-place-nodes">Place by Nodes</a> は <code>_LOD1</code> 以降を置かず、<code>Rock_LOD0</code> を <code>Rock</code> という名前で置きます。ファイルまるごと置いた時も LOD が使われます。</li>
+<li>切り替えは、物の包み球の直径が画面の高さの何割かで決まります。既定は 0.4 より小さいと LOD1、0.15 より小さいと LOD2 です。行ったり来たりしないように、細かい方へ戻るのは 1 割大きくなってからです。</li>
+<li>Project で FBX を選ぶと、Inspector の <b>LOD</b> の欄で切り替えの値を変えられます (FBX の <code>.meta</code> に保存)。全体の倍率は Project Settings &gt; Rendering &gt; <b>Lod Bias</b> です (大きいほど遠くまで細かい形)。</li>
+<li>LOD の形のマテリアルは、本体と同じ名前のマテリアルとして描かれます (MeshRenderer の Materials をそのまま使います)。本体に無いマテリアルの面は描かれません。曲げるモデル (スキン) には使われません。</li>
+<li>MeshRenderer の Inspector に今の LOD と三角形の数が出ます。<b>Force LOD</b> で確かめるために固定できます (シーンには保存しません)。シーンビューの <b>View &gt; LOD</b> で、LOD ごとの色の箱と数が出ます。</li>
+<li>Blender アドオン (Tsumugi FBX IO 1.5.0) のサイドバー &gt; Tsumugi &gt; <b>Mesh LOD</b> : 選んだメッシュから <b>Make LODs</b> で <code>_LOD1</code> / <code>_LOD2</code> を作ります (割合は LOD0 からの三角形の割合)。<b>Check LODs</b> で番号の抜け / マテリアル / 位置の違いを確かめます。</li>
+<li>ゲームのコードからは <code>MeshRenderer.CurrentLod</code> / <code>ForceLod</code>、<code>assets.GetLods(model)</code>、<code>engine.MeshLodObjects</code> / <code>MeshLodSwitches</code> が使えます。</li>
+</ul>
+
 <h3 id="editor-hierarchy">Hierarchy</h3>
 <ul>
 <li>行をドラッグして別の行へ落とすと親子になります (ワールドの位置は変わりません)。</li>

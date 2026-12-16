@@ -241,6 +241,10 @@ namespace Renderer
 		void SetRenderObjectFlags(uint32_t object, uint32_t flags, uint32_t layerMask);
 		// v1.5 : サブメッシュごとのマテリアル (materials[s] が s 番のサブメッシュ。0xFFFFFFFF = モデルのマテリアル)
 		void SetRenderObjectMaterials(uint32_t object, const uint32_t* materials, uint32_t count);
+		// ST2 (v7.6) : モデルの LOD (lods[k] = LOD k+1 のモデル。サブメッシュはモデルと同じ並び)。count = 0 で外す
+		void SetModelLods(uint32_t model, const uint32_t* lods, uint32_t count);
+		// ST2 (v7.6) : 描画オブジェクトごとの LOD の番号 (0 = モデルそのもの)。変わった物だけ描画リストを作り直す
+		void SetRenderObjectLods(const uint32_t* objects, const uint32_t* levels, uint32_t count);
 
 		/***********************************************************************************
 		 * @brief 1 フレーム描画する (描画オブジェクトが増減していたら、描画リストを作り直してから渡す)
@@ -324,6 +328,8 @@ namespace Renderer
 			// AN4 : 骨と重み (曲げるモデルだけ)
 			RHI::SkinRange                   Skin;
 			uint32_t                         SkinBones = 0;
+			// ST2 (v7.6) : LOD1〜 の形 (別のモデルの番号。サブメッシュはこのモデルと同じ並び。無い所は IndexCount = 0)
+			std::vector<uint32_t>            Lods;
 		};
 
 		// 描画オブジェクト : どのモデルを、どの RHI のオブジェクト (ワールド行列) で描くか
@@ -336,6 +342,7 @@ namespace Renderer
 			uint32_t          View = 0;                            // AN5 : 0 = シーン / 1〜 = プレビューの窓 (シーンには描かない)
 			std::vector<uint32_t> MaterialOverrides;               // v1.5 : サブメッシュごと (無い所は MaterialOverride か、モデルのマテリアル)
 			RHI::ObjectConstants  Constants;                       // v1.5 : 最後に送った行列と印 (印だけ変えた時にも行列を送り直すため)
+			uint32_t              Lod = 0;                         // ST2 (v7.6) : 描く形 (0 = モデルそのもの / 1〜 = モデルの Lods[Lod - 1])
 		};
 
 		// テクスチャのファイルが無ければ、拡張子を変えて探す (見つからなければそのまま返す)

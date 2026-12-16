@@ -29,6 +29,18 @@ public struct MeshRenderer : IComponent
     internal uint AppliedMaterialPlusOne;   // C++ に設定したマテリアルの番号 + 1 (0 = モデルのマテリアル。RenderSyncSystem が見る)
     internal int  AppliedMaterialsHash;     // v1.5 : C++ に設定したサブメッシュごとのマテリアル (0 = 何も設定していない)
     internal uint AppliedFlagsPlusOne;      // v1.5 : C++ に設定した印とレイヤー + 1 (0 = 既定のまま)
+    internal int  AppliedLod;               // v7.6 ST2 : C++ に送った LOD の番号 (0 = 本体)
+    internal int  ForceLodPlusOne;          // v7.6 ST2 : 固定する LOD + 1 (0 = 画面の大きさで選ぶ)
+
+    /// <summary>v7.6 ST2 : 今描いている LOD の番号 (0 = 本体。LOD の無いモデルは 0)</summary>
+    public readonly int CurrentLod => AppliedLod;
+
+    /// <summary>v7.6 ST2 : 確認用にこの LOD に固定する (-1 = 画面の大きさで選ぶ。LOD の数より大きければ一番粗い形)。シーンには保存しない</summary>
+    public int ForceLod
+    {
+        readonly get => ForceLodPlusOne - 1;
+        set => ForceLodPlusOne = Math.Max(value, -1) + 1;
+    }
 
     // C++ に描画オブジェクトがあるか (無効なエンティティ / 作る前は false)
     public readonly bool IsCreated => Created;
