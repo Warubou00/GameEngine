@@ -238,7 +238,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li>Project で FBX を選ぶと、Inspector の <b>LOD</b> の欄で切り替えの値を変えられます (FBX の <code>.meta</code> に保存)。全体の倍率は Project Settings &gt; Rendering &gt; <b>Lod Bias</b> です (大きいほど遠くまで細かい形)。</li>
 <li>LOD の形のマテリアルは、本体と同じ名前のマテリアルとして描かれます (MeshRenderer の Materials をそのまま使います)。本体に無いマテリアルの面は描かれません。曲げるモデル (スキン) には使われません。</li>
 <li>MeshRenderer の Inspector に今の LOD と三角形の数が出ます。<b>Force LOD</b> で確かめるために固定できます (シーンには保存しません)。シーンビューの <b>View &gt; LOD</b> で、LOD ごとの色の箱と数が出ます。</li>
-<li>Blender アドオン (Tsumugi FBX IO 1.5.0) のサイドバー &gt; Tsumugi &gt; <b>Mesh LOD</b> : 選んだメッシュから <b>Make LODs</b> で <code>_LOD1</code> / <code>_LOD2</code> を作ります (割合は LOD0 からの三角形の割合)。<b>Check LODs</b> で番号の抜け / マテリアル / 位置の違いを確かめます。</li>
+<li>Blender アドオン (Tsumugi FBX IO 1.5.0 から) のサイドバー &gt; Tsumugi &gt; <b>Mesh LOD</b> : 選んだメッシュから <b>Make LODs</b> で <code>_LOD1</code> / <code>_LOD2</code> を作ります (割合は LOD0 からの三角形の割合)。<b>Check LODs</b> で番号の抜け / マテリアル / 位置の違いを確かめます。</li>
 <li>ゲームのコードからは <code>MeshRenderer.CurrentLod</code> / <code>ForceLod</code>、<code>assets.GetLods(model)</code>、<code>engine.MeshLodObjects</code> / <code>MeshLodSwitches</code> が使えます。</li>
 </ul>
 
@@ -251,6 +251,17 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li><b>地形など、自分に影を落とす大きな物では切ってください。</b>粗い面が細かい面より上に出た所に、自分の影のしみ (角ばった暗い所) が出ます。Project で FBX を選び、Inspector の LOD の欄の <b>Coarser LOD for shadows</b> を外します (FBX の <code>.meta</code> の <code>"lod"</code> に <code>"shadowLod": false</code> で保存)。</li>
 <li>GPU カリングの時だけ効きます。Frame Debugger の間や GPU カリングを切った時は、影もカメラと同じ形で描きます。全カスケードを 1 回でカリングする設定 (Union Culling) でも、Lod From Cascade からの段は段ごとにカリングします。</li>
 <li>MeshRenderer の Inspector に <b>Shadow LOD</b> の行が出ます。シーンビューの View &gt; LOD の右下に、影で描いた三角形の数と省いた小さな物の数が出ます (Profiler の値 <code>Shadow triangles</code> / <code>Shadow small casters culled</code> と同じ)。</li>
+</ul>
+
+<h3 id="editor-stage-tools">大きな地形を整える (Blender アドオン 1.6.0)</h3>
+<p>Meshy などで作った 1 つの大きな地形を、エンジンで軽く描ける形に Blender で整えます。サイドバー &gt; Tsumugi &gt; <b>Stage</b> を上から順に押します。</p>
+<ul>
+<li><b>Split into Chunks</b> : 選んだメッシュを 横 (X) &times; 奥 (Y) のブロックに分けます (面の中心がどのマスにあるか)。名前は <code>元の名前_Chunk_X_Y</code>、原点は各ブロックの箱の中心です。元のメッシュは隠して残します。もう一度押すと、前のブロックと LOD を消して作り直します。</li>
+<li><b>Make LODs</b> : 全部のブロックに <a href="#editor-mesh-lod">Mesh LOD</a> の Make LODs をかけ (割合は Mesh LOD の欄)、続けて帯を付けます。</li>
+<li><b>Add Skirts</b> (帯) : 隣のブロックが別の LOD で描かれると、境目に細い隙間ができて空が見えることがあります。境目の縁から面の裏へ帯を垂らして隠します。深さは境目の頂点ごとに、向こうのブロックの LOD のずれから決まります (崖などずれの大きい所だけ深い)。LOD1 から先の帯は、外へも斜めに出して隙間を覆います。LOD0 の帯はまっすぐ裏へ垂らすだけです (外へ出すと、近くの曲がった地面から帯がはみ出して見えるため)。そのため、ごくまれに細い隙間が残ることがあります。帯の分だけ三角形が増えます (見本の地形で LOD0 は 5%、LOD2 は 4 割ほど)。</li>
+<li><b>Make Collision</b> : 元のメッシュ (無ければ LOD0 のブロックをつないだ物) を Collision Ratio の割合まで減らして <code>元の名前_COL</code> を作ります (UV / マテリアル無し)。元の形から一番離れた距離が出ます。</li>
+<li><b>Check Stage</b> : ブロック / LOD / 帯 / 当たり / 境目の頂点が隣と合っているかを確かめます。<b>Export Stage</b> で、ブロック (全部の LOD) と <code>_COL</code> を 1 つの <code>.mod.fbx</code> に書き出します (テクスチャは <code>&lt;名前&gt;_Textures</code> に写すか埋め込み)。</li>
+<li>エンジンでは Project の FBX を右クリック &gt; <a href="#editor-place-nodes">Place by Nodes</a> で置きます。地形は自分に影を落とすので、FBX の Inspector の LOD の欄で <b>Coarser LOD for shadows</b> を外してください (<a href="#editor-shadow-lod">影の LOD</a>)。</li>
 </ul>
 
 <h3 id="editor-hierarchy">Hierarchy</h3>

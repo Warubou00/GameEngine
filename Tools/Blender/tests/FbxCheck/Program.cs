@@ -332,7 +332,8 @@ static class Program
         var temp = Path.Combine(Path.GetTempPath(), "FbxCheckLod");
         var expected = JsonDocument.Parse(File.ReadAllText(expectedJson)).RootElement;
         Console.WriteLine($"  nodes : {string.Join(", ", GameEngine.ModelLods.MeshNodes(scene))}");
-        Check(GameEngine.ModelLods.LevelCount(scene) == 2, $"LOD levels in the FBX = {GameEngine.ModelLods.LevelCount(scene)} (2)");
+        var levels = expected.TryGetProperty("levels", out var lv) ? lv.GetInt32() : 2;   // ST4 : stage_synthetic も同じ形
+        Check(GameEngine.ModelLods.LevelCount(scene) == levels, $"LOD levels in the FBX = {GameEngine.ModelLods.LevelCount(scene)} ({levels})");
         foreach (var e in expected.GetProperty("nodes").EnumerateObject())
         {
             var want = e.Value.EnumerateArray().Select(v => v.GetInt32()).ToArray();

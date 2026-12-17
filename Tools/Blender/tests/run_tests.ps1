@@ -11,6 +11,8 @@
 #                  Outline Width / Check), export, read the parts and vertex color A with the engine (FbxCheck parts)
 #   TS6 face     : Bake Face Shadow on a synthetic head ball (the map against the formula, symmetry, the PNG)
 #   ST2 lod      : Make LODs / Check LODs on synthetic meshes, export, read the LODs with the engine (FbxCheck lod)
+#   ST4 stage    : Split into Chunks / LODs + skirts (no rays through the seams) / Collision / Check / Export Stage on a synthetic terrain,
+#                  read the chunks, their LODs and Terrain_COL with the engine (FbxCheck lod)
 #   2. roundtrip : import an existing .mod.fbx / .anm.fbx with the add-on, export again, compare with the original
 #                  (default: the Girl sample in Package/Project/SampleProject, which is not in git; skipped if missing)
 # Needs: Blender 5.x, the Release editor build (FbxCheck references its GameEngine.Runtime.dll), dotnet SDK.
@@ -112,6 +114,14 @@ $lod = Join-Path $Out "lod"
 if (Test-Path $lod) { Remove-Item -Recurse -Force $lod }
 if (-not (Invoke-Blender "lod_synthetic.py" @($lod))) { $failed++ }
 & dotnet $checkDll lod (Join-Path $lod "LodTest.mod.fbx") (Join-Path $lod "expected_lod.json")
+if ($LASTEXITCODE -ne 0) { $failed++ }
+
+# ST4 : Stage
+Write-Host "== stage (synthetic)"
+$stage = Join-Path $Out "stage"
+if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+if (-not (Invoke-Blender "stage_synthetic.py" @($stage))) { $failed++ }
+& dotnet $checkDll lod (Join-Path $stage "Terrain.mod.fbx") (Join-Path $stage "expected_stage.json")
 if ($LASTEXITCODE -ne 0) { $failed++ }
 
 # 2. roundtrip
