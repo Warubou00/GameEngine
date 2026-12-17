@@ -10,10 +10,12 @@
 # ==========================================================================
 import re
 
+import bmesh
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
 
 MAX_LEVELS = 4                  # ここで作る LOD (LOD1〜LOD4)。エンジンは LOD7 まで読む
+SKIRT_ATTR = "tsumugi_skirt"    # ST4 : ステージのブロックの境目の帯の面 (面の INT 属性 = 1)。LOD を作る時は写さない
 _LOD = re.compile(r"^(.+)_LOD(\d+)$", re.IGNORECASE)
 
 
@@ -33,6 +35,17 @@ def triangle_count(obj):
     mesh = obj.data
     mesh.calc_loop_triangles()
     return len(mesh.loop_triangles)
+
+
+def remove_skirt_faces(bm):
+    """ST4 : bmesh から帯の面 (tsumugi_skirt = 1) と、それで浮いた頂点を消す。戻り値 = 消した面の数"""
+    layer = bm.faces.layers.int.get(SKIRT_ATTR)
+    if layer is None:
+        return 0
+    faces = [f for f in bm.faces if f[layer] != 0]
+    if faces:
+        bmesh.ops.delete(bm, geom=faces, context="FACES")
+    return len(faces)
 
 
 def materials_of(obj):
@@ -64,6 +77,11 @@ def make_lods(context, obj, ratios, hide):
         lod.name = name
         lod.data.name = name
         lod.modifiers.clear()
+        bm = bmesh.new()   # ST4 : LOD0 の帯は写さない (LOD ごとに Add Skirts で付け直す)
+        bm.from_mesh(lod.data)
+        if remove_skirt_faces(bm):
+            bm.to_mesh(lod.data)
+        bm.free()
         for c in obj.users_collection:
             c.objects.link(lod)
         lod.parent = obj.parent

@@ -1,0 +1,39 @@
+アドオン 1.6.0 ステージの道具 (ST4) 2026-12-17  ブランチ feature/stage-tools-st4
+エンジンの版は上げない (アドオンと見本だけ。TS3 と同じ扱い。次のエンジンのリリースノートに書く)
+
+■ 目的
+  ST1 で手で書いたスクリプトでやった「大きな地形を分ける / 当たりを作る」を、Blender アドオンのボタンにする。
+  ST2 / ST3 の LOD と合わせて、ブロックの境目の隙間 (隣が別の LOD) を帯 (スカート) で隠す。設計案 A を会話で承認
+
+■ やったこと (Tools/Blender/tsumugi_fbx_io/stage_ops.py、サイドバー > Tsumugi > Stage)
+  - Split into Chunks : 面の中心でマスに振り分け、マテリアルの番号を一時的にマスにして separate (MATERIAL) を 1 回 → マテリアルを戻す。
+    原点 = 箱の中心。境目の頂点に頂点グループ TsumugiSeam。作り直す時は前のブロックと LOD を消す
+  - Make LODs : 全ブロックに lod_ops.make_lods → 帯。make_lods は LOD0 の帯の面 (属性 tsumugi_skirt) を写さない
+  - Add Skirts : 境目の縁から面の裏へ。深さは頂点ごと (自分の LOD0 まで + 向こうのブロックの LOD と LOD0 の差) x 2、最小 5 cm。
+    LOD1 以降は外へも 深さ x 2 斜めに出す。LOD0 はまっすぐ裏へだけ
+  - Make Collision : 元 (無ければ LOD0 をつないで remove_doubles) を Decimate、UV / 色 / マテリアルを外す。元からの距離を出す
+  - Check Stage / Export Stage (アーマチュア無しで書ける。テクスチャは COPY / EMBED)
+  - マニフェストの tagline を 64 文字以内に (前から 82 文字で extension validate が通らなかった)
+  - テスト stage_synthetic.py (run_tests.ps1 に入れた)、FbxCheck lod は expected の "levels" を読む
+  - エディターのテスト modelnodes に、Package の見本の地形を置いて sampleStage.json と比べる手順 (見本が無ければ飛ばす)
+  - 見本 : sampleStage の Stage.mod.fbx を作り直した物に差し替え (.meta の "lod": {"shadowLod": false})、ブロックの位置を直した
+    (前の分け方と境目の面の振り分けが少し違い、6 個が最大 0.35 m ずれた)。前の物は Tools/Blender/temp/sampleStage_backup_v7.7
+
+■ つまずいた所
+  - Blender 5.3 の BMFace.copy_from は面を壊す (is_valid が False になる) → マテリアルと UV / 色を手で写す
+  - bmesh.ops.create_grid の calc_uvs は UV の層が先に要る
+  - 縁を固定して間引く (Decimate の頂点グループ) は、LOD2 (8%) では縁の頂点だけで目標を超えるので固定できない
+  - まっすぐ下の帯だけでは隙間が残る : 粗い LOD の縁は自分のブロックの側へ下がる (横の細い隙間) → 外へ斜めに出す
+  - 深さを一番大きなずれ 1 つで決めると全部 2.75 m になる / 向こうのブロックの面までの距離だけで決めると島の縁で 11.8 m →
+    頂点ごと + 向こうの LOD0 との差に
+  - LOD0 の帯を外へ出すと、近くの盛り上がった地面から灰色の帯がはみ出して見えた (エンジンの画面で確かめた) → LOD0 はまっすぐ裏へ。
+    その分、合成の地形で LOD2 / LOD0 の境目を通る光線が 1110 本中 8 本抜ける (帯が無いと 2 方向で 56 本)
+
+■ 見本の地形 (Stage_Low 409,930 三角形、4 x 6)
+  - LOD0 431,670 / LOD1 122,875 / LOD2 47,346 三角形 (帯を含む。帯の深さ 平均 0.18 m、一番深い所 2.75 m)、COL 40,992 (元から平均 4.6 cm、最大 0.31 m)
+  - 分ける 7 秒、LOD 3 秒、帯 2 秒、当たり 2 秒
+
+■ テスト
+  - Blender : run_tests.ps1 ALL PASS (stage : Blender PASS + FbxCheck 138 / 0)
+  - エディター : modelnodes 20 / 0、help 18 / 0
+  - アドオンの zip : extension validate 通る、一時のプロファイルに入れて 1.6.0 で登録される
