@@ -628,6 +628,10 @@ internal static unsafe class NativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_GetSkinStats(out uint instances, out uint vertices, out float gpuMs);
 
+    // v7.8 ST5 (確認用) : 影のカスケードの錐台 (段ごとに 6 面 xyzw、そのあと囲む箱の 6 面)。戻り値 = 段の数
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_GetShadowCascadePlanes(float* planes, uint capacityPlanes);
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_RequestSkinReadback(uint obj);
 
@@ -665,6 +669,29 @@ internal static unsafe class NativeMethods
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_SetOcclusionCulling([MarshalAs(UnmanagedType.I1)] bool enabled);
+
+    // v7.8 ST5 : 塊 (クラスター) ごとのカリング
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetClusterCulling([MarshalAs(UnmanagedType.I1)] bool enabled);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_SetClusterView([MarshalAs(UnmanagedType.I1)] bool enabled);
+
+    // v7.8 ST5 : RHI::MeshClusterDesc と同じ並び (48byte)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MeshClusterDesc
+    {
+        public uint FirstIndex;   // サブメッシュの先頭から
+        public uint IndexCount;
+        public uint SubMesh;      // RHI では Padding[0]
+        public uint Padding;
+        public Vector4 Sphere;
+        public Vector4 Cone;
+    }
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool Renderer_SetModelClusters(uint model, MeshClusterDesc* clusters, uint count);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_ReportProfilerValue([MarshalAs(UnmanagedType.LPStr)] string name, double value);

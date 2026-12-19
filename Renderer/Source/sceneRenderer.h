@@ -163,6 +163,7 @@ namespace Renderer
 		// 姿勢 : オブジェクトごとに 骨の行列 (1 本 12 個) を boneCounts[i] 本、境界球 (4 個) を 1 個
 		void SetSkinPoses(const uint32_t* handles, uint32_t count, const float* matrices, const uint32_t* boneCounts, const float* spheres);
 		void GetSkinStats(uint32_t* outInstances, uint32_t* outVertices, float* outGpuMs)const;
+		uint32_t GetShadowCascadePlanes(float* outPlanes, uint32_t capacityPlanes)const;   // v7.8 ST5 (確認用)
 
 		// ---------- プレビューの窓 (AN5) ----------
 		// 描画オブジェクトを視点 view (0 = シーン / 1〜 = プレビュー) に出す
@@ -297,6 +298,10 @@ namespace Renderer
 		void SetInstancingEnabled(bool enabled);
 		void SetGpuCullingEnabled(bool enabled);
 		void SetOcclusionCullingEnabled(bool enabled);
+		void SetClusterCullingEnabled(bool enabled);   // v7.8 ST5
+		void SetClusterViewEnabled(bool enabled);      // v7.8 ST5 : エディターの Clusters の表示
+		// v7.8 ST5 : モデルの塊 (クラスター)。Padding[0] = サブメッシュの番号、FirstIndex はサブメッシュの先頭から。count = 0 で消す
+		bool SetModelClusters(uint32_t model, const RHI::MeshClusterDesc* clusters, uint32_t count);
 
 		// プロファイラー (RHI の ImGui ウィンドウ) に値を表示する
 		void ReportProfilerValue(const char* name, double value);

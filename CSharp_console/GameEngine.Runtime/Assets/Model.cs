@@ -273,11 +273,31 @@ public sealed partial class AssetManager
             };
             textures[s] = material.TexturePath;
         }
+        // v7.8 ST5 : 大きな形 (曲げない物) は三角形を塊 (クラスター) に分けて並べ替える (GPU で塊ごとにカリングする)
+        var clusters = Array.Empty<NativeMethods.MeshClusterDesc>();
+        if (!data.HasSkin && indices.Length / 3 >= MeshClusters.MinModelTriangles)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var positions = System.Runtime.InteropServices.MemoryMarshal.Cast<Vector3, float>(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data.Positions));
+            var ranges = order.Select(sub => sub is { } x ? ((int First, int Count)?)(x.FirstIndex, x.IndexCount) : null).ToList();
+            clusters = MeshClusters.BuildModel(positions, indices, ranges, ClusterCacheFolder);
+            if (watch.Elapsed.TotalMilliseconds > 200) Console.WriteLine($"[FBX] {name} : {clusters.Length} clusters in {watch.Elapsed.TotalMilliseconds:F0} ms");
+        }
+        uint handle;
         fixed (Primitives.NativeVertex* v = vertices)
         fixed (uint* i = indices)
         fixed (NativeMethods.ModelSubMeshDesc* s = subMeshes)
-            return NativeMethods.Renderer_CreateModel(v, (uint)vertices.Length, i, (uint)indices.Length, s, (uint)subMeshes.Length, textures, name, replace, out subMeshCount);
+            handle = NativeMethods.Renderer_CreateModel(v, (uint)vertices.Length, i, (uint)indices.Length, s, (uint)subMeshes.Length, textures, name, replace, out subMeshCount);
+        if (handle != NativeMethods.InvalidHandle && clusters.Length > 0)
+        {
+            fixed (NativeMethods.MeshClusterDesc* c = clusters)
+                if (!NativeMethods.Renderer_SetModelClusters(handle, c, (uint)clusters.Length)) Console.WriteLine($"[FBX] {name} : the renderer did not accept the clusters (drawn without them)");
+        }
+        return handle;
     }
+
+    // v7.8 ST5 : 塊 (クラスター) の結果を置く所 (プロジェクトが無ければ毎回作る)
+    internal string? ClusterCacheFolder => _database != null ? Path.Combine(_database.ProjectRoot, "Library", "Clusters") : null;
 
     // ---------------------------------------------------------------------
     // ST2 (v7.6) : メッシュの LOD

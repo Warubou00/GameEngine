@@ -12,6 +12,7 @@ public enum ScenePass : uint
     Shadow  = 3,   // シャドーマップ : 深度だけ (DrawScene の view でライトの視点を選ぶ。半透明はアルファテスト)
     Overdraw = 4,  // v2.2 : 重なりを数える (深度を見ずに 1 を加算。描画先は R16F など 1 枚。エディターの DrawMap)
     Mask     = 5,  // v2.7 : アウトラインの印 (Outline の付いた物の番号を R8 へ。深度は描画先に付けない : シェーダーがシーンの深度を読む)
+    Clusters = 6,  // v7.8 ST5 : 塊 (クラスター) ごとの色 (エディターの Clusters の表示。色 + 深度)
 }
 
 // シーンのどの物を描くか (C++ の RHI::RenderQueue と同じ番号)

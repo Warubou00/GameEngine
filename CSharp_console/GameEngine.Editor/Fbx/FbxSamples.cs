@@ -377,6 +377,33 @@ public static class FbxSamples
         return Finish(Document(version, "GameEngine FbxSamples (ST2)", Count(objects), objects, connections, null, 0), version, compress);
     }
 
+    /// <summary>
+    /// v7.8 ST5 : 塊 (クラスター) の確認用 (cm / Y 上)。Ground (40 m 四方の格子 64 分割 = 8192 三角形、原点) と
+    /// Pillar (半径 1 m・高さ 4 m の円柱 64 x 32 = 4096 三角形 + ふた、Ground の外 (x = 50 m))
+    /// </summary>
+    public const int ClusterGroundTriangles = 64 * 64 * 2;
+    public static readonly Vector3 ClusterPillarPosition = new(5000, 0, 0);
+
+    public static byte[] ClusterShapes(bool compress = true, int version = 7400)
+    {
+        var ids = new Ids();
+        long material = ids.Next();
+        var objects = new List<FbxNode> { MaterialNode(material, "ClusterMaterial", new Vector3(0.6f, 0.6f, 0.55f)) };
+        var connections = new List<FbxNode>();
+        void add(string name, MeshData mesh, Vector3 at)
+        {
+            long model = ids.Next(), geometry = ids.Next();
+            objects.Add(GeometryNode(geometry, name, mesh, null));
+            objects.Add(ModelNode(model, name, "Mesh", at));
+            connections.Add(ConnectOO(model, 0));
+            connections.Add(ConnectOO(geometry, model));
+            connections.Add(ConnectOO(material, model));
+        }
+        add("Ground", Grid(64, 4000), Vector3.Zero);
+        add("Pillar", Cylinder(100, 400, 64, 32), ClusterPillarPosition);
+        return Finish(Document(version, "GameEngine FbxSamples (ST5)", Count(objects), objects, connections, null, 0), version, compress);
+    }
+
     /// <summary>平らな格子 (n × n の四角形。大きなメッシュの時間を測る用)。少し波打たせる</summary>
     public static MeshData Grid(int n, float size)
     {

@@ -155,7 +155,7 @@ namespace RHI
             // float4 ×6 + uint ×9
             // ルートシグネチャの上限は 64 DWORD : 33 + ルート CBV / SRV / UAV 10 個 × 2 = 53
             // (以前は Hi-Z のカメラの行列もルート定数で渡していて 63 だった。今はフレームの定数を Root CBV で読む)
-            static constexpr uint32_t CULL_CONSTANT_COUNT = 6 * 4 + 13;   // ST3 (v7.7) : + 13 (影で外す小さな物の大きさ)   // v1.5 : + 12 (カメラのレイヤー / 影の視点か を足した。以前は + 10)
+            static constexpr uint32_t CULL_CONSTANT_COUNT = 6 * 4 + 17;   // v7.8 ST5 : + 17 (カメラの位置 / 背向きで省くか)   // ST3 (v7.7) : + 13 (影で外す小さな物の大きさ)   // v1.5 : + 12 (カメラのレイヤー / 影の視点か を足した。以前は + 10)
             static constexpr uint32_t CULL_THREAD_GROUP   = 64;          // numthreads(64, 1, 1)
 
             // ----------------------------------------------------------

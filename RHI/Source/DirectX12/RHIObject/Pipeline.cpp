@@ -112,6 +112,8 @@ namespace RHI
             Shader::CompiledShader PsOverdraw;       // v2.2 PSOverdraw : 重なりを数える (1 を加算。エディターの DrawMap)
             Shader::CompiledShader PsOutlineMask;    // v2.7 PSOutlineMask : アウトラインの印 (ScenePass::Mask)
             Shader::CompiledShader VsOutline;        // v7.3 VSOutline : 自分のシェーダーの輪郭線 (@outline)
+            Shader::CompiledShader VsClusters;       // v7.8 ST5 VSClusters / PSClusters : 塊ごとの色 (ScenePass::Clusters)
+            Shader::CompiledShader PsClusters;
         };
 
         // 自分のシェーダー (SH2)。PS だけ持つ (VS はシーンの VSMain)。Version は中身を替えるたびに増やす (PSO の鍵に入れる)
@@ -535,6 +537,8 @@ namespace RHI
             if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOverdraw",    Shader::Stage::Pixel, shaders.PsOverdraw))    return RHI_FAILED_COMPILED_SHADER;   // v2.2
             if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOutlineMask", Shader::Stage::Pixel, shaders.PsOutlineMask)) return RHI_FAILED_COMPILED_SHADER;   // v2.7
             if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "VSOutline",     Shader::Stage::Vertex, shaders.VsOutline))    return RHI_FAILED_COMPILED_SHADER;   // v7.3
+            if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "VSClusters",    Shader::Stage::Vertex, shaders.VsClusters))   return RHI_FAILED_COMPILED_SHADER;   // v7.8 ST5
+            if (!_shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSClusters",    Shader::Stage::Pixel,  shaders.PsClusters))   return RHI_FAILED_COMPILED_SHADER;
 
             // 既定の PSO (Forward / 不透明 / HDR + 深度)。コマンドリストのリセットに使い、PSO キャッシュも温める
             const DXGI_FORMAT hdr = HDR_FORMAT;
@@ -631,7 +635,9 @@ namespace RHI
                 _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSShadowAlpha",       Shader::Stage::Pixel,  scene->PsShadowAlpha) &&
                 _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOverdraw",          Shader::Stage::Pixel,  scene->PsOverdraw) &&   // v2.2
                 _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSOutlineMask",       Shader::Stage::Pixel,  scene->PsOutlineMask) &&  // v2.7
-                _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "VSOutline",           Shader::Stage::Vertex, scene->VsOutline);      // v7.3
+                _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "VSOutline",           Shader::Stage::Vertex, scene->VsOutline) &&    // v7.3
+                _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "VSClusters",          Shader::Stage::Vertex, scene->VsClusters) &&   // v7.8 ST5
+                _shaderCompiler->Compile(DEFAULT_SHADER_PATH, "PSClusters",          Shader::Stage::Pixel,  scene->PsClusters);
             if (sceneOk) _sceneShaders = std::move(scene);
             else { Core::Logger::Log("[Pipeline] Scene shader has errors. Keep the previous one."); ok = false; }
 
@@ -737,6 +743,7 @@ namespace RHI
             const bool shadow  = scenePass == static_cast<uint32_t>(RHI::ScenePass::Shadow);
             const bool overdraw = scenePass == static_cast<uint32_t>(RHI::ScenePass::Overdraw);   // v2.2
             const bool mask     = scenePass == static_cast<uint32_t>(RHI::ScenePass::Mask);       // v2.7
+            const bool clusters = scenePass == static_cast<uint32_t>(RHI::ScenePass::Clusters);   // v7.8 ST5
             // 裏面カリング : 片面の不透明な物だけ (ピクセルシェーダーの実行が減る。見本のシーンで GPU 時間 -16%)
             //   面の向き : ローダーの頂点の並びは、カメラから見て時計回りが表 (OBJ / PMX とも。確認済み)
             //   両面の物 / 半透明 (描く順番を崩せないので両面のまま) はカリングしない
@@ -806,6 +813,14 @@ namespace RHI
                 desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
             }
 
+            if (clusters)
+            {
+                // v7.8 ST5 : 塊ごとの色。半透明も不透明として塗る (ブレンドしない)
+                desc.VS = shaders.VsClusters.View();
+                desc.PS = shaders.PsClusters.View();
+                desc.BlendState.RenderTarget[0].BlendEnable = FALSE;
+            }
+
             desc.NumRenderTargets = rtvCount;
             for (uint32_t i = 0; i < rtvCount; ++i) desc.RTVFormats[i] = rtvFormats[i];
             desc.DSVFormat = dsvFormat;
@@ -813,7 +828,7 @@ namespace RHI
             // MSAA : 描画先 (色と深度) と同じサンプル数。ピクセルシェーダーは 1 ピクセル 1 回のまま (縁のサンプルだけ増える)
             desc.SampleDesc.Count = (std::max)(1u, sampleCount);
 
-            return createPso(key, shadow ? L"SceneShadow" : gbuffer ? L"SceneGBuffer" : overdraw ? L"SceneOverdraw" : mask ? L"SceneOutlineMask" : L"SceneForward", desc);
+            return createPso(key, shadow ? L"SceneShadow" : gbuffer ? L"SceneGBuffer" : overdraw ? L"SceneOverdraw" : mask ? L"SceneOutlineMask" : clusters ? L"SceneClusters" : L"SceneForward", desc);
         }
 
         // ==============================================================
