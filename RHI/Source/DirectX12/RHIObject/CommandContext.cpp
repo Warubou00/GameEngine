@@ -400,14 +400,16 @@ namespace RHI
 				if (draws.CullRecorded && draws.Readback)
 				{
 					void* mapped = nullptr;
-					const D3D12_RANGE readRange = { 0, sizeof(uint32_t) * 8 };
+					const D3D12_RANGE readRange = { 0, sizeof(uint32_t) * 14 };
 					if (SUCCEEDED(draws.Readback->Get()->Map(0, &readRange, &mapped)))
 					{
 						// [0〜3] : 1 回目 (視錐台だけ / 前段) の映ったオブジェクト数・描画数 (不透明 / 半透明 / 両面の不透明)、[4〜7] : 後段
 						const uint32_t* counters = static_cast<const uint32_t*>(mapped);
 						const bool two = draws.CullPhases == 2;
-						_stats.VisibleInstances = counters[0] + (two ? counters[4] : 0);
-						_stats.VisibleDraws     = counters[1] + counters[2] + counters[3] + (two ? counters[5] + counters[6] + counters[7] : 0);
+						// v7.8 ST5 : 後段は [8〜13]。[4] / [12] は映った三角形の数
+						_stats.VisibleInstances = counters[0] + (two ? counters[8] : 0);
+						_stats.VisibleDraws     = counters[1] + counters[2] + counters[3] + (two ? counters[9] + counters[10] + counters[11] : 0);
+						_stats.CameraTriangles  = static_cast<uint64_t>(counters[4]) + (two ? counters[12] : 0);
 						_stats.VisibleValid     = true;
 						const D3D12_RANGE noWrite = { 0, 0 };
 						draws.Readback->Get()->Unmap(0, &noWrite);
@@ -630,7 +632,9 @@ namespace RHI
 			_stats.IndirectDraw       = _scene.Indirect;
 			_stats.IndirectArgsReused = _scene.Reused;
 			_stats.DrawCalls          = frame.GroupCount[0] + frame.GroupCount[1] + frame.GroupCount[2];
-			_stats.Instances          = frame.Instances - frame.ShadowOnlyInstances;   // ST3 : 影だけの形は数えない
+			_stats.ClusterDraws       = frame.ClusterDraws;       // v7.8 ST5
+			_stats.ClusterTriangles   = frame.ClusterTriangles;
+			_stats.Instances          = frame.Instances - frame.ShadowOnlyInstances - frame.ClusterExtraSlots;   // ST3 : 影だけの形は数えない / v7.8 ST5 : 塊で増えた分も
 			_stats.Instancing         = frame.Instanced;
 			_stats.GpuCulling         = _scene.Culling;
 			_stats.Triangles          = frame.Triangles;
@@ -1796,8 +1800,10 @@ namespace RHI
 				if ((object->LayerMask & buffer->GetCullingMask()) == 0) continue;   // カメラの Culling Mask に入らない物は描かない
 				const uint32_t batch = _itemBatch[i];
 				if (batch >= _batches.size()) continue;   // 自分のシェーダーの物 (DrawCustom) は印に入らない
-				const uint32_t draw = _batches[batch].Draw;
-				if (draw < _maskDraws.size()) { _maskDraws[draw] = 1; any = true; }
+				// v7.8 ST5 : 塊にした物は塊の数だけ引数がある (全部に印を付ける)
+				const uint32_t first = _batches[batch].Draw;
+				const uint32_t draws = _batches[batch].Clusters ? static_cast<uint32_t>(_batches[batch].Clusters->size()) : 1u;
+				for (uint32_t draw = first; draw < first + draws && draw < _maskDraws.size(); ++draw) { _maskDraws[draw] = 1; any = true; }
 			}
 			if (!any) return;
 			auto cmdList = _frameCommandList->GetCmdList();
@@ -2752,6 +2758,9 @@ namespace RHI
 				return _drawCullLayout && item.ShadowMode <= RHI::DRAW_SHADOW_LOD_ONLY ? item.ShadowMode : RHI::DRAW_SHADOW_ALWAYS;
 			};
 			frame.ShadowOnlyInstances = 0;
+			frame.ClusterExtraSlots = 0;
+			frame.ClusterDraws = 0;
+			frame.ClusterTriangles = 0;
 
 			// 1. まとまりに分ける
 			for (uint32_t i = 0; i < count; ++i)
@@ -2771,6 +2780,11 @@ namespace RHI
 				{
 					const uint32_t index = static_cast<uint32_t>(_batches.size());
 					_batches.push_back({ key, 0, 0, 0, 0, {} });
+					// v7.8 ST5 : 塊 (GPU カリングで描く時だけ。半透明は並べる順があるので塊にしない)
+					if (_drawCullLayout && group != Pipeline::PIPELINE_ALPHA_BLEND)
+					{
+						_batches.back().Clusters = buffer->GetIndexClusters(item.FirstIndex, item.IndexCount);
+					}
 					if (open == _openBatch.end()) open = _openBatch.emplace(key, index).first;
 					else                          open->second = index;
 				}
@@ -2782,6 +2796,7 @@ namespace RHI
 			uint32_t slot = 0;
 			for (auto& batch : _batches)
 			{
+				if (batch.Clusters && slot + batch.Slots() > MAX_DRAWS) batch.Clusters = nullptr;   // v7.8 ST5 : 入りきらなければ塊にしない
 				if (slot + batch.Count > MAX_DRAWS)
 				{
 					warnTooManyDraws();
@@ -2789,7 +2804,7 @@ namespace RHI
 				}
 				batch.Start  = slot;
 				batch.Cursor = slot;
-				slot += batch.Count;
+				slot += batch.Slots();
 			}
 
 			// 3. 描画の引数 (まとまりごとに 1 個。描き方ごとに分けて並べる)
@@ -2809,6 +2824,32 @@ namespace RHI
 				for (auto& batch : _batches)
 				{
 					if (batch.Count == 0 || (batch.Key.Group & ~SHADOW_ONLY_GROUP) != g) continue;
+					if (batch.Clusters)
+					{
+						// v7.8 ST5 : 塊ごとに 1 個 (InstanceCount = 物の数、DrawData は塊 k の範囲 = Start + k × Count)
+						batch.Draw   = static_cast<uint32_t>(frame.Args.size());
+						batch.Sphere = buffer->GetVertexBounds(batch.Key.BaseVertex);
+						for (uint32_t k = 0; k < batch.Clusters->size(); ++k)
+						{
+							const RHI::MeshClusterDesc& cluster = (*batch.Clusters)[k];
+							D3D12_DRAW_INDEXED_ARGUMENTS args;
+							args.IndexCountPerInstance = cluster.IndexCount;
+							args.InstanceCount         = batch.Count;
+							args.StartIndexLocation    = batch.Key.FirstIndex + cluster.FirstIndex;
+							args.BaseVertexLocation    = 0;
+							args.StartInstanceLocation = batch.Start + k * batch.Count;
+							frame.Args.push_back(args);
+						}
+						if ((batch.Key.Group & SHADOW_ONLY_GROUP) == 0)
+						{
+							frame.Triangles         += static_cast<uint64_t>(batch.Key.IndexCount / 3) * batch.Count;
+							frame.ClusterTriangles  += static_cast<uint64_t>(batch.Key.IndexCount / 3) * batch.Count;
+							frame.ClusterExtraSlots += batch.Slots() - batch.Count;
+							frame.ClusterDraws      += static_cast<uint32_t>(batch.Clusters->size());
+						}
+						else frame.ShadowOnlyInstances += batch.Slots();
+						continue;
+					}
 					D3D12_DRAW_INDEXED_ARGUMENTS args;
 					args.IndexCountPerInstance = batch.Key.IndexCount;
 					args.InstanceCount         = batch.Count;
@@ -2848,9 +2889,25 @@ namespace RHI
 				if (_itemBatch[i] == UINT32_MAX) continue;
 				InstanceBatch& batch = _batches[_itemBatch[i]];
 				if (batch.Cursor >= batch.Start + batch.Count) continue;   // 入りきらなかった分
-				cullData[batch.Cursor] = { { batch.Sphere.x, batch.Sphere.y, batch.Sphere.z, batch.Sphere.w },
-				                           batch.Draw | (shadowModeOf(items[i]) << CULL_SHADOW_MODE_SHIFT) };
-				drawData[batch.Cursor] = { items[i].Object.Index, items[i].BaseVertex, items[i].Material.Index, 0 };
+				const DrawData data = { items[i].Object.Index, items[i].BaseVertex, items[i].Material.Index, 0 };
+				const uint32_t shadowBits = shadowModeOf(items[i]) << CULL_SHADOW_MODE_SHIFT;
+				if (batch.Clusters)
+				{
+					// v7.8 ST5 : 塊ごとの範囲の同じ位置に、塊の球と向きの範囲で書く
+					const uint32_t j = batch.Cursor - batch.Start;
+					for (uint32_t k = 0; k < batch.Clusters->size(); ++k)
+					{
+						const RHI::MeshClusterDesc& cluster = (*batch.Clusters)[k];
+						const uint32_t at = batch.Start + k * batch.Count + j;
+						cullData[at] = { { cluster.Sphere[0], cluster.Sphere[1], cluster.Sphere[2], cluster.Sphere[3] }, (batch.Draw + k) | shadowBits | CULL_CLUSTER_BIT,
+						                 { cluster.Cone[0], cluster.Cone[1], cluster.Cone[2], cluster.Cone[3] } };
+						drawData[at] = data;
+					}
+					batch.Cursor++;
+					continue;
+				}
+				cullData[batch.Cursor] = { { batch.Sphere.x, batch.Sphere.y, batch.Sphere.z, batch.Sphere.w }, batch.Draw | shadowBits, { 0.0f, 0.0f, 0.0f, 2.0f } };
+				drawData[batch.Cursor] = data;
 				batch.Cursor++;
 			}
 			return slot;
@@ -2896,6 +2953,12 @@ namespace RHI
 			constants.CullingMask = _cullShadowView ? 0xFFFFFFFFu : buffer->GetCullingMask();   // v1.5
 			constants.ShadowView  = _cullShadowView ? (_cullShadowLod ? 3u : 1u) : 0u;   // ST3 : 2 のビット = 影の LOD
 			constants.MinCasterSize = _cullShadowView ? _cullMinCaster : 0.0f;
+			{
+				// v7.8 ST5 : 塊の背向き (カメラの視点だけ)
+				const float* eye = buffer->GetCameraPosition();
+				constants.Eye[0] = eye[0]; constants.Eye[1] = eye[1]; constants.Eye[2] = eye[2];
+				constants.ConeCulling = (_cullShadowView ? 0u : 1u) | (buffer->IsClusterView() ? 2u : 0u);   // 2 = 塊の描画をつなげない (Clusters の表示)
+			}
 			constants.DoubleSidedDrawStart = frame.GroupCount[Pipeline::PIPELINE_OPAQUE_DOUBLE_SIDED] > 0
 				? frame.GroupStart[Pipeline::PIPELINE_OPAQUE_DOUBLE_SIDED] : 0xFFFFFFFFu;
 			static_assert(sizeof(CullConstants) == Pipeline::CULL_CONSTANT_COUNT * sizeof(uint32_t), "CullConstants size mismatch");
@@ -2975,10 +3038,10 @@ namespace RHI
 			_culledState = culledRead;
 			if (stats)
 			{
-				// 読み戻し : 1 回目 (視錐台だけ / 前段) は [0〜3]、後段は [4〜7] に写す
-				// (映った数 / 不透明 / 半透明 / 両面の不透明 の描画数。以前は 3 つ)。影の視点は読まない
-				cmdList->CopyBufferRegion(frame.Readback->Get(), phase == 2 ? sizeof(uint32_t) * 4 : 0, culled,
-					DRAW_ARGS_OFFSET + CULL_COUNTER_OFFSET, sizeof(uint32_t) * 4);
+				// 読み戻し : 1 回目 (視錐台だけ / 前段) は [0〜4]、後段は [8〜12] に写す
+				// (映った数 / 不透明 / 半透明 / 両面の不透明 の描画数 / v7.8 ST5 : 映った三角形の数)。影の視点は読まない
+				cmdList->CopyBufferRegion(frame.Readback->Get(), phase == 2 ? sizeof(uint32_t) * 8 : 0, culled,
+					DRAW_ARGS_OFFSET + CULL_COUNTER_OFFSET, sizeof(uint32_t) * 5);
 				frame.CullRecorded = true;
 				frame.CullPhases   = phase == 0 ? 1 : 2;
 			}

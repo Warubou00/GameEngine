@@ -35,6 +35,11 @@ public struct RenderingProjectValues
     [Tooltip("Mesh LOD : multiplies the screen height of every object (larger = finer meshes farther away)")]
     [Range(0.1f, 10.0f)] public float LodBias = 1.0f;
 
+    // v7.8 ST5 : 塊 (クラスター) ごとのカリング
+    [Tooltip("Cluster culling : large meshes (2,000+ triangles, not skinned) are split into clusters of about 124 triangles. " +
+             "Clusters that are off screen, facing away from the camera or hidden are not drawn, and shadow cascades are culled one by one. Needs GPU culling")]
+    public bool ClusterCulling = true;
+
     public RenderingProjectValues()
     {
     }

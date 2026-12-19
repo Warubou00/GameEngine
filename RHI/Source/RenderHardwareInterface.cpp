@@ -653,6 +653,11 @@ namespace RHI
             _profiler.SetValue("Shadow small casters culled", static_cast<double>(stats.ShadowSmallCulled));
             _profiler.SetValue("Shadow cull views", static_cast<double>(stats.ShadowCullViews));
         }
+        // v7.8 ST5 : カメラで描いた三角形 (GPU カリングの後) / 塊
+        if (stats.VisibleValid) _profiler.SetValue("Camera triangles drawn", static_cast<double>(stats.CameraTriangles));
+        if (stats.VisibleValid) _profiler.SetValue("Camera draws", static_cast<double>(stats.VisibleDraws));
+        _profiler.SetValue("Cluster draws", static_cast<double>(stats.ClusterDraws));
+        _profiler.SetValue("Cluster triangles", static_cast<double>(stats.ClusterTriangles));
 
         // GPU パーティクル (使っている時だけ。GPU の値は FRAME_COUNT フレーム前)
         const ParticleStats particles = _commandContext->GetParticleStats();
@@ -789,6 +794,26 @@ namespace RHI
         return _commandContext ? _commandContext->IsOcclusionCullingEnabled() : false;
     }
 
+    void RenderHardwareInterface::SetClusterCullingEnabled(bool enabled)
+    {
+        if (_buffer) _buffer->SetClusterCulling(enabled);
+    }
+
+    bool RenderHardwareInterface::IsClusterCullingEnabled()const
+    {
+        return _buffer ? _buffer->IsClusterCulling() : false;
+    }
+
+    void RenderHardwareInterface::SetClusterViewEnabled(bool enabled)
+    {
+        if (_buffer) _buffer->SetClusterView(enabled);
+    }
+
+    bool RenderHardwareInterface::SetIndexClusters(uint32_t firstIndex, uint32_t indexCount, const MeshClusterDesc* clusters, uint32_t count)
+    {
+        return _isInitialized && _buffer ? _buffer->SetIndexClusters(firstIndex, indexCount, clusters, count) : false;
+    }
+
     void RenderHardwareInterface::WaitForGpu()
     {
         if (_commandContext) _commandContext->WaitForGpu();
@@ -859,6 +884,11 @@ namespace RHI
         if (!_isInitialized || !instance.IsValid()) return;
         WaitForGpu();   // 前のフレームが書いた / 読んでいる頂点の場所を返すので
         _buffer->DestroySkinInstance(instance);
+    }
+
+    uint32_t RenderHardwareInterface::GetShadowCascadePlanes(float* outPlanes, uint32_t capacityPlanes)const
+    {
+        return _isInitialized && _buffer ? _buffer->CopyShadowCascadePlanes(outPlanes, capacityPlanes) : 0;
     }
 
     void RenderHardwareInterface::GetSkinStats(uint32_t* outInstances, uint32_t* outVertices, float* outGpuMs)const

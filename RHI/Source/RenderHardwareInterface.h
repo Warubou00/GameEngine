@@ -85,6 +85,7 @@ namespace RHI
         void        SetSkinBounds(SkinHandle instance, const float* sphere)override;
         void        DestroySkinInstance(SkinHandle instance)override;
         void        GetSkinStats(uint32_t* outInstances, uint32_t* outVertices, float* outGpuMs)const override;
+        uint32_t    GetShadowCascadePlanes(float* outPlanes, uint32_t capacityPlanes)const override;
         void        SetPreviewItems(uint32_t view, const DrawItem* items, uint32_t count) override;
         void        SetPreviewFrame(uint32_t view, const PreviewFrame& frame, const DebugLineVertex* lines, uint32_t lineVertexCount,
                                     uint32_t depthLineVertexCount) override;
@@ -154,6 +155,10 @@ namespace RHI
         bool IsGpuCullingEnabled()const override;
         void SetOcclusionCullingEnabled(bool enabled)override;
         bool IsOcclusionCullingEnabled()const override;
+        void SetClusterCullingEnabled(bool enabled)override;
+        bool IsClusterCullingEnabled()const override;
+        bool SetIndexClusters(uint32_t firstIndex, uint32_t indexCount, const MeshClusterDesc* clusters, uint32_t count)override;
+        void SetClusterViewEnabled(bool enabled)override;
 
         void SetProfilerVisible(bool visible)override { _debugUI.SetVisible(visible); }
         bool IsProfilerVisible()const override         { return _debugUI.IsVisible(); }

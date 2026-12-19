@@ -151,12 +151,17 @@
                    Shadows.LodOffset 段粗い形で描く (描画リストに影だけの形を入れ、GPU カリングで視点ごとに片方を残す)。
                    遠い段では Shadows.MinCasterTexels テクセルより小さい物を描かない。FBX ごとに切れる (.meta の "lod" の
                    "shadowLod": false。地形用)。Inspector の Shadow LOD、View > LOD と Profiler の影の三角形の数。テスト shadowlod
+         7.8.0.0 : 塊のカリング (ST5、メッシュレット) : 大きなモデル (2000 三角形から、曲げない物) を読む時に、三角形を
+                   124 個までの塊に分け (包み球 + 面の向きの円錐。Library/Clusters に保存)、GPU カリングが塊ごとに
+                   錐台 / Hi-Z / 背向き (カメラだけ) で省く。影はカスケードごとに塊を省く。Project Settings > Rendering >
+                   Cluster Culling、シーンビューの View > Clusters (塊ごとの色)、Profiler の Camera triangles drawn /
+                   Cluster draws。テスト cluster。Blender アドオン 1.6.0 ステージの道具 (ST4) もこの版から
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>7.7.0.0</EngineVersion>
+    <EngineVersion>7.8.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

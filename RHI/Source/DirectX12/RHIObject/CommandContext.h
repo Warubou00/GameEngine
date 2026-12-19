@@ -367,15 +367,18 @@ namespace RHI
             static constexpr UINT64 DRAW_ARGS_OFFSET = static_cast<UINT64>(MAX_DRAWS) * sizeof(DrawData);
             static constexpr UINT64 DRAW_ARGS_SIZE   = static_cast<UINT64>(MAX_DRAWS) * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
 
-            // GPU カリングの入力 : オブジェクト 1 個分 (gpuCulling.shader の CullInstance と同じ並び : 20byte)
+            // GPU カリングの入力 : オブジェクト 1 個分 (gpuCulling.shader の CullInstance と同じ並び : 36byte)
+            //   v7.8 ST5 : 塊 (クラスター) のある物は、オブジェクト × 塊 の数だけ並ぶ (球は塊の物)
             struct CullInstance
             {
                 float    Sphere[4];   // メッシュのローカル座標での境界球 (w < 0 なら常に描く)
                 uint32_t Draw;        // 属する描画 (引数) の番号 (下位 16bit)。ST3 (v7.7) : 上位 2bit = RHI::DrawShadowMode
+                float    Cone[4];     // v7.8 ST5 : 塊の面の向きの範囲 (xyz 向き / w = sin (広がり)。1 以上 = 背向きで省かない)
             };
             static constexpr uint32_t CULL_SHADOW_MODE_SHIFT = 30;   // ST3 : CullInstance::Draw の影の LOD の印の位置
+            static constexpr uint32_t CULL_CLUSTER_BIT = 1u << 29;   // v7.8 ST5 : 塊 (物の一部。影の小さな物として外さない)
             static_assert(MAX_DRAWS <= 65536, "CullInstance::Draw keeps the draw index in 16 bits");
-            static_assert(sizeof(CullInstance) == 20, "CullInstance must be 20 bytes (same as HLSL)");
+            static_assert(sizeof(CullInstance) == 36, "CullInstance must be 36 bytes (same as HLSL)");
             // Staging / Gpu の中で CullInstance が始まる位置 (引数の後ろ)
             static constexpr UINT64 CULL_DATA_OFFSET = DRAW_ARGS_OFFSET + DRAW_ARGS_SIZE;
             // Culled (カリングの結果) の中でカウンターを置く位置 (引数の後ろ。引数の先頭からの距離)
@@ -402,10 +405,12 @@ namespace RHI
                 uint32_t CullingMask;        // v1.5 : 写すレイヤー (カメラの視点だけ。物の LayerMask と & して 0 なら外す)
                 uint32_t ShadowView;         // v1.5 : 1 = 影の視点 (影を落とさない物を外す。レイヤーは見ない)。ST3 : | 2 = 影の LOD を使う視点
                 float    MinCasterSize;      // ST3 (v7.7) : 影の視点で、包み球の直径がこれより小さい物を外す (0 = 外さない)
+                float    Eye[3];             // v7.8 ST5 : カメラの位置 (塊の背向きの判定)
+                uint32_t ConeCulling;        // v7.8 ST5 : 1 = 塊の背向きで省く (カメラの視点だけ)
             };
             // ST3 : 影の視点のカリングの統計を読み戻す数 (1 フレームでこれより多い影の視点は数えない)
             static constexpr uint32_t MAX_SHADOW_CULL_STATS = 32;
-            static constexpr UINT64   SHADOW_STATS_READBACK_OFFSET = 32;   // Readback の [0, 32) はカメラの映った数
+            static constexpr UINT64   SHADOW_STATS_READBACK_OFFSET = 64;   // Readback の [0, 64) はカメラの映った数 (v7.8 ST5 : 1 回目 [0, 24) / 後段 [32, 56)。三角形の数も)
 
             // フレームごとの DrawData と ExecuteIndirect の引数 (GPU が前のフレームで読んでいる間に書き換えないよう分ける)
             //   Staging : UPLOAD ヒープ。CPU が書き込む
@@ -437,6 +442,9 @@ namespace RHI
                 uint32_t                   Instances = 0;           // 描くオブジェクトの数 (DrawData の数)
                 uint64_t                   Triangles = 0;           // カメラで描く三角形 (影だけの形は含まない)
                 uint32_t                   ShadowOnlyInstances = 0; // ST3 : 影だけの粗い形の DrawData の数 (Instances に含まれる)
+                uint32_t                   ClusterExtraSlots = 0;   // v7.8 ST5 : 塊にしたカメラの形で増えた DrawData の数 (物の数 × (塊の数 - 1))
+                uint32_t                   ClusterDraws = 0;        // v7.8 ST5 : 塊の引数の数 (カメラの形)
+                uint64_t                   ClusterTriangles = 0;    // v7.8 ST5 : 塊にした物の三角形 (カメラの形)
                 bool                       CullLayout = false;      // ST3 : 書いた時に GPU カリングを使う前提だったか (違えば影だけの形を入れる / 捨てるが変わる)
                 bool                       Instanced = false;       // インスタンシングでまとめて書いたか
                 uint64_t                   Layout    = 0;           // 書いた時の Buffer::GetDrawLayoutVersion (ED5)
@@ -519,8 +527,10 @@ namespace RHI
                 uint32_t Count;      // = InstanceCount
                 uint32_t Start;      // = StartInstanceLocation
                 uint32_t Cursor;     // 書き込み中の位置
-                uint32_t Draw;       // 引数の番号 (GPU カリングで使う)
+                uint32_t Draw;       // 引数の番号 (GPU カリングで使う)。塊のある物は 1 つ目の塊の引数 (塊 k は Draw + k)
                 ::DirectX::XMFLOAT4 Sphere;   // メッシュの境界球
+                const std::vector<RHI::MeshClusterDesc>* Clusters = nullptr;   // v7.8 ST5 : 塊 (無ければ nullptr)。DrawData は塊ごとに Count 個ずつ並ぶ
+                uint32_t Slots() const { return Count * (Clusters ? static_cast<uint32_t>(Clusters->size()) : 1u); }
             };
             std::unordered_map<MeshKey, uint32_t, MeshKeyHash>   _openBatch;        // メッシュ → 書き込み中の _batches の番号
             std::vector<InstanceBatch>                           _batches;

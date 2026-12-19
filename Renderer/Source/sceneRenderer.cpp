@@ -929,6 +929,11 @@ namespace Renderer
 		}
 	}
 
+	uint32_t SceneRenderer::GetShadowCascadePlanes(float* outPlanes, uint32_t capacityPlanes)const
+	{
+		return _rhi ? _rhi->GetShadowCascadePlanes(outPlanes, capacityPlanes) : 0;
+	}
+
 	void SceneRenderer::GetSkinStats(uint32_t* outInstances, uint32_t* outVertices, float* outGpuMs)const
 	{
 		if (_rhi) _rhi->GetSkinStats(outInstances, outVertices, outGpuMs);
@@ -1045,6 +1050,39 @@ namespace Renderer
 	void SceneRenderer::SetGpuCullingEnabled(bool enabled)
 	{
 		if (_rhi) _rhi->SetGpuCullingEnabled(enabled);
+	}
+
+	void SceneRenderer::SetClusterCullingEnabled(bool enabled)
+	{
+		if (_rhi) _rhi->SetClusterCullingEnabled(enabled);
+	}
+
+	void SceneRenderer::SetClusterViewEnabled(bool enabled)
+	{
+		if (_rhi) _rhi->SetClusterViewEnabled(enabled);
+	}
+
+	bool SceneRenderer::SetModelClusters(uint32_t handle, const RHI::MeshClusterDesc* clusters, uint32_t count)
+	{
+		// ==============================================================
+		// v7.8 ST5 : モデルの塊をサブメッシュ (インデックスの範囲) ごとに RHI へ渡す
+		//   塊はサブメッシュの順に並んでいること (Padding[0] = サブメッシュの番号)。塊の無いサブメッシュは消す
+		// ==============================================================
+		if (!_rhi || handle >= _models.size() || _models[handle].Path.empty()) return false;
+		const ModelResource& model = _models[handle];
+		bool ok = true;
+		uint32_t at = 0;
+		for (uint32_t s = 0; s < model.SubMeshes.size(); ++s)
+		{
+			const RHI::DrawItem& sub = model.SubMeshes[s];
+			const uint32_t begin = at;
+			while (at < count && clusters[at].Padding[0] == s) ++at;
+			if (sub.IndexCount == 0) continue;
+			if (!_rhi->SetIndexClusters(sub.FirstIndex, sub.IndexCount, at > begin ? clusters + begin : nullptr, at - begin)) ok = false;
+		}
+		if (at != count) ok = false;   // 並びが違う / サブメッシュの番号が大きすぎる
+		_drawListDirty = true;
+		return ok;
 	}
 
 	void SceneRenderer::SetOcclusionCullingEnabled(bool enabled)

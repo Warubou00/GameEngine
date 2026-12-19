@@ -635,6 +635,31 @@ namespace RHI
 			allocation.Count        = range.Count;
 			allocation.IsValid      = true;
 			_sceneIBAllocator->Free(allocation, sizeof(uint32_t));
+			if (_indexClusters.erase(range.FirstIndex) > 0) _drawLayoutVersion++;   // v7.8 ST5
+		}
+
+		bool Buffer::SetIndexClusters(uint32_t firstIndex, uint32_t indexCount, const RHI::MeshClusterDesc* clusters, uint32_t count)
+		{
+			// ==============================================================
+			// v7.8 ST5 : インデックスの範囲の塊 (クラスター)。塊は範囲の中に収まり、重ならずに前から並ぶこと
+			// ==============================================================
+			if (count == 0 || !clusters)
+			{
+				if (_indexClusters.erase(firstIndex) > 0) _drawLayoutVersion++;
+				return true;
+			}
+			uint32_t next = 0;
+			for (uint32_t i = 0; i < count; ++i)
+			{
+				const RHI::MeshClusterDesc& c = clusters[i];
+				if (c.IndexCount == 0 || c.IndexCount % 3 != 0 || c.FirstIndex < next || c.FirstIndex + c.IndexCount > indexCount) return false;
+				next = c.FirstIndex + c.IndexCount;
+			}
+			IndexClusters& entry = _indexClusters[firstIndex];
+			entry.IndexCount = indexCount;
+			entry.Clusters.assign(clusters, clusters + count);
+			_drawLayoutVersion++;
+			return true;
 		}
 
 		uint64_t Buffer::GetVertexBytesUsed()const { return _sceneVBAllocator ? _sceneVBAllocator->GetUsedBytes() : 0; }

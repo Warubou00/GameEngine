@@ -231,6 +231,19 @@ namespace RHI
 		uint32_t       ShadowMode = 0;   // ST3 (v7.7) : DrawShadowMode。影の LOD で、影の視点によって描く形を替える
 	};
 
+	// v7.8 ST5 : メッシュの三角形の塊 (クラスター / メッシュレット)。サブメッシュ (インデックスの範囲) ごとに並べる
+	//   GPU カリングで塊ごとに視錐台 / 背向き / Hi-Z で省く (大きな地形が少しでも映ると全部描いていたのを減らす)
+	//   インデックスは塊ごとに続くように並べ替えてから渡す (C# の MeshClusters)
+	struct MeshClusterDesc
+	{
+		uint32_t FirstIndex = 0;   // 範囲の先頭からの位置 (インデックスの数)
+		uint32_t IndexCount = 0;
+		uint32_t Padding[2] = {};
+		float    Sphere[4]  = {};  // メッシュのローカルの包み球 (xyz 中心 / w 半径)
+		float    Cone[4]    = {};  // 面の向きの範囲 : xyz 平均の向き / w = sin (広がり)。1 以上 = 背向きで省かない
+	};
+	static_assert(sizeof(MeshClusterDesc) == 48, "MeshClusterDesc must be 48 bytes (same as C#)");
+
 	// ST3 (v7.7) : 影の LOD。同じ物の「カメラの形」と「影だけの粗い形」を両方リストに入れ、GPU カリングで視点ごとに片方だけ残す
 	//   GPU カリングをしない時 (Frame Debugger / カリングを切った時) は RHI が影だけの形を捨てる (= 今までどおり同じ形)
 	enum DrawShadowMode : uint32_t
@@ -306,6 +319,7 @@ namespace RHI
 		Overdraw = 4,  // v2.2 : 重なりを数える (深度を見ずに 1 を加算。エディターの DrawMap。描画先は R16F など 1 枚)
 		Mask     = 5,  // v2.7 : アウトラインの印 (Flags の OBJECT_FLAG_OUTLINE_SHIFT の番号を R8 へ。深度は描画先に付けず、
 		               //        シェーダーがシーンの深度を読んで隠れた所を捨てる (OBJECT_FLAG_OUTLINE_THROUGH なら捨てない))
+		Clusters = 6,  // v7.8 ST5 : 塊 (クラスター) ごとの色 (エディターの Clusters の表示。色 + 深度。塊の描画はつなげない)
 	};
 
 	// シーンのどの物を描くか

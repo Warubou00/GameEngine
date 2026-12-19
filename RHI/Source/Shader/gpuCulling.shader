@@ -39,11 +39,13 @@ struct ObjectData
     uint4  Info;   // v1.5 : x = 印 (1 影を落とさない / 2 影を受けない) / y = レイヤーのビット (RHI::ObjectConstants と同じ並び : 80byte)
 };
 
-// CommandContext::CullInstance と同じ (20byte)
+// CommandContext::CullInstance と同じ (36byte)
+//   v7.8 ST5 : 塊 (クラスター) のある物は、オブジェクト × 塊 の数だけ並ぶ (球は塊の物。描画の番号も塊ごと)
 struct CullInstance
 {
     float4 Sphere;   // メッシュのローカル座標での境界球 (xyz = 中心, w = 半径。負なら常に描く)
     uint   Draw;     // 自分が属する描画の番号 (引数の番号。下位 16bit)。ST3 (v7.7) : 上位 2bit = 影の LOD の印 (RHI::DrawShadowMode)
+    float4 Cone;     // v7.8 ST5 : 塊の面の向きの範囲 (xyz = 平均の向き, w = sin (広がり)。1 以上 = 背向きで省かない)
 };
 
 // [0] ルート定数 (CommandContext::CullConstants と同じ並び)
@@ -69,6 +71,8 @@ cbuffer CullConstants : register(b0)
     uint   g_ShadowView;       // v1.5 : 1 = 影の視点 (影を落とさない物 (Info.x の 1) を外す。レイヤーは見ない)
                                // ST3 (v7.7) : 2 のビット = この視点は影の LOD を使う (粗い形の印 2 を残し、印 1 を外す)
     float  g_MinCasterSize;    // ST3 (v7.7) : 影の視点で、包み球の直径がこれより小さい物を外す (ワールドの長さ。0 = 外さない)
+    float3 g_Eye;              // v7.8 ST5 : カメラの位置 (ワールド)
+    uint   g_ConeCulling;      // v7.8 ST5 : 1 のビット = 塊が全部カメラに背を向けていれば外す (カメラの視点だけ) / 2 のビット = 描画をつなげない (Clusters の表示)
 };
 
 // [1] フレームの定数 (描画用の GlobalData と同じもの。後段で Hi-Z と比べる時に、このフレームのカメラで投影する)
@@ -232,10 +236,29 @@ void CSCull(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
             }
 
             // ST3 (v7.7) : 影の視点で小さすぎる物 (直径がシャドーマップの数 texel より小さい) は外す
-            if (g_ShadowView != 0 && inFrustum && 2.0f * radius < g_MinCasterSize)
+            //   v7.8 ST5 : 塊 (Draw の 29 ビット目) は物の一部なので外さない (大きな地形に穴が開くため)
+            if (g_ShadowView != 0 && inFrustum && (cull.Draw & (1u << 29)) == 0 && 2.0f * radius < g_MinCasterSize)
             {
                 inFrustum = false;
                 InterlockedAdd(gs_Small, 1);
+            }
+
+            // v7.8 ST5 : 塊の三角形が全部カメラに背を向けている (片面の不透明だけ。両面 / 半透明は裏も見える)
+            //   向きは拡大が全部の軸で同じ・裏返していない時だけ回す (違うと面の向きが行列どおりに回らない)
+            const uint drawIndex = cull.Draw & 0xFFFFu;
+            if ((g_ConeCulling & 1u) != 0 && inFrustum && cull.Cone.w < 1.0f && drawIndex < g_DoubleSidedDrawStart && drawIndex < g_AlphaDrawStart)
+            {
+                const float sx = dot(world[0].xyz, world[0].xyz);
+                const float sy = dot(world[1].xyz, world[1].xyz);
+                const float sz = dot(world[2].xyz, world[2].xyz);
+                const bool  uniformScale = max(max(sx, sy), sz) <= min(min(sx, sy), sz) * 1.0001f;
+                const bool  notMirrored  = dot(cross(world[0].xyz, world[1].xyz), world[2].xyz) > 0.0f;
+                if (uniformScale && notMirrored)
+                {
+                    const float3 axis = normalize(mul(float4(cull.Cone.xyz, 0.0f), world).xyz);
+                    const float3 d = center - g_Eye;
+                    if (dot(d, axis) >= cull.Cone.w * length(d) + radius) inFrustum = false;
+                }
             }
 
             // 後段だけ : 視錐台の中にあるものを、前段の深度 (Hi-Z) に隠れていないか調べる
@@ -310,6 +333,21 @@ void CSCull(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
 groupshared uint gs_Flag[64];
 groupshared uint gs_Offset[64];
 groupshared uint gs_Base;
+groupshared uint gs_Join[64];    // v7.8 ST5 : 前の描画につなげる
+groupshared uint gs_Count[64];   // v7.8 ST5 : インデックスの数
+
+// v7.8 ST5 : 映った描画 a の直後に描画 b をつなげて 1 回で描けるか
+//   どちらも物 1 個だけ映り、同じ DrawData (物 / 頂点の先頭 / マテリアル) で、インデックスが続いている時
+//   (塊にした地形などは、映った塊が並んで続くことが多い。小さな描画が何千回にもなると GPU が遅くなるため)
+bool canJoin(uint a, uint b)
+{
+    const uint4 argsA = g_OutArgs.Load4(a * ARGS_STRIDE);
+    const uint4 argsB = g_OutArgs.Load4(b * ARGS_STRIDE);
+    if (argsA.y != 1 || argsB.y != 1 || argsA.z + argsA.x != argsB.z) return false;
+    const DrawData dataA = g_OutDraws[g_OutArgs.Load(a * ARGS_STRIDE + 16)];
+    const DrawData dataB = g_OutDraws[g_OutArgs.Load(b * ARGS_STRIDE + 16)];
+    return dataA.ObjectIndex == dataB.ObjectIndex && dataA.BaseVertex == dataB.BaseVertex && dataA.MaterialIndex == dataB.MaterialIndex;
+}
 
 [numthreads(64, 1, 1)]
 void CSCompact(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
@@ -324,6 +362,17 @@ void CSCompact(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
         args    = g_OutArgs.Load4(offset);        // CSCull が数え終わった InstanceCount が入っている
         start   = g_OutArgs.Load(offset + 16);
         visible = args.y > 0;
+    }
+    // v7.8 ST5 : 前の描画につなげられる物は出さず、つなげた先頭が自分の分も描く。つなげるのはグループ (64 個) の中だけ
+    //   (1 スレッドが長い列を順に読むと、読むたびに待つので遅かった : 地形の影で 2 ms 以上)
+    const bool joinsPrevious = visible && groupIndex > 0 && (g_ConeCulling & 2u) == 0 && g_OutArgs.Load((draw - 1) * ARGS_STRIDE + 4) > 0 && canJoin(draw - 1, draw);
+    gs_Join[groupIndex]  = joinsPrevious ? 1 : 0;
+    gs_Count[groupIndex] = args.x;
+    GroupMemoryBarrierWithGroupSync();
+    if (joinsPrevious) visible = false;
+    else if (visible)
+    {
+        for (uint next = groupIndex + 1; next < 64 && gs_Join[next] != 0; ++next) args.x += gs_Count[next];
     }
     gs_Flag[groupIndex] = visible ? 1 : 0;
     GroupMemoryBarrierWithGroupSync();

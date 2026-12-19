@@ -253,7 +253,7 @@ internal static class EditorExtensions
                 if (type.GetCustomAttribute<SceneViewModeAttribute>() is { } viewMode && typeof(SceneViewMode).IsAssignableFrom(type) && !type.IsAbstract)
                 {
                     // 組み込みの名前 (Default / DrawMap / CollisionMap) と同じ名前は使えない
-                    if (viewMode.Name is SceneViewModes.DefaultName or "DrawMap" or "CollisionMap" or LodViewMode.ModeName || ViewModes.Any(v => v.Mode.Name == viewMode.Name))
+                    if (viewMode.Name is SceneViewModes.DefaultName or "DrawMap" or "CollisionMap" or LodViewMode.ModeName or ClusterViewMode.ModeName || ViewModes.Any(v => v.Mode.Name == viewMode.Name))
                         Console.WriteLine($"[Editor] Scene view mode '{viewMode.Name}' ({type.FullName}) : the name is already used");
                     else
                     {

@@ -253,6 +253,12 @@ extern "C"
 		return g_renderer ? g_renderer->ReadSkinReadback(outVertices, maxCount) : 0;
 	}
 
+	// v7.8 ST5 (確認用) : 影のカスケードの錐台 (段ごとに 6 面 xyzw、そのあと囲む箱の 6 面)。戻り値 = 段の数
+	RENDERER_API uint32_t Renderer_GetShadowCascadePlanes(float* outPlanes, uint32_t capacityPlanes)
+	{
+		return g_renderer ? g_renderer->GetShadowCascadePlanes(outPlanes, capacityPlanes) : 0;
+	}
+
 	RENDERER_API void Renderer_GetSkinStats(uint32_t* outInstances, uint32_t* outVertices, float* outGpuMs)
 	{
 		if (outInstances) *outInstances = 0;
@@ -746,6 +752,24 @@ extern "C"
 	RENDERER_API void Renderer_SetOcclusionCulling(bool enabled)
 	{
 		if (g_renderer) g_renderer->SetOcclusionCullingEnabled(enabled);
+	}
+
+	// v7.8 ST5 : 塊 (クラスター) ごとのカリングをするか (GPU カリングの時だけ効く)
+	RENDERER_API void Renderer_SetClusterCulling(bool enabled)
+	{
+		if (g_renderer) g_renderer->SetClusterCullingEnabled(enabled);
+	}
+
+	// v7.8 ST5 : エディターの Clusters の表示中 (塊の描画をつなげない)
+	RENDERER_API void Renderer_SetClusterView(bool enabled)
+	{
+		if (g_renderer) g_renderer->SetClusterViewEnabled(enabled);
+	}
+
+	// v7.8 ST5 : モデルの塊 (48byte ずつ。Padding[0] = サブメッシュの番号、FirstIndex はサブメッシュの先頭から)。count = 0 で消す
+	RENDERER_API bool Renderer_SetModelClusters(uint32_t model, const RHI::MeshClusterDesc* clusters, uint32_t count)
+	{
+		return g_renderer ? g_renderer->SetModelClusters(model, clusters, count) : false;
 	}
 
 	// プロファイラー (F1) に任意の値を表示する。C# の処理時間などに使う

@@ -26,6 +26,7 @@
 #include "../../RHIObject/IBuffer.h"
 #include "CommandContext.h"     // FRAME_COUNT
 #include <vector>
+#include <cstring>
 
 // 仮置き
 #include <d3d12.h>
@@ -228,6 +229,21 @@ namespace RHI
             void FreeIndexData(const RHI::IndexRange& range);
             // 描画のまとまりの分け方が変わった回数 (CommandContext は描画リストが同じでも、これが変われば引数を書き直す)
             uint64_t GetDrawLayoutVersion()const { return _drawLayoutVersion; }
+
+            // v7.8 ST5 : インデックスの範囲の塊 (クラスター)。count = 0 で消す。範囲を返す (FreeIndexData) と一緒に消える
+            bool SetIndexClusters(uint32_t firstIndex, uint32_t indexCount, const RHI::MeshClusterDesc* clusters, uint32_t count);
+            // 範囲の塊 (塊ごとのカリングが切ってある / 無ければ nullptr)
+            const std::vector<RHI::MeshClusterDesc>* GetIndexClusters(uint32_t firstIndex, uint32_t indexCount)const
+            {
+                if (!_clusterCulling) return nullptr;
+                const auto found = _indexClusters.find(firstIndex);
+                return found != _indexClusters.end() && found->second.IndexCount == indexCount ? &found->second.Clusters : nullptr;
+            }
+            void SetClusterCulling(bool enabled) { if (_clusterCulling != enabled) { _clusterCulling = enabled; _drawLayoutVersion++; } }
+            bool IsClusterCulling()const { return _clusterCulling; }
+            // v7.8 ST5 : エディターの Clusters の表示中 (GPU カリングが塊の描画をつなげない = 塊ごとに色が分かれる)
+            void SetClusterView(bool enabled) { _clusterView = enabled; }
+            bool IsClusterView()const { return _clusterView; }
             uint64_t GetVertexBytesUsed()const;
             uint64_t GetIndexBytesUsed()const;
 
@@ -367,8 +383,18 @@ namespace RHI
             // 影 (shadowMapTexture : シャドーマップの g_Textures の番号 / resolution : その大きさ)
             void SetShadowSettings(const RHI::ShadowSettings& settings, uint32_t shadowMapTexture, uint32_t resolution);
             uint32_t GetShadowViewCount()const { return _shadowViewCount; }   // 今のフレームで描く影の視点の数 (0 なら影なし)
-            bool     IsShadowUnionCulling()const { return (_shadowSettings.Flags & RHI::SHADOW_FLAG_UNION_CULLING) != 0; }
+            // v7.8 ST5 : 塊のある物がある時は、カスケードを囲む箱で 1 回ではなく段ごとにカリングする (近い段で地形を丸ごと描かないように)
+            bool     IsShadowUnionCulling()const { return (_shadowSettings.Flags & RHI::SHADOW_FLAG_UNION_CULLING) != 0 && !(_clusterCulling && !_indexClusters.empty()); }
             const ::DirectX::XMFLOAT4* GetShadowUnionPlanes()const { return _shadowUnionPlanes; }   // 全カスケードを囲む箱
+            // v7.8 ST5 (確認用) : 段ごとの 6 面、そのあと囲む箱の 6 面を写す (capacity = 面の数)。戻り値 = 段の数
+            uint32_t CopyShadowCascadePlanes(float* out, uint32_t capacity)const
+            {
+                const uint32_t count = _shadowViewCount;
+                if (!out || capacity < (count + 1) * 6) return count;
+                for (uint32_t c = 0; c < count; ++c) std::memcpy(out + c * 24, _shadowPlanes[c], sizeof(float) * 24);
+                std::memcpy(out + count * 24, _shadowUnionPlanes, sizeof(float) * 24);
+                return count;
+            }
             // v2.2 : 影の視点のカリング (view : 1〜)。key が同じ視点は同じカリングの結果を使ってよい (点光源の 6 面はライトを囲む箱で 1 回)
             const ::DirectX::XMFLOAT4* GetShadowCullPlanes(uint32_t view, uint32_t& key);
             // ST3 (v7.7) : 影の LOD を見た影の視点のカリング。lodView = 影だけの粗い形を使う / minCaster = これより直径の小さい物を外す
@@ -468,6 +494,14 @@ namespace RHI
 
             // ---------- GPU カリング用 ----------
             std::unordered_map<uint32_t, ::DirectX::XMFLOAT4> _vertexBounds;
+            struct IndexClusters
+            {
+                uint32_t                             IndexCount = 0;
+                std::vector<RHI::MeshClusterDesc>    Clusters;
+            };
+            std::unordered_map<uint32_t, IndexClusters>       _indexClusters;          // v7.8 ST5 : FirstIndex → 塊
+            bool                                              _clusterCulling = true;
+            bool                                              _clusterView = false;
             std::vector<uint32_t>                             _freeMaterials;          // 返されたマテリアルの番号 (ED5)
             uint64_t                                          _drawLayoutVersion = 1;  // ED5            // BaseVertex → 境界球
             ::DirectX::XMFLOAT4                 _frustumPlanes[6] = {};

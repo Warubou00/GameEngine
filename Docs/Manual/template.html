@@ -253,6 +253,17 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li>MeshRenderer の Inspector に <b>Shadow LOD</b> の行が出ます。シーンビューの View &gt; LOD の右下に、影で描いた三角形の数と省いた小さな物の数が出ます (Profiler の値 <code>Shadow triangles</code> / <code>Shadow small casters culled</code> と同じ)。</li>
 </ul>
 
+<h3 id="editor-clusters">塊のカリング (v7.8)</h3>
+<p>大きな物は、少しでも画面に入ると全部の三角形を描いていました。地形のような大きなモデルを小さな塊 (クラスター / メッシュレット) に分け、見えない塊を GPU で省きます。設定は Project Settings &gt; Rendering &gt; <b>Cluster Culling</b> (既定 オン) です。</p>
+<ul>
+<li>三角形が 2000 個以上のモデル (ボーンで曲げる物は除く) を読む時に、サブメッシュごとに三角形を 124 個までの塊に分けます (256 個より少ないサブメッシュは分けません)。三角形の並びが変わるだけで、形は変わりません。結果は Project の <code>Library/Clusters</code> に保存し、次からはすぐに読みます (見本の地形 55 万三角形で、初めの 1 回は 3〜5 秒)。</li>
+<li>カメラ : 画面の外の塊、他の物に隠れた塊 (Hi-Z)、全部の面がカメラに背を向けた塊 (面の向きの円錐) を描きません。見本の地形の中に立った視点で、描く三角形が 36 万から 16 万に減りました。</li>
+<li>影 : カスケードごとに、その段に写る塊だけを描きます (見本の地形で影の三角形が 127 万から 38 万)。この時は全カスケードを 1 回でカリングする設定 (Union Culling) を使いません。</li>
+<li>塊ごとに描画が分かれますが、GPU で続いた塊の描画をつなげるので、描画の数は塊の数より少なくなります。全体を遠くから見る視点では省ける塊が少なく、効果はほとんどありません。</li>
+<li>GPU カリングの時だけ効きます。半透明のマテリアルのサブメッシュは分けません。</li>
+<li>シーンビューの <b>View &gt; Clusters</b> で、物を塊ごとの色で塗ります (塊の無い物は物ごとに 1 色)。右下に、カメラで描いた三角形 / 描画の数 / 塊の数 / 影の三角形が出ます。Profiler の値 <code>Camera triangles drawn</code> / <code>Camera draws</code> / <code>Cluster draws</code> / <code>Cluster triangles</code> でも見られます。</li>
+</ul>
+
 <h3 id="editor-stage-tools">大きな地形を整える (Blender アドオン 1.6.0)</h3>
 <p>Meshy などで作った 1 つの大きな地形を、エンジンで軽く描ける形に Blender で整えます。サイドバー &gt; Tsumugi &gt; <b>Stage</b> を上から順に押します。</p>
 <ul>

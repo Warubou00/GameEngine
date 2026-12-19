@@ -707,6 +707,40 @@ float4 PSOverdraw(VSOutput input) : SV_TARGET
 }
 
 // ==============================================================
+// v7.8 ST5 : 塊 (クラスター) ごとの色 (ScenePass::Clusters。エディターの Clusters の表示)
+//   塊にした物は塊ごとに描画 (DrawData の番号 = DRAWID) が分かれるので、その番号で色を決める
+//   (表示中は GPU カリングが塊の描画をつなげない)。塊の無い物は物ごとに 1 色。明るさは法線で少し付ける
+// ==============================================================
+struct ClusterVSOutput
+{
+    float4 Position : SV_POSITION;
+    float3 Normal   : NORMAL;
+    nointerpolation uint DrawId : DRAWINDEX;
+};
+
+ClusterVSOutput VSClusters(uint vertexID : SV_VertexID, uint drawID : DRAWID)
+{
+    const VSOutput main = VSMain(vertexID, drawID);
+    ClusterVSOutput output;
+    output.Position = main.Position;
+    output.Normal   = main.Normal;
+    output.DrawId   = drawID;
+    return output;
+}
+
+float4 PSClusters(ClusterVSOutput input) : SV_TARGET
+{
+    uint h = input.DrawId * 747796405u + 2891336453u;
+    h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+    h = (h >> 22u) ^ h;
+    const float3 color = float3((h & 0xFFu), (h >> 8) & 0xFFu, (h >> 16) & 0xFFu) / 255.0f * 0.75f + 0.25f;
+    const float lengthSq = dot(input.Normal, input.Normal);
+    const float3 n = lengthSq > 1e-12f ? input.Normal * rsqrt(lengthSq) : float3(0.0f, 1.0f, 0.0f);
+    const float light = 0.45f + 0.55f * saturate(dot(n, normalize(float3(0.4f, 1.0f, -0.3f))));
+    return float4(color * light, 1.0f);
+}
+
+// ==============================================================
 // v2.7 : アウトラインの印 (ScenePass::Mask)。Flags の bit 8〜15 = アウトラインの番号 (0 = 無し) を R8 に書く
 //   深度は描画先に付けず、シーンの深度 (g_Inputs[0].x) と比べて隠れた所を捨てる (bit 16 = 隠れていても出す)
 //   ポストエフェクトの Object Outline が、印の周りを太さの分だけ塗る

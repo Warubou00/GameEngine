@@ -125,6 +125,8 @@ namespace RHI
 		virtual void       DestroySkinInstance(SkinHandle instance) = 0;
 		// 前のフレームで曲げた物の数と頂点の数 / GPU の時間 (ms。FRAME_COUNT フレーム前の値)
 		virtual void       GetSkinStats(uint32_t* outInstances, uint32_t* outVertices, float* outGpuMs)const = 0;
+		// v7.8 ST5 (確認用) : 今の影のカスケードの錐台 (段ごとに 6 面 xyzw、そのあと全段を囲む箱の 6 面)。戻り値 = 段の数
+		virtual uint32_t   GetShadowCascadePlanes(float* outPlanes, uint32_t capacityPlanes)const = 0;
 		// 確認用 : 曲げた頂点を読み戻す。Request の次のフレームの頭で写し、Read は GPU を待って読む (戻り値 = 読めた数。まだなら 0)
 		virtual void       RequestSkinReadback(SkinHandle instance) = 0;
 		virtual uint32_t   ReadSkinReadback(Vertex* outVertices, uint32_t maxCount) = 0;
@@ -246,6 +248,15 @@ namespace RHI
 		// GPU カリングの時だけ効く
 		virtual void SetOcclusionCullingEnabled(bool enabled) = 0;
 		virtual bool IsOcclusionCullingEnabled()const = 0;
+
+		// v7.8 ST5 : 塊 (クラスター) ごとのカリングをするか (既定 : true)。GPU カリングの時だけ効く
+		//   塊のある物は塊ごとに視錐台 / 背向き (カメラ) / Hi-Z で省き、影のカスケードは段ごとにカリングする
+		virtual void SetClusterCullingEnabled(bool enabled) = 0;
+		virtual bool IsClusterCullingEnabled()const = 0;
+		// インデックスの範囲 (UploadIndices の結果) の塊を決める。count = 0 で消す。範囲を返すと一緒に消える
+		virtual bool SetIndexClusters(uint32_t firstIndex, uint32_t indexCount, const MeshClusterDesc* clusters, uint32_t count) = 0;
+		// エディターの Clusters の表示中 (塊の描画をつなげない。ScenePass::Clusters で塊ごとに色が分かれる)
+		virtual void SetClusterViewEnabled(bool enabled) = 0;
 
 		// ======================================================================
 		// GPU パーティクル

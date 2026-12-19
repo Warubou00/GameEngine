@@ -55,6 +55,7 @@ public sealed class GraphicsSettings
     private bool _instancing   = true;
     private bool _gpuCulling   = true;
     private bool _occlusion    = true;
+    private bool _clusterCulling = true;   // v7.8 ST5
 
     // 描画パイプライン : 切り替えは次のフレームの始めに行う (C++ の準備ができる前に設定してもよいように)
     private RenderPipeline? _pipeline;
@@ -176,6 +177,15 @@ public sealed class GraphicsSettings
         for (int i = count; i < _hasCameraHistory.Length; i++) _hasCameraHistory[i] = false;
         _matrixCount = count;
         _resetCameraHistory = false;
+    }
+
+    /// <summary>
+    /// v7.8 ST5 (確認用) : 今の影のカスケードの錐台。段ごとに 6 面 (内側が正 : dot(n, p) + w &gt;= 0)、そのあと全段を囲む箱の 6 面。
+    /// 戻り値 = 段の数 (planes が足りなければ何も写さない)
+    /// </summary>
+    public unsafe int GetShadowCascadePlanes(Span<Vector4> planes)
+    {
+        fixed (Vector4* p = planes) return (int)NativeMethods.Renderer_GetShadowCascadePlanes((float*)p, (uint)planes.Length);
     }
 
     /// <summary>
@@ -581,6 +591,25 @@ public sealed class GraphicsSettings
         get => _occlusion;
         set { _occlusion = value; NativeMethods.Renderer_SetOcclusionCulling(value); }
     }
+
+    /// <summary>
+    /// v7.8 ST5 : 塊 (クラスター) ごとのカリング (GPU カリングの時だけ効く)。大きなメッシュを約 124 三角形の塊に分けて、
+    /// 画面の外 / 全部カメラに背を向けている / 隠れている塊を描かない。影のカスケードは段ごとにカリングする。
+    /// 毎フレーム Project Settings > Rendering > Cluster Culling で上書きされる
+    /// </summary>
+    public bool ClusterCulling
+    {
+        get => _clusterCulling;
+        set { if (_clusterCulling == value) return; _clusterCulling = value; NativeMethods.Renderer_SetClusterCulling(value); }
+    }
+
+    /// <summary>v7.8 ST5 : 塊の描画をつなげない (エディターの Clusters の表示。ScenePass.Clusters で塊ごとに色が分かれる)</summary>
+    public bool ClusterView
+    {
+        get => _clusterView;
+        set { if (_clusterView == value) return; _clusterView = value; NativeMethods.Renderer_SetClusterView(value); }
+    }
+    private bool _clusterView;
 }
 
 // ==========================================================================
@@ -1335,6 +1364,7 @@ public sealed class Engine : IDisposable
             Profiler.EndSample();
             Profiler.BeginSample("Mesh LOD");
             _lodSystem.Update(World, Assets, _cameraSystem, ProjectSettings.Current.Rendering.LodBias);   // v7.6 ST2 : 描画オブジェクトができた後 / カメラの後
+            Graphics.ClusterCulling = ProjectSettings.Current.Rendering.ClusterCulling;   // v7.8 ST5
             Profiler.EndSample();
             Profiler.BeginSample("Skinning + previews");
             _skinningSystem.Update(World, Assets);   // AN4 : 曲げる物の骨の行列を C++ へ (描画オブジェクトができた後)
