@@ -1,0 +1,174 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    Live2D Cubism Framework の DirectX 12 版 (静的ライブラリ。L2D1)
+      - SDK のフレームワーク (Framework/src。D3D11 などの描画は除く) + このリポジトリの Rendering/D3D12
+      - SDK の場所は ..\Cubism.props の CubismSdkDir
+      - 出力 : Live2D\x64\<構成>\CubismFramework.lib (sln から作っても個別に作っても同じ所)
+      - Core (Live2DCubismCore_*.lib) はこれには入れない。使う側 (exe / DLL) がリンクする
+  -->
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{6C3F2E1A-4B8D-4E2F-9A71-2D5C8B3E7F14}</ProjectGuid>
+    <RootNamespace>CubismFramework</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="..\Cubism.props" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <OutDir>$(CubismFrameworkLibDir)</OutDir>
+    <IntDir>$(MSBuildProjectDirectory)\x64\$(Configuration)\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;_LIB;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <!-- SDK のソースの符号の比較 / 使っていない変数の警告は SDK 側の物なので出さない -->
+      <DisableSpecificWarnings>4018;4101;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <!-- 同じ名前の .cpp が無いので、中間ファイルは 1 つのフォルダにまとめる -->
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+    </ClCompile>
+    <Lib>
+      <TargetMachine>MachineX64</TargetMachine>
+    </Lib>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;_LIB;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <!-- SDK のソースの符号の比較 / 使っていない変数の警告は SDK 側の物なので出さない -->
+      <DisableSpecificWarnings>4018;4101;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <!-- 同じ名前の .cpp が無いので、中間ファイルは 1 つのフォルダにまとめる -->
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+    </ClCompile>
+    <Lib>
+      <TargetMachine>MachineX64</TargetMachine>
+    </Lib>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="Rendering\D3D12\CubismDeviceInfo_D3D12.hpp" />
+    <ClInclude Include="Rendering\D3D12\CubismOffscreenManager_D3D12.hpp" />
+    <ClInclude Include="Rendering\D3D12\CubismOffscreenRenderTarget_D3D12.hpp" />
+    <ClInclude Include="Rendering\D3D12\CubismRenderer_D3D12.hpp" />
+    <ClInclude Include="Rendering\D3D12\CubismRenderTarget_D3D12.hpp" />
+    <ClInclude Include="Rendering\D3D12\CubismShader_D3D12.hpp" />
+    <ClInclude Include="Rendering\D3D12\CubismNativeInclude_D3D12.hpp" />
+    <ClInclude Include="Rendering\D3D12\CubismType_D3D12.hpp" />
+    <None Include="Rendering\D3D12\CubismShaderSource_D3D12.inc" />
+    <None Include="Rendering\D3D12\make_shader_source.py" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Rendering\D3D12\CubismDeviceInfo_D3D12.cpp" />
+    <ClCompile Include="Rendering\D3D12\CubismOffscreenManager_D3D12.cpp" />
+    <ClCompile Include="Rendering\D3D12\CubismOffscreenRenderTarget_D3D12.cpp" />
+    <ClCompile Include="Rendering\D3D12\CubismRenderer_D3D12.cpp" />
+    <ClCompile Include="Rendering\D3D12\CubismRenderTarget_D3D12.cpp" />
+    <ClCompile Include="Rendering\D3D12\CubismShader_D3D12.cpp" />
+  </ItemGroup>
+  <!-- SDK のフレームワーク (D3D11 / OpenGL などの描画は入れない) -->
+  <ItemGroup>
+    <ClCompile Include="$(CubismFrameworkSrcDir)CubismCdiJson.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)CubismDefaultParameterId.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)CubismFramework.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)CubismModelSettingJson.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Effect\CubismBreath.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Effect\CubismEyeBlink.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Effect\CubismLook.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Effect\CubismPose.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Id\CubismId.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Id\CubismIdManager.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Math\CubismMath.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Math\CubismMatrix44.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Math\CubismModelMatrix.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Math\CubismTargetPoint.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Math\CubismVector2.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Math\CubismViewMatrix.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Model\CubismMoc.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Model\CubismModel.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Model\CubismModelMultiplyAndScreenColor.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Model\CubismModelUserData.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Model\CubismModelUserDataJson.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Model\CubismUserModel.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\ACubismMotion.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismBreathUpdater.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismExpressionMotion.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismExpressionMotionManager.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismExpressionUpdater.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismEyeBlinkUpdater.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismLipSyncUpdater.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismLookUpdater.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismMotion.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismMotionJson.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismMotionManager.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismMotionQueueEntry.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismMotionQueueManager.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismPhysicsUpdater.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismPoseUpdater.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\CubismUpdateScheduler.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\ICubismUpdater.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Motion\IParameterProvider.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Physics\CubismPhysics.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Physics\CubismPhysicsJson.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Rendering\CubismRenderer.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Rendering\csmBlendMode.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Type\csmRectF.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Type\csmString.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Utils\CubismDebug.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Utils\CubismJson.cpp" />
+    <ClCompile Include="$(CubismFrameworkSrcDir)Utils\CubismString.cpp" />
+  </ItemGroup>
+  <Target Name="CheckCubismSdk" BeforeTargets="ClCompile">
+    <Error Condition="!Exists('$(CubismFrameworkSrcDir)CubismFramework.hpp')" Text="Cubism SDK for Native が見つかりません : $(CubismSdkDir) (/p:CubismSdkDir=... で指定してください)" />
+  </Target>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>
