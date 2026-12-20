@@ -272,8 +272,8 @@ using (cmd.BeginPass("Blur"))   // v1.11 : プロファイラー / PIX にパス
 <div class="note">シーンの物は GPU で選別して ExecuteIndirect でまとめて描く (DrawScene)。自分のシェーダーのマテリアルの物だけはこの道から外れ、DrawCustom で 1 個ずつ描く。</div>
 </article>
 
-<article data-id="live2d" data-title="Live2D のモデル (v7.9 / v7.10)">
-<h2>Live2D のモデル (v7.9 / v7.10)</h2>
+<article data-id="live2d" data-title="Live2D のモデル (v7.9 / v7.10 / v8.0)">
+<h2>Live2D のモデル (v7.9 / v7.10 / v8.0)</h2>
 <p>Live2D Cubism のモデル (<code>.model3.json</code>) は、モデルごとのテクスチャ (RGBA8、透明で消す) に描き、そのテクスチャを世界の板か UI に出す。描くのは Live2D.dll (Cubism SDK の D3D12 版のレンダラー)。</p>
 <ol class="steps">
   <li><b>C#</b> : <code>Live2DModel</code> コンポーネント (<code>Live2DSystem</code>) がモデルを読み (<code>Live2DInstance</code>)、モーション / 表情 / 自動の動き (まばたき / 呼吸 / 物理 / ポーズ / 口) を進める。<code>ULive2DImage</code> は UI に出す</li>
@@ -287,6 +287,7 @@ using (cmd.BeginPass("Blur"))   // v1.11 : プロファイラー / PIX にパス
 <ul>
   <li><b>Live2D.dll</b> : <code>Live2D_HitTest(model, area, u, v)</code> はテクスチャの UV (左上 0,0) を、最後に描いた時の「ビュー → 描画先」の変換 (投影 × DrawSettings の拡大 + ずらし) で戻し、SDK の <code>IsHit</code> (Drawable の頂点の包む四角) で調べる。まだ描いていなければ外れ</li>
   <li><b>C#</b> : <code>Live2DInstance.HitAreas / HitTest / HitTestAny</code>。<code>Live2DPicking.Raycast</code> は Live2DSystem が最後に送った板の行列 (Quad、±0.5) の逆で光線を板の面に当て、UV = (x + 0.5, 0.5 − y) から HitArea を探す。<code>GraphicsSettings.ScreenPointToRay</code> は前のフレームのカメラの行列の逆で、近い面と遠い面の点からカメラに近い方を始まりにする (逆 Z でもよい)。<code>MouseRay</code> は <code>UI.Manager.ViewportOffset</code> (エディターの Game ビュー) を引く</li>
+  <li><b>Live2D.dll を読む (v8.0)</b> : パッケージには入れない (Live2D の許諾)。<code>Live2DRuntime</code> が <code>NativeLibrary.SetDllImportResolver</code> で exe の隣 → プロジェクトの <code>Plugins/Live2D</code> → <code>%LOCALAPPDATA%/TsumugiEngine/Plugins/Live2D</code> の順に探す。<code>Live2D_GetApiVersion</code> (live2d.h の <code>LIVE2D_API_VERSION</code>) が <code>RequiredApiVersion</code> より古い / 無い DLL は使わない。見つからなかった時だけ <code>Live2DInstance.RetryLoad</code> で探し直せる。Build Game は .model3.json を入れるゲームにだけ Live2D.dll を入れ、許諾の注意を出す</li>
   <li><b>エディター</b> : <code>AssetKind.Live2DModel</code> (.model3.json)。<code>AssetDependencies.walkLive2D</code> は FileReferences の文字を全部 model3.json のフォルダからの相対で足す。<code>Inspector.Live2D.cs</code> (パラメーターの上書きはエンティティごとの辞書に持ち、シーンに書かない)、<code>SceneTools.Pick</code> が Live2D の板も選ぶ、<code>Live2DSamples</code> (Assets &gt; Create Live2D Samples)、テスト <code>--editor-test-section live2d</code></li>
 </ul>
 </article>

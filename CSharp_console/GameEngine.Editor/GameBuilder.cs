@@ -75,6 +75,8 @@ internal sealed class BuildResult
     public int     VfxKernels, VfxKernelsCompiled;           //            入れたグラフのカーネル (DXIL) の数 / そのうち書き出しでコンパイルした数
     public List<string> SoundLines = new();                  //            音ごとの結果 (パス : 形 元 -> 後)
     public string? IconFile;                     // exe に付けたアイコン (Project Settings の Icon。無ければ null)
+    public bool    UsesLive2D;                   // v8.0 L2D4 : Live2D のモデル (.model3.json) を入れた
+    public string? Live2DLibrary;                //            入れた Live2D.dll の元 (入れていなければ null)
     public double  CompileMs, CopyMs, TotalMs;
     public List<string> Assets = new();
     public List<string> Warnings = new();
@@ -108,6 +110,28 @@ internal sealed class GameBuilder
 
     public string OutputFolderOf(BuildSettings settings) =>
         Path.GetFullPath(Path.IsPathRooted(settings.OutputFolder) ? settings.OutputFolder : Path.Combine(_database.ProjectRoot, settings.OutputFolder));
+
+    // ---------- v8.0 L2D4 : Live2D ----------
+    internal const string Live2DRuntimeLibrary = "Live2D.dll";
+    internal const string Live2DMissingWarning =
+        "Live2D models are used but Live2D.dll was not found : the models will not be shown in the game. " +
+        "Build Live2D/Live2D from the Cubism SDK for Native and put Live2D.dll in Plugins/Live2D of the project (see the manual : Live2D Model).";
+    internal const string Live2DLicenseNotice =
+        "Live2D : Live2D.dll (Live2D Cubism Core) is included. Before you release this game, check the Cubism SDK Release License " +
+        "(https://www.live2d.com/en/download/cubism-sdk/release-license/ : a publication agreement / application may be needed; free for individuals and small businesses " +
+        "under 10 million JPY revenue) and show the credits the model's terms ask for (e.g. Live2D sample models).";
+
+    /// <summary>Live2D のモデル (.model3.json) を入れるか</summary>
+    internal static bool UsesLive2D(AssetDependencies dependencies) =>
+        dependencies.Assets.Any(a => AssetDatabase.KindOf(a) == AssetKind.Live2DModel);
+
+    /// <summary>入れる Live2D.dll (エディターが使えている物を先に。無ければ Player の出力 / 探す場所の最初にある物。どれも無ければ null)</summary>
+    internal string? FindLive2DLibrary(string? playerOutput)
+    {
+        if (Live2DInstance.IsAvailable && Live2DInstance.LibraryPath is { } loaded && File.Exists(loaded)) return loaded;
+        if (playerOutput != null && File.Exists(Path.Combine(playerOutput, Live2DRuntimeLibrary))) return Path.Combine(playerOutput, Live2DRuntimeLibrary);
+        return Live2DInstance.LibrarySearchPaths(_database.ProjectRoot).FirstOrDefault(File.Exists);
+    }
 
     // 1. 使っているアセット (メインのスレッドで。AssetDatabase を読むので)
     public AssetDependencies CollectAssets(BuildSettings settings)
@@ -169,9 +193,23 @@ internal sealed class GameBuilder
         {
             var name = Path.GetFileName(file);
             if (name.Equals("Player.log", StringComparison.OrdinalIgnoreCase)) continue;
+            if (name.Equals(Live2DRuntimeLibrary, StringComparison.OrdinalIgnoreCase)) continue;   // v8.0 L2D4 : Live2D を使うゲームだけ (下)
             copyFile(file, Path.Combine(output, name.Equals("GameEngine.Player.exe", StringComparison.OrdinalIgnoreCase) ? exeName : name));
         }
         result.ExePath = Path.Combine(output, exeName);
+        // v8.0 L2D4 : Live2D のモデルを使うゲームには Live2D.dll を入れる (エディターが読んだ物 → Player の出力 → 探す場所の順)
+        result.UsesLive2D = UsesLive2D(dependencies);
+        if (result.UsesLive2D)
+        {
+            var library = FindLive2DLibrary(playerOutput);
+            if (library == null) result.Warnings.Add(Live2DMissingWarning);
+            else
+            {
+                copyFile(library, Path.Combine(output, Live2DRuntimeLibrary));
+                result.Live2DLibrary = library;
+                result.Warnings.Add(Live2DLicenseNotice);
+            }
+        }
         // .NET (エディターが今使っている物と同じ版。Player の exe は隣の dotnet を先に探す)
         if (settings.IncludeDotnet)
         {

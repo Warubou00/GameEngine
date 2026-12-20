@@ -71,6 +71,8 @@ CSharp_console/Project/Assets/**/*.*
 # Live2D の見本のモデル (v7.10。Assets > Create Live2D Samples がリポジトリの CubismSample_hiyori_ja から写す。Live2D の物なので .meta も入れない)
 CSharp_console/Project/Assets/Samples/Live2D/hiyori_pro/
 CSharp_console/Project/Assets/Samples/Live2D/hiyori_pro.meta
+# Live2D.dll を置く所 (v8.0。Cubism Core が入るので git に入れない)
+CSharp_console/Project/Plugins/
 CSharp_console/Project/Library/
 # 書き出したゲーム (ED8 後半。File > Build Game の既定の書き出し先)
 CSharp_console/Project/Build/

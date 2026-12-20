@@ -166,12 +166,16 @@
                    HitArea の当たり (Live2DInstance.HitTest / HitTestAny、Live2DPicking.Raycast / RaycastMouse)、
                    GraphicsSettings.ScreenPointToRay / MouseRay / Current、シーンビューで板を選ぶ、見本 Assets > Create Live2D Samples
                    (live2d_demo と Live2DDemo.cs)、テスト live2d
+         8.0.0.0 : Live2D の仕上げ (L2D4) : Live2D.dll はパッケージに入れず (Live2D の許諾)、exe の隣 / プロジェクトの
+                   Plugins/Live2D / %LOCALAPPDATA%/TsumugiEngine/Plugins/Live2D の順に探す (古い DLL は使わない。探し直せる)。
+                   Build Game は Live2D のモデルを使うゲームにだけ Live2D.dll を入れ、許諾の注意を出す。Inspector に無い時の案内、
+                   マニュアルに使い方 (SDK / ビルド / 置き場所 / 許諾)。テスト live2d-build。L2D1 から L2D4 の Live2D 対応はここまで
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>7.10.0.0</EngineVersion>
+    <EngineVersion>8.0.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

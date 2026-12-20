@@ -83,6 +83,9 @@ struct Live2DDrawContext
 using Live2DDrawCallback = void (*)(const Live2DDrawContext* context, void* user);
 
 // ---------- 開始 / 終了 ----------
+// v8.0 L2D4 : 関数の組の版 (足したら上げる)。2 = HitArea (v7.10) まで。無い (v7.9 の) DLL は古い物として使わない
+#define LIVE2D_API_VERSION 2
+LIVE2D_API int32_t  Live2D_GetApiVersion();
 LIVE2D_API int32_t  Live2D_Startup();    // 何回呼んでもよい。1 = 使える
 LIVE2D_API void     Live2D_Shutdown();   // 全部のモデルと GPU の物を捨てる (GPU の仕事が全部終わってから呼ぶ)
 LIVE2D_API Live2DDrawCallback Live2D_GetDrawCallback();

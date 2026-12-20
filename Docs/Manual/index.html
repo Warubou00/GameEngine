@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v7.10.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v8.0.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    7.10.0.0 / 2026-12-20 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    8.0.0.0 / 2026-12-21 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v7.10.0.0</div>
+  <div class="ver">エディター マニュアル v8.0.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -224,7 +224,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v7.10.0.0 ・ 2026-12-20 に作成 ・ 組み込みのコンポーネント 32 個</p>
+<p class="lead">Tsumugi Engine v8.0.0.0 ・ 2026-12-21 に作成 ・ 組み込みのコンポーネント 32 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -1457,6 +1457,26 @@ Cast Shadows (影。近いライトから Project Settings の枚数まで) / Sh
 model.Instance?.StartRandomMotion("Tap@Body");        // モーションのグループ
 model.Instance?.SetParameter("ParamAngleX", 20.0f);   // パラメーターを上書き (ClearParameter で戻す)</code></pre>
 <p>描くのは Live2D.dll です。Cubism SDK for Native を置いて <code>Live2D/Live2D/Live2D.vcxproj</code> をビルドした時だけあり、無ければモデルは出ません (<code>Live2DInstance.IsAvailable</code>)。出力は乗算済みアルファで、板は半透明として描き、影は落としません。</p>
+<h4 id="live2d-setup">Live2D を使うには (v8.0)</h4>
+<p><b>Live2D.dll はエンジンのパッケージに入っていません。</b> 中に Live2D 社の Cubism Core が入るので、Live2D の許諾 (他の人が作品を作る道具に入れて配るには、Live2D 社の審査と契約が要る) のため、使う人が自分で作ります。</p>
+<ol>
+<li>Live2D の公式サイトから <b>Cubism SDK for Native</b> (5-r.5) を取り、エンジンのリポジトリの直下に <code>CubismSdkForNative-5-r.5</code> として置く (許諾に同意して取る。git には入れない)</li>
+<li>Visual Studio 2022 で <code>Live2D/Tests/DllTest/Live2DDllTest.vcxproj</code> を Release / x64 でビルドする (<code>Live2D/x64/Release/Live2D.dll</code> ができる)</li>
+<li><code>Live2D.dll</code> を次のどれかに置く。エンジンはこの順に探し、最初に見つけた物を使う :
+  <ul>
+  <li>エディター / 書き出したゲームの exe の隣 (リポジトリから C# をビルドした時は自動で写る)</li>
+  <li>プロジェクトの <code>Plugins/Live2D/Live2D.dll</code> (そのプロジェクトだけ)</li>
+  <li><code>%LOCALAPPDATA%\TsumugiEngine\Plugins\Live2D\Live2D.dll</code> (この PC のどの版のエディターでも)</li>
+  </ul></li>
+<li>エディターの Inspector の Live2D Model で <b>Look Again</b> を押す (再起動しなくてよい)。無い / 古い時は、理由と探した場所が出ます (<b>Open Project Plugins Folder</b> で置く所を開ける)</li>
+</ol>
+<p>v7.10 より前に作った Live2D.dll は古いので使いません (作り直す)。</p>
+<p><b>ゲームを配る時</b> : Build Game は、Live2D のモデルを使うゲームにだけ Live2D.dll を入れ、注意を出します。配る前に次を確かめてください (下は要点です。正しくは Live2D の公式の文を読んでください) :</p>
+<ul>
+<li><a href="https://www.live2d.com/ja/download/cubism-sdk/release-license/">Cubism SDK リリースライセンス</a> : 作品を出すには出版許諾契約が要ります。直近の売上が 1000 万円未満の個人 / 小規模の事業者は契約料が無料ですが、出す前の申請が要る場合があります。売上の多い事業者は契約と料金が要ります</li>
+<li>ユーザーがモデルを読み込める物 (アバター / 配信 / 動画を作る道具など) は「拡張性アプリケーション」で、売上に関係なく Live2D 社の審査と契約が要ります</li>
+<li>モデルの利用条件 : Live2D の見本のモデル (ひよりなど) は、改変の禁止やクレジットの表示などの条件があります (<a href="https://www.live2d.com/learn/sample/model-terms/">サンプルデータ利用条件</a>)</li>
+</ul>
 <p><b>エディターで (v7.10)</b> : <code>.model3.json</code> は Project で「Live2D」のアセットになり、<b>Model</b> の欄へドラッグできます (moc3 / テクスチャ / モーションなどは model3.json と同じフォルダに置いたまま。Build Game は model3.json が使うファイルを全部入れます)。Inspector のコンポーネントの下に、状態 (読めたか / キャンバス / パラメーターとパーツの数)、<b>Preview</b> (描いたテクスチャ)、<b>Motions</b> (グループごとの ▶ ボタン)、<b>Expressions</b> (押すと Expression の欄が変わる。元に戻せる)、<b>Parameters</b> (スライダー。確かめる用で、シーンには保存しません。x / Reset All で戻す)、<b>Hit areas</b> が出ます。シーンビューで板をクリックすると選ばれ、当たった HitArea が Inspector に出ます。</p>
 <p><b>クリックで反応させる</b> : モデルの設定 (model3.json の HitAreas) の当たりの場所を、板の上の光線で調べます。透明な所や決めた場所の外は <code>HitArea</code> が null です。</p>
 <pre><code>if (Input.GetMouseButtonDown(MouseButtons.Left) &amp;&amp; Live2DPicking.RaycastMouse(World, out var hit) &amp;&amp; hit.HitArea == "Body")
@@ -2096,7 +2116,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v7.10.0.0 ・ Docs/Manual/make_manual.py が 2026-12-20 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v8.0.0.0 ・ Docs/Manual/make_manual.py が 2026-12-21 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 
