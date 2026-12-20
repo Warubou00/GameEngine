@@ -1,0 +1,28 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    Live2D Cubism SDK for Native の場所と、使う側の共通の設定 (L2D1)
+      - CubismSdkDir : SDK を置いた所。既定はリポジトリの直下の CubismSdkForNative-5-r.5 (git には入れていない)
+                       別の場所なら MSBuild に /p:CubismSdkDir=... を渡す
+      - CubismFramework.lib (D3D12 版のフレームワーク) を使うプロジェクトはこれを読み込む
+      - Core (Live2DCubismCore) は静的ライブラリ。C++ の実行時ライブラリに合わせる (Debug = /MDd、Release = /MT)
+  -->
+  <PropertyGroup>
+    <Live2DRootDir>$(MSBuildThisFileDirectory)</Live2DRootDir>
+    <CubismSdkDir Condition="'$(CubismSdkDir)' == ''">$(MSBuildThisFileDirectory)..\CubismSdkForNative-5-r.5\</CubismSdkDir>
+    <CubismFrameworkSrcDir>$(CubismSdkDir)Framework\src\</CubismFrameworkSrcDir>
+    <CubismCoreDir>$(CubismSdkDir)Core\</CubismCoreDir>
+    <!-- D3D12 版のレンダラー (このリポジトリの物。"Rendering/D3D12/..." で読む) -->
+    <CubismD3D12Dir>$(MSBuildThisFileDirectory)CubismFramework\</CubismD3D12Dir>
+    <CubismFrameworkLibDir>$(MSBuildThisFileDirectory)x64\$(Configuration)\</CubismFrameworkLibDir>
+    <CubismCoreLibName Condition="'$(Configuration)' == 'Debug'">Live2DCubismCore_MDd.lib</CubismCoreLibName>
+    <CubismCoreLibName Condition="'$(Configuration)' != 'Debug'">Live2DCubismCore_MT.lib</CubismCoreLibName>
+    <CubismCoreLibDir>$(CubismCoreDir)lib\windows\x86_64\143\</CubismCoreLibDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <!-- D3D12 版を先に探す (Rendering/D3D12/*)。無ければ SDK の物 (Rendering/CubismRenderer.hpp など) -->
+      <AdditionalIncludeDirectories>$(CubismD3D12Dir);$(CubismFrameworkSrcDir);$(CubismCoreDir)include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>

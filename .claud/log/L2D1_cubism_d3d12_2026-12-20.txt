@@ -1,0 +1,69 @@
+L2D1 Live2D Cubism SDK の DirectX 12 版 (版は上げない) 2026-12-20  ブランチ feature/live2d-l2d1
+
+■ 目的
+  Live2D Cubism SDK for Native 5-r.5 (Cubism 5.3) は DirectX 11 で描く。L2D1 は D3D12 で描くライブラリを作り、
+  D3D11 版と同じ絵になることを確かめる。エンジンへの組み込みは L2D2 (v7.9.0.0) から。ロードマップ L2D1〜L2D4 はユーザーの承認済み
+
+■ やったこと
+  Live2D/Cubism.props
+    - SDK の場所 (CubismSdkDir。既定はリポジトリ直下の CubismSdkForNative-5-r.5、git には入れない)、インクルード、Core の lib の名前
+      (Debug = Live2DCubismCore_MDd、Release = Live2DCubismCore_MT。エンジンの実行時ライブラリ /MDd・/MT に合わせる)
+  Live2D/CubismFramework (静的ライブラリ CubismFramework.lib、出力 Live2D/x64/<構成>/)
+    - SDK のフレームワーク (Framework/src。描画は D3D11 などを除き CubismRenderer.cpp と csmBlendMode.cpp だけ) を SDK の場所からそのままコンパイル
+    - Rendering/D3D12 (新規。CubismRenderer_D3D11 などを元に移植)
+      - CubismDeviceInfo_D3D12 : デバイスごと。フレームの置き場 (frameCount 個) に書き込み用メモリの輪 (1MB〜、足りなければ増やす) と
+        シェーダーから見える SRV ヒープ (1024〜、足りなければ作り直し)。サンプラーのヒープ (直線 / 点 / 異方性 1〜16)、
+        RTV / SRV の CPU のディスクリプタの置き場、空の SRV、frameCount フレーム後に捨てる一覧、今の描画先 (D3D11 の OMGetRenderTargets の代わり)、
+        BeginFrame / EndFrame (オフスクリーンの管理の BeginFrameProcess / EndFrameProcess / ReleaseStaleRenderTextures を含む)、測る用の数
+      - CubismShader_D3D12 : ルートシグネチャ (b0 のルート CBV、t0〜t2 の表、s0〜s2 の表)。SDK の .fx を CubismShaderSource_D3D12.inc に埋め込み
+        (make_shader_source.py で作る)、使う時に D3DCompile (vs_5_0 / ps_5_0)。PSO はシェーダー / ブレンド / カリング / 描画先の形式で覚える
+      - CubismRenderTarget_D3D12 : RGBA8 の描画先。csmVector の写しで共有できるよう中身は shared_ptr。状態を自分で持ちバリアを出す。
+        CopyBuffer は前と後のバリアをまとめて 1 回ずつ
+      - CubismOffscreenManager_D3D12 / CubismOffscreenRenderTarget_D3D12 : D3D11 版をそのまま移植
+      - CubismRenderer_D3D12 : D3D11 版と同じ流れ (マスク / 高精度マスク / オフスクリーン / 5.3 のブレンドモード / 描画の順)。
+        StartFrame(コマンドリスト, 描画先の RTV と形式) / EndFrame。EndFrame の後は呼び出し側が自分のヒープ / ルートシグネチャ / PSO を付け直す。
+        頂点と定数バッファは毎回書き込み用メモリに置く。インデックスはモデルで 1 本 (最初の描画で GPU へ写す)。
+        マスクの描画先は 1 組 (D3D11 版はフレームの数だけ作る)。SaveProfile / RestoreProfile は何もしない
+  Live2D/Tests (確かめる用)
+    - CubismD3D11Reference.exe : SDK のフレームワークと CubismRenderer_D3D11 をそのままコンパイル (CubismRenderer::Create が描画の API ごとに 1 個なので別の exe)
+    - CubismD3D12Test.exe : CubismFramework.lib を使う。--debug で D3D12 のデバッグレイヤー (エラーがあれば失敗)
+    - Common/CubismTestCommon : 同じ場面を同じ様に作る (時間は 1/60 秒ずつ、乱数を使うまばたき / ランダムなモーションは使わない、
+      PNG は WIC で読み、ミップマップは CPU で 2x2 平均、乗算済みは SDK の見本と同じ式)。高性能な GPU を選ぶ (--adapter で番号)
+    - compare.py : PNG を 1 画素ずつ比べる (差 2 を超える画素が 0.1% を超えたら NG)。run_tests.py : 両方を動かして比べる (--perf で時間も)
+    - 場面 16 個 : hiyori_free (普通 / 乗算済み / 高精度マスク / 不透明度 0.5)、hiyori_pro、SDK の見本の Haru / Hiyori / Mao / Mark / Natori / Rice / Wanko、
+      Ren (ブレンドモード + オフスクリーン 24 個。普通 / 乗算済み / 高精度マスク / 不透明度 0.5)。描画先 1024x1024、同じ場面を 3 回描いて最後を保存
+  GameEngine.sln : 3 つのプロジェクトを登録。SDK が無い所で sln のビルドが壊れないよう、既定ではビルドしない (ActiveCfg のみ)
+
+■ 結果
+  - 16 場面すべて D3D11 版と画素が完全に同じ (差の最大 0)。Debug / Release とも。D3D12 のデバッグレイヤーのエラー / 警告 0
+  - 比べる道具が差を見つけられることも確かめた (Ren と Ren の不透明度 0.5 : 差の最大 127、hiyori_free と乗算済み : 最大 38)
+
+■ 測った値 (Release、RTX 2070、1024x1024、600 フレームを GPU を待たずに続けて描いた平均)
+                    D3D11 GPU / 1 フレームの時間 / CPU      D3D12 GPU / 1 フレームの時間 / CPU
+  hiyori_pro        0.244 / 0.247 / 0.135 ms                 0.016 / 0.100 / 0.061 ms
+  Mao               0.427 / 0.430 / 0.207 ms                 0.039 / 0.135 / 0.096 ms
+  Natori            0.269 / 0.273 / 0.136 ms                 0.024 / 0.096 / 0.060 ms
+  Ren               1.707 / 1.713 / 0.344 ms                 1.665 / 1.678 / 0.345 ms
+  Ren_hp            1.480 / 1.489 / 0.533 ms                 1.425 / 1.438 / 0.345 ms
+  - D3D11 の GPU の時間はタイムスタンプの間にドライバーの仕事も入るので、D3D12 とそのままは比べられない。1 フレームの時間で比べると D3D12 が同じか速い
+  - Ren の D3D12 の GPU の時間のほとんどは描画先の写し (1 フレーム 35 回、1024x1024 を丸ごと) : 写しを止めると 1.6 → 0.6 ms
+  - 書き込み用メモリ 1 フレーム 13KB (Wanko)〜175KB (Ren)、SRV 81〜651 個、PSO 18〜21 個、シェーダー 22 個 (494 個のうち使う物だけ)
+
+■ つまずいた所
+  - ノート PC は既定のアダプタが Intel の内蔵 GPU。最初はこれで測って Ren が D3D11 17 ms / D3D12 28 ms と出た (写し 1 回 0.4 ms)。
+    両方の exe で DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE のアダプタを選ぶようにした。L2D2 でエンジンの RHI と同じデバイスを使えば問題ない
+  - 毎フレーム GPU の終わりを待って測ると遅く出るので、待たずに続けて描き、タイムスタンプは最後にまとめて読む
+  - WIC の PNG の書き出しは RGBA を頼むと BGRA に変えられ、R と B が入れ替わった (両方の版で同じなので比べると差 0 だった)。目で見て気付いた
+  - バッファは COPY_DEST で作っても COMMON になる (デバッグレイヤーの警告)。COMMON で作り、写す時に自動で COPY_DEST に上がるのを使う
+  - 描画先は 0 (オフスクリーン) と 1 (マスク) で消すので、作る時の消す色は決めない (速さの警告 820 はテストで出さない)
+  - CubismRenderer::Create / StaticRelease は描画の API ごとに 1 個 → 1 つの exe に D3D11 と D3D12 の両方は入れられない
+  - SDK のソースの警告 (C4018 / C4101) は SDK の物なので出さない
+
+■ 確かめ方
+  MSBuild で Live2D/Tests/D3D11Reference/CubismD3D11Reference.vcxproj と Live2D/Tests/D3D12/CubismD3D12Test.vcxproj を Debug / Release でビルドし
+    python Live2D/Tests/run_tests.py --config Release --perf 600
+
+■ 残り (L2D2 以降)
+  - Live2D.dll (C の窓口)、RHI の DrawLive2D コマンドと外部描画のコールバック、モデルごとのオフスクリーン → UI / ビルボード、C# の Live2DModel (v7.9.0.0)
+  - 描画先の写しをブレンドする物の範囲だけにする (Ren の GPU の時間の大半)
+  - SDK を git に入れるか (ライセンス) / パッケージに何を入れるか (L2D4)
