@@ -161,12 +161,17 @@
                    戻ったら状態を付け直す)。Live2DModel コンポーネント (モデルごとのテクスチャに描き、世界の板 / TextureOnly)、
                    Live2DInstance (モーション / 表情 / パラメーター / パーツ / 自動の動き)、UI の ULive2DImage と乗算済みアルファの絵
                    (UIPainter.TexturePremultiplied)。見本 GameEngine_console の scene live2d、テスト Live2D/Tests/run_tests.py (Live2DDllTest)
+        7.10.0.0 : Live2D のエディター対応 (L2D3) : アセットの種類 Live2DModel (.model3.json)、Build Game が model3.json の使う
+                   ファイルを全部入れる、Inspector (状態 / プレビュー / モーション / 表情 / 保存しないパラメーター / HitArea)、
+                   HitArea の当たり (Live2DInstance.HitTest / HitTestAny、Live2DPicking.Raycast / RaycastMouse)、
+                   GraphicsSettings.ScreenPointToRay / MouseRay / Current、シーンビューで板を選ぶ、見本 Assets > Create Live2D Samples
+                   (live2d_demo と Live2DDemo.cs)、テスト live2d
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>7.9.0.0</EngineVersion>
+    <EngineVersion>7.10.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

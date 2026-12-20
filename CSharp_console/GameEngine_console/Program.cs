@@ -144,7 +144,7 @@ internal static class Program
         // v7.9 L2D2 : Live2D のモデルの見本 / 計測
         if (live2DScene)
         {
-            Live2DDemo.Spawn(engine, box, options.GetValueOrDefault("--live2d-model", Live2DDemo.DefaultModel()),
+            Live2DBenchmark.Spawn(engine, box, options.GetValueOrDefault("--live2d-model", Live2DBenchmark.DefaultModel()),
                              options.TryGetValue("--live2d-count", out var l2dCount) && int.TryParse(l2dCount, out var l2dc) ? l2dc : 1,
                              options.TryGetValue("--live2d-size", out var l2dSize) && int.TryParse(l2dSize, out var l2ds) ? l2ds : 1024,
                              options.GetValueOrDefault("--live2d-ui", "on") != "off");

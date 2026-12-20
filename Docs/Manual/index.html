@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v7.9.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v7.10.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    7.9.0.0 / 2026-12-20 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    7.10.0.0 / 2026-12-20 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v7.9.0.0</div>
+  <div class="ver">エディター マニュアル v7.10.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -224,7 +224,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v7.9.0.0 ・ 2026-12-20 に作成 ・ 組み込みのコンポーネント 32 個</p>
+<p class="lead">Tsumugi Engine v7.10.0.0 ・ 2026-12-20 に作成 ・ 組み込みのコンポーネント 32 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -1447,7 +1447,7 @@ Cast Shadows (影。近いライトから Project Settings の枚数まで) / Sh
 <h2 class="cat" id="cat-Rendering">Rendering (描画)</h2>
 <section class="comp" id="comp-Live2DModel" data-search="live2dmodel live2d model rendering">
 <h3>Live2D Model <span class="tname">Live2DModel</span></h3>
-<p class="meta">分類 : Rendering ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/Live2DModel.cs</code> 30 行目</p>
+<p class="meta">分類 : Rendering ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/Live2DModel.cs</code> 31 行目</p>
 <div class="note"><p>Live2D Cubism のモデル (<code>.model3.json</code>) を、モデルごとのテクスチャ (<b>Texture Width / Height</b>。既定 1024) に描いて出します (v7.9)。<b>Display</b> が Billboard なら Transform の位置に高さ <b>Height</b> m の板で出し (<b>Pivot</b> は板の中心。0.5,0 で足もと、<b>Billboard</b> で向き)、TextureOnly なら描くだけです (<code>Instance.RequestDraw()</code> を呼んだフレームだけ描く。UI の <code>ULive2DImage</code> に出す時など)。</p>
 <ul>
 <li><b>Idle Motion Group</b> のモーションが終わるたびに、次をランダムに流します。<b>Expression</b> は表情の名前、<b>Speed</b> は動きの速さ。</li>
@@ -1456,9 +1456,16 @@ Cast Shadows (影。近いライトから Project Settings の枚数まで) / Sh
 <pre><code>ref var model = ref GetComponent&lt;Live2DModel&gt;();
 model.Instance?.StartRandomMotion("Tap@Body");        // モーションのグループ
 model.Instance?.SetParameter("ParamAngleX", 20.0f);   // パラメーターを上書き (ClearParameter で戻す)</code></pre>
-<p>描くのは Live2D.dll です。Cubism SDK for Native を置いて <code>Live2D/Live2D/Live2D.vcxproj</code> をビルドした時だけあり、無ければモデルは出ません (<code>Live2DInstance.IsAvailable</code>)。出力は乗算済みアルファで、板は半透明として描き、影は落としません。</p></div>
+<p>描くのは Live2D.dll です。Cubism SDK for Native を置いて <code>Live2D/Live2D/Live2D.vcxproj</code> をビルドした時だけあり、無ければモデルは出ません (<code>Live2DInstance.IsAvailable</code>)。出力は乗算済みアルファで、板は半透明として描き、影は落としません。</p>
+<p><b>エディターで (v7.10)</b> : <code>.model3.json</code> は Project で「Live2D」のアセットになり、<b>Model</b> の欄へドラッグできます (moc3 / テクスチャ / モーションなどは model3.json と同じフォルダに置いたまま。Build Game は model3.json が使うファイルを全部入れます)。Inspector のコンポーネントの下に、状態 (読めたか / キャンバス / パラメーターとパーツの数)、<b>Preview</b> (描いたテクスチャ)、<b>Motions</b> (グループごとの ▶ ボタン)、<b>Expressions</b> (押すと Expression の欄が変わる。元に戻せる)、<b>Parameters</b> (スライダー。確かめる用で、シーンには保存しません。x / Reset All で戻す)、<b>Hit areas</b> が出ます。シーンビューで板をクリックすると選ばれ、当たった HitArea が Inspector に出ます。</p>
+<p><b>クリックで反応させる</b> : モデルの設定 (model3.json の HitAreas) の当たりの場所を、板の上の光線で調べます。透明な所や決めた場所の外は <code>HitArea</code> が null です。</p>
+<pre><code>if (Input.GetMouseButtonDown(MouseButtons.Left) &amp;&amp; Live2DPicking.RaycastMouse(World, out var hit) &amp;&amp; hit.HitArea == "Body")
+    World.Get&lt;Live2DModel&gt;(hit.Entity).Instance?.StartRandomMotion("Tap@Body");
+// 光線を自分で作る時 : GraphicsSettings.Current.ScreenPointToRay(pixel, out origin, out direction) → Live2DPicking.Raycast
+// テクスチャの UV で調べる時 : instance.HitTest("Body", uv) / instance.HitTestAny(uv)</code></pre>
+<p><b>見本</b> : <b>Assets &gt; Create Live2D Samples</b> が、リポジトリの <code>CubismSample_hiyori_ja</code> のひより (hiyori_pro) を <code>Assets/Samples/Live2D/hiyori_pro</code> に写し、<code>Assets/Scenes/live2d_demo.scene.json</code> と <code>Scripts/Live2DDemo.cs</code> を作ります。再生して体をクリックすると Tap@Body を流し、1 / 2 でモーションのグループ / 表情を替え、右下の UI の窓 (<code>ULive2DImage</code>) にも同じモデルが出ます。見本のモデルが見つからなければ、何も書かずに知らせるだけです (Live2D のモデルは git に入れません)。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
-<tr data-field="Model"><td><b>Model</b></td><td><code>string</code></td><td><code>&quot;&quot;</code></td><td></td><td><span class="src">model3.json (アセットのパス)</span></td></tr>
+<tr data-field="Model"><td><b>Model</b></td><td><code>string</code></td><td><code>&quot;&quot;</code></td><td></td><td><span class="src">model3.json (アセットのパス)</span><br><span class="flag">[AssetPath]</span></td></tr>
 <tr data-field="TextureWidth"><td><b>TextureWidth</b></td><td><code>int</code></td><td><code>1024</code></td><td></td><td><span class="src">描くテクスチャの大きさ (ピクセル)</span></td></tr>
 <tr data-field="TextureHeight"><td><b>TextureHeight</b></td><td><code>int</code></td><td><code>1024</code></td><td></td><td></td></tr>
 <tr data-field="Display"><td><b>Display</b></td><td><code>Live2DDisplay</code></td><td><code>Live2DDisplay.Billboard</code></td><td></td><td></td></tr>
@@ -1487,7 +1494,8 @@ IdleMotionGroup のモーションを、他のモーションが流れていな�
 
 // スクリプトから
 ref var live2D = ref GetComponent&lt;Live2DModel&gt;();
-live2D.Instance?.StartMotion(&quot;TapBody&quot;, 0);
+live2D.Instance?.StartMotion(&quot;Tap@Body&quot;, 0);          // グループの名前は model3.json の Motions
+if (Input.GetMouseButtonDown(MouseButtons.Left) &amp;&amp; Live2DPicking.RaycastMouse(World, out var hit) &amp;&amp; hit.HitArea == &quot;Body&quot;) ...   // v7.10 : クリック
 live2D.Instance?.SetParameter(&quot;ParamAngleX&quot;, 30f);
 live2D.Expression = &quot;f01&quot;;</pre></details>
 </section>
@@ -2088,7 +2096,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v7.9.0.0 ・ Docs/Manual/make_manual.py が 2026-12-20 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v7.10.0.0 ・ Docs/Manual/make_manual.py が 2026-12-20 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

@@ -202,6 +202,47 @@ public sealed class GraphicsSettings
     /// <summary>v2.7 : カメラ index の位置 (TryGetCameraMatrices と同じフレーム)</summary>
     public Vector3 GetCameraPosition(int index) => index >= 0 && index < _matrixCount ? _cameraPositions[index] : Vector3.Zero;
 
+    /// <summary>v7.10 : 今のエンジンの描画の設定 (Engine を作ると入る。スクリプトから光線を作る時など)</summary>
+    public static GraphicsSettings? Current { get; internal set; }
+
+    /// <summary>
+    /// v7.10 : マウスの下を通る、カメラ index の光線 (Input.MousePosition から。エディターの Game ビューのずれも引く)。
+    /// マウスが描く範囲の外 / カメラがまだ無ければ false
+    /// </summary>
+    public bool MouseRay(out Vector3 origin, out Vector3 direction, int camera = 0)
+    {
+        var pixel = Input.MousePosition - (GameEngine.UI.Manager?.ViewportOffset ?? Vector2.Zero);
+        var (w, h) = ScreenSize;
+        if (pixel.X < 0 || pixel.Y < 0 || pixel.X >= w || pixel.Y >= h) { origin = direction = Vector3.Zero; return false; }
+        return ScreenPointToRay(pixel, out origin, out direction, camera);
+    }
+
+    /// <summary>
+    /// v7.10 : 描く範囲のピクセル (左上が 0,0。エディターの Game ビューでは Input.MousePosition から UI.Manager.ViewportOffset を引いた物) を通る、カメラ index の光線 (前のフレームの行列)。
+    /// origin は近い面の上、direction は長さ 1。カメラがまだ無ければ false。正射影でも使える
+    /// </summary>
+    public bool ScreenPointToRay(Vector2 pixel, out Vector3 origin, out Vector3 direction, int camera = 0)
+    {
+        origin = direction = Vector3.Zero;
+        var (w, h) = ScreenSize;
+        if (w <= 0 || h <= 0 || !TryGetCameraMatrices(camera, out var viewProjection, out _) || !Matrix4x4.Invert(viewProjection, out var inverse)) return false;
+        var x = pixel.X / w * 2.0f - 1.0f;
+        var y = 1.0f - pixel.Y / h * 2.0f;
+        var a = Vector4.Transform(new Vector4(x, y, 0.0f, 1.0f), inverse);
+        var b = Vector4.Transform(new Vector4(x, y, 1.0f, 1.0f), inverse);
+        if (MathF.Abs(a.W) < 1e-12f || MathF.Abs(b.W) < 1e-12f) return false;
+        var pa = new Vector3(a.X, a.Y, a.Z) / a.W;
+        var pb = new Vector3(b.X, b.Y, b.Z) / b.W;
+        // 深度の向き (逆 Z か) に関係なく、カメラに近い方を始まりにする
+        var eye = GetCameraPosition(camera);
+        if (Vector3.DistanceSquared(pa, eye) > Vector3.DistanceSquared(pb, eye)) (pa, pb) = (pb, pa);
+        var d = pb - pa;
+        if (d.LengthSquared() < 1e-20f) return false;
+        origin = pa;
+        direction = Vector3.Normalize(d);
+        return true;
+    }
+
     /// <summary>
     /// v2.6 : メインの平行光源 (影を落とす物、無ければ最初の物) の光の進む向き / 色 × 強さ (線形)。LightSystem が入れる。
     /// 平行光源が無ければ HasMainLight = false (God Ray など太陽を使うポストエフェクトが見る)
@@ -1021,6 +1062,7 @@ public sealed class Engine : IDisposable
         GameEngine.UI.Manager = new UIManager(this);   // v1.7 : UI (Widget)
         Scenes = new SceneManager(World, Assets);      // v1.14 : シーンの管理
         SceneManager.Current = Scenes;
+        GraphicsSettings.Current = Graphics;           // v7.10 : スクリプトから ScreenPointToRay / MouseRay を使えるように
         _particleSystem   = new ParticleSystem(World, Graphics.Particles);
         _visualEffectSystem = new VisualEffectSystem(World, Graphics.Vfx, Assets);   // v5.1 VX1
         _visualEffectSystem.Cameras = _cameraSystem;

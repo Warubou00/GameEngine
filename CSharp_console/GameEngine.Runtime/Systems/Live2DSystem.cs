@@ -86,11 +86,12 @@ internal sealed unsafe class Live2DSystem
             {
                 release(ref m);
                 m.LoadedPath = m.Model;
+                m.LoadErrorText = null;
                 if (!string.IsNullOrEmpty(m.Model) && Live2DRuntime.IsAvailable)
                 {
                     var file = _assets.Database?.ToAssetPath(m.Model) is { } assetPath ? _assets.Database.FullPath(assetPath) : m.Model;
                     m.LoadedInstance = Live2DInstance.Load(file, out var error);
-                    if (m.LoadedInstance == null) Console.WriteLine($"[Live2D] {m.Model} : {error}");
+                    if (m.LoadedInstance == null) { m.LoadErrorText = error ?? "could not load"; Console.WriteLine($"[Live2D] {m.Model} : {error}"); }
                 }
             }
             var instance = m.LoadedInstance;

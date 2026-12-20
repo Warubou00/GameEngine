@@ -90,7 +90,8 @@ internal sealed class AssetDependencies
         var name = assetPath.ToLowerInvariant();
         try
         {
-            if (name.EndsWith(".json")) walkJson(assetPath, file);   // シーン / プレハブ / マテリアル
+            if (name.EndsWith(".model3.json")) walkLive2D(assetPath, file);   // v7.10 L2D3 : Live2D のモデル (moc3 / テクスチャ / モーション ...)
+            else if (name.EndsWith(".json")) walkJson(assetPath, file);   // シーン / プレハブ / マテリアル
             else if (name.EndsWith(".obj")) walkObj(assetPath, file);
             else if (name.EndsWith(".pmx")) walkPmx(assetPath, file);
             else if (name.EndsWith(".mod.fbx")) walkFbx(assetPath, file);   // AN2
@@ -101,6 +102,49 @@ internal sealed class AssetDependencies
         {
             Warnings.Add($"{assetPath} : cannot read dependencies ({ex.Message})");
         }
+    }
+
+    // v7.10 L2D3 : Live2D の model3.json → FileReferences の中の、model3.json からの相対のパス (moc3 / テクスチャ / 物理 / ポーズ /
+    // 表情 / モーション / 表示の情報 / モーションの音)。どれも Live2D.dll が model3.json のフォルダから読む
+    private void walkLive2D(string assetPath, string file)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(file, Encoding.UTF8), JsonOptions);
+        if (!document.RootElement.TryGetProperty("FileReferences", out var references)) { Warnings.Add($"{assetPath} : no FileReferences (not a Live2D model?)"); return; }
+        var folder = assetPath.Contains('/') ? assetPath[..(assetPath.LastIndexOf('/') + 1)] : "";
+        visit(references);
+
+        void visit(JsonElement element)
+        {
+            switch (element.ValueKind)
+            {
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject()) visit(property.Value);
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray()) visit(item);
+                break;
+            case JsonValueKind.String:
+                var text = element.GetString();
+                if (string.IsNullOrEmpty(text) || text.Contains(':')) break;
+                var path = NormalizeRelative(folder + text.Replace('\\', '/'));
+                if (path != null) add(path, assetPath);   // 無ければ add が「missing asset」の注意を出す
+                break;
+            }
+        }
+    }
+
+    // "a/b/../c" → "a/c" (Assets の外に出る物は null)
+    internal static string? NormalizeRelative(string path)
+    {
+        var parts = new List<string>();
+        foreach (var part in path.Split('/'))
+        {
+            if (part.Length == 0 || part == ".") continue;
+            if (part == "..") { if (parts.Count == 0) return null; parts.RemoveAt(parts.Count - 1); continue; }
+            parts.Add(part);
+        }
+        var result = string.Join('/', parts);
+        return result.StartsWith(AssetDatabase.AssetsFolder + "/", StringComparison.OrdinalIgnoreCase) ? result : null;
     }
 
     // JSON の中の { "guid": ... } と "Assets/..." の文字

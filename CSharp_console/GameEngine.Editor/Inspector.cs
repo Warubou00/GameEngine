@@ -171,6 +171,7 @@ internal sealed partial class Inspector
                 if (pool.ComponentType == typeof(Animator)) drawAnimatorInfo(entity);   // AN3   // 以前は pool.SetBoxed (元に戻せず、Static な物の行列も作り直されなかった)
                 if (pool.ComponentType == typeof(MeshRenderer)) drawMeshRendererLod(entity);   // v7.6 ST2 : 今の LOD / 確認用に固定
                 if (pool.ComponentType == typeof(Attachment)) drawAttachmentInfo(entity);   // v7.4 : 付いている物 / 状態 / Set Offset From Current
+                if (pool.ComponentType == typeof(Live2DModel)) drawLive2DModelInfo(entity);   // v7.10 L2D3 : 状態 / プレビュー / モーション / 表情 / パラメーター / 当たり
             }
             ImGui.PopID();
         }

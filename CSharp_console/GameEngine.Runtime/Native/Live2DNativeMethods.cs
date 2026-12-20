@@ -78,6 +78,11 @@ internal static unsafe class Live2DNativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern uint Live2D_GetExpressionName(uint model, uint index, byte* output, uint capacity);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int  Live2D_SetExpression(uint model, [MarshalAs(UnmanagedType.LPUTF8Str)] string? name);
 
+    // v7.10 L2D3 : 当たり
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern uint Live2D_GetHitAreaCount(uint model);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern uint Live2D_GetHitAreaName(uint model, uint index, byte* output, uint capacity);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int  Live2D_HitTest(uint model, [MarshalAs(UnmanagedType.LPUTF8Str)] string area, float u, float v);
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern uint Live2D_GetParameterCount(uint model);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern uint Live2D_GetParameterName(uint model, uint index, byte* output, uint capacity);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int  Live2D_FindParameter(uint model, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);

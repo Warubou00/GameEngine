@@ -139,6 +139,15 @@ internal sealed class Picker
             if (MathF.Abs(p.X) <= 0.5f && MathF.Abs(p.Y) <= 0.5f) { distance = t; best = spriteEntities[i]; }
         }
 
+        // v7.10 L2D3 : Live2D の板 (いま出ている物。表でも裏でも)。当たった HitArea を Inspector に出す
+        Inspector.LastLive2DHit = null;
+        if (Live2DPicking.Raycast(world, origin, direction, out var live2DHit, distance))
+        {
+            distance = live2DHit.Distance;
+            best = live2DHit.Entity;
+            Inspector.LastLive2DHit = live2DHit;
+        }
+
         // 物理の当たり (形の無い Collider だけの物も選べるように)
         if (_engine.Physics.Raycast(origin, direction, out var hit, Math.Min(distance, 10000.0f)) && hit.Distance < distance && world.IsAlive(hit.Entity))
         {

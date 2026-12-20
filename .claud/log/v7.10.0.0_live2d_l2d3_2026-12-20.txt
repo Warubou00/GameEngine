@@ -1,0 +1,61 @@
+v7.10.0.0 Live2D のエディター対応 (L2D3) 2026-12-20  ブランチ feature/live2d-l2d3
+
+■ 目的
+  L2D2 で載せた Live2D のモデルを、エディターで扱えるようにする。
+  アセットの種類 / Build Game の依存 / Inspector (確認と操作) / HitArea のクリック / シーンビューで選ぶ / 見本のシーン / テストの節
+
+■ やったこと
+  Live2D.dll (live2d.h)
+    - Live2D_GetHitAreaCount / Live2D_GetHitAreaName / Live2D_HitTest(model, area, u, v)
+    - UserModel : Draw の時に「ビュー → 描画先の NDC」の拡大とずらし (投影 × DrawSettings.Scale + Offset) を覚え、
+      HitTest は UV (左上 0,0) → NDC → ビューに戻して SDK の IsHit (Drawable の頂点の包む四角)。まだ描いていなければ外れ
+    - Live2DDllTest : HitArea ごとに 32 x 32 の UV を調べ、当たりがあること / 隅 (0.01, 0.01) が外れることを確かめる
+  C# (Runtime)
+    - AssetKind.Live2DModel (.model3.json。列挙の最後に足した)。Live2DModel.Model に [AssetPath(AssetKind.Live2DModel)]
+    - Live2DModel.LoadError (読めなかった理由。Inspector に出す)
+    - Live2DInstance.HitAreas / HitTest(area, uv) / HitTestAny(uv)
+    - Live2DPicking (新しい) : Raycast(world, origin, direction, out Live2DHit) / RaycastMouse(world, out hit)。
+      Live2DHit = (Entity, Distance, Uv, HitArea)。Live2DSystem が最後に送った板の行列の逆で光線を板 (±0.5) に当てる
+    - GraphicsSettings.ScreenPointToRay(pixel, out origin, out direction, camera) / MouseRay (Game ビューのずれ UI.Manager.ViewportOffset を引く) /
+      GraphicsSettings.Current (Engine を作ると入る。スクリプトから使う)
+  エディター
+    - Inspector.Live2D.cs : Live2D Model の下に 状態 (Live2D.dll が無い / 読めない理由 / キャンバス / パラメーター / パーツ / テクスチャ)、
+      Preview (描いたテクスチャ。乗算済みの印)、Motions (グループごとの ▶ と Stop All)、Expressions (Expression の欄を変える。元に戻せる)、
+      Parameters (スライダー。エンティティごとの辞書に持ち、シーンに保存しない。x / Reset All)、Hit areas と シーンビューで最後に当たった所
+    - SceneTools.Pick : Live2D の板も選ぶ (Inspector.LastLive2DHit に当たった所を入れる)
+    - ProjectPanel : Live2D のアイコン
+    - AssetDependencies.walkLive2D : model3.json の FileReferences の文字を全部、model3.json のフォルダからの相対で足す (Assets の外は無視)
+    - Live2DSamples (Assets > Create Live2D Samples) : リポジトリの CubismSample_hiyori_ja/hiyori_pro/runtime を
+      Assets/Samples/Live2D/hiyori_pro に写す (同じ大きさのファイルは写さない)、Floor のマテリアル、Assets/Scenes/live2d_demo.scene.json
+      (ひより (縦のビルボード、高さ 1.8 m)、床、太陽、カメラ)、Scripts/Live2DDemo.cs。見本のモデルが無ければ何も書かず知らせるだけ
+    - 見本のスクリプト Project/Scripts/Live2DDemo.cs (エディターに埋め込む) : クリックで TapArea (Body) → TapMotion (Tap@Body)、
+      1 / 2 でモーションのグループ / 表情、右下の UI の窓 (ULive2DImage と、当たった所の文字)
+    - EditorTest.Live2D.cs (--editor-test-section live2d、全体のテストにも入れた)
+  その他
+    - GameEngine_console の Live2D の見本のクラスの名前を Live2DBenchmark / Live2DBenchmarkSystem に変えた
+      (Game.dll の Live2DDemo と同じ名前になるため。internal で、動きは同じ)
+    - .gitignore : Assets/Samples/Live2D/hiyori_pro/ と hiyori_pro.meta (Live2D のモデルは git に入れない)
+    - Docs/Manual (Live2DModel の節にエディター / クリック / 見本)、Docs/Reference (live2d の記事に当たりとエディター)
+    - Engine.props 7.10.0.0、Package/Editor/TsumugiEngine_v7.10.0.0 (Live2D.dll は入れないまま)
+
+■ 確かめたこと
+  - Live2DDllTest (Debug、デバッグレイヤー付き) : hiyori_free Body 88 マス (u 0.39-0.61, v 0.27-0.58)、Ren Body 70 マス (v 0.20-0.48)、
+    Ren Head 12 マス (v 0.05-0.14。頭が体の上 = 向きが合う)。隅は外れ。RESULT PASS
+  - --editor-test-section live2d (Release) : 13 / 0
+      アセットの種類 / 相対のパス、見本を書く (17 個のモデルのファイル、もう一度書いても写し直さない)、Build Game の依存 17 個全部、
+      シーンを開く (1 体 / 描いた 1 / 描画 113)、Inspector (表情 → 元に戻す)、パラメーターの上書き (27 → 戻すと 3.87、シーンに書かない)、
+      当たり (Body 88 マス、中心 uv 0.50, 0.42、隅と知らない名前は外れ)、シーンビューで選ぶ (Body)、
+      再生してクリック (Input.Simulate) → Tap@Body (taps 1)、保存 → 開くで同じ値、外す / 付け直す 3 回で数が増えない
+  - 全体の --editor-test (Release) : 1576 / 1 (sprites「a ray hits the sprite quad」は前の版から)。テストが保存し直した見本のシーン / カットシーンは git で戻した
+  - Package/Editor/TsumugiEngine_v7.10.0.0 を作った (Live2D.dll / Live2D のモデルは入っていない)
+  - PazzleGame / AssetCheckProject : 確かめるスクリプトで名前のぶつかり 0、そのまま上げてよい
+
+■ つまずいた所
+  - スクリプトには Engine が無いので、光線を作る ScreenPointToRay を使えなかった。GraphicsSettings.Current と MouseRay を足した
+    (エディターの Input.MousePosition は窓の座標なので Game ビューのずれを引く)
+  - Live2DDemo という名前が GameEngine_console (Game.dll を参照する) の internal のクラスと重なる。コンソールの方の名前を変えた
+  - ref のローカル (ref var model) はラムダの中で使えない (CS8175)
+  - Assets の .meta は git に入れる決まりなので、写したモデルのフォルダごと .gitignore に入れた (フォルダの .meta も)
+
+■ できていない所 (L2D4)
+  - パッケージで Live2D.dll をどう配るか (Live2D の許諾)、版 8.0.0.0、古いエディターを残す

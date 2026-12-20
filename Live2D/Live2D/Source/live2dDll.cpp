@@ -314,6 +314,26 @@ LIVE2D_API int32_t Live2D_SetExpression(uint32_t model, const char* name)
     return m && m->SetExpression(name) ? 1 : 0;
 }
 
+// ---------- 当たり (v7.10 L2D3) ----------
+
+LIVE2D_API uint32_t Live2D_GetHitAreaCount(uint32_t model)
+{
+    auto* m = find(model);
+    return m ? m->GetHitAreaCount() : 0;
+}
+
+LIVE2D_API uint32_t Live2D_GetHitAreaName(uint32_t model, uint32_t index, char* out, uint32_t capacity)
+{
+    auto* m = find(model);
+    return copyString(m ? m->GetHitAreaName(index) : nullptr, out, capacity);
+}
+
+LIVE2D_API int32_t Live2D_HitTest(uint32_t model, const char* area, float u, float v)
+{
+    auto* m = find(model);
+    return m && area && m->HitTest(area, u, v) ? 1 : 0;
+}
+
 // ---------- パラメーター ----------
 
 LIVE2D_API uint32_t Live2D_GetParameterCount(uint32_t model)

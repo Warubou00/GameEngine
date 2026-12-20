@@ -585,6 +585,7 @@ internal sealed class ProjectPanel : IDisposable
         AssetKind.VfxGraph => ("VfxGr", 0xFF2060C0u),     // v5.5
         AssetKind.Sdf => ("SDF", 0xFF208090u),            // v5.6
         AssetKind.BonePhysics => ("BonePhy", 0xFF6090D0u),   // v6.3 BP1
+        AssetKind.Live2DModel => ("Live2D", 0xFFB060E0u),   // v7.10 L2D3
         AssetKind.PostEffectShader => ("FX HLSL", 0xFF5050C0u),    // v2.5
         AssetKind.Cutscene => ("Cutscene", 0xFF2060D0u),   // v3.1
         AssetKind.UserData => ("Data", 0xFF9060C0u),   // v2.0 : UserData

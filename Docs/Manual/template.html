@@ -1324,6 +1324,13 @@ protected override void OnSpriteFinished(ref Player p) { ... }</code></pre>
 model.Instance?.StartRandomMotion("Tap@Body");        // モーションのグループ
 model.Instance?.SetParameter("ParamAngleX", 20.0f);   // パラメーターを上書き (ClearParameter で戻す)</code></pre>
 <p>描くのは Live2D.dll です。Cubism SDK for Native を置いて <code>Live2D/Live2D/Live2D.vcxproj</code> をビルドした時だけあり、無ければモデルは出ません (<code>Live2DInstance.IsAvailable</code>)。出力は乗算済みアルファで、板は半透明として描き、影は落としません。</p>
+<p><b>エディターで (v7.10)</b> : <code>.model3.json</code> は Project で「Live2D」のアセットになり、<b>Model</b> の欄へドラッグできます (moc3 / テクスチャ / モーションなどは model3.json と同じフォルダに置いたまま。Build Game は model3.json が使うファイルを全部入れます)。Inspector のコンポーネントの下に、状態 (読めたか / キャンバス / パラメーターとパーツの数)、<b>Preview</b> (描いたテクスチャ)、<b>Motions</b> (グループごとの ▶ ボタン)、<b>Expressions</b> (押すと Expression の欄が変わる。元に戻せる)、<b>Parameters</b> (スライダー。確かめる用で、シーンには保存しません。x / Reset All で戻す)、<b>Hit areas</b> が出ます。シーンビューで板をクリックすると選ばれ、当たった HitArea が Inspector に出ます。</p>
+<p><b>クリックで反応させる</b> : モデルの設定 (model3.json の HitAreas) の当たりの場所を、板の上の光線で調べます。透明な所や決めた場所の外は <code>HitArea</code> が null です。</p>
+<pre><code>if (Input.GetMouseButtonDown(MouseButtons.Left) &amp;&amp; Live2DPicking.RaycastMouse(World, out var hit) &amp;&amp; hit.HitArea == "Body")
+    World.Get&lt;Live2DModel&gt;(hit.Entity).Instance?.StartRandomMotion("Tap@Body");
+// 光線を自分で作る時 : GraphicsSettings.Current.ScreenPointToRay(pixel, out origin, out direction) → Live2DPicking.Raycast
+// テクスチャの UV で調べる時 : instance.HitTest("Body", uv) / instance.HitTestAny(uv)</code></pre>
+<p><b>見本</b> : <b>Assets &gt; Create Live2D Samples</b> が、リポジトリの <code>CubismSample_hiyori_ja</code> のひより (hiyori_pro) を <code>Assets/Samples/Live2D/hiyori_pro</code> に写し、<code>Assets/Scenes/live2d_demo.scene.json</code> と <code>Scripts/Live2DDemo.cs</code> を作ります。再生して体をクリックすると Tap@Body を流し、1 / 2 でモーションのグループ / 表情を替え、右下の UI の窓 (<code>ULive2DImage</code>) にも同じモデルが出ます。見本のモデルが見つからなければ、何も書かずに知らせるだけです (Live2D のモデルは git に入れません)。</p>
 </section>
 <section data-comp="CutscenePlayer">
 <p>カットシーン (<code>.cutscene.json</code>) を再生します (v3.1。Unity の Timeline / UE の Sequencer に当たります)。カットシーンは「役」(動かす物) ごとのトラック (Transform / Property / Activation / Animation / Event / Audio) と、全体のトラック (カメラの切り替え / イベント / 音) でできています。<b>Play On Start</b> なら再生を始めた時に最初から再生します。<b>Wrap</b> で終わりの動き (アセットのまま / 1 回 / 繰り返し) を上書きでき、<b>Restore On Stop</b> なら止めた / 終わった時に動かした値を元に戻します。<b>Bindings</b> で役の名前にシーンの物を結びます (アセットの役を差し替える時、スクリプトで渡す役の時)。</p>

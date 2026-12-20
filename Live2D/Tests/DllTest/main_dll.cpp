@@ -5,6 +5,7 @@
 //     まばたきは乱数を使うので止める。他 (呼吸 / 物理 / ポーズ) は同じ順に動く
 //   - --frames-in-flight で、フレームごとに GPU を待たずに続けて描く (DeviceInfo のフレームの使い回しを確かめる)
 // =============================================================================
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -327,6 +328,29 @@ int main(int argc, char** argv)
         }
         Live2DStats stats = {};
         Live2D_GetStats(&stats);
+        // v7.10 L2D3 : 当たり。UV を 32 x 32 で調べ、当たる所があり、左上の角 (透明) は当たらないこと
+        for (uint32_t area = 0; area < Live2D_GetHitAreaCount(model); ++area)
+        {
+            char name[128] = {};
+            Live2D_GetHitAreaName(model, area, name, sizeof(name));
+            int hits = 0;
+            float minU = 1.0f, maxU = 0.0f, minV = 1.0f, maxV = 0.0f;
+            for (int y = 0; y < 32; ++y)
+            {
+                for (int x = 0; x < 32; ++x)
+                {
+                    const float u = (x + 0.5f) / 32.0f, v = (y + 0.5f) / 32.0f;
+                    if (!Live2D_HitTest(model, name, u, v)) continue;
+                    ++hits;
+                    minU = (std::min)(minU, u); maxU = (std::max)(maxU, u);
+                    minV = (std::min)(minV, v); maxV = (std::max)(maxV, v);
+                }
+            }
+            const bool corner = Live2D_HitTest(model, name, 0.01f, 0.01f) != 0;
+            Log("%s HIT %s : %s %d / 1024 cells, u %.2f-%.2f v %.2f-%.2f, corner %s", hits > 0 && !corner ? "OK" : "NG", scenario.Name, name, hits,
+                minU, maxU, minV, maxV, corner ? "HIT" : "miss");
+            if (hits == 0 || corner) ++failures;
+        }
         Log("OK %s : parameters=%u parts=%u motions(group0)=%u expressions=%u", scenario.Name, Live2D_GetParameterCount(model), Live2D_GetPartCount(model),
             Live2D_GetMotionGroupCount(model) > 0 ? 1u : 0u, Live2D_GetExpressionCount(model));
         // GPU を待たずに捨てる (DeviceInfo が使い終わるまで持つ)

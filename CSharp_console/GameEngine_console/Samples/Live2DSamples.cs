@@ -12,7 +12,7 @@ namespace GameEngine_console;
 //   1 / 2 : Idle 以外のモーションのグループ / 表情を順に替える
 //   [Live2D] に 起動 3 秒以降の平均 (Live2D の描画パスの GPU / CPU の時間、Live2D.dll の描く / 動かす CPU の時間) を 120 フレームごとに出す
 // ==========================================================================
-internal static class Live2DDemo
+internal static class Live2DBenchmark
 {
     public static string DefaultModel()
     {
@@ -50,13 +50,13 @@ internal static class Live2DDemo
             var slot = canvas.AddChildToCanvas(image, new Vector2(1280 - 330, 720 - 330), new Vector2(320, 320));
             UI.CreateWidget(canvas, new Vector2(1280, 720)).AddToViewport(10);
         }
-        engine.AddSystem(new Live2DDemoSystem(world, image, count, textureSize));
+        engine.AddSystem(new Live2DBenchmarkSystem(world, image, count, textureSize));
         Profiler.PassTimingEnabled = true;
         Console.WriteLine($"[Live2D] {count} x {Path.GetFileName(model)} ({textureSize}px). 1 : next motion group / 2 : next expression");
     }
 }
 
-internal sealed class Live2DDemoSystem : ISystem
+internal sealed class Live2DBenchmarkSystem : ISystem
 {
     private readonly World _world;
     private readonly ULive2DImage? _image;
@@ -66,7 +66,7 @@ internal sealed class Live2DDemoSystem : ISystem
     private int _frames, _expression, _motion;
     private double _gpu, _cpu, _draw, _update, _frameMs;
 
-    public Live2DDemoSystem(World world, ULive2DImage? image, int count, int size)
+    public Live2DBenchmarkSystem(World world, ULive2DImage? image, int count, int size)
     {
         _world = world;
         _image = image;

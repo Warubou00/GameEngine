@@ -120,6 +120,13 @@ LIVE2D_API void     Live2D_SetParameterOverride(uint32_t model, uint32_t index, 
 LIVE2D_API void     Live2D_ClearParameterOverride(uint32_t model, int32_t index);   // -1 = 全部
 LIVE2D_API void     Live2D_SetLipSync(uint32_t model, float value);   // 0〜1 (口の開き)
 
+// ---------- 当たり (v7.10 L2D3) ----------
+// HitAreas (model3.json) の名前。当たりは、その形の頂点の囲み (SDK の IsHit と同じ)
+LIVE2D_API uint32_t Live2D_GetHitAreaCount(uint32_t model);
+LIVE2D_API uint32_t Live2D_GetHitAreaName(uint32_t model, uint32_t index, char* out, uint32_t capacity);
+// 描いたテクスチャの UV (0,0 = 左上 / 1,1 = 右下) が area に当たるか。1 = 当たった。まだ描いていなければ 0
+LIVE2D_API int32_t  Live2D_HitTest(uint32_t model, const char* area, float u, float v);
+
 // ---------- パーツ ----------
 LIVE2D_API uint32_t Live2D_GetPartCount(uint32_t model);
 LIVE2D_API uint32_t Live2D_GetPartName(uint32_t model, uint32_t index, char* out, uint32_t capacity);
