@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cmath>
 #include <cstring>
 
 #include "Live2DFiles.hpp"
@@ -379,6 +380,12 @@ namespace Live2DEngine
         {
             projection.Scale(static_cast<float>(height) / static_cast<float>(width), 1.0f);
         }
+        // HitTest 用 : ビュー → 描画先 (投影は拡大だけ。その後に Scale / Offset を掛ける)
+        _viewToNdcScaleX = projection.GetScaleX() * _drawSettings.Scale;
+        _viewToNdcScaleY = projection.GetScaleY() * _drawSettings.Scale;
+        _viewToNdcOffsetX = _drawSettings.OffsetX;
+        _viewToNdcOffsetY = _drawSettings.OffsetY;
+        _drawn = true;
         projection.MultiplyByMatrix(_modelMatrix);
         float m[16];
         std::memcpy(m, projection.GetArray(), sizeof(m));
@@ -480,6 +487,36 @@ namespace Live2DEngine
     }
 
     // ---------- 表情 ----------
+
+    uint32_t UserModel::GetHitAreaCount() const
+    {
+        return _setting ? static_cast<uint32_t>(_setting->GetHitAreasCount()) : 0;
+    }
+
+    const char* UserModel::GetHitAreaName(uint32_t index) const
+    {
+        return _setting && index < GetHitAreaCount() ? _setting->GetHitAreaName(static_cast<csmInt32>(index)) : nullptr;
+    }
+
+    bool UserModel::HitTest(const char* area, float u, float v)
+    {
+        if (!_setting || !_model || !_drawn) return false;
+        const float scaleX = _viewToNdcScaleX, scaleY = _viewToNdcScaleY;
+        if (std::fabs(scaleX) < 1e-8f || std::fabs(scaleY) < 1e-8f) return false;
+        // UV → 描画先の -1〜1 (上が +) → ビュー
+        const float ndcX = u * 2.0f - 1.0f;
+        const float ndcY = 1.0f - v * 2.0f;
+        const float viewX = (ndcX - _viewToNdcOffsetX) / scaleX;
+        const float viewY = (ndcY - _viewToNdcOffsetY) / scaleY;
+        for (csmInt32 i = 0; i < _setting->GetHitAreasCount(); ++i)
+        {
+            if (std::strcmp(_setting->GetHitAreaName(i), area) == 0)
+            {
+                return IsHit(_setting->GetHitAreaId(i), viewX, viewY);
+            }
+        }
+        return false;
+    }
 
     const char* UserModel::GetExpressionName(uint32_t index) const
     {

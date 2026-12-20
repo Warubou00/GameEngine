@@ -12,7 +12,8 @@ namespace GameEngine;
 //
 //   // スクリプトから
 //   ref var live2D = ref GetComponent<Live2DModel>();
-//   live2D.Instance?.StartMotion("TapBody", 0);
+//   live2D.Instance?.StartMotion("Tap@Body", 0);          // グループの名前は model3.json の Motions
+//   if (Input.GetMouseButtonDown(MouseButtons.Left) && Live2DPicking.RaycastMouse(World, out var hit) && hit.HitArea == "Body") ...   // v7.10 : クリック
 //   live2D.Instance?.SetParameter("ParamAngleX", 30f);
 //   live2D.Expression = "f01";
 // ==========================================================================
@@ -30,7 +31,7 @@ public enum Live2DDisplay
 public struct Live2DModel : IComponent
 {
     /// <summary>model3.json (アセットのパス)</summary>
-    public string Model;
+    [AssetPath(AssetKind.Live2DModel)] public string Model;
 
     /// <summary>描くテクスチャの大きさ (ピクセル)</summary>
     public int TextureWidth;
@@ -69,6 +70,7 @@ public struct Live2DModel : IComponent
     // ---------- エンジンが使う ----------
     internal Live2DInstance? LoadedInstance;
     internal string? LoadedPath;
+    internal string? LoadErrorText;      // v7.10 : 読めなかった理由 (Inspector に出す)
     internal uint OwnerPlusOne;          // 読んだエンティティの番号 + 1 (写した物が同じモデルを使わないように)
     internal string? AppliedExpression;
     internal uint RenderObject;          // 板の C++ の描画オブジェクト (InvalidHandle = 無し)
@@ -103,4 +105,7 @@ public struct Live2DModel : IComponent
 
     /// <summary>読み込んだモデル (読めていなければ null)。モーション / 表情 / パラメーターはこれで</summary>
     public readonly Live2DInstance? Instance => LoadedInstance;
+
+    /// <summary>v7.10 : 読めなかった理由 (読めた / まだ読んでいない時は null)</summary>
+    public readonly string? LoadError => LoadErrorText;
 }

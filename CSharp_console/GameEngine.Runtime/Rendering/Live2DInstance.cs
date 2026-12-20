@@ -11,7 +11,7 @@ namespace GameEngine;
 //   描いた絵は乗算済みアルファ (色 × α)。TextureIndex は UI / マテリアルのテクスチャの番号として読める
 //
 //   ref var live2D = ref GetComponent<Live2DModel>();
-//   live2D.Instance?.StartMotion("TapBody", 0, Live2DMotionPriority.Normal);
+//   live2D.Instance?.StartMotion("Tap@Body", 0, Live2DMotionPriority.Normal);
 //   live2D.Instance?.SetParameter("ParamAngleX", 30f);
 // ==========================================================================
 
@@ -161,6 +161,31 @@ public sealed class Live2DInstance : IDisposable
 
     /// <summary>表情を付ける (null / 空で外す)。戻り値 = 付けたか (無い名前なら false)</summary>
     public bool SetExpression(string? name) => IsValid && Live2DNativeMethods.Live2D_SetExpression(Id, string.IsNullOrEmpty(name) ? null : name) != 0;
+
+    // ---------- 当たり (v7.10 L2D3) ----------
+
+    /// <summary>model3.json の HitAreas の名前</summary>
+    public unsafe IReadOnlyList<string> HitAreas
+    {
+        get
+        {
+            if (!IsValid) return Array.Empty<string>();
+            var count = Live2DNativeMethods.Live2D_GetHitAreaCount(Id);
+            var list = new string[count];
+            for (uint i = 0; i < count; i++) { var index = i; list[i] = Live2DNativeMethods.ReadString((o, c) => Live2DNativeMethods.Live2D_GetHitAreaName(Id, index, o, c)); }
+            return list;
+        }
+    }
+
+    /// <summary>描いたテクスチャの uv (0,0 = 左上 / 1,1 = 右下) が area に当たるか (最後に描いた時の大きさ / 位置で。まだ描いていなければ false)</summary>
+    public bool HitTest(string area, Vector2 uv) => IsValid && !string.IsNullOrEmpty(area) && Live2DNativeMethods.Live2D_HitTest(Id, area, uv.X, uv.Y) != 0;
+
+    /// <summary>uv に当たった最初の HitArea の名前 (無ければ null)</summary>
+    public string? HitTestAny(Vector2 uv)
+    {
+        foreach (var area in HitAreas) if (HitTest(area, uv)) return area;
+        return null;
+    }
 
     // ---------- パラメーター ----------
 

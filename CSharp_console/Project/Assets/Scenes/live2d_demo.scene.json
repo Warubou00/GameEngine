@@ -1,0 +1,220 @@
+{
+  "format": "GameEngineScene",
+  "version": 1,
+  "entities": [
+    {
+      "id": "d94541a5-1f87-4f61-aa5d-ff326202cf8c",
+      "name": "Main Camera",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Camera",
+          "FieldOfView": 45,
+          "NearClip": 1,
+          "FarClip": 10000,
+          "Orthographic": false,
+          "Depth": 0,
+          "ViewportRect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "ClearFlags": "Skybox",
+          "BackgroundColor": [
+            0.1,
+            0.2,
+            0.4
+          ],
+          "CullingMask": 4294967295,
+          "RenderPath": "Forward",
+          "AntiAliasing": "Fxaa",
+          "Ssao": {
+            "Enabled": true,
+            "Radius": 0.6,
+            "Intensity": 1.5,
+            "Bias": 0.02,
+            "SampleCount": 12,
+            "ResolutionScale": 0.5
+          },
+          "Fxaa": {
+            "Subpixel": 0.75,
+            "EdgeThreshold": 0.166,
+            "EdgeThresholdMin": 0.0833
+          },
+          "Exposure": 1,
+          "Tonemapper": "ACES",
+          "Gamma": 2.2,
+          "PostProcessing": true,
+          "PostProcessProfile": "",
+          "VolumeMask": 4294967295
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            1.05,
+            -2.9
+          ],
+          "Rotation": [
+            0.034421433,
+            0,
+            0,
+            0.9994074
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "9617fe17-58b0-4d67-b3d0-4fa971725981",
+      "name": "Sun",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.DirectionalLight",
+          "Color": [
+            1,
+            0.97,
+            0.92
+          ],
+          "Intensity": 1.1,
+          "CastShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            -3,
+            6,
+            -4
+          ],
+          "Rotation": [
+            0.40238908,
+            0.2863725,
+            -0.1341297,
+            0.85911757
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "d927b6fa-8983-473e-a424-7b1bc5fc2695",
+      "name": "Floor",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.MeshRenderer",
+          "Model": {
+            "path": "builtin:Plane"
+          },
+          "Materials": [
+            {
+              "guid": "26aa9f5f-b6ed-4bdb-8e7a-0a9a02908d06",
+              "path": "Assets/Samples/Live2D/Floor.material.json"
+            }
+          ],
+          "Material": null,
+          "CastShadows": true,
+          "ReceiveShadows": true
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            0,
+            1
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            12,
+            1,
+            12
+          ],
+          "Parent": null
+        }
+      ]
+    },
+    {
+      "id": "0076c3d7-feeb-49e6-94a4-fe849ccd5dff",
+      "name": "Hiyori",
+      "active": true,
+      "components": [
+        {
+          "type": "GameEngine.Live2DModel",
+          "Model": "Assets/Samples/Live2D/hiyori_pro/hiyori_pro_t11.model3.json",
+          "TextureWidth": 1024,
+          "TextureHeight": 1024,
+          "Display": "Billboard",
+          "Height": 1.8,
+          "Pivot": [
+            0.5,
+            0
+          ],
+          "Billboard": "Vertical",
+          "Color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "ModelScale": 1,
+          "ModelOffset": [
+            0,
+            0
+          ],
+          "IdleMotionGroup": "Idle",
+          "Expression": "",
+          "Speed": 1,
+          "EyeBlink": true,
+          "Breath": true,
+          "Physics": true,
+          "Pose": true,
+          "LipSync": true,
+          "HighPrecisionMask": false
+        },
+        {
+          "type": "GameEngine.Transform",
+          "Position": [
+            0,
+            0,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ],
+          "Parent": null
+        },
+        {
+          "type": "GameEngine_console.Live2DDemo",
+          "TapArea": "Body",
+          "TapMotion": "Tap@Body",
+          "ShowWindow": true
+        }
+      ]
+    }
+  ]
+}

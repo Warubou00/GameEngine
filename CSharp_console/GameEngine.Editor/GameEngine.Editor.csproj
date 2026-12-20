@@ -53,6 +53,8 @@
     <EmbeddedResource Include="..\Project\Scripts\VfxDemo.cs" LogicalName="Samples/VfxDemo.cs" Visible="false" />
     <!-- v7.0 BP6 : 揺れものの見本のスクリプト (Assets > Create Bone Physics Samples。正本は Project/Scripts/BonePhysicsDemo.cs) -->
     <EmbeddedResource Include="..\Project\Scripts\BonePhysicsDemo.cs" LogicalName="Samples/BonePhysicsDemo.cs" Visible="false" />
+    <!-- v7.10 L2D3 : Live2D の見本のスクリプト (Assets > Create Live2D Samples。正本は Project/Scripts/Live2DDemo.cs) -->
+    <EmbeddedResource Include="..\Project\Scripts\Live2DDemo.cs" LogicalName="Samples/Live2DDemo.cs" Visible="false" />
   </ItemGroup>
 
   <Import Project="..\NativeEngine.targets" />

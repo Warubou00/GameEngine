@@ -68,6 +68,9 @@ CSharp_console/Project/Assets/**/*.*
 !CSharp_console/Project/Assets/Samples/Fbx/*.fbx
 !CSharp_console/Project/Assets/Textures/Noise/*.png
 !CSharp_console/Project/Assets/Textures/Noise/*.jpg
+# Live2D の見本のモデル (v7.10。Assets > Create Live2D Samples がリポジトリの CubismSample_hiyori_ja から写す。Live2D の物なので .meta も入れない)
+CSharp_console/Project/Assets/Samples/Live2D/hiyori_pro/
+CSharp_console/Project/Assets/Samples/Live2D/hiyori_pro.meta
 CSharp_console/Project/Library/
 # 書き出したゲーム (ED8 後半。File > Build Game の既定の書き出し先)
 CSharp_console/Project/Build/

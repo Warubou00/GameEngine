@@ -466,6 +466,7 @@ internal sealed partial class EditorApp
             if (ImGui.MenuItem("Create Cutscene Samples")) Console.WriteLine($"[Assets] Cutscene samples : {CutsceneSamples.Write(_database, _engine.Assets).Count} files ({CutsceneSamples.Folder}, {CutsceneSamples.ScenePath})");   // v4.0
             if (ImGui.MenuItem("Create Audio Samples")) Console.WriteLine($"[Assets] Audio samples : {AudioSamples.Write(_database, _engine.Assets).Count} files ({AudioSamples.Folder}, {AudioSamples.ScenePath})");   // v5.0
             if (ImGui.MenuItem("Create Bone Physics Samples")) Console.WriteLine($"[Assets] Bone Physics samples : {BonePhysicsSamples.Write(_database, _engine.Assets).Count} files ({BonePhysicsSamples.Folder}, {BonePhysicsSamples.ScenePath})");   // v7.0 BP6
+            if (ImGui.MenuItem("Create Live2D Samples")) { var files = Live2DSamples.Write(_database, _engine.Assets, out var message); Console.WriteLine($"[Assets] Live2D samples : {message}"); }   // v7.10 L2D3
             if (ImGui.MenuItem("Create VFX Samples")) Console.WriteLine($"[Assets] VFX samples : {VfxSamples.Write(_database, _engine.Assets).Count} files ({VfxSamples.Folder}, {VfxSamples.ScenePath}, {VfxSamples.TrailScenePath})");   // v5.1 VX1 (v5.3 : vfx_trail_beam)
             if (ImGui.MenuItem("Create Post Effect Samples")) Console.WriteLine($"[Assets] Post effect samples : {PostEffectSamples.Write(_database, _engine.Assets).Count} files ({PostEffectSamples.Folder}, {PostEffectSamples.ScenePath})");   // v2.7
             ImGui.EndMenu();
