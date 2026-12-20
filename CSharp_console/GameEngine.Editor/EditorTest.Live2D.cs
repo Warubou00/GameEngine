@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using System.Reflection;
 
@@ -194,5 +195,87 @@ internal sealed partial class EditorTest
         if (File.Exists(database.FullPath(tempScene) + ".meta")) File.Delete(database.FullPath(tempScene) + ".meta");
         database.Refresh();
         for (int i = 0; i < 2; i++) yield return 0;
+    }
+
+    // ======================================================================
+    // v8.0 L2D4 : Live2D.dll を探す場所 / Build Game (--editor-test-section live2d-build。live2d と全体のテストにも入る)
+    //   1. 探す場所の順 (exe の隣 → プロジェクトの Plugins/Live2D → %LOCALAPPDATA%/TsumugiEngine/Plugins/Live2D)、読んだ DLL の版
+    //   2. Live2D を使うシーンだけが Live2D.dll を入れる (使わないシーンは入れない)
+    //   3. live2d_demo を書き出す (Data.pak にまとめる) → Live2D.dll と注意が入る → 書き出したゲームを動かすとモデルを読む
+    // ======================================================================
+    private IEnumerable<int> live2DBuild()
+    {
+        var database = _app.Database;
+        _app.CloseToolWindowsForTest();
+
+        // ---------- 1. 探す場所 ----------
+        var paths = Live2DInstance.LibrarySearchPaths(database.ProjectRoot);
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        check(paths.Count == 3 && paths[0] == Path.Combine(AppContext.BaseDirectory, "Live2D.dll") &&
+              paths[1] == Path.Combine(database.ProjectRoot, "Plugins", "Live2D", "Live2D.dll") &&
+              paths[2] == Path.Combine(local, "TsumugiEngine", "Plugins", "Live2D", "Live2D.dll") && Live2DInstance.SharedLibraryFolder == Path.GetDirectoryName(paths[2]),
+              $"[live2d-build] Live2D.dll is searched next to the exe, then in the project's Plugins/Live2D, then in %LOCALAPPDATA%/TsumugiEngine/Plugins/Live2D");
+        if (!Live2DInstance.IsAvailable)
+        {
+            check(Live2DInstance.UnavailableReason is { Length: > 0 } && !Live2DInstance.RetryLoad(),
+                  $"[live2d-build] Live2D.dll is not found : the reason is shown ({Live2DInstance.UnavailableReason}) and looking again does not crash. The rest is skipped");
+            yield break;
+        }
+        check(Live2DInstance.LibraryPath is { } loaded && File.Exists(loaded) && Live2DInstance.UnavailableReason == null && Live2DInstance.RetryLoad(),
+              $"[live2d-build] Live2D.dll is loaded from {Live2DInstance.LibraryPath} (a new enough API)");
+
+        if (Live2DSamples.FindSource(database) == null && !File.Exists(database.FullPath(Live2DSamples.ModelPath)))
+        {
+            check(true, "[live2d-build] the sample model is not found : the build checks are skipped");
+            yield break;
+        }
+        if (database.Find(Live2DSamples.ScenePath) == null || !File.Exists(database.FullPath(Live2DSamples.ModelPath))) Live2DSamples.Write(database, _app.Engine.Assets, out _);
+        yield return 0;
+
+        // ---------- 2. 使うシーンだけ ----------
+        var builder = _app.BuildWindow.Builder;
+        var other = builder.CollectAssets(new BuildSettings { Scenes = { "Assets/Scenes/showcase.scene.json" } });
+        var uses = builder.CollectAssets(new BuildSettings { Scenes = { Live2DSamples.ScenePath } });
+        check(!GameBuilder.UsesLive2D(other) && GameBuilder.UsesLive2D(uses) && builder.FindLive2DLibrary(null) == Live2DInstance.LibraryPath,
+              "[live2d-build] only a scene with a Live2D model needs Live2D.dll, and the build takes the one the editor loaded");
+
+        // ---------- 3. 書き出す → 動かす ----------
+        var buildFolder = Path.Combine(Path.GetTempPath(), "ge_editor_test_build_live2d");
+        if (Directory.Exists(buildFolder)) Directory.Delete(buildFolder, true);
+        var settings = new BuildSettings
+        {
+            ProductName = "Live2D Demo Test", Width = 640, Height = 360, VSync = false, OutputFolder = buildFolder,
+            IncludeDotnet = false, PackAssets = true, Scenes = { Live2DSamples.ScenePath },
+        };
+        var dependencies = builder.CollectAssets(settings);
+        var task = Task.Run(() => builder.Build(settings, dependencies));
+        while (!task.IsCompleted) yield return 0;
+        var build = task.Result;
+        var dll = Path.Combine(buildFolder, "Live2D.dll");
+        check(build.Ok && build.UsesLive2D && File.Exists(dll) && build.Live2DLibrary == Live2DInstance.LibraryPath &&
+              build.Warnings.Contains(GameBuilder.Live2DLicenseNotice) && File.Exists(Path.Combine(buildFolder, Pak.FileName)),
+              $"[live2d-build] build live2d_demo (Data.pak) : Live2D.dll is next to the exe and the license notice is in the warnings ({(build.Ok ? $"{build.TotalMs / 1000:F1} s" : build.Error)})");
+        if (!build.Ok) yield break;
+        string run()
+        {
+            var startInfo = new ProcessStartInfo(build.ExePath) { UseShellExecute = false };
+            foreach (var argument in new[] { "--scene", Live2DSamples.ScenePath, "--frames", "90" }) startInfo.ArgumentList.Add(argument);
+            using var player = Process.Start(startInfo)!;
+            if (!player.WaitForExit(90000)) player.Kill();
+            var log = Path.Combine(buildFolder, "Player.log");
+            return File.Exists(log) ? File.ReadAllText(log) : "";
+        }
+        var playerTask = Task.Run(run);
+        while (!playerTask.IsCompleted) yield return 0;
+        var playerLog = playerTask.Result;
+        var loadedLine = playerLog.Split('\n').FirstOrDefault(l => l.Contains("[Live2D] ") && l.Contains("Live2D.dll"))?.Trim() ?? "";
+        var ok = loadedLine.Contains(buildFolder, StringComparison.OrdinalIgnoreCase) && playerLog.Contains("[Live2DDemo] ready") &&
+                 !playerLog.Contains("Live2D models are disabled") && !playerLog.Contains("[Error]") && !playerLog.Contains($"[Live2D] {Live2DSamples.ModelPath}");
+        check(ok, $"[live2d-build] the built game loads Live2D.dll from its own folder and the model from Data.pak ({loadedLine})");
+        if (!ok) Console.WriteLine(playerLog);
+        Directory.Delete(buildFolder, true);
+        _app.OpenScene(database.FullPath("Assets/Scenes/showcase.scene.json"));
+        if (_app.PendingPrompt != null) _app.ResolvePrompt(UnsavedChoice.DontSave);
+        yield return 0;
     }
 }

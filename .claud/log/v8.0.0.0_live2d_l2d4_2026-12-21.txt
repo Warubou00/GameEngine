@@ -1,0 +1,55 @@
+v8.0.0.0 Live2D の仕上げ (L2D4) 2026-12-21  ブランチ feature/live2d-l2d4
+
+■ 目的
+  Live2D 対応 (L2D1-L2D4) の仕上げ。Live2D.dll の配り方を決め、パッケージのエディターでも使えるようにし、
+  書き出したゲームに入れる、使い方と許諾をマニュアルに書く
+
+■ 許諾を調べた結果 (Live2D の公式のページ。法律の判断ではない)
+  - Live2D Proprietary Software License (Cubism Core) : 配れるのは RedistributableFiles.txt の物を、条件 (5.2) を満たして作品に入れる時だけ
+  - 他の人が作品を作る道具 (ユーザーがモデルを読み込める物) は「拡張性アプリケーション」で、売上に関係なく Live2D 社の審査と契約が要る
+    (収益の仕組みがあることが前提。完全に無料の物は原則として対象外)
+  - 作品 (ゲーム) を出すには出版許諾契約。直近の売上 1000 万円未満の個人 / 小規模は契約料が無料 (出す前の申請が要る場合がある)
+  - 見本のモデル (ひより) : 改変の禁止、クレジットの表示などの条件
+  → エンジンのパッケージには Live2D.dll を入れない (L2D2 から同じ)。使う人が SDK から作り、決まった場所に置く
+
+■ やったこと
+  Live2D.dll
+    - Live2D_GetApiVersion (live2d.h の LIVE2D_API_VERSION = 2)。この関数の無い (v7.9 の) DLL は古い物として使わない
+  C# (Runtime)
+    - Live2DRuntime : NativeLibrary.SetDllImportResolver で Live2D.dll を
+      exe の隣 → プロジェクトの Plugins/Live2D → %LOCALAPPDATA%/TsumugiEngine/Plugins/Live2D の順に探す。
+      版が RequiredApiVersion より古い / 版の関数が無い → 使わない (理由を残す)。見つからなかった時だけ探し直せる
+    - Live2DInstance.LibraryPath / UnavailableReason / LibrarySearchPaths / SharedLibraryFolder / RetryLoad
+  エディター
+    - GameBuilder : Player の出力の Live2D.dll はいつもは写さず、Live2D のモデル (.model3.json) を入れるゲームにだけ入れる
+      (エディターが読んだ物 → Player の出力 → 探す場所の順)。入れたら許諾の注意、無ければ「モデルが出ない」の注意を Warnings に
+    - Build Game の窓 : 入れるアセットの所と結果に Live2D の知らせ
+    - Inspector : Live2D.dll が無い / 古い時に、理由、探した場所、Open Project Plugins Folder / Look Again / How To (マニュアル)
+    - EditorTest.Live2D.cs : live2DBuild (--editor-test-section live2d-build。live2d と全体のテストにも入る)
+  その他
+    - Docs/Manual : Live2DModel の節に「Live2D を使うには (v8.0)」(SDK / ビルド / 置き場所 / 探し直す / 配る時の許諾とクレジット)
+    - Docs/Reference : live2d の記事に DLL の探し方と版
+    - .gitignore : CSharp_console/Project/Plugins/
+    - Engine.props 8.0.0.0、Package/Editor/TsumugiEngine_v8.0.0.0 (Live2D.dll は入れない)
+
+■ 確かめたこと
+  - --editor-test-section live2d (Release) : 18 / 0 (L2D3 の 13 + live2d-build の 5)
+      探す場所の順、エディターが読んだ DLL、Live2D を使うシーンだけ DLL が要る、live2d_demo を Data.pak で書き出すと
+      Live2D.dll と許諾の注意が入る (22.4 s)、書き出したゲームが自分のフォルダの Live2D.dll を読み、Data.pak のモデルを読む
+  - 全体の --editor-test (Release) : 1581 / 1 (sprites「a ray hits the sprite quad」は前の版から)
+  - run_tests.py (Release) : RESULT PASS
+  - パッケージのエディター (Live2D.dll 無し) で live2d : 無い時は理由を出して飛ばす 6 / 0、プロジェクトの Plugins/Live2D に置くと そこから読み 18 / 0
+    (書き出したゲームにはエディターが読んだ Plugins の DLL が入る)
+  - Package/Editor/TsumugiEngine_v8.0.0.0 に Live2D.dll が入っていないのを確かめた
+  - PazzleGame / AssetCheckProject : 確かめるスクリプトで Live2D のモデル 0、そのまま上げてよい
+
+■ つまずいた所
+  - Data.pak にまとめたゲームで Live2D.dll がモデルのファイルを読めるか : Player は起動の時に pak を一時フォルダへ展開するので、
+    ファイルのパスのまま読める (書き出したゲームを動かして確かめた)
+  - 見本を書き直すと Floor.material.json が LF で書かれ、git では変わった扱いになる (中身は同じ。git で戻した)
+  - internal の Live2DRuntime をエディターのテストから読もうとして CS0122
+
+■ 気を付けること (ご主人さまに伝えた)
+  - GitHub のリポジトリは公開で、L2D1 の D3D12 版のレンダラー (Live2D の Open Software License のコードを元にした物) が入っている。
+    許諾では全部のソースを誰でも取れる所に置くのは認められない可能性がある。どうするか (非公開にする / Live2D 社に問い合わせる /
+    外す) はご主人さまが決める

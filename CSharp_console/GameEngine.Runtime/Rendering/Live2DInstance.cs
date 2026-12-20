@@ -95,6 +95,27 @@ public sealed class Live2DInstance : IDisposable
     /// <summary>Live2D.dll を読めたか (無ければモデルは読めない)</summary>
     public static bool IsAvailable => Live2DRuntime.IsAvailable;
 
+    /// <summary>v8.0 : 読んだ Live2D.dll のパス (読めていなければ null)</summary>
+    public static string? LibraryPath => Live2DRuntime.LibraryPath;
+
+    /// <summary>v8.0 : 使えない理由 (見つからない / 古い。使える時は null)</summary>
+    public static string? UnavailableReason => Live2DRuntime.UnavailableReason;
+
+    /// <summary>
+    /// v8.0 : Live2D.dll を探す場所 (この順) :
+    ///   1. アプリ (エディター / 書き出したゲーム) の exe の隣
+    ///   2. プロジェクトの Plugins/Live2D/Live2D.dll
+    ///   3. この PC で共有する %LOCALAPPDATA%/TsumugiEngine/Plugins/Live2D/Live2D.dll (どの版のエディターでも使う)
+    /// Live2D.dll はエンジンのパッケージに入っていない (Live2D の許諾)。Cubism SDK for Native を置いて Live2D/Live2D をビルドした物を置く
+    /// </summary>
+    public static IReadOnlyList<string> LibrarySearchPaths(string? projectRoot = null) => Live2DRuntime.SearchPaths(projectRoot ?? AssetDatabase.Current?.ProjectRoot);
+
+    /// <summary>v8.0 : この PC で共有する置き場所 (%LOCALAPPDATA%/TsumugiEngine/Plugins/Live2D)</summary>
+    public static string SharedLibraryFolder => Live2DRuntime.SharedFolder;
+
+    /// <summary>v8.0 : 見つからなかった時に探し直す (置いた後に再起動しなくてよい)。戻り値 = 使えるか</summary>
+    public static bool RetryLoad() => Live2DRuntime.Retry();
+
     /// <summary>最後に描いたフレームの数 / 時間 (Live2D.dll が無ければ全部 0)</summary>
     public static Live2DStats GetStats()
     {
@@ -305,25 +326,88 @@ internal static class Live2DRuntime
     public static int InstanceCount => s_instances.Count;
     public static int DrawnLastFrame { get; private set; }
 
+    // v8.0 L2D4 : Live2D.dll の関数の組の版 (live2d.h の LIVE2D_API_VERSION。これより古い DLL は使わない)
+    public const int RequiredApiVersion = 2;
+    public const string LibraryName = "Live2D.dll";
+    private static bool s_resolverSet, s_loadedOnce;
+    private static string? s_libraryPath, s_unavailableReason;
+
+    public static string? LibraryPath => s_libraryPath;
+    public static string? UnavailableReason => s_unavailableReason;
+
+    public static string SharedFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TsumugiEngine", "Plugins", "Live2D");
+
+    public static IReadOnlyList<string> SearchPaths(string? projectRoot)
+    {
+        var list = new List<string> { Path.Combine(AppContext.BaseDirectory, LibraryName) };
+        if (!string.IsNullOrEmpty(projectRoot)) list.Add(Path.Combine(projectRoot, "Plugins", "Live2D", LibraryName));
+        list.Add(Path.Combine(SharedFolder, LibraryName));
+        return list;
+    }
+
+    // DllImport の "Live2D.dll" を、探す場所の最初にある物にする (無ければ普通の探し方 : 戻り値 0)
+    private static IntPtr resolve(string name, System.Reflection.Assembly assembly, System.Runtime.InteropServices.DllImportSearchPath? searchPath)
+    {
+        if (!name.Equals(LibraryName, StringComparison.OrdinalIgnoreCase) && !name.Equals("Live2D", StringComparison.OrdinalIgnoreCase)) return IntPtr.Zero;
+        foreach (var path in SearchPaths(AssetDatabase.Current?.ProjectRoot))
+        {
+            if (!File.Exists(path) || !System.Runtime.InteropServices.NativeLibrary.TryLoad(path, out var handle)) continue;
+            s_libraryPath = path;
+            return handle;
+        }
+        return IntPtr.Zero;
+    }
+
     /// <summary>Live2D.dll を読めたか (初めて聞かれた時に読む)</summary>
     public static bool IsAvailable
     {
         get
         {
             if (s_available is { } known) return known;
-            try { s_available = Live2DNativeMethods.Live2D_Startup() != 0; }
+            if (!s_resolverSet)
+            {
+                s_resolverSet = true;
+                try { System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(Live2DNativeMethods).Assembly, resolve); }
+                catch (InvalidOperationException) { }   // 他で決めてあれば普通の探し方 (exe の隣) だけ
+            }
+            try
+            {
+                var version = Live2DNativeMethods.Live2D_GetApiVersion();
+                s_loadedOnce = true;
+                if (version < RequiredApiVersion)
+                {
+                    s_unavailableReason = $"Live2D.dll is too old (API {version}, needs {RequiredApiVersion}). Build Live2D/Live2D again : {s_libraryPath ?? LibraryName}";
+                    s_available = false;
+                }
+                else
+                {
+                    s_available = Live2DNativeMethods.Live2D_Startup() != 0;
+                    s_unavailableReason = s_available.Value ? null : $"Live2D.dll could not start : {LastError()}";
+                }
+            }
             catch (DllNotFoundException)
             {
-                Console.WriteLine("[Live2D] Live2D.dll was not found. Live2D models are disabled.");
+                s_unavailableReason = "Live2D.dll was not found (it is not in the engine package : build it from the Cubism SDK for Native and put it in Plugins/Live2D)";
                 s_available = false;
             }
             catch (EntryPointNotFoundException)
             {
-                Console.WriteLine("[Live2D] Live2D.dll is too old. Live2D models are disabled.");
+                s_loadedOnce = true;
+                s_unavailableReason = $"Live2D.dll is too old (made before v7.10). Build Live2D/Live2D again : {s_libraryPath ?? LibraryName}";
                 s_available = false;
             }
+            s_libraryPath ??= s_available.Value ? Path.Combine(AppContext.BaseDirectory, LibraryName) : null;
+            if (s_available.Value) Console.WriteLine($"[Live2D] {s_libraryPath}");
+            else Console.WriteLine($"[Live2D] {s_unavailableReason}. Live2D models are disabled.");
             return s_available.Value;
         }
+    }
+
+    // 見つからなかった時だけ探し直す (古い DLL を一度読んだら、そのプロセスでは外せないので探し直さない)
+    public static bool Retry()
+    {
+        if (s_available == false && !s_loadedOnce) s_available = null;
+        return IsAvailable;
     }
 
     public static unsafe string LastError() =>

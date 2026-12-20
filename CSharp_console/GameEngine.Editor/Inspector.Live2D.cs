@@ -24,7 +24,7 @@ internal sealed partial class Inspector
         var m = World.Get<Live2DModel>(entity);
         if (!Live2DInstance.IsAvailable)
         {
-            ImGui.TextColored(new Vector4(1.0f, 0.75f, 0.3f, 1.0f), "Live2D.dll is not found. Put the Cubism SDK for Native and build Live2D/Live2D/Live2D.vcxproj.");
+            drawLive2DLibraryHelp();
             return;
         }
         if (string.IsNullOrEmpty(m.Model))
@@ -134,6 +134,25 @@ internal sealed partial class Inspector
     }
 
     private const uint NativeMethodsInvalid = 0xFFFFFFFFu;
+
+    // v8.0 L2D4 : Live2D.dll が無い / 古い時 : 理由、探した場所、置く場所を開く / 探し直す / マニュアル
+    private void drawLive2DLibraryHelp()
+    {
+        ImGui.TextColored(new Vector4(1.0f, 0.75f, 0.3f, 1.0f), "Live2D models are not shown");
+        ImGui.TextWrapped(Live2DInstance.UnavailableReason ?? "Live2D.dll is not loaded");
+        ImGui.TextDisabled("Live2D.dll is not in the engine package (Live2D license). Build it from the Cubism SDK for Native and put it in one of :");
+        foreach (var path in Live2DInstance.LibrarySearchPaths()) ImGui.BulletText(path);
+        var projectFolder = Path.Combine(_engine.Assets.Database?.ProjectRoot ?? "", "Plugins", "Live2D");
+        if (ImGui.Button("Open Project Plugins Folder"))
+        {
+            Directory.CreateDirectory(projectFolder);
+            System.Diagnostics.Process.Start("explorer.exe", $"\"{projectFolder}\"");
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Look Again") && Live2DInstance.RetryLoad()) Console.WriteLine($"[Live2D] loaded {Live2DInstance.LibraryPath}");
+        ImGui.SameLine();
+        if (ImGui.Button("How To")) OpenManual?.Invoke(typeof(Live2DModel));
+    }
 
     private Dictionary<int, float> live2DPreviewOf(Entity entity)
     {

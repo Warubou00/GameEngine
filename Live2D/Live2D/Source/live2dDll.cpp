@@ -153,6 +153,11 @@ namespace
 
 // ---------- 開始 / 終了 ----------
 
+LIVE2D_API int32_t Live2D_GetApiVersion()
+{
+    return LIVE2D_API_VERSION;
+}
+
 LIVE2D_API int32_t Live2D_Startup()
 {
     if (s_started) return 1;

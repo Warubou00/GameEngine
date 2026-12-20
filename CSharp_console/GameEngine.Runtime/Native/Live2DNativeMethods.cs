@@ -54,6 +54,7 @@ internal static unsafe class Live2DNativeMethods
         public float UpdateCpuMs;
     }
 
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int  Live2D_GetApiVersion();   // v8.0 L2D4
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int  Live2D_Startup();
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern void Live2D_Shutdown();
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr Live2D_GetDrawCallback();

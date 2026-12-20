@@ -254,6 +254,11 @@ internal sealed class BuildWindow
             }
         }
         if (result.IconFile != null) ImGui.Text($"Icon : {result.IconFile}");
+        if (result.UsesLive2D)   // v8.0 L2D4
+        {
+            if (result.Live2DLibrary != null) ImGui.TextColored(new Vector4(0.7f, 0.85f, 1.0f, 1.0f), $"Live2D.dll included ({result.Live2DLibrary}). Check the Cubism SDK Release License before release (see Warnings).");
+            else ImGui.TextColored(new Vector4(1.0f, 0.6f, 0.3f, 1.0f), "Live2D models are used but Live2D.dll was not found (see Warnings).");
+        }
         ImGui.Text($"compile {result.CompileMs / 1000:F1} s, copy {result.CopyMs:F0} ms, total {result.TotalMs / 1000:F1} s");
         if (result.Warnings.Count > 0 && ImGui.TreeNode($"Warnings ({result.Warnings.Count})##warnings"))
         {
@@ -273,6 +278,13 @@ internal sealed class BuildWindow
         }
         var total = _preview.Assets.Sum(a => { try { return new FileInfo(_database.FullPath(a)).Length; } catch (IOException) { return 0L; } });
         ImGui.Text($"{_preview.Assets.Count} of {_database.Entries.Count(e => e.Kind != AssetKind.Folder)} assets, {total / 1024.0 / 1024.0:F1} MB");
+        if (GameBuilder.UsesLive2D(_preview))   // v8.0 L2D4 : 書き出す前に知らせる
+        {
+            var library = _builder.FindLive2DLibrary(null);
+            if (library == null) ImGui.TextColored(new Vector4(1.0f, 0.6f, 0.3f, 1.0f), "Live2D models are used but Live2D.dll was not found : they will not be shown in the game.");
+            else ImGui.TextColored(new Vector4(0.7f, 0.85f, 1.0f, 1.0f), "Uses Live2D : Live2D.dll will be included. Check the Cubism SDK Release License before release.");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(library == null ? GameBuilder.Live2DMissingWarning : $"{library}\n\n{GameBuilder.Live2DLicenseNotice}");
+        }
         if (_preview.Warnings.Count > 0)
         {
             ImGui.SameLine();
