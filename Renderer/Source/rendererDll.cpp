@@ -902,6 +902,24 @@ extern "C"
 		if (auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr) rhi->SetRenderTargetName(target, name);
 	}
 
+	// v7.9 L2D2 : 外の描画 (RenderCommandType::DrawExternal)。callback は Live2D.dll などが返す関数。戻り値 = 番号 (失敗時 0)
+	RENDERER_API uint32_t Renderer_RegisterExternalDraw(RHI::ExternalDrawCallback callback, void* user)
+	{
+		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
+		return rhi ? rhi->RegisterExternalDraw(callback, user) : 0;
+	}
+
+	RENDERER_API void Renderer_UnregisterExternalDraw(uint32_t id)
+	{
+		if (auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr) rhi->UnregisterExternalDraw(id);
+	}
+
+	RENDERER_API uint32_t Renderer_GetExternalDrawCount()
+	{
+		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
+		return rhi ? rhi->GetExternalDrawCount() : 0;
+	}
+
 	// ==============================================================
 	// v1.12 P3 : Render Graph Viewer (パスごとのリソースの読み書き / バリア) と Memory の窓
 	// ==============================================================

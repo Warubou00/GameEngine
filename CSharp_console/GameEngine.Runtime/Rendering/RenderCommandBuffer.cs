@@ -195,6 +195,17 @@ public sealed unsafe class RenderCommandBuffer
         for (int i = 1; i < NativeMethods.MaxPassInputs; i++) command.Inputs[i] = NativeMethods.InvalidHandle;
     }
 
+    /// <summary>
+    /// v7.9 L2D2 : 外の描画 (Renderer_RegisterExternalDraw の番号 id の関数) を今の描画先 (1 サンプルの色) へ。arg は関数に渡す値。
+    /// 描いた後、その描画先は読める状態になり描画先から外れる (この後に描くなら SetRenderTarget し直す)
+    /// </summary>
+    public void DrawExternal(uint id, uint arg)
+    {
+        ref var command = ref Add(17);
+        command.Arg0 = id;
+        command.Arg1 = arg;
+    }
+
     // ---------- 自分のシェーダー (SH2) ----------
 
     /// <summary>

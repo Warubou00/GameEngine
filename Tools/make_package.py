@@ -158,7 +158,9 @@ def main():
         print(f"Editor : keep previous versions {', '.join(kept)}")
     os.makedirs(os.path.join(out, "Project"), exist_ok=True)
 
-    no_pdb = lambda rel: rel.lower().endswith(".pdb")
+    # v7.9 L2D2 : Live2D.dll (Cubism Core を中に持つ) はパッケージに入れない。Live2D の SDK の許諾 (拡張性アプリケーション) を
+    # 確かめるまでは、使う人が自分で SDK を置いて Live2D\Live2D をビルドする (無ければ Live2D のモデルだけ出ない)
+    no_pdb = lambda rel: rel.lower().endswith(".pdb") or os.path.basename(rel).lower() == "live2d.dll"
 
     # ---------- Luncher ----------
     launcher = os.path.join(out, "Luncher")

@@ -186,6 +186,7 @@ svg .bandlabel { fill: var(--faint); font-size: 12px; font-weight: 700; letter-s
 <h2>ビルドと実行 / テスト</h2>
 <h3>何がどこにできるか</h3>
 <ul>
+  <li>Live2D (v7.9) : Cubism SDK for Native をリポジトリ直下 (<code>CubismSdkForNative-5-r.5</code>) に置き、<code>Live2D/Live2D/Live2D.vcxproj</code> を直接ビルドすると <code>Live2D/x64/&lt;構成&gt;/Live2D.dll</code> ができ、C# のビルドで写される。無ければ Live2D のモデルだけ出ない (<code>Live2DInstance.IsAvailable</code>)。確かめるのは <code>python Live2D/Tests/run_tests.py</code></li>
   <li>C++ (<code>GameEngine.sln</code> : RHI / Renderer / Physics / Audio / Core) は <b>Visual Studio 2022 の MSBuild</b> で x64 の Debug / Release をビルドする。DLL と <code>Shader</code> フォルダは見本 (GameEngine_console) の出力の隣に置かれ、C# の exe はそこから DLL を読む</li>
   <li>C# の見本 <code>GameEngine_console</code> も VS の MSBuild でビルドする (COM の参照があるので <code>dotnet build</code> は失敗する)
 <pre><code>"C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" CSharp_console\GameEngine_console\GameEngine_console.csproj /p:Configuration=Release /p:Platform=x64</code></pre></li>
@@ -271,6 +272,19 @@ using (cmd.BeginPass("Blur"))   // v1.11 : プロファイラー / PIX にパス
 <div class="note">シーンの物は GPU で選別して ExecuteIndirect でまとめて描く (DrawScene)。自分のシェーダーのマテリアルの物だけはこの道から外れ、DrawCustom で 1 個ずつ描く。</div>
 </article>
 
+<article data-id="live2d" data-title="Live2D のモデル (v7.9)">
+<h2>Live2D のモデル (v7.9)</h2>
+<p>Live2D Cubism のモデル (<code>.model3.json</code>) は、モデルごとのテクスチャ (RGBA8、透明で消す) に描き、そのテクスチャを世界の板か UI に出す。描くのは Live2D.dll (Cubism SDK の D3D12 版のレンダラー)。</p>
+<ol class="steps">
+  <li><b>C#</b> : <code>Live2DModel</code> コンポーネント (<code>Live2DSystem</code>) がモデルを読み (<code>Live2DInstance</code>)、モーション / 表情 / 自動の動き (まばたき / 呼吸 / 物理 / ポーズ / 口) を進める。<code>ULive2DImage</code> は UI に出す</li>
+  <li><b>描く</b> : <code>RenderFrame</code> の始めに、そのフレームに見せる物だけ <code>BeginPass("Live2D")</code> → <code>SetRenderTarget</code> → <code>ClearColor</code> → <code>DrawExternal(id, モデル)</code></li>
+  <li><b>RHI</b> : <code>RenderCommandType::DrawExternal</code> で、登録した関数 (<code>IRHI::RegisterExternalDraw</code>) にデバイス / コマンドリスト / 今の描画先 (RTV、形式、大きさ) / フレームの番号を渡して呼ぶ。戻ったら、ルートシグネチャ / ヒープ / 頂点 / 定数 / PSO を全部付け直し、描画先をシェーダーで読める状態にする (外の関数は何を変えてもよい)</li>
+  <li><b>Live2D.dll</b> : フレームの番号が変わったら 1 回だけ SDK のフレームを進め (<code>FrameCount</code> 前の物を捨てる)、モデルを描く。テクスチャは CPU で乗算済みアルファにしてミップマップごと写す</li>
+  <li><b>出す</b> : 出力は乗算済みアルファ。板は自分のシェーダー (<code>@blend premultiplied</code>)、UI は <code>UIPainter.TexturePremultiplied</code> (UI のシェーダーで戻してから混ぜる)</li>
+</ol>
+<div class="note">Live2D.dll が無い時は <code>Live2DInstance.IsAvailable</code> が false になり、モデルが出ないだけ (エラーにはしない)。計測は <code>Live2DInstance.GetStats()</code> と Profiler の「Live2D models / Live2D drawn / Live2D system (ms)」、描画パス「Live2D」。</div>
+</article>
+
 <article data-id="native" data-title="C++ の関数を C# から呼ぶ">
 <h2>C++ の関数を C# から呼ぶ (P/Invoke)</h2>
 <p>C# から C++ への入口は DLL ごとに 1 つのファイル。一覧と対応は <a href="#/native">C# ↔ C++ の境界</a>。</p>
@@ -279,6 +293,7 @@ using (cmd.BeginPass("Blur"))   // v1.11 : プロファイラー / PIX にパス
 <tr><td>Renderer.dll</td><td class="sig">Renderer/Source/rendererDll.cpp (RENDERER_API)</td><td class="sig">Runtime/Native/NativeMethods.cs</td></tr>
 <tr><td>Physics.dll</td><td class="sig">Physics/Source/physicsDll.cpp</td><td class="sig">Runtime/Native/PhysicsNativeMethods.cs</td></tr>
 <tr><td>Audio.dll</td><td class="sig">Audio/Source/audioDll.cpp</td><td class="sig">Runtime/Native/AudioNativeMethods.cs</td></tr>
+<tr><td>Live2D.dll (v7.9。無くてもよい)</td><td class="sig">Live2D/Live2D/Source/live2dDll.cpp (LIVE2D_API)</td><td class="sig">Runtime/Native/Live2DNativeMethods.cs</td></tr>
 <tr><td>Core.dll</td><td class="sig">Core/Source/Controller/controllerDll.cpp</td><td class="sig">Runtime/Native/GamepadNativeMethods.cs</td></tr>
 </table>
 <ol class="steps">

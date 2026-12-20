@@ -127,6 +127,13 @@ public sealed class UIPainter
         List.AddRect(Transform, min, max, uv0, uv1, UIColors.Pack(tint, Opacity), texture, Clip);
     }
 
+    /// <summary>v7.9 L2D2 : 乗算済みアルファのテクスチャ (Live2D の絵など) を描く</summary>
+    public void TexturePremultiplied(uint texture, Vector2 min, Vector2 max, Vector4 tint)
+    {
+        if (texture == UITextures.Invalid) return;
+        Texture(texture | UITextures.PremultipliedFlag, min, max, tint);
+    }
+
     /// <summary>ブラシで四角を描く (tint は掛ける色)</summary>
     public void Brush(in UIBrush brush, Vector2 min, Vector2 max, Vector4 tint)
     {

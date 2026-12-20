@@ -121,12 +121,7 @@ namespace
                 if (SUCCEEDED(Device.As(&infoQueue)))
                 {
                     infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_ERROR, FALSE);
-                    // レンダラーの描画先は 0 (オフスクリーン) と 1 (マスク) で消すので、作る時の消す色は決めていない (速さの警告だけ)
-                    D3D12_MESSAGE_ID denied[] = { D3D12_MESSAGE_ID_CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE };
-                    D3D12_INFO_QUEUE_FILTER filter = {};
-                    filter.DenyList.NumIDs = _countof(denied);
-                    filter.DenyList.pIDList = denied;
-                    infoQueue->AddStorageFilterEntries(&filter);
+                    // 以前は消す色の警告を捨てていたが、v7.9 L2D2 で描画先に消す色を付けたので全部出す
                     InfoQueue = infoQueue;
                 }
             }
@@ -322,8 +317,10 @@ int main(int argc, char** argv)
     targetDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     targetDesc.SampleDesc.Count = 1;
     targetDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_CLEAR_VALUE targetClear = {};   // いつも (0,0,0,0) で消す
+    targetClear.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     ComPtr<ID3D12Resource> target;
-    device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &targetDesc, D3D12_RESOURCE_STATE_RENDER_TARGET, NULL, IID_PPV_ARGS(&target));
+    device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &targetDesc, D3D12_RESOURCE_STATE_RENDER_TARGET, &targetClear, IID_PPV_ARGS(&target));
 
     D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc = {};
     rtvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;

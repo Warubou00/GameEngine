@@ -56,8 +56,9 @@ public:
 
     /**
      * @brief   作る (前の物は消す)
+     * @param   clearToWhite   いつも白 (1,1,1,1) で消すか (マスク)。false はいつも (0,0,0,0) で消す物 (オフスクリーン)
      */
-    csmBool CreateRenderTarget(ID3D12Device* device, csmUint32 displayBufferWidth, csmUint32 displayBufferHeight);
+    csmBool CreateRenderTarget(ID3D12Device* device, csmUint32 displayBufferWidth, csmUint32 displayBufferHeight, csmBool clearToWhite = false);
 
     /**
      * @brief   消す (GPU が使い終わってから実体を捨てる)

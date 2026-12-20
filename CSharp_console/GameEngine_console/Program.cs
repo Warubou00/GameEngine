@@ -41,6 +41,8 @@ namespace GameEngine_console;
 //   --light-bench N             : v2.2 点光源を N 個動かす (計測。[LightBench] を出す)。--clustered on|off / --local-shadows on|off
 //                                 L : クラスターの ON / OFF、K : 点光源 / スポットライトの影の ON / OFF
 //   --gpu-stats on              : v2.2 どのシーンでも、GPU の時間 (描画パスの合計) の平均を [LightBench] に出す
+//   --scene live2d              : v7.9 Live2D のモデル (板 + UI)。--live2d-model <model3.json> / --live2d-count N / --live2d-size W / --live2d-ui on|off
+//                                 1 : TapBody のモーション / 2 : 表情。[Live2D] に時間を出す
 //   見本のシーン (ED6) : 見本 (既定 / --scene physics / --scene particles) は、プロジェクトのシーンのファイル
 //                       (CSharp_console/Project/Assets/Scenes/showcase|physics|particles.scene.json) から読む。
 //                       --view を付けた時 / 計測の時はコードで作る
@@ -107,7 +109,8 @@ internal static class Program
         var lightScene = options.GetValueOrDefault("--scene", "") == "lights";   // v2.2
         var lightBench = options.TryGetValue("--light-bench", out var lightText) && int.TryParse(lightText, out var ln) ? ln : 0;
         // 物理 / パーティクル / ライトの見本は、見本のシーン (Showcase) と原点の箱を置かない
-        var physicsOnly  = physicsScene || physicsBench > 0 || particleScene || particleBench > 0 || lightScene || lightBench > 0;
+        var live2DScene = options.GetValueOrDefault("--scene", "") == "live2d";   // v7.9 L2D2
+        var physicsOnly  = physicsScene || physicsBench > 0 || particleScene || particleBench > 0 || lightScene || lightBench > 0 || live2DScene;
 
         // 原点に 1 個 (動かないので Static)
         if (!physicsOnly)
@@ -138,6 +141,14 @@ internal static class Program
         if (particleScene || particleBench > 0) engine.AddSystem(new ParticleHotkeySystem(engine.Graphics.Particles));
         // v2.2 : 点光源 / スポットライトの見本 / 計測
         if (lightScene) LightDemo.Spawn(engine, box, options.GetValueOrDefault("--small-lights", "on") != "off");
+        // v7.9 L2D2 : Live2D のモデルの見本 / 計測
+        if (live2DScene)
+        {
+            Live2DDemo.Spawn(engine, box, options.GetValueOrDefault("--live2d-model", Live2DDemo.DefaultModel()),
+                             options.TryGetValue("--live2d-count", out var l2dCount) && int.TryParse(l2dCount, out var l2dc) ? l2dc : 1,
+                             options.TryGetValue("--live2d-size", out var l2dSize) && int.TryParse(l2dSize, out var l2ds) ? l2ds : 1024,
+                             options.GetValueOrDefault("--live2d-ui", "on") != "off");
+        }
         if (lightBench > 0) LightBench.Spawn(engine, box, lightBench);
         if (options.TryGetValue("--clustered", out var clustered))         engine.Graphics.LocalLights.Clustered = clustered != "off";
         if (options.TryGetValue("--local-shadows", out var localShadows))  engine.Graphics.LocalLights.Shadows   = localShadows != "off";
@@ -191,6 +202,7 @@ internal static class Program
                         : lightScene ? LightDemo.CameraFor(view)
                         : lightBench > 0 ? Transform.LookingAt(new Vector3(0, 14, -26), new Vector3(0, 0, 0))
                         : particleBench > 0 ? Transform.LookingAt(new Vector3(0, 6, -20), new Vector3(0, 4, 4))
+                        : live2DScene ? Transform.LookingAt(new Vector3(0, 1.2f, -4.5f), new Vector3(0, 0.8f, 0))
                         : physicsOnly ? Transform.LookingAt(new Vector3(0, 9, -24), new Vector3(0, 2, 0))
                         : Transform.LookingAt(new Vector3(0, 5, -10), Vector3.Zero);
         world.Add(camera, cameraStart);

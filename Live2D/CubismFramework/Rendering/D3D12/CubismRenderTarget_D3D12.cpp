@@ -155,7 +155,7 @@ void CubismRenderTarget_D3D12::Clear(ID3D12GraphicsCommandList* commandList, flo
     commandList->ClearRenderTargetView(_impl->Rtv, clearColor, 0, NULL);
 }
 
-csmBool CubismRenderTarget_D3D12::CreateRenderTarget(ID3D12Device* device, csmUint32 displayBufferWidth, csmUint32 displayBufferHeight)
+csmBool CubismRenderTarget_D3D12::CreateRenderTarget(ID3D12Device* device, csmUint32 displayBufferWidth, csmUint32 displayBufferHeight, csmBool clearToWhite)
 {
     // 一旦削除
     DestroyRenderTarget();
@@ -182,10 +182,18 @@ csmBool CubismRenderTarget_D3D12::CreateRenderTarget(ID3D12Device* device, csmUi
     desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
-    // 消す色はマスク (1,1,1,1) とオフスクリーン (0,0,0,0) で違うので、最適化の値は付けない (付けると違う時に警告が出る)
+    // 消す色はマスク (1,1,1,1) とオフスクリーン (0,0,0,0) で違うので、使い道ごとに最適化の値を付ける
+    // (以前は付けておらず、消すたびにデバッグレイヤーの警告が出ていた。v7.9 L2D2)
     // 作った直後はシェーダーのリソース (マスクは描く前に必ず消すので、どちらでも良い)
+    D3D12_CLEAR_VALUE clearValue = {};
+    clearValue.Format = Format;
+    const float clearLevel = clearToWhite ? 1.0f : 0.0f;
+    clearValue.Color[0] = clearLevel;
+    clearValue.Color[1] = clearLevel;
+    clearValue.Color[2] = clearLevel;
+    clearValue.Color[3] = clearLevel;
     impl->State = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, impl->State, NULL, IID_PPV_ARGS(&impl->Texture))))
+    if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, impl->State, &clearValue, IID_PPV_ARGS(&impl->Texture))))
     {
         CubismLogError("Error : create offscreen texture");
         return false;

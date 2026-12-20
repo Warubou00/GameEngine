@@ -1314,6 +1314,17 @@ protected override void OnSpriteEvent(ref Player p, string name) { if (name == "
 protected override void OnSpriteFinished(ref Player p) { ... }</code></pre>
 <p>時間は再生中だけ進みます。GameObject &gt; 2D &gt; Animated Sprite で作れます。</p>
 </section>
+<section data-comp="Live2DModel">
+<p>Live2D Cubism のモデル (<code>.model3.json</code>) を、モデルごとのテクスチャ (<b>Texture Width / Height</b>。既定 1024) に描いて出します (v7.9)。<b>Display</b> が Billboard なら Transform の位置に高さ <b>Height</b> m の板で出し (<b>Pivot</b> は板の中心。0.5,0 で足もと、<b>Billboard</b> で向き)、TextureOnly なら描くだけです (<code>Instance.RequestDraw()</code> を呼んだフレームだけ描く。UI の <code>ULive2DImage</code> に出す時など)。</p>
+<ul>
+<li><b>Idle Motion Group</b> のモーションが終わるたびに、次をランダムに流します。<b>Expression</b> は表情の名前、<b>Speed</b> は動きの速さ。</li>
+<li><b>Eye Blink / Breath / Physics / Pose / Lip Sync</b> : モデルの設定にある自動の動き。<b>Model Scale / Model Offset</b> でテクスチャの中のモデルの大きさと位置を変えます。</li>
+</ul>
+<pre><code>ref var model = ref GetComponent&lt;Live2DModel&gt;();
+model.Instance?.StartRandomMotion("Tap@Body");        // モーションのグループ
+model.Instance?.SetParameter("ParamAngleX", 20.0f);   // パラメーターを上書き (ClearParameter で戻す)</code></pre>
+<p>描くのは Live2D.dll です。Cubism SDK for Native を置いて <code>Live2D/Live2D/Live2D.vcxproj</code> をビルドした時だけあり、無ければモデルは出ません (<code>Live2DInstance.IsAvailable</code>)。出力は乗算済みアルファで、板は半透明として描き、影は落としません。</p>
+</section>
 <section data-comp="CutscenePlayer">
 <p>カットシーン (<code>.cutscene.json</code>) を再生します (v3.1。Unity の Timeline / UE の Sequencer に当たります)。カットシーンは「役」(動かす物) ごとのトラック (Transform / Property / Activation / Animation / Event / Audio) と、全体のトラック (カメラの切り替え / イベント / 音) でできています。<b>Play On Start</b> なら再生を始めた時に最初から再生します。<b>Wrap</b> で終わりの動き (アセットのまま / 1 回 / 繰り返し) を上書きでき、<b>Restore On Stop</b> なら止めた / 終わった時に動かした値を元に戻します。<b>Bindings</b> で役の名前にシーンの物を結びます (アセットの役を差し替える時、スクリプトで渡す役の時)。</p>
 <pre><code>ref var player = ref GetComponent&lt;CutscenePlayer&gt;();

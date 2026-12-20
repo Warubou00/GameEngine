@@ -1,0 +1,70 @@
+v7.9.0.0 Live2D のモデル (L2D2) 2026-12-20  ブランチ feature/live2d-l2d2
+
+■ 目的
+  L2D1 (Cubism SDK for Native の D3D12 版のレンダラー、D3D11 版と画素が同じ) をエンジンに載せる。
+  Live2D.dll (Physics.dll と同じく無くても動く)、RHI の外の描画の口、モデルごとのテクスチャ、世界の板 / UI、C# のコンポーネント、計測
+
+■ やったこと
+  RHI / Renderer
+    - RenderCommandType::DrawExternal (17)、ExternalDrawContext / ExternalDrawCallback、IRHI::RegisterExternalDraw / UnregisterExternalDraw / GetExternalDrawCount
+    - CommandContext::drawExternal : 今の描画先 (色 1 枚、MSAA 無し) のデバイス / コマンドリスト / RTV / 形式 / 大きさ / FRAME_COUNT / フレームの番号を渡して呼ぶ。
+      戻ったら rebindFrameState (ルートシグネチャ / ヒープ / 頂点 / 定数 / 光 / PSO) で付け直し、描画先をまとめて PIXEL_SHADER_RESOURCE にして外す
+    - フレームの番号 (_frameSerial) は RenderStart のフェンスを待った後に進める
+    - UI の乗算済みアルファの絵 : テクスチャの番号の 0x40000000 (UI_TEXTURE_PREMULTIPLIED)。ui.shader で戻してから頂点の色を掛ける
+    - Renderer_RegisterExternalDraw / Renderer_UnregisterExternalDraw / Renderer_GetExternalDrawCount
+  Live2D.dll (Live2D/Live2D、C の関数 live2d.h)
+    - Startup / Shutdown / GetDrawCallback / GetLastError、LoadModel / ReleaseModel / Update / SetFeatures / SetDrawSettings / GetCanvasSize、
+      モーション (グループ / 数 / 名前 / Start / StartRandom / IsFinished / StopAll)、表情、パラメーター (名前 / 探す / 値と範囲 / 上書き / 戻す)、
+      口 (SetLipSync)、パーツ (名前 / 不透明度)、GetStats
+    - UserModel (CubismUserModel) : 設定 / moc (整合の確認) / 表情 / 物理 / ポーズ / まばたき / 呼吸 / 配置を読み、モーションは全部先に読む。
+      PNG は WIC で読み、CPU で乗算済みアルファ + 2x2 の平均のミップマップ。更新は SDK の見本と同じ順 (上書きは物理の前)
+    - GPU : 最初に描く時にテクスチャを写す (アップロードは DeviceInfo の DeferRelease)。描画先の大きさが変わったらレンダラーを作り直す
+    - 描く関数 : フレームの番号が変わった最初の 1 回だけ SDK のフレームを進める (前のフレームの EndFrame + 統計、BeginFrame)。違うデバイスなら描かない
+  C#
+    - Live2DNativeMethods、Live2DInstance (読み込み / 描く頼み / モーション / 表情 / パラメーター / パーツ / 自動の動きの切り替え / 統計 / IsAvailable)、
+      Live2DRuntime (Live2D.dll を読めるか、関数の登録、RenderFrame の始めに描くコマンド、終わり)
+    - Live2DModel コンポーネント (Model / テクスチャの大きさ / Display = Billboard | TextureOnly / 高さ / 中心 / 板の向き / 色 / 拡大 / ずらし /
+      Idle のグループ / 表情 / 速さ / 自動の動き / 細かいマスク) と Live2DSystem (板は @blend premultiplied の自分のシェーダー + Quad)
+    - ULive2DImage (UI。見える時だけ描くのを頼む)、UIPainter.TexturePremultiplied
+    - Engine : Live2DSystem をスプライトの後に動かす、Profiler の値 (Live2D models / Live2D drawn / Live2D system (ms))、終わる順 (Graphics の前に描画先を放す)
+    - NativeEngine.targets : Live2D\x64\<構成>\Live2D.dll があれば写す
+  見本 / テスト
+    - GameEngine_console --scene live2d (--live2d-model / --live2d-count / --live2d-size / --live2d-ui、1 : モーションのグループ / 2 : 表情、[Live2D] に時間)
+    - Live2DDllTest : Live2D.dll の C の関数だけで描き、L2D1 の D3D12 版と画素を比べる (run_tests.py に入れた)
+  その他
+    - CubismRenderTarget_D3D12 : 描画先に消す色 (マスク = 白 / オフスクリーン = 透明) を付けた。デバッグレイヤーの警告 (消す色が無い) が消えた
+    - make_package.py : Live2D.dll はパッケージに入れない (Live2D の許諾を確かめるまで)
+    - GameEngine.sln に Live2D / Live2DDllTest (L2D1 と同じく ActiveCfg だけ)、リファレンスに Live2D のモジュールと説明
+
+■ 確かめたこと
+  - run_tests.py (Debug / Release) : D3D11 版と D3D12 版 16 場面が画素で同じ、Live2D.dll の 2 場面 (hiyori_free_pma / Ren_pma) も D3D12 版と画素で同じ。
+    デバッグレイヤーのエラー / 警告 0 (以前は消す色の警告を捨てていた)
+  - エンジン (Debug、デバッグレイヤー付き) : --scene live2d で板と UI にひよりが正しい向きで出る。4 体で後ろの物が透けて重なる。エラー / 警告 0
+  - 速さ (Release、RTX 2070、1024x1024、hiyori_pro、UI 無し)
+      体   フレーム   Live2D パスの GPU   dll の描く CPU   動かす CPU   描画の数
+      0    1.148 ms   -                   -                -            0
+      1    1.187 ms   0.025 ms            0.068 ms         0.106 ms     113
+      2    1.271 ms   0.043 ms            0.130 ms         0.219 ms     230
+      3    1.324 ms   0.065 ms            0.191 ms         0.323 ms     343
+      4    1.492 ms   0.095 ms            0.270 ms         0.466 ms     456
+      5    1.601 ms   0.124 ms            0.325 ms         0.545 ms     569
+    1 体あたり GPU 約 0.025 ms、CPU 約 0.17 ms (描く 0.065 + 動かす 0.11)。L2D1 の単体のテスト (GPU 0.023 / CPU 0.062 ms) とほぼ同じ = 外の描画の口の重さはほぼ無い
+
+  - 全体の --editor-test (Release) : 1561 / 4。sprites の 1 つは前の版から。help の 3 つはマニュアルに Live2DModel の節が無かった物で、
+    節を足して作り直し、エディターをビルドし直して help の節だけ流して 18 / 0
+  - Package/Editor/TsumugiEngine_v7.9.0.0 を作った (Live2D.dll は入っていないのを確かめた)
+
+■ つまずいた所
+  - Cubism の描画先に消す色が無く、消すたびにデバッグレイヤーの警告 (L2D1 のテストは捨てていた)。エンジンのログを埋めるので、使い道ごとに消す色を付けた
+  - hiyori_pro のグループの名前は Tap@Body (TapBody ではない)。見本は Idle 以外のグループを順に流すようにした
+  - 窓に送るキーを短い間に続けると 1 回しか拾わない (見本の確認の時だけ)
+  - RenderTexture の Dispose は GPU を待つので、Live2D の描画先は Graphics.RetireTexture で捨てる
+  - 終わる時 : Renderer_CleanUp の後に描画先を放すと落ちる。Graphics.Shutdown の前に Live2DRuntime.Detach
+  - エディターのテストはマニュアルを全部のコンポーネントで確かめる。新しいコンポーネントには Docs/Manual/template.html の節が要る (エディターは bin に写したマニュアルを読むのでビルドし直す)
+  - テストを途中で止めると _EditorTestRename* / _ScriptTest が残り、次の回の名前の変更のテストが落ちる。テストが保存し直した見本のシーン / カットシーン (id だけ変わる) は git で戻した
+  - Engine.props の履歴は XML のコメントの中なので -- を書けない (「--scene live2d」と書いたら全部のビルドが MSB4024 で失敗した)。テストの最中に版を上げたので、ビルドし直してテストを最初から流した
+
+■ できていない所 (L2D3 / L2D4)
+  - エディターの Inspector (モーション / 表情のボタン、パラメーター)、プレビュー、HitArea のクリック、見本のシーン、--editor-test の節 (L2D3)
+  - マニュアルの使い方の節、パッケージで Live2D.dll をどう配るか (L2D4)
+  - エンジンの描画先を読み戻して画素を比べるテストは無い (同じ描く関数を Live2DDllTest で比べた。エンジンの中は目で見た)

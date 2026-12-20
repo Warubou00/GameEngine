@@ -31,6 +31,8 @@ public sealed class UIResources
 public sealed class UITextures
 {
     public const uint Invalid = 0xFFFFFFFFu;
+    /// <summary>v7.9 L2D2 : テクスチャの番号に足すと、乗算済みアルファとして重ねる (Live2D の絵。C++ の UI_TEXTURE_PREMULTIPLIED)</summary>
+    public const uint PremultipliedFlag = 0x40000000u;
     private readonly Func<int, int, byte[], uint> _create;
     private readonly Dictionary<string, (uint Id, Vector2 Size)> _images = new(StringComparer.OrdinalIgnoreCase);
     private uint _white = Invalid, _circle = Invalid;
