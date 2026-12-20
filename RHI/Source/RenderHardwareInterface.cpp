@@ -710,6 +710,22 @@ namespace RHI
         if (_commandContext) _commandContext->SetRenderTargetName(handle, name);
     }
 
+    // v7.9 L2D2 : 外の描画 (CommandContext に渡すだけ)
+    uint32_t RenderHardwareInterface::RegisterExternalDraw(ExternalDrawCallback callback, void* user)
+    {
+        return _commandContext ? _commandContext->RegisterExternalDraw(callback, user) : 0;
+    }
+
+    void RenderHardwareInterface::UnregisterExternalDraw(uint32_t id)
+    {
+        if (_commandContext) _commandContext->UnregisterExternalDraw(id);
+    }
+
+    uint32_t RenderHardwareInterface::GetExternalDrawCount()const
+    {
+        return _commandContext ? _commandContext->GetExternalDrawCount() : 0;
+    }
+
     // v1.12 P3 : Render Graph Viewer (CommandContext に渡すだけ)
     void RenderHardwareInterface::SetRenderGraphCapture(bool enabled)
     {

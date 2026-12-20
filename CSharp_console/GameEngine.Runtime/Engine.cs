@@ -353,6 +353,7 @@ public sealed class GraphicsSettings
     internal void RenderFrame(RenderCommandBuffer commands)
     {
         commands.Clear();
+        Live2DRuntime.Submit(commands, this);   // v7.9 L2D2 : Live2D のモデルを自分のテクスチャへ (カメラの板 / UI が読む)
         renderCameras(commands);
         foreach (var preview in _previews)
         {
@@ -802,6 +803,7 @@ public sealed class Engine : IDisposable
     private readonly CameraSystem     _cameraSystem    = new();
     private readonly SpriteAnimationSystem _spriteAnimationSystem = new();   // v2.4
     private SpriteRenderSystem _spriteRenderSystem = null!;                  // v2.4 (AssetManager を使うので Engine を作る時に)
+    private Live2DSystem _live2DSystem = null!;                              // v7.9 L2D2 : Live2D のモデル (Live2D.dll。無ければ何もしない)
 
     /// <summary>
     /// スプライトの様子 (v2.4。確認 / プロファイラー用) : SpriteRenderer の数 / 前のフレームで送った行列 / 共有のマテリアル / SpriteAnimator の数 /
@@ -1015,6 +1017,7 @@ public sealed class Engine : IDisposable
         _renderSyncSystem = new RenderSyncSystem(World, _transformSystem);
         _lodSystem = new LodSystem();   // v7.6 ST2
         _spriteRenderSystem = new SpriteRenderSystem(World, Assets);   // v2.4
+        _live2DSystem = new Live2DSystem(World, Assets);               // v7.9 L2D2
         GameEngine.UI.Manager = new UIManager(this);   // v1.7 : UI (Widget)
         Scenes = new SceneManager(World, Assets);      // v1.14 : シーンの管理
         SceneManager.Current = Scenes;
@@ -1360,6 +1363,7 @@ public sealed class Engine : IDisposable
             Profiler.EndSample();
             Profiler.BeginSample("Render sync");
             _spriteRenderSystem.Update(World, _cameraSystem.Forward, _cameraSystem.Up);   // v2.4 : 板 (Transform.Changed は下ろさない。RenderSync より前)
+            _live2DSystem.Update(World, _cameraSystem.Forward, _cameraSystem.Up);         // v7.9 L2D2 : Live2D のモデルを動かす / 板
             _renderSyncSystem.Update(World);
             Profiler.EndSample();
             Profiler.BeginSample("Mesh LOD");
@@ -1399,6 +1403,12 @@ public sealed class Engine : IDisposable
                 NativeMethods.Renderer_ReportProfilerValue("Mesh LOD switches", _lodSystem.SwitchedLastFrame);
             }
             NativeMethods.Renderer_ReportProfilerValue("Lights", _lightSystem.LightCount);
+            if (Live2DRuntime.InstanceCount > 0)   // v7.9 L2D2
+            {
+                NativeMethods.Renderer_ReportProfilerValue("Live2D models", Live2DRuntime.InstanceCount);
+                NativeMethods.Renderer_ReportProfilerValue("Live2D drawn", Live2DRuntime.DrawnLastFrame);
+                NativeMethods.Renderer_ReportProfilerValue("Live2D system (ms)", _live2DSystem.LastMilliseconds);
+            }
             NativeMethods.Renderer_ReportProfilerValue("Shadowed local lights", _lightSystem.LocalShadowLights);   // v2.2
             NativeMethods.Renderer_ReportProfilerValue("Sounds playing", _audioSystem.PlayingCount);
             if (_bonePhysicsSystem.InstanceCount > 0 || _bonePhysicsSystem.Culled > 0 || _bonePhysicsSystem.Sleeping > 0)   // v6.3 BP1 / v6.5 BP3
@@ -1493,9 +1503,12 @@ public sealed class Engine : IDisposable
         if (_audioLoaded) AudioNativeMethods.Audio_Shutdown();   // ボイス → XAudio2 → PCM の順に解放される
         if (_physicsLoaded) _bonePhysicsSystem.Clear();   // v6.3 BP1
         if (_physicsLoaded) PhysicsNativeMethods.Physics_Shutdown();
+        _live2DSystem.Shutdown();           // v7.9 L2D2 : 板 / マテリアル / 外されたモデル
+        Live2DRuntime.Detach();             // v7.9 L2D2 : 外の描画の登録と描く先を返す (描画を止める前)
         Graphics.Shutdown();                // レンダーターゲットを先に返す
         VfxGraphAsset.WaitAll();            // v5.5 VX5 : 別のスレッドの VFX のグラフのコンパイル (C++ を解放する前に終わらせる)
         NativeMethods.Renderer_CleanUp();   // GPU の完了を待ってから解放される
+        Live2DRuntime.Shutdown();           // v7.9 L2D2 : Live2D.dll のモデルと GPU の物 (GPU が終わった後)
         if (!_window.IsDisposed) _window.Dispose();
     }
 }

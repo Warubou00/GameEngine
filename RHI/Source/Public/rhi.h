@@ -219,6 +219,14 @@ namespace RHI
 		virtual uint32_t GetCustomDrawCount()const = 0;
 		virtual uint32_t GetCustomOutlineCount()const = 0;   // v7.3 (TS4) : 最後のフレームで描いた輪郭線 (@outline) の数
 
+		// ---------- v7.9 L2D2 : 外の描画 (RenderCommandType::DrawExternal) ----------
+		// 関数を登録する。戻り値は番号 (1〜。DrawExternal の Arg0。失敗時 0)
+		virtual uint32_t RegisterExternalDraw(ExternalDrawCallback callback, void* user) = 0;
+		// 登録を消す (この後の DrawExternal は何もしない)
+		virtual void     UnregisterExternalDraw(uint32_t id) = 0;
+		// 最後のフレームで外の描画を呼んだ数 (確認用)
+		virtual uint32_t GetExternalDrawCount()const = 0;
+
 		/***********************************************************************************
 		 * @brief 1 フレーム分の描画 (開始 → 描画パスの命令を順に実行 → UI → 表示)。GPU の完了は待たない
 		 * @details items は描くシーン (DrawScene で使う)。commands は C# が組み立てた描画パス

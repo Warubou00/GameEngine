@@ -899,6 +899,10 @@ namespace RHI
                                     RHI::RenderGraphAccess* accesses, uint32_t accessCapacity, uint32_t* accessCount)const;
             uint32_t GetRenderTargetName(RHI::RenderTargetHandle handle, char* out, uint32_t size)const;
             void     SetDebugReadTarget(RHI::RenderTargetHandle handle) { _debugReadTarget = handle.Index; }
+            // ---------- v7.9 L2D2 : 外の描画 (DrawExternal) ----------
+            uint32_t RegisterExternalDraw(RHI::ExternalDrawCallback callback, void* user);
+            void     UnregisterExternalDraw(uint32_t id);
+            uint32_t GetExternalDrawCount()const { return _lastExternalDrawCount; }
             // 遷移バリアを作った時に呼ばれる (記録している時だけ。makeTransitionBarrier から)
             void     RecordGraphBarrier(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
             // 記録中の CommandContext (記録していない時は nullptr。描画は 1 つのスレッドだけで行う)
@@ -1032,6 +1036,15 @@ namespace RHI
             uint32_t                   _previewDrawCount      = 0;
             bool                       _previewWarned         = false;
             void drawPreview(Buffer* buffer, uint32_t view);
+            // v7.9 L2D2 : 外の描画
+            struct ExternalDraw { RHI::ExternalDrawCallback Callback = nullptr; void* User = nullptr; };
+            std::vector<ExternalDraw>  _externalDraws;               // 番号 - 1 の位置 (消した所は Callback = nullptr)
+            uint32_t                   _externalDrawCount     = 0;   // このフレームで呼んだ数
+            uint32_t                   _lastExternalDrawCount = 0;   // 最後のフレームの数 (GetExternalDrawCount)
+            uint64_t                   _frameSerial           = 0;   // RenderStart ごとに 1 増える
+            D3D12_GPU_VIRTUAL_ADDRESS  _lightAddress          = 0;   // このフレームのライト (外の描画の後に張り直す)
+            void drawExternal(Buffer* buffer, const RHI::RenderCommand& command);
+            void rebindFrameState(Buffer* buffer);   // フレームの頭と同じルートシグネチャ / ヒープ / ルートの値を張り直す
         private:
             void finishParticleTimestamps();            // RenderEnd : タイムスタンプの欠けを埋める
 

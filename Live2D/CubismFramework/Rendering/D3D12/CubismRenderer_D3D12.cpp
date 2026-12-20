@@ -567,7 +567,7 @@ void CubismRenderer_D3D12::Initialize(CubismModel* model, csmInt32 maskBufferCou
         for (csmInt32 j = 0; j < maskBufferCount; ++j)
         {
             CubismRenderTarget_D3D12 renderTarget;
-            renderTarget.CreateRenderTarget(_device, bufferWidth, bufferHeight);
+            renderTarget.CreateRenderTarget(_device, bufferWidth, bufferHeight, true);
             _drawableMasks.PushBack(renderTarget);
         }
     }
@@ -593,7 +593,7 @@ void CubismRenderer_D3D12::Initialize(CubismModel* model, csmInt32 maskBufferCou
         for (csmInt32 j = 0; j < maskBufferCount; ++j)
         {
             CubismRenderTarget_D3D12 renderTarget;
-            renderTarget.CreateRenderTarget(_device, bufferWidth, bufferHeight);
+            renderTarget.CreateRenderTarget(_device, bufferWidth, bufferHeight, true);
             _offscreenMasks.PushBack(renderTarget);
         }
     }
@@ -793,7 +793,7 @@ void CubismRenderer_D3D12::DoDrawModel()
                 _drawableMasks[i].GetBufferHeight() != static_cast<csmUint32>(_drawableClippingManager->GetClippingMaskBufferSize().Y))
             {
                 _drawableMasks[i].CreateRenderTarget(_device,
-                    static_cast<csmUint32>(_drawableClippingManager->GetClippingMaskBufferSize().X), static_cast<csmUint32>(_drawableClippingManager->GetClippingMaskBufferSize().Y));
+                    static_cast<csmUint32>(_drawableClippingManager->GetClippingMaskBufferSize().X), static_cast<csmUint32>(_drawableClippingManager->GetClippingMaskBufferSize().Y), true);
             }
         }
 
@@ -819,7 +819,7 @@ void CubismRenderer_D3D12::DoDrawModel()
                 _offscreenMasks[i].GetBufferHeight() != static_cast<csmUint32>(_offscreenClippingManager->GetClippingMaskBufferSize().Y))
             {
                 _offscreenMasks[i].CreateRenderTarget(_device,
-                    static_cast<csmUint32>(_offscreenClippingManager->GetClippingMaskBufferSize().X), static_cast<csmUint32>(_offscreenClippingManager->GetClippingMaskBufferSize().Y));
+                    static_cast<csmUint32>(_offscreenClippingManager->GetClippingMaskBufferSize().X), static_cast<csmUint32>(_offscreenClippingManager->GetClippingMaskBufferSize().Y), true);
             }
         }
 

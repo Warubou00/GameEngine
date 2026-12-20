@@ -353,6 +353,9 @@ namespace RHI
 		UpdateVfx        = 14,  // v5.1 VX1 : VFX の粒の発生 / 更新 (/ ソート)。不透明の後に置く (深度で当たる)。1 フレームに 1 回
 		DrawVfx          = 15,  // v5.1 VX1 : VFX の粒を今の描画先へ描く (DrawParticles と同じ。深度はシェーダーが読む)
 		DrawVfxDistortion = 16, // v5.4 VX4 : VFX の歪みの粒 (Blend = Distortion) を今の描画先へ。Inputs[0] = 描く前の画面の写し (レンダーターゲット)
+		DrawExternal     = 17,  // v7.9 L2D2 : 外の描画 (RegisterExternalDraw の関数) を呼ぶ。Arg0 = 登録の番号 / Arg1 = 関数に渡す値
+		                        //   今の描画先 (色の 1 枚目。1 サンプルのレンダーターゲット) へ描かせる。呼んだ後はエンジンの状態を張り直し、
+		                        //   その描画先を読める状態 (PIXEL_SHADER_RESOURCE) にして描画先から外す (同じフレームの UI / マテリアルが読める)
 	};
 
 	constexpr uint32_t MAX_PASS_COLOR_TARGETS = 4;
@@ -377,6 +380,28 @@ namespace RHI
 		float    Params[MAX_PASS_PARAMS] = {};             // 全画面シェーダーに渡す値
 	};
 	static_assert(sizeof(RenderCommand) == 120, "RenderCommand must be 120 bytes (same as C#)");
+
+	// ==========================================================================
+	// v7.9 L2D2 : 外の描画 (DrawExternal)。Live2D.dll など、RHI を知らない DLL が自分のルートシグネチャ / PSO で描く
+	//   関数はコマンドリストの記録中に呼ばれる (描画と同じスレッド)。ヒープ / ルートシグネチャ / PSO / 描画先などは自由に替えてよい
+	//   (戻った後に RHI が張り直す)。コマンドリストを閉じたり実行したりしてはいけない
+	//   FrameSerial はフレームごとに 1 増える。FrameCount フレーム前のフレームの GPU の処理は終わっている
+	//   (その時に使った UPLOAD の領域などを使い回せる)
+	// ==========================================================================
+	struct ExternalDrawContext
+	{
+		void*    Device      = nullptr;   // ID3D12Device*
+		void*    CommandList = nullptr;   // ID3D12GraphicsCommandList* (記録中)
+		uint64_t Rtv         = 0;         // 描画先の D3D12_CPU_DESCRIPTOR_HANDLE.ptr
+		uint32_t Format      = 0;         // 描画先の DXGI_FORMAT
+		uint32_t Width       = 0;
+		uint32_t Height      = 0;
+		uint32_t FrameCount  = 0;         // 同時に作っているフレームの数 (RHI の FRAME_COUNT)
+		uint64_t FrameSerial = 0;         // 1 から
+		uint32_t Arg         = 0;         // RenderCommand.Arg1
+		uint32_t Reserved    = 0;
+	};
+	using ExternalDrawCallback = void (*)(const ExternalDrawContext* context, void* user);
 
 	// ==========================================================================
 	// ライト / ライティング
@@ -479,6 +504,8 @@ namespace RHI
 
 	// シーンを描いたテクスチャ (SetRenderSize で大きさを決めた時。エディターのシーンビュー)
 	static constexpr uint32_t UI_TEXTURE_VIEW = 0xFFFFFFF0u;
+	// v7.9 L2D2 : UIDrawCommand.Texture にこのビットを立てると、テクスチャを乗算済みアルファとして重ねる (Live2D の絵)。UI_TEXTURE_VIEW には付けない
+	static constexpr uint32_t UI_TEXTURE_PREMULTIPLIED = 0x40000000u;
 
 	// ==============================================================
 	// プレビューの窓 (AN5)。描画オブジェクトに視点の番号 (0 = シーン / 1〜 = プレビュー) を付け、

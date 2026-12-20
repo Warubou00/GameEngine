@@ -156,12 +156,17 @@
                    錐台 / Hi-Z / 背向き (カメラだけ) で省く。影はカスケードごとに塊を省く。Project Settings > Rendering >
                    Cluster Culling、シーンビューの View > Clusters (塊ごとの色)、Profiler の Camera triangles drawn /
                    Cluster draws。テスト cluster。Blender アドオン 1.6.0 ステージの道具 (ST4) もこの版から
+         7.9.0.0 : Live2D のモデル (L2D2) : Live2D.dll (Cubism SDK の D3D12 版のレンダラーを C の関数で。SDK を置いてビルドした時
+                   だけ。無ければモデルだけ出ない)。RHI の外の描画の口 (RenderCommandType::DrawExternal / RegisterExternalDraw。
+                   戻ったら状態を付け直す)。Live2DModel コンポーネント (モデルごとのテクスチャに描き、世界の板 / TextureOnly)、
+                   Live2DInstance (モーション / 表情 / パラメーター / パーツ / 自動の動き)、UI の ULive2DImage と乗算済みアルファの絵
+                   (UIPainter.TexturePremultiplied)。見本 GameEngine_console の scene live2d、テスト Live2D/Tests/run_tests.py (Live2DDllTest)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>7.8.0.0</EngineVersion>
+    <EngineVersion>7.9.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

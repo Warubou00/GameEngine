@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v7.8.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v7.9.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    7.8.0.0 / 2026-12-19 / 31 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    7.9.0.0 / 2026-12-20 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v7.8.0.0</div>
+  <div class="ver">エディター マニュアル v7.9.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -187,6 +187,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li><a href="#comp-PointLight">PointLight</a></li>
 <li><a href="#comp-SpotLight">SpotLight</a></li>
 <li class="navcat">Rendering (描画)</li>
+<li><a href="#comp-Live2DModel">Live2D Model</a></li>
 <li><a href="#comp-MeshRenderer">MeshRenderer</a></li>
 <li><a href="#comp-Outline">Outline</a></li>
 <li><a href="#comp-ParticleEmitter">ParticleEmitter</a></li>
@@ -223,7 +224,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v7.8.0.0 ・ 2026-12-19 に作成 ・ 組み込みのコンポーネント 31 個</p>
+<p class="lead">Tsumugi Engine v7.9.0.0 ・ 2026-12-20 に作成 ・ 組み込みのコンポーネント 32 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -1444,6 +1445,52 @@ Cast Shadows (影。近いライトから Project Settings の枚数まで) / Sh
 円錐 : 中心から InnerConeAngle までは同じ明るさ、OuterConeAngle で 0 (間はなめらかに弱くなる)。角度は中心からの半分の角度 (度)</pre></details>
 </section>
 <h2 class="cat" id="cat-Rendering">Rendering (描画)</h2>
+<section class="comp" id="comp-Live2DModel" data-search="live2dmodel live2d model rendering">
+<h3>Live2D Model <span class="tname">Live2DModel</span></h3>
+<p class="meta">分類 : Rendering ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/Live2DModel.cs</code> 30 行目</p>
+<div class="note"><p>Live2D Cubism のモデル (<code>.model3.json</code>) を、モデルごとのテクスチャ (<b>Texture Width / Height</b>。既定 1024) に描いて出します (v7.9)。<b>Display</b> が Billboard なら Transform の位置に高さ <b>Height</b> m の板で出し (<b>Pivot</b> は板の中心。0.5,0 で足もと、<b>Billboard</b> で向き)、TextureOnly なら描くだけです (<code>Instance.RequestDraw()</code> を呼んだフレームだけ描く。UI の <code>ULive2DImage</code> に出す時など)。</p>
+<ul>
+<li><b>Idle Motion Group</b> のモーションが終わるたびに、次をランダムに流します。<b>Expression</b> は表情の名前、<b>Speed</b> は動きの速さ。</li>
+<li><b>Eye Blink / Breath / Physics / Pose / Lip Sync</b> : モデルの設定にある自動の動き。<b>Model Scale / Model Offset</b> でテクスチャの中のモデルの大きさと位置を変えます。</li>
+</ul>
+<pre><code>ref var model = ref GetComponent&lt;Live2DModel&gt;();
+model.Instance?.StartRandomMotion("Tap@Body");        // モーションのグループ
+model.Instance?.SetParameter("ParamAngleX", 20.0f);   // パラメーターを上書き (ClearParameter で戻す)</code></pre>
+<p>描くのは Live2D.dll です。Cubism SDK for Native を置いて <code>Live2D/Live2D/Live2D.vcxproj</code> をビルドした時だけあり、無ければモデルは出ません (<code>Live2DInstance.IsAvailable</code>)。出力は乗算済みアルファで、板は半透明として描き、影は落としません。</p></div>
+<table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
+<tr data-field="Model"><td><b>Model</b></td><td><code>string</code></td><td><code>&quot;&quot;</code></td><td></td><td><span class="src">model3.json (アセットのパス)</span></td></tr>
+<tr data-field="TextureWidth"><td><b>TextureWidth</b></td><td><code>int</code></td><td><code>1024</code></td><td></td><td><span class="src">描くテクスチャの大きさ (ピクセル)</span></td></tr>
+<tr data-field="TextureHeight"><td><b>TextureHeight</b></td><td><code>int</code></td><td><code>1024</code></td><td></td><td></td></tr>
+<tr data-field="Display"><td><b>Display</b></td><td><code>Live2DDisplay</code></td><td><code>Live2DDisplay.Billboard</code></td><td></td><td></td></tr>
+<tr data-field="Height"><td><b>Height</b></td><td><code>float</code></td><td><code>2.0</code></td><td></td><td><span class="src">板の高さ (m)。幅はテクスチャの縦横比で決まる</span></td></tr>
+<tr data-field="Pivot"><td><b>Pivot</b></td><td><code>Vector2</code></td><td><code>new Vector2(0.5, 0.5)</code></td><td></td><td><span class="src">板の中心 (0,0 = 左下 / 1,1 = 右上)</span></td></tr>
+<tr data-field="Billboard"><td><b>Billboard</b></td><td><code>SpriteBillboard</code></td><td><code>SpriteBillboard.None</code></td><td></td><td></td></tr>
+<tr data-field="Color"><td><b>Color</b></td><td><code>Vector4</code></td><td><code>Vector4.One</code></td><td></td><td><span class="src">モデルに掛ける色 (A = 不透明度)</span></td></tr>
+<tr data-field="ModelScale"><td><b>ModelScale</b></td><td><code>float</code></td><td><code>1.0</code></td><td></td><td><span class="src">テクスチャの中のモデルの大きさ (1 = キャンバスの高さ = テクスチャの高さ)</span></td></tr>
+<tr data-field="ModelOffset"><td><b>ModelOffset</b></td><td><code>Vector2</code></td><td><code></code></td><td></td><td><span class="src">テクスチャの中でずらす量 (-1〜1。上が +)</span></td></tr>
+<tr data-field="IdleMotionGroup"><td><b>IdleMotionGroup</b></td><td><code>string</code></td><td><code>&quot;&quot;</code></td><td></td><td><span class="src">他のモーションが流れていない間に流すグループ (空 = 流さない)</span></td></tr>
+<tr data-field="Expression"><td><b>Expression</b></td><td><code>string</code></td><td><code>&quot;&quot;</code></td><td></td><td><span class="src">付ける表情 (空 = 付けない)</span></td></tr>
+<tr data-field="Speed"><td><b>Speed</b></td><td><code>float</code></td><td><code>1.0</code></td><td></td><td><span class="src">時間の速さ (1 = そのまま)</span></td></tr>
+<tr data-field="EyeBlink"><td><b>EyeBlink</b></td><td><code>bool</code></td><td><code>Breath = Physics = Pose = LipSync = true</code></td><td></td><td></td></tr>
+<tr data-field="Breath"><td><b>Breath</b></td><td><code>bool</code></td><td><code></code></td><td></td><td></td></tr>
+<tr data-field="Physics"><td><b>Physics</b></td><td><code>bool</code></td><td><code></code></td><td></td><td></td></tr>
+<tr data-field="Pose"><td><b>Pose</b></td><td><code>bool</code></td><td><code></code></td><td></td><td></td></tr>
+<tr data-field="LipSync"><td><b>LipSync</b></td><td><code>bool</code></td><td><code></code></td><td></td><td></td></tr>
+<tr data-field="HighPrecisionMask"><td><b>HighPrecisionMask</b></td><td><code>bool</code></td><td><code></code></td><td></td><td><span class="src">マスクを描画ごとに作る (重いがきれい)</span></td></tr>
+</tbody></table>
+<details><summary>ソースのコメント</summary><pre class="srcdoc">v7.9 L2D2 : Live2D Cubism のモデル (Live2D.dll。無い時は何も出ない)
+Model の model3.json を読み、モーション / 表情 / まばたき / 呼吸 / 物理 / ポーズで動かして、自分のテクスチャ (TextureWidth × TextureHeight) に描く
+Display = Billboard : そのテクスチャを Transform の位置の板に出す (半透明。大きさは Height (m) × テクスチャの縦横比)
+Display = TextureOnly : 板に出さない。使う側が毎フレーム Instance.RequestDraw() を呼んだ時だけ描く
+(UI の ULive2DImage.Source = live2D.Instance なら ULive2DImage が呼ぶ)
+IdleMotionGroup のモーションを、他のモーションが流れていない間に繰り返す (空なら流さない)
+
+// スクリプトから
+ref var live2D = ref GetComponent&lt;Live2DModel&gt;();
+live2D.Instance?.StartMotion(&quot;TapBody&quot;, 0);
+live2D.Instance?.SetParameter(&quot;ParamAngleX&quot;, 30f);
+live2D.Expression = &quot;f01&quot;;</pre></details>
+</section>
 <section class="comp" id="comp-MeshRenderer" data-search="meshrenderer meshrenderer rendering">
 <h3>MeshRenderer <span class="tname">MeshRenderer</span></h3>
 <p class="meta">分類 : Rendering ・ ソース : <code>CSharp_console/GameEngine.Runtime/Components/MeshRenderer.cs</code> 14 行目</p>
@@ -2041,7 +2088,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v7.8.0.0 ・ Docs/Manual/make_manual.py が 2026-12-19 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v7.9.0.0 ・ Docs/Manual/make_manual.py が 2026-12-20 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

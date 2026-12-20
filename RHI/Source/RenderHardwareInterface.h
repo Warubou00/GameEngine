@@ -178,6 +178,10 @@ namespace RHI
         void SetPassTimingEnabled(bool enabled)override;
         uint32_t GetPassTimings(PassTiming* out, uint32_t capacity)const override;
         void SetRenderTargetName(RenderTargetHandle handle, const char* name)override;
+        // v7.9 L2D2 : 外の描画
+        uint32_t RegisterExternalDraw(ExternalDrawCallback callback, void* user)override;
+        void     UnregisterExternalDraw(uint32_t id)override;
+        uint32_t GetExternalDrawCount()const override;
         // v1.12 P3 : Render Graph Viewer
         void SetRenderGraphCapture(bool enabled)override;
         bool GetRenderGraph(RenderGraphPass* passes, uint32_t passCapacity, uint32_t* passCount,

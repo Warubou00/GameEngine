@@ -910,6 +910,16 @@ internal static unsafe class NativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern uint Renderer_GetCustomOutlineCount();   // v7.3 (TS4)
 
+    // v7.9 L2D2 : 外の描画 (RenderCommandType 17 = DrawExternal)。callback は Live2D.dll などが返す関数。戻り値 = 番号 (失敗時 0)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_RegisterExternalDraw(IntPtr callback, IntPtr user);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_UnregisterExternalDraw(uint id);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_GetExternalDrawCount();
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_UpdateMaterial(uint material, in MaterialDesc desc);
 

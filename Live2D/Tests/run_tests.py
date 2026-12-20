@@ -5,6 +5,7 @@
   - SDK はリポジトリ直下の CubismSdkForNative-5-r.5、ひよりは CubismSample_hiyori_ja (どちらも git には入れていない)
   - D3D12 版は D3D12 のデバッグレイヤーを付けて動かす (エラーが 1 個でもあれば失敗)
   - --perf を付けると、場面ごとの GPU / CPU の時間も出す (デバッグレイヤーは外す)
+  - Live2DDllTest があれば (v7.9 L2D2)、Live2D.dll の C の関数だけで描いた物も D3D12 版と比べる
 """
 import os
 import subprocess
@@ -39,8 +40,9 @@ def main():
     models = os.path.join(ROOT, 'CubismSample_hiyori_ja')
     out11 = os.path.join(out, 'd3d11')
     out12 = os.path.join(out, 'd3d12')
+    outdll = os.path.join(out, 'dll')
     diff = os.path.join(out, 'diff')
-    for d in (out11, out12):
+    for d in (out11, out12, outdll):
         os.makedirs(d, exist_ok=True)
         for name in os.listdir(d):
             if name.endswith('.png'):
@@ -63,6 +65,20 @@ def main():
     result = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'compare.py'), out11, out12, '--diff', diff])
     if result.returncode != 0:
         failed = True
+
+    # v7.9 L2D2 : Live2D.dll (エンジンが使う C の関数) で描いた物を D3D12 版と比べる (同じ名前の場面だけ)
+    dll_exe = os.path.join(bin_dir, 'Live2DDllTest.exe')
+    if os.path.exists(dll_exe):
+        print('==== Live2D.dll (%s)' % config, flush=True)
+        result = subprocess.run([dll_exe] + common + ['--out', outdll, '--debug'])
+        if result.returncode != 0:
+            print('Live2D.dll exit code %d' % result.returncode)
+            failed = True
+        result = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'compare.py'), outdll, out12, '--diff', diff])
+        if result.returncode != 0:
+            failed = True
+    else:
+        print('==== Live2D.dll : SKIP (%s が無い)' % dll_exe)
 
     if perf > 0:
         perf11 = os.path.join(out, 'perf11')

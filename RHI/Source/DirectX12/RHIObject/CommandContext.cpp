@@ -347,6 +347,10 @@ namespace RHI
 			if (FAILED(hr)) { logFailed("Fence::WaitForValue", hr); return false; }
 			_stats.WaitMs = elapsedMs(waitStart);
 			releaseRetiredUITextures();   // v2.3 : 返した UI のテクスチャ (GPU が使い終わった物) を解放
+			// v7.9 L2D2 : 外の描画のフレームの番号 (FRAME_COUNT フレーム前の GPU の処理は上で待ったので終わっている)
+			++_frameSerial;
+			_lastExternalDrawCount = _externalDrawCount;
+			_externalDrawCount     = 0;
 
 			// GPU が使い終わったので、FRAME_COUNT フレーム前に計測した GPU の時間を読める
 			if (_gpuTimer)
@@ -605,7 +609,8 @@ namespace RHI
 			// マテリアル / ライト (増えた / 変わった時だけ VRAM へ写す)
 			_materialAddress = buffer->WriteMaterials(_frameIndex, cmdList);   // AN5 : プレビューでも使う
 			cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_MATERIAL_SRV, _materialAddress);
-			cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_LIGHT_SRV,    buffer->WriteLights(_frameIndex, cmdList));
+			_lightAddress = buffer->WriteLights(_frameIndex, cmdList);   // v7.9 L2D2 : 外の描画の後に張り直す
+			cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_LIGHT_SRV,    _lightAddress);
 			// v2.2 : クラスター (全部のカメラの分をここで写す。カメラを切り替えた時はアドレスだけ付け替える)
 			buffer->WriteClusters(_frameIndex, cmdList);
 			cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_CLUSTER_SRV,  buffer->GetClusterAddress(_frameIndex));
@@ -943,6 +948,10 @@ namespace RHI
 					drawDebugTriangles(command);   // v2.2 : 確認用の塗りつぶしの三角形 (今の描画先へ。Arg0 bit0 = ワイヤーフレーム)
 					graphBoundWrite(true);
 					break;
+
+				case RHI::RenderCommandType::DrawExternal:
+					drawExternal(buffer, command);   // v7.9 L2D2 : Arg0 = 登録の番号 / Arg1 = 関数に渡す値
+					break;
 				}
 				fdAfterCommand(buffer);   // v1.13 P4 : 止めるイベントを越えたら描画先を写す
 			}
@@ -1180,7 +1189,8 @@ namespace RHI
 			{
 				if (command.IndexCount == 0) continue;
 				if (static_cast<UINT64>(command.IndexOffset) + command.IndexCount > _uiIndices.size()) continue;
-				const uint32_t texture = command.Texture == RHI::UI_TEXTURE_VIEW ? viewTexture : command.Texture;
+				const bool     premultiplied = command.Texture != RHI::UI_TEXTURE_VIEW && (command.Texture & RHI::UI_TEXTURE_PREMULTIPLIED) != 0;   // v7.9 L2D2
+				const uint32_t texture = command.Texture == RHI::UI_TEXTURE_VIEW ? viewTexture : (command.Texture & ~RHI::UI_TEXTURE_PREMULTIPLIED);
 				if (texture == 0xFFFFFFFFu) continue;
 				D3D12_RECT clip = {
 					static_cast<LONG>((std::max)(command.Clip[0], 0.0f)), static_cast<LONG>((std::max)(command.Clip[1], 0.0f)),
@@ -1189,6 +1199,7 @@ namespace RHI
 				cmdList->RSSetScissorRects(1, &clip);
 				uint32_t constants[Pipeline::PASS_CONSTANT_COUNT] = {};
 				constants[0] = texture;
+				constants[1] = premultiplied ? 1u : 0u;   // v7.9 L2D2 : g_Inputs[0].y
 				// g_Params[0] : ピクセル → -1〜1 の倍率と足す値
 				const float params[4] = { 2.0f / width, -2.0f / height, -1.0f, 1.0f };
 				std::memcpy(&constants[8], params, sizeof(params));
@@ -1340,6 +1351,108 @@ namespace RHI
 			if (_frameConstantsAddress != 0) cmdList->SetGraphicsRootConstantBufferView(Pipeline::ROOT_PARAM_GLOBAL_CBV, _frameConstantsAddress);
 			cmdList->SetPipelineState(_currentPipeline->GetPipelineState());
 			_uiReadTargets.push_back(_boundColors[0]);
+		}
+
+		// ==============================================================
+		// v7.9 L2D2 : 外の描画 (DrawExternal)
+		//   Live2D.dll などが自分のルートシグネチャ / ヒープ / PSO で今の描画先へ描く。戻ったらフレームの頭と同じ状態を張り直す
+		//   描いた描画先はすぐに PIXEL_SHADER_RESOURCE へ (同じフレームのシーンのマテリアル / UI がテクスチャとして読む)
+		// ==============================================================
+		uint32_t CommandContext::RegisterExternalDraw(RHI::ExternalDrawCallback callback, void* user)
+		{
+			if (!callback) return 0;
+			for (size_t i = 0; i < _externalDraws.size(); ++i)
+			{
+				if (_externalDraws[i].Callback) continue;
+				_externalDraws[i] = { callback, user };   // 消した所を使い回す
+				return static_cast<uint32_t>(i + 1);
+			}
+			_externalDraws.push_back({ callback, user });
+			return static_cast<uint32_t>(_externalDraws.size());
+		}
+
+		void CommandContext::UnregisterExternalDraw(uint32_t id)
+		{
+			if (id == 0 || id > _externalDraws.size()) return;
+			_externalDraws[id - 1] = {};
+		}
+
+		void CommandContext::drawExternal(Buffer* buffer, const RHI::RenderCommand& command)
+		{
+			const uint32_t id = command.Arg0;
+			if (id == 0 || id > _externalDraws.size() || !_externalDraws[id - 1].Callback) return;
+			// 描画先は 1 サンプルの色が要る (外の PSO はサンプル数 1 で作られる)
+			if (_boundColorCount == 0 || _boundSamples > 1 || _boundWidth == 0 || _boundHeight == 0)
+			{
+				static bool s_warned = false;
+				if (!s_warned) { Core::Logger::Log("[CommandContext] DrawExternal needs a single-sample color render target. Skipped."); s_warned = true; }
+				return;
+			}
+			if (_fdActive) { RHI::FrameDebugEvent e; e.Type = static_cast<uint32_t>(RHI::FrameDebugEventType::Preview); e.View = 0; fdEvent(e); }
+
+			auto cmdList = _frameCommandList->GetCmdList();
+			RHI::ExternalDrawContext context;
+			context.Device      = _device->GetDevice()->GetDevice();
+			context.CommandList = cmdList;
+			context.Rtv         = _boundRtvs[0].ptr;
+			context.Format      = static_cast<uint32_t>(_boundFormats[0]);
+			context.Width       = _boundWidth;
+			context.Height      = _boundHeight;
+			context.FrameCount  = FRAME_COUNT;
+			context.FrameSerial = _frameSerial;
+			context.Arg         = command.Arg1;
+			const ExternalDraw draw = _externalDraws[id - 1];   // 関数の中で登録が変わっても困らないように写す
+			draw.Callback(&context, draw.User);
+			++_externalDrawCount;
+			graphBoundWrite(true);   // v1.12 P3
+
+			rebindFrameState(buffer);
+
+			// 描いた描画先を読める状態へ (バックバッファは読まないのでそのまま) して、描画先から外す
+			D3D12_RESOURCE_BARRIER barriers[RHI::MAX_PASS_COLOR_TARGETS] = {};
+			UINT barrierCount = 0;
+			for (uint32_t c = 0; c < _boundColorCount; ++c)
+			{
+				const uint32_t index = _boundColors[c];
+				if (index >= _renderTargets.size() || !_renderTargets[index].Alive) continue;
+				RenderTarget& target = _renderTargets[index];
+				if (target.State == D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) continue;
+				barriers[barrierCount++] = makeTransitionBarrier(target.Resource.Get(), target.State, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+				target.State = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+			}
+			if (barrierCount > 0) cmdList->ResourceBarrier(barrierCount, barriers);
+			_boundColorCount = 0;
+			_boundDepth      = RHI::RenderTargetHandle::INVALID;
+			_boundDepthMsaa  = false;
+			cmdList->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
+		}
+
+		void CommandContext::rebindFrameState(Buffer* buffer)
+		{
+			auto cmdList = _frameCommandList->GetCmdList();
+			cmdList->SetGraphicsRootSignature(_currentPipeline->GetRootSignature());
+			auto heapManager = buffer->GetDescHeapManager();
+			ID3D12DescriptorHeap* heaps[] = { heapManager->GetSrvHeap() };
+			cmdList->SetDescriptorHeaps(1, heaps);
+			cmdList->SetGraphicsRootDescriptorTable(Pipeline::ROOT_PARAM_VERTEX_BUFFER_TABLE, heapManager->GetSrvGpuHandle(Buffer::SRV_INDEX_SCENE_VB));
+			if (_frameConstantsAddress != 0) cmdList->SetGraphicsRootConstantBufferView(Pipeline::ROOT_PARAM_GLOBAL_CBV, _frameConstantsAddress);
+			cmdList->SetGraphicsRootDescriptorTable(Pipeline::ROOT_PARAM_TEXTURE_TABLE, heapManager->GetSrvGpuHandle(Buffer::SRV_INDEX_TEXTURE_BEGIN));
+			cmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+			D3D12_INDEX_BUFFER_VIEW ibView = {};
+			ibView.BufferLocation = buffer->GetSceneIB()->GetGPUVirtualAddress();
+			ibView.SizeInBytes    = static_cast<UINT>(buffer->GetSceneIndexBufferSize());
+			ibView.Format         = DXGI_FORMAT_R32_UINT;
+			cmdList->IASetIndexBuffer(&ibView);
+			D3D12_VERTEX_BUFFER_VIEW drawIdView = {};
+			drawIdView.BufferLocation = _drawIdBuffer->GetGPUVirtualAddress();
+			drawIdView.SizeInBytes    = MAX_DRAWS * sizeof(uint32_t);
+			drawIdView.StrideInBytes  = sizeof(uint32_t);
+			cmdList->IASetVertexBuffers(0, 1, &drawIdView);
+			if (_scene.ObjectData != 0) cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_OBJECT_DATA_SRV, _scene.ObjectData);
+			if (_materialAddress  != 0) cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_MATERIAL_SRV, _materialAddress);
+			if (_lightAddress     != 0) cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_LIGHT_SRV, _lightAddress);
+			cmdList->SetGraphicsRootShaderResourceView(Pipeline::ROOT_PARAM_CLUSTER_SRV, buffer->GetClusterAddress(_frameIndex));
+			cmdList->SetPipelineState(_currentPipeline->GetPipelineState());
 		}
 
 		void CommandContext::SetDebugTriangles(const RHI::DebugLineVertex* vertices, uint32_t count)
