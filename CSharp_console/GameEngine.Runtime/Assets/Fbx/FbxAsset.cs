@@ -30,6 +30,8 @@ public sealed class FbxAsset
     public FbxDocument? Document { get; private set; }
     public FbxScene? Scene { get; private set; }
     public long FileBytes { get; private set; }
+    /// <summary>三角形の数 (多角形を三角形にした数。v8.1 ST6 : ステージの取り込みの目安)</summary>
+    public long TriangleCount { get; private set; }
     public double LoadMilliseconds { get; private set; }
     /// <summary>最後にモデルとして作った形 (.mod.fbx を LoadModel した時。AN2)</summary>
     public FbxModelData? ModelData { get; internal set; }
@@ -142,6 +144,7 @@ public sealed class FbxAsset
         Summary.Add(("Meshes", geometries.Count.ToString()));
         Summary.Add(("Vertices", vertices.ToString("N0")));
         Summary.Add(("Polygons", $"{polygons:N0} ({triangles:N0} triangles)"));
+        TriangleCount = triangles;
         Summary.Add(("Materials", scene.OfKind("Material").Count().ToString()));
         var textures = scene.OfKind("Texture").ToList();
         if (textures.Count > 0) Summary.Add(("Textures", string.Join(", ", textures.Select(t => System.IO.Path.GetFileName(t.Node.Child("RelativeFilename")?[0] as string ?? t.Name)))));

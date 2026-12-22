@@ -199,6 +199,9 @@ public sealed partial class AssetManager
         var embedded = _database != null ? Path.Combine(_database.ProjectRoot, "Library", "FbxTextures") : null;
         var hash = path.IndexOf('#');
         var node = hash >= 0 ? path[(hash + 1)..] : null;
+        // v8.1 ST6 : ステージとして取り込んだ FBX の塊 / 当たり用 (キャッシュの形。FBX のノードではない)
+        if (node != null && stageNodeFor(path, file, node) is { } stage)
+            return createStageModel(path, file, asset, embedded, stage.Data, stage.Levels, replace);
         var plan = ModelLods.MakePlan(asset.Scene, node);   // ST2 : #Rock → Rock_LOD0 を本体に / まるごとは _LOD1 以降を除く
         var data = Fbx.FbxModelImporter.Import(asset.Scene, file, findTextureByName, embedded, plan.BaseNode, plan.BaseFilter);
         foreach (var warning in data.Warnings) Console.WriteLine($"[FBX] {path} : warning : {warning}");
@@ -318,17 +321,29 @@ public sealed partial class AssetManager
     /// <summary>LOD が変わった回数 (読み直し / 設定の変更。LodSystem が選び直す)</summary>
     internal int LodVersion { get; private set; }
 
-    private unsafe void createFbxLods(string path, string file, Fbx.FbxScene scene, string? embedded, ModelLods.Plan plan, Fbx.FbxModelData baseData, uint handle)
+    private void createFbxLods(string path, string file, Fbx.FbxScene scene, string? embedded, ModelLods.Plan plan, Fbx.FbxModelData baseData, uint handle)
     {
-        var old = _lods.TryGetValue(handle, out var previous) ? previous.Levels : Array.Empty<Model>();
-        var baseNames = baseData.SubMeshes.Select(sub => baseData.Materials[sub.Material].Name).ToArray();
-        var levels = new List<Model>();
-        var triangles = new List<int> { baseData.TriangleCount };
+        var datas = new List<Fbx.FbxModelData>();
         for (int k = 0; k < plan.Levels.Count; k++)
         {
             var (lodNode, filter) = plan.Levels[k];
             var data = Fbx.FbxModelImporter.Import(scene, file, findTextureByName, embedded, lodNode, filter);
             if (data.SubMeshes.Count == 0) { Console.WriteLine($"[FBX] {path} : LOD{k + 1} has no triangles (LOD{k + 1} and later are not used)"); break; }
+            datas.Add(data);
+        }
+        setLods(path, file, datas, baseData, handle);
+    }
+
+    // LOD1 以降の形 (datas) を C++ のモデルにして本体 (handle) に付ける (v8.1 ST6 : ステージの塊も使う)
+    private unsafe void setLods(string path, string file, List<Fbx.FbxModelData> datas, Fbx.FbxModelData baseData, uint handle)
+    {
+        var old = _lods.TryGetValue(handle, out var previous) ? previous.Levels : Array.Empty<Model>();
+        var baseNames = baseData.SubMeshes.Select(sub => baseData.Materials[sub.Material].Name).ToArray();
+        var levels = new List<Model>();
+        var triangles = new List<int> { baseData.TriangleCount };
+        for (int k = 0; k < datas.Count; k++)
+        {
+            var data = datas[k];
             var name = $"{path}|LOD{k + 1}";
             var replace = k < old.Length ? old[k].Handle : NativeMethods.InvalidHandle;
             var lod = uploadFbxData(data, name, replace, baseNames, out var count);

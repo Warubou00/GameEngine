@@ -1,0 +1,50 @@
+v8.1.0.0 ステージとして取り込む (ST6) 2026-12-22  ブランチ feature/stage-import-st6
+
+■ 目的
+  ST 計画の最後 (最初の提案の C 取り込み時の自動分割 / E 当たり判定の自動生成 + LOD)。
+  ST4 の Blender アドオンと同じ事をエンジンの中でして、FBX を入れるだけで大きな地形をステージにする (案 A。承認 2026-12-22 「案 A で進めて」)
+
+■ やったこと
+  C# (Runtime)
+    - MeshSimplifier (internal) : QEM の片側へ寄せる辺のつぶし。
+        ウェッジ (元の頂点) で UV の継ぎ目を守る (消える三角形でウェッジが 1 対 1 に対応する時だけ)。
+        点の決まり Free / Locked / Chain (線の隣へだけ。最後に必ずつぶす)。
+        つながり (link) / 裏返り / 価数 24 まで の確かめ。縁の面の誤差 (当たり用)、辺の長さの 4 乗の少しの罰
+    - StageImport : 設定 (.meta の "stage")、名前 (名前_Chunk_X_Z / 名前_COL)、キャッシュ (Library/Imported/<sha256>.stage。
+        FBX の中身 + 設定 + 名前 + 版)、Process :
+        1. 位置で点をまとめる 2. 面の中心で塊に分ける 3. 線の辺 (塊の境目 / 縁 / 材質の境目 / 3 枚以上) を並べ替えで探す
+        4. 線を角から角へたどる。角 = 線の数が 2 でない / 3 つ以上の塊 / 種類が変わる / 塊の中で UV の継ぎ目を持つ
+        5. 線の点を消す順番 (線からのずれが小さい順。塊の境目とそれ以外で別)。塊の境目は一番粗い LOD の数だけ全 LOD で残す、
+           それ以外は LOD ごとに入れ子で減らす
+        6. 塊ごとに (Parallel.For) LOD0 → LOD1 → ... を前の LOD から作る 7. 当たり用 = LOD0 の塊をつないで減らす
+    - AssetManager.Stage : GetStage (覚え → キャッシュ → その場で処理) / BeginStageImport / FinishStageImport (置いた部品を作り直す)、
+        createStageModel (ToModelData → uploadFbxData、LOD は setLods)
+    - Model.cs : createFbxModel の #ノード がステージなら createStageModel。createFbxLods を setLods に分けた
+    - ModelNodes : ステージなら塊 (位置 = 塊の中心) + 名前_COL (Collider Mesh + Static)
+    - FbxModelImporter.ReadMaterials (名前で)、FbxAsset.TriangleCount
+  エディター
+    - Inspector の Stage Import (印 / 塊の数 / LOD0 / LOD の数と割合 / 当たり用 / 三角形の見積もり / Ready / Apply / 進み具合 / Cancel)、
+      LOD の欄はステージの時は塊の LOD の切り替えの値も出す。PollStageImport を EditorApp が毎フレーム呼ぶ
+    - GameBuilder : "stage" のある FBX はキャッシュも写す (無ければ Warnings)
+    - FbxSamples.StageHill、EditorTest.StageImport (節 stageimport、全体にも)、lod-bench に LOD_BENCH_STAGE / LOD_BENCH_SCALE
+  その他
+    - Engine.props 8.1.0.0、マニュアル「ステージとして取り込む (v8.1)」、リファレンス作り直し、リリースノート
+
+■ 分かったこと / つまずいた所
+  - 初めは見本の地形の処理が 386 秒かかった。辺を数える Dictionary<long, ...> のキーが (a << 32 | b) で、
+    long.GetHashCode = 上と下の 32 ビットの XOR のため、近い番号どうしの辺でハッシュが偏り、設定の段階が 2 乗で遅くなっていた。
+    並べ替え (Array.Sort) で数えるように変えて 8〜12 秒 (格子 32 万三角形 : 80 秒 → 1.6 秒)
+  - 平らな所は誤差が 0 なので、1 つの点に三角形が集まる扇になりうる → 価数の上限と辺の長さの罰を足した
+  - 1 回目の見た目の確かめで、地面の中の視点の小山に縞もよう (UV が崩れた)。塊の境目の線の上で UV の継ぎ目が交わる点を、
+    線に沿って無理につぶした (片側のウェッジの行き先が無い) のが原因 → そういう点を角にして動かさない。無理につぶした数 1844 → 603、縞は消えた
+  - 開いた辺の数え方で 1 本残ったのは、元の FBX の 4 枚の面が付いた辺 (処理のせいではない)
+  - FBX (右手 cm) → エンジンの向きはテストで当てずに、元の点に一番合う向き (8 通り) を選ぶようにした
+  - EditorTest の文字列に \n を入れる時、python の書き換えで本当の改行になって壊れた (エスケープを直した)
+
+■ 測った値 (見本の地形 315 万三角形、4 x 6、0.13 / 0.25 / 0.08 / 当たり用 0.1、RTX 2070)
+  処理 12.1 s (FBX を読む所を足して 16 s)、キャッシュ 25 MB
+  LOD0 404,930 / LOD1 101,220 / LOD2 12,282、当たり用 40,492、境目の残り 0、隙間 0
+  lod-bench (塊のカリングあり、自動の LOD) : 地面の中 0.766 ms / 端から 0.481 ms / 遠くから 0.337 ms (ST4 の FBX と同じくらい)
+
+■ テスト
+  stageimport 24 / 0、全体 1605 / 1 (sprites「a ray hits the sprite quad」は前の版から)

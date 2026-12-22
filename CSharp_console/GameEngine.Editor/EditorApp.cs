@@ -1211,6 +1211,7 @@ internal sealed partial class EditorApp
         if (!(_inspectAsset && _project.Selected is { Kind: AssetKind.UserData }) && !_playing) _inspector.FlushUserData();
         if (!(_inspectAsset && _project.Selected is { Kind: AssetKind.PostProcessProfile }) && !_playing) _inspector.FlushPostProcessProfile();   // v2.5
         if (!(_inspectAsset && _project.Selected is { Kind: AssetKind.SoundEvent }) && !_playing) _inspector.FlushSoundEvent();   // v4.5
+        _inspector.PollStageImport();   // v8.1 ST6 : ステージの処理が終わったら受け取る (FBX を選んでいなくても)
         if (ImGui.Begin("Inspector", ref _showInspector))
         {
             if (_inspectAsset && _project.Selected is { Kind: AssetKind.UserData } userDataEntry)

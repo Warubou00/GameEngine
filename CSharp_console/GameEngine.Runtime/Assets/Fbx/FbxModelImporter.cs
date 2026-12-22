@@ -454,6 +454,19 @@ public static class FbxModelImporter
     // ---------------------------------------------------------------------
     // マテリアル
     // ---------------------------------------------------------------------
+    /// <summary>
+    /// v8.1 ST6 : 名前でマテリアルを読む (ステージとして取り込んだ形は、キャッシュにマテリアルの名前だけを持つ)。
+    /// 無い名前 ("(default)" など) は既定のマテリアル
+    /// </summary>
+    public static List<FbxMaterialData> ReadMaterials(FbxScene scene, string fbxFile, IReadOnlyList<string> names, Func<string, string?>? findTexture = null, string? embeddedFolder = null)
+    {
+        var warnings = new List<string>();
+        var materials = scene.OfKind("Material").ToList();
+        return names.Select(name => materials.FirstOrDefault(m => m.Name == name) is { } material
+            ? readMaterial(scene, material, fbxFile, findTexture, embeddedFolder, warnings)
+            : new FbxMaterialData { Name = name }).ToList();
+    }
+
     private static FbxMaterialData readMaterial(FbxScene scene, FbxObject material, string fbxFile, Func<string, string?>? findTexture, string? embeddedFolder, List<string> warnings)
     {
         var props = FbxScene.Properties70(material.Node);
