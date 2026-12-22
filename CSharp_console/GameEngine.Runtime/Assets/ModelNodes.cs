@@ -28,6 +28,12 @@ public static class ModelNodes
     {
         var names = new List<string>();
         if (FbxAsset.TypeOf(modelPath) != FbxAssetType.Model) return names;
+        if (assets.GetStageImport(modelPath) != null && assets.GetStage(modelPath) is { } stage)   // v8.1 ST6 : ステージとして取り込んだ FBX
+        {
+            names.AddRange(stage.Chunks.Select(c => c.Name));
+            if (stage.Collision != null) names.Add(StageImport.CollisionName(stage.BaseName));
+            return names;
+        }
         var fbx = assets.LoadFbx(modelPath);
         if (fbx.Scene is not { } scene || !fbx.IsValid) return names;
         foreach (var node in scene.OfKind("Model", "Mesh"))
@@ -41,6 +47,7 @@ public static class ModelNodes
         if (FbxAsset.TypeOf(modelPath) != FbxAssetType.Model) return created;
         var fbx = assets.LoadFbx(modelPath);
         if (fbx.Scene is not { } scene || !fbx.IsValid) return created;
+        if (assets.GetStageImport(modelPath) != null && assets.GetStage(modelPath) is { } stage) return buildStage(world, assets, root, modelPath, stage);
         var space = FbxAnimationImporter.SpaceMatrix(scene);
         Matrix4x4.Invert(space, out var spaceInverse);
         var globals = new Dictionary<long, Matrix4x4>();
@@ -65,6 +72,38 @@ public static class ModelNodes
             }
             else world.Add(part, new MeshRenderer(model) { Materials = assets.CreateModelMaterialAssets(model) });
             created.Add(part);
+        }
+        return created;
+    }
+
+    // v8.1 ST6 : ステージとして取り込んだ FBX : 塊ごと (位置 = 塊の中心) + 当たり用 (原点)
+    private static List<Entity> buildStage(World world, AssetManager assets, Entity root, string modelPath, StageData stage)
+    {
+        var created = new List<Entity>();
+        foreach (var chunk in stage.Chunks)
+        {
+            Model model;
+            try { model = assets.LoadModel($"{modelPath}#{chunk.Name}"); }
+            catch (Exception ex) when (ex is InvalidDataException or FileNotFoundException) { Console.WriteLine($"[ModelNodes] {ex.Message}"); continue; }
+            var part = world.CreateEntity(chunk.Name);
+            world.Add(part, new Transform { Position = chunk.Center, Rotation = Quaternion.Identity, Scale = Vector3.One, Parent = root });
+            world.Add(part, new MeshRenderer(model) { Materials = assets.CreateModelMaterialAssets(model) });
+            created.Add(part);
+        }
+        if (stage.Collision != null)
+        {
+            var name = StageImport.CollisionName(stage.BaseName);
+            try
+            {
+                var model = assets.LoadModel($"{modelPath}#{name}");
+                var part = world.CreateEntity(name);
+                world.Add(part, new Transform { Position = Vector3.Zero, Rotation = Quaternion.Identity, Scale = Vector3.One, Parent = root });
+                if (assets.PhysicsLoaded) world.Add(part, Collider.FromMesh(assets.LoadCollisionMesh(model)));
+                else Console.WriteLine($"[ModelNodes] {name} : Physics.dll is not loaded, the collision node has no collider");
+                world.Add(part, new Static());
+                created.Add(part);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or FileNotFoundException) { Console.WriteLine($"[ModelNodes] {ex.Message}"); }
         }
         return created;
     }

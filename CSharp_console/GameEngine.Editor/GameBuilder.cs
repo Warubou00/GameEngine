@@ -358,6 +358,13 @@ internal sealed class GameBuilder
             else copyFile(source, target);
             result.AssetBytes += new FileInfo(source).Length;
             if (File.Exists(source + ".meta")) copyFile(source + ".meta", target + ".meta");   // Id (シーンは guid でアセットを探す)
+            // v8.1 ST6 : ステージとして取り込む FBX は処理の結果 (Library/Imported) も写す。無いとゲームが初めに読む時に処理する (大きな地形は数十秒)
+            if (AssetDatabase.KindOf(asset) == AssetKind.FbxModel && StageImport.ReadMeta(source + ".meta") is { } stageSettings)
+            {
+                var stageCache = Path.Combine(_database.ProjectRoot, "Library", "Imported", StageImport.CacheName(source, stageSettings, StageImport.BaseName(asset)));
+                if (File.Exists(stageCache)) copyFile(stageCache, Path.Combine(data, "Library", "Imported", Path.GetFileName(stageCache)));
+                else result.Warnings.Add($"{asset} : the stage import is not processed for the current settings (press Apply in the Inspector). The game processes it on the first load");
+            }
             result.Assets.Add(asset);
             // 親のフォルダの .meta (無いと Player が新しい Id を作って書く)
             for (var folder = Path.GetDirectoryName(asset.Replace('/', Path.DirectorySeparatorChar)); !string.IsNullOrEmpty(folder) && folders.Add(folder); folder = Path.GetDirectoryName(folder))

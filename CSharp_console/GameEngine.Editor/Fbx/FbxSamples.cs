@@ -404,6 +404,48 @@ public static class FbxSamples
         return Finish(Document(version, "GameEngine FbxSamples (ST5)", Count(objects), objects, connections, null, 0), version, compress);
     }
 
+    /// <summary>
+    /// v8.1 ST6 : ステージとして取り込む確認用の起伏 (cm / Y 上)。40 m 四方を 96 x 96 の四角形 (18432 三角形)、なめらかな法線、
+    /// 材質 2 つ (左の 1/3 = Rock、残り = Grass。境目は x = -6.67 m のまっすぐな線)。ノード "Hill" (原点)
+    /// </summary>
+    public const int StageHillQuads = 96;
+    public const float StageHillSize = 4000.0f;
+
+    /// <summary>起伏の高さ (cm。x / z も cm)</summary>
+    public static float StageHillHeight(float x, float z) => 300.0f * MathF.Sin(x * 0.0015f) * MathF.Cos(z * 0.0011f) + 150.0f * MathF.Sin(x * 0.004f + z * 0.003f);
+
+    public static byte[] StageHill(bool compress = true, int version = 7400)
+    {
+        var ids = new Ids();
+        long grass = ids.Next(), rock = ids.Next(), model = ids.Next(), geometry = ids.Next();
+        int n = StageHillQuads;
+        var mesh = new MeshData();
+        var normals = new List<Vector3>();
+        for (int z = 0; z <= n; z++)
+            for (int x = 0; x <= n; x++)
+            {
+                float px = (x / (float)n - 0.5f) * StageHillSize, pz = (z / (float)n - 0.5f) * StageHillSize;
+                mesh.Positions.Add(new Vector3(px, StageHillHeight(px, pz), pz));
+                float dx = (StageHillHeight(px + 1, pz) - StageHillHeight(px - 1, pz)) * 0.5f, dz = (StageHillHeight(px, pz + 1) - StageHillHeight(px, pz - 1)) * 0.5f;
+                normals.Add(Vector3.Normalize(new Vector3(-dx, 1, -dz)));
+            }
+        var materials = new List<int>();
+        for (int z = 0; z < n; z++)
+            for (int x = 0; x < n; x++)
+            {
+                mesh.Polygons.Add(new[] { z * (n + 1) + x, (z + 1) * (n + 1) + x, (z + 1) * (n + 1) + x + 1, z * (n + 1) + x + 1 });
+                materials.Add(x < n / 3 ? 1 : 0);
+            }
+        var objects = new List<FbxNode>
+        {
+            MaterialNode(grass, "Grass", new Vector3(0.35f, 0.6f, 0.3f)), MaterialNode(rock, "Rock", new Vector3(0.55f, 0.5f, 0.45f)),
+            GeometryNode(geometry, "Hill", mesh, materials.ToArray(), new GeometryOptions { ControlPointNormals = normals.ToArray() }),
+            ModelNode(model, "Hill", "Mesh", Vector3.Zero),
+        };
+        var connections = new List<FbxNode> { ConnectOO(model, 0), ConnectOO(geometry, model), ConnectOO(grass, model), ConnectOO(rock, model) };
+        return Finish(Document(version, "GameEngine FbxSamples (ST6)", Count(objects), objects, connections, null, 0), version, compress);
+    }
+
     /// <summary>平らな格子 (n × n の四角形。大きなメッシュの時間を測る用)。少し波打たせる</summary>
     public static MeshData Grid(int n, float size)
     {

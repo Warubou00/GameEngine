@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v8.0.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v8.1.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    8.0.0.0 / 2026-12-21 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    8.1.0.0 / 2026-12-22 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v8.0.0.0</div>
+  <div class="ver">エディター マニュアル v8.1.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -224,7 +224,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v8.0.0.0 ・ 2026-12-21 に作成 ・ 組み込みのコンポーネント 32 個</p>
+<p class="lead">Tsumugi Engine v8.1.0.0 ・ 2026-12-22 に作成 ・ 組み込みのコンポーネント 32 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -303,6 +303,24 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li>塊ごとに描画が分かれますが、GPU で続いた塊の描画をつなげるので、描画の数は塊の数より少なくなります。全体を遠くから見る視点では省ける塊が少なく、効果はほとんどありません。</li>
 <li>GPU カリングの時だけ効きます。半透明のマテリアルのサブメッシュは分けません。</li>
 <li>シーンビューの <b>View &gt; Clusters</b> で、物を塊ごとの色で塗ります (塊の無い物は物ごとに 1 色)。右下に、カメラで描いた三角形 / 描画の数 / 塊の数 / 影の三角形が出ます。Profiler の値 <code>Camera triangles drawn</code> / <code>Camera draws</code> / <code>Cluster draws</code> / <code>Cluster triangles</code> でも見られます。</li>
+</ul>
+
+<h3 id="editor-stage-import">ステージとして取り込む (v8.1)</h3>
+<p>Meshy などで作った 1 つの大きな地形の FBX を、Blender を使わずにエンジンの中で塊 / LOD / 当たり用に分けます。元の FBX は変えません (<a href="#editor-stage-tools">Blender アドオンの Stage</a> と同じ事をエンジンでします)。</p>
+<ul>
+<li>Project で FBX (<code>.mod.fbx</code>) を選び、Inspector の <b>Stage Import</b> の <b>Import as a stage</b> に印を付けます。設定は FBX の <code>.meta</code> の <code>"stage"</code> に保存します。
+<ul>
+<li><b>Chunks (X, Z)</b> : 横 (X) &times; 奥 (Z) の塊の数 (面の中心がどのマスにあるか。1〜16)。</li>
+<li><b>LOD0 (of the FBX)</b> : LOD0 の三角形の割合 (元の FBX に対して。1 = 減らさない)。印を付けた時、50 万三角形くらいになる値が入ります。</li>
+<li><b>LOD count</b> / <b>LODn (of LODn-1)</b> : LOD1 から先の数と、1 つ前の LOD に対する割合 (既定 0.25 / 0.08)。切り替えの値は FBX の LOD の欄 (<a href="#editor-mesh-lod">メッシュの LOD</a>) です。</li>
+<li><b>Collision (of LOD0)</b> : 当たり用の三角形の割合 (0 で作りません)。</li>
+</ul></li>
+<li><b>Apply</b> を押すと、別のスレッドで処理します (見本の 315 万三角形の地形で 15 秒ほど。進み具合と Cancel が出ます)。結果は <code>Library/Imported</code> に保存し、置いてある塊は終わった時に作り直します。設定を変えたら、もう一度 Apply を押します (押さずに読むと、読む時にその場で処理します)。</li>
+<li>置き方 : FBX を右クリック &gt; <a href="#editor-place-nodes">Place by Nodes</a>。塊ごとの物 (<code>名前_Chunk_X_Z</code>。位置は塊の中心) と、<code>名前_COL</code> (Collider Mesh + Static。見た目は無し) ができます。<code>名前</code> はファイル名から <code>.mod.fbx</code> を取った物です。コードからは <code>xxx.mod.fbx#名前_Chunk_0_0</code> / <code>#名前_COL</code> で読めます。</li>
+<li>面の減らし方 : 二次誤差で辺をつぶします (残る点は元の位置のまま)。UV の継ぎ目と材質の境目は形を守り、縁の形も残します。<b>塊の境目の点は全部の LOD で同じ</b>なので、隣の塊が別の LOD でも隙間ができません (Blender アドオンの帯は要りません)。その分、LOD0 の境目は一番粗い LOD と同じ細かさです。</li>
+<li>地形は自分に影を落とすので、FBX の LOD の欄の <b>Coarser LOD for shadows</b> を外してください (<a href="#editor-shadow-lod">影の LOD</a>)。塊は <a href="#editor-clusters">塊のカリング</a> にもそのまま使われます。</li>
+<li><b>Build Game</b> は <code>Library/Imported</code> の結果も入れます。Apply していないと Warnings に出て、ゲームが初めに読む時に処理します。</li>
+<li>印を外すと <code>"stage"</code> を消し、普通の FBX (FBX のノード) に戻ります。</li>
 </ul>
 
 <h3 id="editor-stage-tools">大きな地形を整える (Blender アドオン 1.6.0)</h3>
@@ -2116,7 +2134,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v8.0.0.0 ・ Docs/Manual/make_manual.py が 2026-12-21 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v8.1.0.0 ・ Docs/Manual/make_manual.py が 2026-12-22 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

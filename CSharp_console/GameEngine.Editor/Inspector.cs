@@ -740,6 +740,7 @@ internal sealed partial class Inspector
             }
             else ImGui.TextDisabled("Drag it into the Scene or the Hierarchy to place it");
         }
+        if (fbx.Type == GameEngine.Fbx.FbxAssetType.Model && fbx.IsValid && fbx.Scene is { } stageScene) drawFbxStage(fbx);   // v8.1 ST6
         if (fbx.Type == GameEngine.Fbx.FbxAssetType.Model && fbx.IsValid && fbx.Scene is { } lodScene) drawFbxLod(fbx, lodScene);   // v7.6 ST2
         if (fbx.Scene is { } scene && ImGui.CollapsingHeader($"Objects ({scene.Objects.Count})"))
         {
@@ -848,7 +849,8 @@ internal sealed partial class Inspector
     private string? _shadowLodPath;
     private void drawFbxLod(GameEngine.Fbx.FbxAsset fbx, GameEngine.Fbx.FbxScene scene)
     {
-        var levels = ModelLods.LevelCount(scene);
+        var stageSettings = _stageEditPath == fbx.Path ? _stageEdit : _engine.Assets.GetStageImport(fbx.Path);   // v8.1 ST6 : ステージの塊の LOD も同じ値
+        var levels = stageSettings != null ? stageSettings.Lods.Length : ModelLods.LevelCount(scene);
         if (levels == 0) return;
         ImGui.SeparatorText("LOD");
         if (_lodEditPath != fbx.Path || _lodEdit == null || _lodEdit.Length != levels)
@@ -876,9 +878,122 @@ internal sealed partial class Inspector
             ImGui.TextColored(new Vector4(1.0f, 0.45f, 0.4f, 1.0f), "Could not write the .meta");
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Far cascades and point / spot shadows use a coarser LOD (Project Settings > Rendering > Shadows > Lod Offset).\nTurn it off for terrain and other large objects that shadow themselves:\nwhere the coarse mesh sticks out above the fine one, it leaves shadow patches on itself.");
+        if (stageSettings != null) { ImGui.TextDisabled("The stage chunks use these values"); return; }
         var names = ModelLods.MeshNodes(scene);
         var groups = names.Select(ModelLods.Split).Where(s => s.Level >= 0).GroupBy(s => s.Base).ToList();
         ImGui.TextDisabled($"{groups.Count} objects with LOD nodes (Name_LOD0, Name_LOD1, ...)");
+    }
+
+    // ---------------------------------------------------------------------
+    // v8.1 ST6 : ステージとして取り込む (.meta の "stage")。Apply で別のスレッドで処理し、Library/Imported に置く
+    // ---------------------------------------------------------------------
+    private StageImportSettings? _stageEdit;
+    private string? _stageEditPath;
+    private StageImportJob? _stageJob;
+    private string? _stageMessage;
+    private bool _stageMessageError;
+
+    /// <summary>ステージの処理中か (テスト用)</summary>
+    public bool StageImportBusy => _stageJob != null;
+
+    /// <summary>処理が終わっていたら受け取る (読んである塊を作り直す)。毎フレーム呼ぶ</summary>
+    public void PollStageImport()
+    {
+        if (_stageJob is not { IsDone: true } job) return;
+        _stageJob = null;
+        var ok = _engine.Assets.FinishStageImport(job);
+        _stageMessage = ok ? $"Processed {job.Path} : {job.Result!.Chunks.Count} chunks in {job.Result.ProcessMilliseconds / 1000.0:F1} s" : $"Failed : {job.Error}";
+        _stageMessageError = !ok;
+    }
+
+    /// <summary>テスト用 : Apply を押したのと同じ</summary>
+    public void StartStageImport(string fbxPath) { _stageJob = _engine.Assets.BeginStageImport(fbxPath); _stageMessage = null; }
+    public string? StageImportMessage => _stageMessage;
+
+    private void drawFbxStage(GameEngine.Fbx.FbxAsset fbx)
+    {
+        var red = new Vector4(1.0f, 0.45f, 0.4f, 1.0f);
+        if (_stageEditPath != fbx.Path) { _stageEdit = _engine.Assets.GetStageImport(fbx.Path); _stageEditPath = fbx.Path; _stageMessage = null; }
+        ImGui.SeparatorText("Stage Import");
+        var enabled = _stageEdit != null;
+        if (ImGui.Checkbox("Import as a stage##stage", ref enabled))
+        {
+            StageImportSettings? next = null;
+            if (enabled)
+            {
+                next = new StageImportSettings();
+                var triangles = fbx.TriangleCount;
+                if (triangles > 500_000) next.Detail = MathF.Round(500_000.0f / triangles, 3);   // LOD0 を 50 万三角形くらいに
+            }
+            if (_engine.Assets.SetStageImport(fbx.Path, next)) _stageEdit = next;
+            else ImGui.TextColored(red, "Could not write the .meta");
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Splits a large terrain into chunks with LODs and a simplified collision mesh, inside the engine (the FBX is not changed).\nPlace it with right-click > Place by Nodes : one object per chunk + Name_COL (Collider Mesh + Static).");
+        if (_stageEdit is not { } s) return;
+        var edited = false;
+        var grid = new[] { s.GridX, s.GridZ };
+        ImGui.SetNextItemWidth(160);
+        ImGui.InputInt2("Chunks (X, Z)##stagegrid", ref grid[0]);
+        if (ImGui.IsItemDeactivatedAfterEdit()) { s.GridX = grid[0]; s.GridZ = grid[1]; edited = true; }
+        var source = fbx.TriangleCount;
+        ImGui.SetNextItemWidth(200);
+        ImGui.SliderFloat("LOD0 (of the FBX)##stagedetail", ref s.Detail, 0.01f, 1.0f, "%.3f", ImGuiSliderFlags.Logarithmic);
+        if (ImGui.IsItemDeactivatedAfterEdit()) edited = true;
+        ImGui.SameLine(); ImGui.TextDisabled($"{source * s.Detail:N0} triangles");
+        var lodCount = s.Lods.Length;
+        ImGui.SetNextItemWidth(100);
+        if (ImGui.InputInt("LOD count##stagelods", ref lodCount))
+        {
+            lodCount = Math.Clamp(lodCount, 0, StageImportSettings.MaxLods);
+            s.Lods = Enumerable.Range(0, lodCount).Select(k => k < s.Lods.Length ? s.Lods[k] : 0.25f).ToArray();
+            edited = true;
+        }
+        var total = source * (double)s.Detail;
+        for (int k = 0; k < s.Lods.Length; k++)
+        {
+            ImGui.SetNextItemWidth(200);
+            ImGui.SliderFloat($"LOD{k + 1} (of LOD{k})##stagelod{k}", ref s.Lods[k], 0.01f, 1.0f, "%.3f", ImGuiSliderFlags.Logarithmic);
+            if (ImGui.IsItemDeactivatedAfterEdit()) edited = true;
+            total *= s.Lods[k];
+            ImGui.SameLine(); ImGui.TextDisabled($"{total:N0} triangles");
+        }
+        ImGui.SetNextItemWidth(200);
+        ImGui.SliderFloat("Collision (of LOD0)##stagecol", ref s.Collision, 0.0f, 1.0f, "%.3f");
+        if (ImGui.IsItemDeactivatedAfterEdit()) edited = true;
+        ImGui.SameLine(); ImGui.TextDisabled(s.Collision > 0 ? $"{source * s.Detail * s.Collision:N0} triangles" : "none");
+        if (edited)
+        {
+            s.Clamp();
+            if (!_engine.Assets.SetStageImport(fbx.Path, s)) ImGui.TextColored(red, "Could not write the .meta");
+            _stageMessage = null;
+        }
+        // 状態 / 処理
+        if (_stageJob != null)
+        {
+            ImGui.ProgressBar(_stageJob.Progress, new Vector2(260, 0), _stageJob.Message);
+            ImGui.SameLine();
+            if (ImGui.Button("Cancel##stage")) _stageJob.RequestCancel();
+            if (!string.Equals(_stageJob.Path, fbx.Path, StringComparison.OrdinalIgnoreCase)) ImGui.TextDisabled($"Processing {_stageJob.Path}");
+        }
+        else
+        {
+            var ready = _engine.Assets.IsStageImportReady(fbx.Path);
+            if (ready && _engine.Assets.GetStage(fbx.Path, build: false) is { } stage)
+            {
+                ImGui.TextColored(new Vector4(0.5f, 1.0f, 0.5f, 1.0f), $"Ready : {stage.Chunks.Count} chunks, LOD0 {stage.TriangleCount(0):N0} triangles" +
+                                  (stage.Collision != null ? $", collision {stage.Collision.TriangleCount:N0}" : ""));
+                if (stage.RemainingChain > 0) ImGui.TextColored(red, $"! {stage.RemainingChain} border points could not be merged (small gaps between chunks may show)");
+            }
+            else ImGui.TextColored(new Vector4(1.0f, 0.8f, 0.3f, 1.0f), "Not processed for these settings (press Apply)");
+            if (ImGui.Button(ready ? "Apply again##stage" : "Apply##stage"))
+            {
+                try { _stageJob = _engine.Assets.BeginStageImport(fbx.Path); _stageMessage = null; }
+                catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException) { _stageMessage = ex.Message; _stageMessageError = true; }
+            }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Processes in the background (a 3 M triangle terrain takes about 15 s) and writes Library/Imported.\nChunks already placed are rebuilt when it finishes.");
+        }
+        if (_stageMessage != null) ImGui.TextColored(_stageMessageError ? red : new Vector4(0.7f, 0.85f, 1.0f, 1.0f), _stageMessage);
     }
 
     private void drawAnimatorInfo(Entity entity)

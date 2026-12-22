@@ -170,12 +170,17 @@
                    Plugins/Live2D / %LOCALAPPDATA%/TsumugiEngine/Plugins/Live2D の順に探す (古い DLL は使わない。探し直せる)。
                    Build Game は Live2D のモデルを使うゲームにだけ Live2D.dll を入れ、許諾の注意を出す。Inspector に無い時の案内、
                    マニュアルに使い方 (SDK / ビルド / 置き場所 / 許諾)。テスト live2d-build。L2D1 から L2D4 の Live2D 対応はここまで
+         8.1.0.0 : ステージとして取り込む (ST6) : FBX の .meta の "stage" (塊 X x Z / LOD0 の割合 / LOD の割合 / 当たり用の割合)。
+                   エンジンが C# で面を減らし (二次誤差の辺のつぶし、UV の継ぎ目と材質の境目を守る)、塊ごとの LOD と当たり用を
+                   Library/Imported に作る。塊の境目の点は全部の LOD で同じ (隣が別の LOD でも隙間ができない)。#名前_Chunk_X_Z /
+                   #名前_COL で読み、Place by Nodes で置く。Inspector の Stage Import (別のスレッドで Apply)、Build Game が結果を写す。
+                   テスト stageimport、lod-bench の LOD_BENCH_STAGE / LOD_BENCH_SCALE
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>8.0.0.0</EngineVersion>
+    <EngineVersion>8.1.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

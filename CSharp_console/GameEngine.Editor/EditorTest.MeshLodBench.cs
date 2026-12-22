@@ -26,10 +26,33 @@ internal sealed partial class EditorTest
         Directory.CreateDirectory(database.FullPath(folder));
         var modelPath = $"{folder}/{Path.GetFileName(source)}";
         File.Copy(source, database.FullPath(modelPath), true);
+        // v8.1 ST6 : LOD_BENCH_STAGE = "4x6,0.13,0.25,0.08,0.1" (塊 X x Z, LOD0, LOD1.., 当たり用) ならステージとして取り込む。隣の画像も写す
+        var stageSpec = Environment.GetEnvironmentVariable("LOD_BENCH_STAGE");
+        if (stageSpec != null)
+            foreach (var image in Directory.GetFiles(Path.GetDirectoryName(source)!, "*.png"))
+                File.Copy(image, database.FullPath($"{folder}/{Path.GetFileName(image)}"), true);
         database.Refresh();
         var entry = database.Find(modelPath);
         if (entry == null) { check(false, "[lod-bench] the FBX is not in the database"); yield break; }
+        if (stageSpec != null)
+        {
+            var spec = stageSpec.Split(',');
+            var grid = spec[0].Split('x');
+            var values = spec.Skip(1).Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            var stageSettings = new StageImportSettings { GridX = int.Parse(grid[0]), GridZ = int.Parse(grid[1]), Detail = values[0], Lods = values[1..^1], Collision = values[^1] };
+            _app.Engine.Assets.SetStageImport(modelPath, stageSettings);
+            _app.Engine.Assets.SetShadowLod(modelPath, false);
+            var stageWatch = System.Diagnostics.Stopwatch.StartNew();
+            var stageJob = _app.Engine.Assets.BeginStageImport(modelPath);
+            while (!stageJob.IsDone) yield return 0;
+            var stageOk = _app.Engine.Assets.FinishStageImport(stageJob);
+            var stage = stageJob.Result;
+            Console.WriteLine($"[lod-bench] stage import {stageSettings.Key} : {(stageOk ? "ok" : stageJob.Error)} in {stageWatch.Elapsed.TotalSeconds:F1} s (process {stage?.ProcessMilliseconds / 1000.0:F1} s), " +
+                              $"LOD tris {string.Join(" / ", Enumerable.Range(0, stage?.LevelCount ?? 0).Select(k => stage!.TriangleCount(k).ToString("N0")))}, collision {stage?.Collision?.TriangleCount:N0}, forced {stage?.ForcedCollapses}, left {stage?.RemainingChain}");
+        }
         var root = _app.PlaceModelByNodes(entry, Vector3.Zero, Entity.Null);
+        var benchScale = float.TryParse(Environment.GetEnvironmentVariable("LOD_BENCH_SCALE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) ? s : 1.0f;
+        if (benchScale != 1.0f) { var t = world.Get<Transform>(root); t.Scale = new Vector3(benchScale); world.Set(root, t); }   // v8.1 ST6 : Meshy の FBX は m で 1 〜 2 m
         for (int i = 0; i < 10; i++) yield return 0;
         var parts = world.Entities.Where(e => world.Has<MeshRenderer>(e) && world.Has<Transform>(e) && world.Get<Transform>(e).Parent == root).ToList();
         var min = new Vector3(float.MaxValue);
@@ -38,7 +61,7 @@ internal sealed partial class EditorTest
         {
             var info = _app.Engine.Assets.GetLods(world.Get<MeshRenderer>(p).Model);
             var c = world.Get<Transform>(p).WorldPosition;
-            var r = info?.Radius ?? 1.0f;
+            var r = (info?.Radius ?? 1.0f) * benchScale;
             min = Vector3.Min(min, c - new Vector3(r));
             max = Vector3.Max(max, c + new Vector3(r));
         }
