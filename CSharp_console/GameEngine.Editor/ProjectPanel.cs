@@ -23,6 +23,7 @@ namespace GameEngine.Editor;
 //   - 右クリック > Create (v1.1) : Folder / Scripts > Behaviour / Material / Shader / Shader Graph を、そのフォルダに作る
 //     スクリプトは作ってすぐ名前を書く欄になり、決めた名前が中の型の名前にもなる (Unity と同じ)
 //     .cs をダブルクリック : Visual Studio で sln とその .cs を開く (ScriptEditor)
+//     .hlsl をダブルクリック / 右クリック > Open (v8.3) : Visual Studio でそのファイルを開く (ScriptEditor.OpenFile)
 //   - 右クリック > Delete / Delete キー (v1.1) : 確かめてから、ごみ箱へ (.meta も一緒)
 //   - ドラッグで動かす (v1.3) : アセット / フォルダを、フォルダのタイル / 左の木 / 上のパンくずへ落とすと、そのフォルダへ動く
 //     (.meta も一緒で Id は変わらないので、シーンやマテリアルからの参照はそのまま)。スクリプトは Inspector へ落とすと付く
@@ -458,6 +459,7 @@ internal sealed class ProjectPanel : IDisposable
             createMenu(entry.Kind == AssetKind.Folder ? entry.Path : parentOf(entry.Path));   // v1.1 : フォルダならその中に
             ImGui.Separator();
             if (entry.Kind == AssetKind.Script && ImGui.MenuItem("Open")) OpenScript(entry.Path);
+            if (entry.Kind is AssetKind.Shader or AssetKind.PostEffectShader && ImGui.MenuItem("Open")) OpenShaderFile(entry.Path);   // v8.3 : Visual Studio で .hlsl を開く
             // v2.4 : この画像 (1 コマ) からスプライトのアニメーションを作る (窓でシートを切る)
             // v7.5 ST1 : FBX のモデルをノードごとのエンティティで原点に置く (シーンへ Shift を押して落としても同じ)
             if (entry.Kind == AssetKind.FbxModel && ImGui.MenuItem("Place by Nodes")) PlaceByNodes?.Invoke(entry);
@@ -500,6 +502,7 @@ internal sealed class ProjectPanel : IDisposable
             else if (entry.Kind == AssetKind.VfxGraph) OpenVfxGraph?.Invoke(entry.Path);   // v5.5 VX5
             else if (entry.Kind is AssetKind.FbxModel or AssetKind.FbxSkeleton or AssetKind.FbxAnimation) OpenPreview?.Invoke(entry.Path);   // AN5
             else if (entry.Kind == AssetKind.Script) OpenScript(entry.Path);   // v1.1 : Visual Studio で sln と .cs を開く
+            else if (entry.Kind is AssetKind.Shader or AssetKind.PostEffectShader) OpenShaderFile(entry.Path);   // v8.3 : Visual Studio で .hlsl / .posteffect.hlsl を開く
             else if (entry.Kind == AssetKind.Texture && ImageEditorManager.CanOpen(entry.Path)) OpenImage?.Invoke(entry.Path);   // v2.3 : 画像エディター (.dds は開かない)
             else if (EditorExtensions.ImporterFor(entry.Path) is { } importer)
             {
@@ -1453,6 +1456,13 @@ internal sealed class ProjectPanel : IDisposable
     {
         var how = ScriptEditor.Open(_database.ProjectRoot, _database.FullPath(assetPath));
         Console.WriteLine($"[Scripts] {how}");
+    }
+
+    /// <summary>シェーダー (.hlsl / .posteffect.hlsl) を外のエディター (Visual Studio) で開く (v8.3)</summary>
+    public void OpenShaderFile(string assetPath)
+    {
+        var how = ScriptEditor.OpenFile(_database.FullPath(assetPath));
+        Console.WriteLine($"[Shaders] {how}");
     }
 
     /// <summary>消すか聞く窓を出す (v1.1。Assets は消せない)</summary>

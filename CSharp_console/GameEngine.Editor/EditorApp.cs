@@ -1056,7 +1056,9 @@ internal sealed partial class EditorApp
                 if (!_children.TryGetValue(parent, out var list)) _children[parent] = list = new List<Entity>();
                 list.Add(e);
             }
-            ImGui.BeginChild("tree");
+            // v8.3 : 十字キーは ImGui のキー操作でなく、選んでいる物を動かす (EditorApp.HierarchyNav.cs)
+            ImGui.BeginChild("tree", Vector2.Zero, ImGuiChildFlags.None, ImGuiWindowFlags.NoNavInputs);
+            beginHierarchyRows();
             // F2 : 選んでいる物の名前を書く (ED10。Hierarchy にフォーカスがある時)
             if (!_renaming.IsNull && !World.IsAlive(_renaming)) _renaming = Entity.Null;
             if (_renaming.IsNull && World.IsAlive(_selected) && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) &&
@@ -1082,6 +1084,7 @@ internal sealed partial class EditorApp
             }
             if (ImGui.IsItemClicked()) Selected = Entity.Null;
             ImGui.EndChild();
+            hierarchyKeys();   // v8.3 : ↑↓←→ で選ぶ物を変える (Inspector も変わる)
         }
         ImGui.End();
     }
@@ -1101,9 +1104,11 @@ internal sealed partial class EditorApp
         // 名前を書いている物 (ED10) : 名前の代わりに入力の欄
         var renaming = entity == _renaming;
         beforeHierarchyNode(entity);   // v1.18 GO2 : Ping した物の親なら開く
+        beforeHierarchyRow(entity);    // v8.3 : → / ← で開く / 閉じる
         var open = ImGui.TreeNodeEx(renaming ? $"##{entity.Id}" : $"{NameOf(World, entity)}##{entity.Id}", flags);
         if (inactive || prefab || member) ImGui.PopStyleColor();
         afterHierarchyNode(entity);    // v1.18 GO2 : Ping した物を光らせる
+        afterHierarchyRow(entity, open, hasChildren);   // v8.3 : 十字キーで動く行として覚える
         if (renaming)
         {
             ImGui.SameLine();
@@ -1182,7 +1187,9 @@ internal sealed partial class EditorApp
         if (!renaming) drawSubSceneSuffix(entity);   // v1.14 S3 : [Sub Scene 名前 · 状態]
         if (open)
         {
+            pushHierarchyRowParent(entity);
             if (hasChildren) foreach (var child in children!.ToList()) drawNode(child);
+            popHierarchyRowParent();
             ImGui.TreePop();
         }
     }

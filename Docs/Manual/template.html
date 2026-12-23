@@ -298,6 +298,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li>行をドラッグして別の行へ落とすと親子になります (ワールドの位置は変わりません)。</li>
 <li>右クリックで子を作る / 名前を変える / 消す / プレハブを作る (Create Prefab) / プレハブの変更を Apply・Revert・Unpack。</li>
 <li><kbd>F2</kbd> で名前を変えます。<kbd>Ctrl</kbd>+<kbd>D</kbd> で複製、<kbd>Delete</kbd> で消します。</li>
+<li>十字キーで選ぶ物を変えます (v8.3) : <kbd>↑</kbd> / <kbd>↓</kbd> で上 / 下の行、<kbd>←</kbd> で開いている物を閉じる (閉じていれば親へ)、<kbd>→</kbd> で閉じている物を開く (開いていれば最初の子へ)。Inspector とシーンビューの枠もその物に変わります。シーンビューで選んだ物からでも続けて動けます。</li>
 <li>サブシーン (<a href="#comp-SubScene">SubScene</a>) の中の物は見るだけです。右クリックの Open でそのシーンを開いて編集します。</li>
 </ul>
 
@@ -313,7 +314,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <h3 id="editor-project">Project</h3>
 <ul>
 <li>右クリック &gt; <b>Create</b> : Folder / Material / Shader (Unlit / PBR / Post Effect) / Shader Graph / Scripts (Behaviour / 例) / Widget / Collision Asset / Sprite Animation / Cutscene / Post Process Profile / UserData。</li>
-<li>ダブルクリックで開きます : シーン → 開く、<code>.cs</code> → コードのエディター、画像 → 画像エディター、<code>.widget.json</code> → Widget Designer、<code>.collision.json</code> → コリジョンの窓、<code>.spriteanim.json</code> → Sprite Animation Editor、<code>.cutscene.json</code> → Cutscene Editor、<code>.shadergraph.json</code> → Shader Graph、FBX → プレビュー。</li>
+<li>ダブルクリックで開きます : シーン → 開く、<code>.cs</code> → コードのエディター、<code>.hlsl</code> / <code>.posteffect.hlsl</code> → Visual Studio (v8.3。右クリック &gt; Open でも。Visual Studio が無ければ Windows の関連付け)、画像 → 画像エディター、<code>.widget.json</code> → Widget Designer、<code>.collision.json</code> → コリジョンの窓、<code>.spriteanim.json</code> → Sprite Animation Editor、<code>.cutscene.json</code> → Cutscene Editor、<code>.shadergraph.json</code> → Shader Graph、FBX → プレビュー。</li>
 <li>Rename / Display Name (表示だけの名前) / Delete / Show in Explorer。エクスプローラーからファイルを落とすと Assets にコピーします。</li>
 <li>フォルダーの右クリック &gt; <b>Audio Import Settings...</b> (v4.6) : 中の音の取り込みの設定をまとめて変えます。</li>
 <li>どのファイルも横に <code>.meta</code> (GUID) があります。シーンはアセットを GUID で覚えるので、エディターの中で名前を変えても参照は切れません。</li>
@@ -376,6 +377,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><td><kbd>Ctrl</kbd>+<kbd>H</kbd></td><td>Script Reference</td><td><kbd>Ctrl</kbd>+<kbd>F1</kbd></td><td>このマニュアル</td></tr>
 <tr><td><kbd>F1</kbd></td><td>Profiler の窓</td><td><kbd>F2</kbd></td><td>名前を変える (Hierarchy)</td></tr>
 <tr><td><kbd>W</kbd> / <kbd>E</kbd> / <kbd>R</kbd></td><td>移動 / 回転 / 拡大縮小</td><td><kbd>F</kbd></td><td>選んだ物にカメラを寄せる</td></tr>
+<tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>前 / 次の物を選ぶ (Hierarchy。v8.3)</td><td><kbd>←</kbd> / <kbd>→</kbd></td><td>閉じる・親へ / 開く・最初の子へ (Hierarchy)</td></tr>
 </table>
 
 <h2 id="editor-files">プロジェクトのファイル</h2>
