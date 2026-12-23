@@ -167,6 +167,18 @@ public static class MeshClusters
             seeds[t] = t;
         }
         Array.Sort(morton, seeds);
+        // Morton 順の場所 → 次のまだ使っていない三角形の場所 (使った所を飛ばす。経路を縮める)
+        //   以前は島を足す度に Morton 順の残りを 1 つずつ見ていたので、小さな島の多い大きな形 (48 万三角形の武器など) で
+        //   三角形の数 x 塊の数 の時間がかかり、シーンの読み込みが終わらなかった
+        var seedAt = new int[triCount];
+        for (int i = 0; i < triCount; i++) seedAt[seeds[i]] = i;
+        var nextFree = new int[triCount + 1];
+        for (int i = 0; i <= triCount; i++) nextFree[i] = i;
+        int findFree(int i)
+        {
+            while (nextFree[i] != i) { nextFree[i] = nextFree[nextFree[i]]; i = nextFree[i]; }
+            return i;
+        }
 
         var used = new bool[triCount];
         var order = new int[triCount];
@@ -201,10 +213,9 @@ public static class MeshClusters
                 add(best);
             }
             // 隣が尽きた (離れた小さな島) : Morton 順で次の近い三角形を足す (塊の広がりの 2 倍まで)
-            for (int s2 = s + 1; members.Count < maxTriangles && s2 < seeds.Length; s2++)
+            for (int s2 = findFree(s + 1); members.Count < maxTriangles && s2 < seeds.Length; s2 = findFree(s2 + 1))
             {
                 var t = seeds[s2];
-                if (used[t]) continue;
                 var center = sum / members.Count;
                 var reach = 0.0f;
                 foreach (var m in members) reach = MathF.Max(reach, Vector3.DistanceSquared(centroid[m], center));
@@ -230,6 +241,7 @@ public static class MeshClusters
             void add(int t)
             {
                 used[t] = true;
+                nextFree[seedAt[t]] = seedAt[t] + 1;
                 members.Add(t);
                 sum += centroid[t];
                 axis += normal[t];
@@ -304,7 +316,7 @@ public static class MeshClusters
 
     private static (int[] Start, int[] Neighbors) buildAdjacency(ReadOnlySpan<uint> indices, int triCount)
     {
-        var edges = new Dictionary<ulong, int>(triCount * 2);
+        var edges = new Dictionary<ulong, int>(triCount * 2, MixedKey.Instance);
         var lists = new List<int>[triCount];
         for (int t = 0; t < triCount; t++) lists[t] = new List<int>(3);
         for (int t = 0; t < triCount; t++)
@@ -327,6 +339,15 @@ public static class MeshClusters
         var neighbors = new int[start[triCount]];
         for (int t = 0; t < triCount; t++) lists[t].CopyTo(neighbors, start[t]);
         return (start, neighbors);
+    }
+
+    // 辺のキー (a << 32 | b) のハッシュ。ulong の既定のハッシュは 上 32 bit ^ 下 32 bit = a ^ b で、
+    // 番号の近い頂点の辺 (ほとんどの辺) が小さな値に集まって辞書がぶつかり続け、大きな形 (48 万三角形) で読み込みが終わらなかった
+    private sealed class MixedKey : IEqualityComparer<ulong>
+    {
+        public static readonly MixedKey Instance = new();
+        public bool Equals(ulong x, ulong y) => x == y;
+        public int GetHashCode(ulong v) => (int)((v * 0x9E3779B97F4A7C15UL) >> 32);
     }
 
     private static ulong interleave(uint v)
