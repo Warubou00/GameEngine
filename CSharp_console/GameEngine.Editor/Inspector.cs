@@ -83,8 +83,14 @@ internal sealed partial class Inspector
         Written?.Invoke(entity, type, before, after);   // プレハブの置いた物なら、変えた値の印を付ける (ED8)
     }
 
+    /// <summary>確認用 (v8.3) : 最後に Draw した物と、そのフレーム</summary>
+    internal Entity LastDrawn { get; private set; }
+    internal int LastDrawnFrame { get; private set; }
+
     public void Draw(Entity entity)
     {
+        LastDrawn = entity;
+        LastDrawnFrame = ImGui.GetFrameCount();
         if (!World.IsAlive(entity))
         {
             ImGui.TextDisabled("Nothing selected");

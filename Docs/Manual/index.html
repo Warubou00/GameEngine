@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v8.1.0.0</title>
+<title>Tsumugi Engine エディター マニュアル v8.3.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    8.1.0.0 / 2026-12-22 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    8.3.0.0 / 2026-12-24 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v8.1.0.0</div>
+  <div class="ver">エディター マニュアル v8.3.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -224,7 +224,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v8.1.0.0 ・ 2026-12-22 に作成 ・ 組み込みのコンポーネント 32 個</p>
+<p class="lead">Tsumugi Engine v8.3.0.0 ・ 2026-12-24 に作成 ・ 組み込みのコンポーネント 32 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -339,6 +339,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li>行をドラッグして別の行へ落とすと親子になります (ワールドの位置は変わりません)。</li>
 <li>右クリックで子を作る / 名前を変える / 消す / プレハブを作る (Create Prefab) / プレハブの変更を Apply・Revert・Unpack。</li>
 <li><kbd>F2</kbd> で名前を変えます。<kbd>Ctrl</kbd>+<kbd>D</kbd> で複製、<kbd>Delete</kbd> で消します。</li>
+<li>十字キーで選ぶ物を変えます (v8.3) : <kbd>↑</kbd> / <kbd>↓</kbd> で上 / 下の行、<kbd>←</kbd> で開いている物を閉じる (閉じていれば親へ)、<kbd>→</kbd> で閉じている物を開く (開いていれば最初の子へ)。Inspector とシーンビューの枠もその物に変わります。シーンビューで選んだ物からでも続けて動けます。</li>
 <li>サブシーン (<a href="#comp-SubScene">SubScene</a>) の中の物は見るだけです。右クリックの Open でそのシーンを開いて編集します。</li>
 </ul>
 
@@ -354,7 +355,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <h3 id="editor-project">Project</h3>
 <ul>
 <li>右クリック &gt; <b>Create</b> : Folder / Material / Shader (Unlit / PBR / Post Effect) / Shader Graph / Scripts (Behaviour / 例) / Widget / Collision Asset / Sprite Animation / Cutscene / Post Process Profile / UserData。</li>
-<li>ダブルクリックで開きます : シーン → 開く、<code>.cs</code> → コードのエディター、画像 → 画像エディター、<code>.widget.json</code> → Widget Designer、<code>.collision.json</code> → コリジョンの窓、<code>.spriteanim.json</code> → Sprite Animation Editor、<code>.cutscene.json</code> → Cutscene Editor、<code>.shadergraph.json</code> → Shader Graph、FBX → プレビュー。</li>
+<li>ダブルクリックで開きます : シーン → 開く、<code>.cs</code> → コードのエディター、<code>.hlsl</code> / <code>.posteffect.hlsl</code> → Visual Studio (v8.3。右クリック &gt; Open でも。Visual Studio が無ければ Windows の関連付け)、画像 → 画像エディター、<code>.widget.json</code> → Widget Designer、<code>.collision.json</code> → コリジョンの窓、<code>.spriteanim.json</code> → Sprite Animation Editor、<code>.cutscene.json</code> → Cutscene Editor、<code>.shadergraph.json</code> → Shader Graph、FBX → プレビュー。</li>
 <li>Rename / Display Name (表示だけの名前) / Delete / Show in Explorer。エクスプローラーからファイルを落とすと Assets にコピーします。</li>
 <li>フォルダーの右クリック &gt; <b>Audio Import Settings...</b> (v4.6) : 中の音の取り込みの設定をまとめて変えます。</li>
 <li>どのファイルも横に <code>.meta</code> (GUID) があります。シーンはアセットを GUID で覚えるので、エディターの中で名前を変えても参照は切れません。</li>
@@ -417,6 +418,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <tr><td><kbd>Ctrl</kbd>+<kbd>H</kbd></td><td>Script Reference</td><td><kbd>Ctrl</kbd>+<kbd>F1</kbd></td><td>このマニュアル</td></tr>
 <tr><td><kbd>F1</kbd></td><td>Profiler の窓</td><td><kbd>F2</kbd></td><td>名前を変える (Hierarchy)</td></tr>
 <tr><td><kbd>W</kbd> / <kbd>E</kbd> / <kbd>R</kbd></td><td>移動 / 回転 / 拡大縮小</td><td><kbd>F</kbd></td><td>選んだ物にカメラを寄せる</td></tr>
+<tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>前 / 次の物を選ぶ (Hierarchy。v8.3)</td><td><kbd>←</kbd> / <kbd>→</kbd></td><td>閉じる・親へ / 開く・最初の子へ (Hierarchy)</td></tr>
 </table>
 
 <h2 id="editor-files">プロジェクトのファイル</h2>
@@ -2134,7 +2136,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v8.1.0.0 ・ Docs/Manual/make_manual.py が 2026-12-22 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v8.3.0.0 ・ Docs/Manual/make_manual.py が 2026-12-24 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

@@ -184,12 +184,15 @@
                    YawOf)、HsvToRgb。乱数 RandomEx (Seed / Range / Chance / Pick / PickOther / Shuffle / 単位円 / 単位球 / Rotation /
                    ColorHsv)、拡張メソッド VectorEx (WithY / Flat / NormalizedOrZero / XZ)。テスト math。
                    SampleProject の GirlAnmController を WASD + Shift の待機 / 歩き / ダッシュとカメラ追従に
+         8.3.0.0 : エディターの操作 : Hierarchy の十字キー (↑↓ で前 / 次の行、← で閉じる / 親へ、→ で開く / 最初の子へ) で
+                   選んでいる物が変わり、Inspector もその物を出す (以前は ImGui のキー操作の枠だけが動いた)。
+                   Project の .hlsl / .posteffect.hlsl をダブルクリック (右クリック > Open) で Visual Studio で開く。テスト hierarchy-nav
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>8.2.0.0</EngineVersion>
+    <EngineVersion>8.3.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

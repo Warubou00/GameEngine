@@ -1,0 +1,37 @@
+v8.3.0.0 : Hierarchy の十字キーで選択 / .hlsl を Visual Studio で開く (2026-12-24)
+ブランチ feature/editor-nav-hlsl (develop 75ecd70 から)
+
+■ 頼まれたこと
+  1. Hierarchy で十字キーを押すと対象 (枠) は変わるが、Inspector の表示が変わらない → Inspector も変える
+  2. .hlsl をダブルクリックで VS2022 で開く
+
+■ 原因
+  1. エディターは ImGui の NavEnableKeyboard が有効。十字キーは ImGui のキー操作の枠 (nav focus) を動かすだけで、
+     エディターの選択 (EditorApp.Selected) はクリックした時にしか変わらなかった (EditorApp.cs drawNode の IsItemClicked)
+  2. ProjectPanel のダブルクリックの分岐に Shader / PostEffectShader が無かった (.cs は ScriptEditor.Open で VS に渡していた)
+
+■ やったこと
+  - EditorApp.HierarchyNav.cs (新規) : 描いた行を上から覚え (親 / 開いているか / 子があるか)、Hierarchy にフォーカスがある時の
+    ↑↓←→ で Selected を変える。木の子窓は NoNavInputs にして ImGui の枠と二重にならないようにした。
+    → / ← で開く / 閉じるのは次のフレームの SetNextItemOpen。動いた次のフレームに、見えていなければその行までスクロール。
+    名前を書いている間 (F2) と、Hierarchy にフォーカスが無い時は動かない
+    ※ 計画では「ImGui の枠が移ったら選ぶ」と書いたが、シーンビューで選んだ物から続けて動けるように、選んでいる物から動かす形にした
+  - ScriptEditor.OpenFile (新規) : Visual Studio (vswhere -latest) があれば devenv /edit "<ファイル>"、無ければ関連付け。
+    StartProcess (確認用に差し替えられる) を足した
+  - ProjectPanel : .hlsl (Shader) と .posteffect.hlsl (PostEffectShader) をダブルクリック / 右クリック > Open で OpenShaderFile
+    ※ 計画では .posteffect.hlsl も Shader の種類と書いたが、実は PostEffectShader という別の種類だった (テストで分かり、両方に対応)
+  - Inspector.LastDrawn / LastDrawnFrame (確認用)
+  - EditorTest.HierarchyNav.cs (新規) : セクション hierarchy-nav (全体のテストにも入る)
+  - Engine.props 8.3.0.0、マニュアル (Hierarchy / Project / キーの表)
+
+■ 確認
+  - hierarchy-nav : 8 / 0 PASS (dev Release エディター)
+      ↓↑ で次 / 前の行、Inspector も同じ物 / ← 子 → 親、開いている → 閉じる (↓ で閉じた子を飛ばす) / → 閉じている → 開く、開いている → 最初の子 /
+      別の所で選んだ物から続けて動く / 一番上で ↑ は動かない / 名前を書いている間・フォーカスが無い時は動かない /
+      VolumetricCloud.hlsl と NightVision.posteffect.hlsl → devenv.exe /edit "<フルパス>" (本当には起動していない)
+  - 回帰 : objects 94 / 0、scenes 72 / 0 PASS
+  - ビルド : GameEngine.Editor Release / Debug OK (前からある警告だけ)
+  - 全体のテスト (dev Release) : 1640 / 1。FAIL [sprites] a ray hits the sprite quad は v8.2.0.0 の Package エディターでも同じく FAIL (前からある)
+    テストが書き換えた Project/Assets/Scenes と ProjectVersion.txt は git checkout で戻した
+  - make_package OK (409 s)。Package v8.3.0.0 のエディター + SampleProject で hierarchy-nav 8 / 0 PASS
+  - 手順の注意 : テストが途中で止まると、VBCSCompiler / MSBuild のノードが Game.dll を握ったまま残り、次のスクリプトのビルドが CS2012 で失敗する。自分で起動した物を止めてから流し直す

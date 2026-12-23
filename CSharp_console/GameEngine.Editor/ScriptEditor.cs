@@ -11,6 +11,8 @@ namespace GameEngine.Editor;
 //   - .cs をダブルクリック : プロジェクトのフォルダに <プロジェクト名>.sln を作り (Game / GameEditor の csproj)、
 //     Visual Studio でその sln と .cs を開く。同じ sln を開いている Visual Studio があれば、そこで .cs を開く
 //     Visual Studio が無い PC : sln を Windows の関連付けで開く (無ければ .cs を関連付けで開く)
+//   - .hlsl をダブルクリック (v8.3) : Visual Studio でそのファイルだけを開く (devenv /edit。開いている Visual Studio があればその窓に)。
+//     sln は作らない (シェーダーはどの csproj にも入らない)。Visual Studio が無い PC : Windows の関連付けで開く
 //   - Library/EngineReferences.props : IDE でビルドする時のエンジン / エディターの DLL の場所 (エディターのビルドは引数で渡すので要らない)
 // ==========================================================================
 internal static class ScriptEditor
@@ -199,6 +201,29 @@ internal static class ScriptEditor
                 return;
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { return; }
+        }
+    }
+
+    /// <summary>プロセスを始める (確認用に差し替えられる。v8.3。普段は Process.Start)</summary>
+    internal static Func<ProcessStartInfo, Process?> StartProcess = Process.Start;
+
+    /// <summary>ファイルだけを外のエディターで開く (v8.3 : .hlsl)。Visual Studio があれば devenv /edit (開いている Visual Studio の窓に出る)、
+    /// 無ければ Windows の関連付け。戻り値 = 何で開いたか (Console に出す)</summary>
+    public static string OpenFile(string file)
+    {
+        try
+        {
+            if (VisualStudio is { } devenv)
+            {
+                StartProcess(new ProcessStartInfo(devenv) { UseShellExecute = false, Arguments = $"/edit \"{file}\"" });
+                return $"Visual Studio : {Path.GetFileName(file)}";
+            }
+            StartProcess(new ProcessStartInfo(file) { UseShellExecute = true });
+            return $"{Path.GetFileName(file)} (Windows file association; Visual Studio is not found)";
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return $"Cannot open {Path.GetFileName(file)} : {ex.Message}";
         }
     }
 
