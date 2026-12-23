@@ -175,12 +175,15 @@
                    Library/Imported に作る。塊の境目の点は全部の LOD で同じ (隣が別の LOD でも隙間ができない)。#名前_Chunk_X_Z /
                    #名前_COL で読み、Place by Nodes で置く。Inspector の Stage Import (別のスレッドで Apply)、Build Game が結果を写す。
                    テスト stageimport、lod-bench の LOD_BENCH_STAGE / LOD_BENCH_SCALE
+         8.1.1.0 : 塊 (クラスター) 作りの修正 : 辺の辞書のハッシュが a ^ b に偏ってぶつかり続け、大きなモデル (48 万三角形の武器) で
+                   シーンの読み込みが終わらなかった (ランチャーから開くとスプラッシュ画面で止まる)。ハッシュを混ぜ、島を探す時に
+                   使った三角形を飛ばす。塊の結果とキャッシュは同じ (Girl 27.5 s → 0.24 s)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>8.1.0.0</EngineVersion>
+    <EngineVersion>8.1.1.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

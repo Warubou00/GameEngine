@@ -1,0 +1,39 @@
+v8.1.1.0 : 塊 (クラスター) 作りの修正 (2026-12-24, ブランチ fix/meshclusters-hash)
+
+■ 症状
+  ランチャーから SampleProject を開くと、スプラッシュ画面の「Texture load ...」で止まり、エディターが出ない。
+
+■ 調べたこと
+  - スプラッシュ画面は最後のログ行を出すだけ。前回のシーン toon_demo.scene.json の読み込みで止まっていた。
+  - v8.0.0.0 / 開発版 (Release) でも同じ。showcase / fbx_girl / bonephysics_girl は開ける。
+  - toon_demo を物ごとに分けたシーンで試し、weapon (weapon.mod.fbx、485,462 三角形、サブメッシュ 1 つ) を外すと開けた。
+  - 単体のベンチ (MeshClusters.Build) で weapon は 90 秒以上終わらず。段ごとの時間を測ると buildAdjacency で止まっていた。
+  - 原因 : Dictionary<ulong,int> の辺のキー a << 32 | b の既定のハッシュ = a ^ b。番号の近い頂点の辺が小さな値に集まりぶつかり続ける。
+    v7.8.0.0 (ST5) から。Girl も 27.5 秒かかっていた。v8.1.0.0 (ST6) の Live2D / ステージの変更とは関係なし。
+
+■ 変えたこと
+  - CSharp_console/GameEngine.Runtime/Assets/MeshClusters.cs
+    - buildAdjacency : 辺の辞書に MixedKey (v * 0x9E3779B97F4A7C15 の上 32 bit) を使う。
+    - Build : 離れた島を足す走査で、Morton 順の「次の空き」(nextFree、経路を縮める) を使い、使った三角形を 1 つずつ見ない。
+      見る順は以前と同じなので、塊の結果 / キャッシュは同じ (塊の数が修正前と一致することを確認)。
+  - CSharp_console/Engine.props : EngineVersion 8.1.1.0、履歴に 1 行。
+
+■ 測った結果 (Release、単体のベンチ)
+  weapon 485,462 三角形 : 終わらない → 796 ms (6530 塊)
+  Girl   311,051 三角形 : 27,550 ms → 235 ms (塊の数 同じ)
+  Tomimi 173,175 三角形 : 6,237 ms → 159 ms (サブメッシュごとの塊の数 67/69/172/20/1137/471/475 で同じ)
+  エディター : toon_demo を開く 終わらない → 4,939 ms (weapon の塊 399 ms)。Package v8.1.1.0 で 5,607 ms。
+
+■ ビルド
+  - GameEngine.sln (C++) Release / Debug : 成功
+  - GameEngine_console.sln Release / Debug : 成功 (警告 MSB3270 は前から)
+  - GameEngine.Editor.csproj Release / Debug : 成功 (警告 CS8604 / CS8602 / CS8778 は前から。今回のファイルには無し)
+  - python Tools/make_package.py : 成功 (Package/Editor/TsumugiEngine_v8.1.1.0 を追加、前の版は残す)
+    1 回目はランチャーが起動中で Luncher/dotnet を消せず失敗。ランチャーを閉じて --skip-build で作り直した。
+
+■ 確認
+  - エディターテスト cluster : pass 18 / fail 0
+  - エディターテスト stageimport : pass 25 / fail 0
+  - Package v8.1.1.0 のエディターをランチャーと同じ引数 (--project SampleProject、作業フォルダ = Editor) で起動
+    → 前回のシーン toon_demo が開き、窓「Tsumugi Engine Editor - toon_demo.scene.json」が出た。
+  - ランチャーの窓のボタンを押す確認は、この環境から窓を操作できなかったので未実施。
