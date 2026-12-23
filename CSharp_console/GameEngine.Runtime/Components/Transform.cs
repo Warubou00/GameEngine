@@ -111,8 +111,8 @@ public struct Static : IComponent
 {
 }
 
-// 計算の補助
-public static class MathEx
+// 計算の補助 (v8.2 : 数 / 角度 / ベクトル / 回転の関数は MathEx.cs。乱数は RandomEx、ベクトルの拡張メソッドは VectorEx)
+public static partial class MathEx
 {
     public const float Deg2Rad = MathF.PI / 180.0f;
     public const float Rad2Deg = 180.0f / MathF.PI;

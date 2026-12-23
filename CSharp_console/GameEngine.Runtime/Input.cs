@@ -93,6 +93,12 @@ public static class Input
         _simPressed = _simReleased = MouseButtons.None; _simDelta = Vector2.Zero; _simTyped.Clear();
         foreach (var key in _simKeys) _pressed.Add(key);   // v1.14 : 押したことにしたキー (GetKeyDown だけ。押しっぱなしにはしない)
         _simKeys.Clear();
+        foreach (var (key, down) in _simHolds)   // v8.2 : 押しっぱなし / 離したことにしたキー (GetKey も変わる)
+        {
+            if (down) { if (_down.Add(key)) _pressed.Add(key); }
+            else if (_down.Remove(key)) _released.Add(key);
+        }
+        _simHolds.Clear();
     }
 
     // 確認用 (v1.7) : マウスの位置 / ボタンを入れる (エディターの自動の確認で UI のクリックを試す)
@@ -117,4 +123,9 @@ public static class Input
 
     /// <summary>確認用 (v1.14) : キーを押したことにする (次のフレームの GetKeyDown が true。GetKey は変わらない)</summary>
     public static void SimulateKeyPress(Keys key) => _simKeys.Add(key);
+
+    private static readonly List<(Keys Key, bool Down)> _simHolds = new();
+
+    /// <summary>確認用 (v8.2) : キーを押しっぱなしにする (down) / 離す (次のフレームから GetKey / GetKeyDown / GetKeyUp が変わる)</summary>
+    public static void SimulateKeyHold(Keys key, bool down) => _simHolds.Add((key, down));
 }

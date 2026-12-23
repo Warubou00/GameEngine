@@ -236,6 +236,10 @@ public sealed class SpinSystem : ISystem
   <li>属性 : <a href="#/t/GameEngine.SerializeFieldAttribute">[SerializeField]</a> / <a href="#/t/GameEngine.HideInInspectorAttribute">[HideInInspector]</a> / <a href="#/t/GameEngine.RangeAttribute">[Range]</a> / <a href="#/t/GameEngine.TooltipAttribute">[Tooltip]</a> / <a href="#/t/GameEngine.HeaderAttribute">[Header]</a> / <a href="#/t/GameEngine.LayerAttribute">[Layer]</a> / <a href="#/t/GameEngine.ComponentInfoAttribute">[ComponentInfo]</a> (表示名 / 分類 / Hidden / DontSave)</li>
   <li>固定の刻み (物理の前) : <a href="#/t/GameEngine.IFixedSystem">IFixedSystem</a> の <code>FixedUpdate(World)</code>。剛体に力をかけるのはここ</li>
   <li>時間 : ゲームのコードは <a href="#/t/GameEngine.Time">Time</a>.<code>DeltaTime</code> / <code>PlayTime</code> (TotalTime はエディターの時間)</li>
+  <li>数学の補助 (v8.2) : <a href="#/t/GameEngine.MathEx">MathEx</a> (<code>Clamp01</code> / <code>Lerp</code> / <code>MoveTowards</code> / <code>DeltaAngle</code> / <code>SmoothDamp</code> / <code>Damp</code> / <code>RotateTowards</code> / <code>Euler</code> / <code>YawOf</code> ...。角度は度)、
+      乱数 <a href="#/t/GameEngine.RandomEx">RandomEx</a> (<code>Range</code> / <code>Chance</code> / <code>PickOther</code> / <code>Shuffle</code> / <code>InsideUnitSphere</code> / <code>Seed</code>。<code>Random</code> にしないのは .NET の System.Random とぶつかるため)、
+      拡張メソッド <a href="#/t/GameEngine.VectorEx">VectorEx</a> (<code>position.WithY(0)</code> / <code>Flat()</code> / <code>NormalizedOrZero()</code>)。
+      例 : <code>transform.Position = MathEx.Damp(transform.Position, target, 8);</code> (フレームレートに左右されない追従)</li>
   <li><code>ForEach</code> の中でエンティティ / コンポーネントを足したり消したりしない (配列の並びが変わる)。リストに集めて後で行う</li>
   <li>Entity は番号 (消して作り直すと変わる)。保存では <a href="#/t/GameEngine.EntityInfo">EntityInfo</a>.Id (GUID) で参照を書く</li>
   <li>毎フレームの順番 (<a href="#/t/GameEngine.Engine">Engine</a>) : 登録した System → Transform の行列 → カメラ → 描画へ反映 → ライト → パーティクル → 音 → 描画パイプライン</li>

@@ -1,0 +1,40 @@
+v8.2.0.0 : ゲーム用の数学の補助 + SampleProject の GirlAnmController (2026-12-24, ブランチ feature/math-utils、v8.1.1.0 097e092 から)
+
+■ 依頼
+  - SampleProject の GirlAnmController (A S D F G で 5 つのクリップを切り替えるだけ) を、WASD + Shift で 待機 / 歩き / ダッシュに。
+    待機は Idle2 / Look / Idle3 をランダムに。カメラの追従も (承認済み)。
+  - Random などの汎用的な数学の関数が無いので、Vector まわりも見てエンジンに足す。
+
+■ 調べたこと
+  - エンジンの数学の補助は Transform.cs の MathEx (Deg2Rad / Rad2Deg / LookRotation) だけ。ほかは System.Numerics。
+  - 乱数を Random という名前にすると、ゲームのコード (ImplicitUsings で using System) で Random と書くと CS0104 になる → RandomEx。
+  - PazzleGame / AssetCheck / Project / SampleProject に RandomEx / VectorEx / 同じ名前の拡張メソッドは無い。
+  - Input.SimulateKeyPress は GetKeyDown だけ (押しっぱなしにできない) → 確認用に SimulateKeyHold を足した。
+  - Script Reference (エディター) は公開型をリフレクションで並べ、説明は埋め込んだソースから読むので、足した型は自動で載る。
+
+■ 変えたこと
+  - GameEngine.Runtime/MathEx.cs (新) : MathEx の数 / 角度 / SmoothDamp / Damp / ベクトル / 回転 / HsvToRgb、RandomEx、VectorEx
+  - GameEngine.Runtime/Components/Transform.cs : MathEx を partial に (コメントだけ変更)
+  - GameEngine.Runtime/Input.cs : SimulateKeyHold (EndFrame で次のフレームの _down / _pressed / _released に入れる)
+  - GameEngine.Editor/EditorTest.Math.cs (新) : セクション math (全体のテストにも入る)
+  - GameEngine.Editor/EditorTest.GirlController.cs (新) : セクション girl-controller (toon_demo に GirlAnmController がある時だけ)
+  - GameEngine.Editor/EditorTest.cs : 振り分けに 2 つ、全体の並びに math
+  - Engine.props : 8.2.0.0
+  - Docs/Reference/template.html : ECS の節に数学の補助の案内。make_reference.py で index.html を作り直し
+  - Package/Project/SampleProject/Assets/Script/GirlAnmController.cs (git の外) : 書き直し
+    (状態は internal のフィールドで物ごとに持つ。以前は System のフィールドで全部の物が共有していた)
+  - Package/Project/SampleProject/Assets/Scenes/toon_demo.scene.json (git の外) : "work" → "walk"
+    (元のファイルは scratchpad に控えた : GirlAnmController.cs.orig / toon_demo.scene.json.orig)
+
+■ ビルド
+  - GameEngine.Editor.csproj Release / Debug : 成功 (今回のファイルに警告なし。既存の CS8604 / CS8602 / CS8778 のみ)
+  - python Tools/make_package.py : 成功 (Package/Editor/TsumugiEngine_v8.2.0.0 を追加、前の版は残す)
+
+■ 確認
+  - math : pass 29 / fail 0
+  - girl-controller (開発版 Release、--project Package/Project/SampleProject) : pass 10 / fail 0
+      待機 (Look) で始まる / W : 前 (+Z) へ 1.40 / s、Yaw 180 (背中をカメラへ) / Shift : Run 4.20 / s /
+      カメラが 7.91 追う (遅れ 0.80) / D : 右へ、Yaw -90、1 フレーム最大 9.0 度 / 離す : 止まって待機 /
+      待機 Idle3 → Look → Idle2 → Look → Idle3 → Idle2 → Idle3 (続けて同じ物なし) / 再生をやめると元の位置
+  - girl-controller (Package v8.2.0.0、同梱の SDK で Game.dll をビルド) : pass 10 / fail 0
+  - 見た目 (足の滑り、クロスフェードの自然さ) は数値だけで、目では見ていない。
