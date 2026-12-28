@@ -639,6 +639,8 @@ namespace RHI
 			_stats.DrawCalls          = frame.GroupCount[0] + frame.GroupCount[1] + frame.GroupCount[2];
 			_stats.ClusterDraws       = frame.ClusterDraws;       // v7.8 ST5
 			_stats.ClusterTriangles   = frame.ClusterTriangles;
+			_stats.DrawSlots          = frame.SlotsUsed;          // v8.3.3
+			_stats.SkippedInstances   = frame.SkippedInstances;
 			_stats.Instances          = frame.Instances - frame.ShadowOnlyInstances - frame.ClusterExtraSlots;   // ST3 : 影だけの形は数えない / v7.8 ST5 : 塊で増えた分も
 			_stats.Instancing         = frame.Instanced;
 			_stats.GpuCulling         = _scene.Culling;
@@ -2838,6 +2840,39 @@ namespace RHI
 			return true;
 		}
 
+		void CommandContext::reserveClusterSlots(uint32_t customCount)
+		{
+			// ==============================================================
+			// v8.3.3 : 塊 (ST5) に使える枠を配る
+			//   1. 全部の物 (自分のシェーダーの物も) を 1 個ずつ置いた残りが、塊で増やせる枠
+			//   2. 全部の塊が入るなら何もしない (ふつうはここで終わる)
+			//   3. 入らない時は、塊の数が多いメッシュ (地形など。一部だけ見えることが多く、省ける三角形が多い) から先に配り、
+			//      残りは塊にせず 1 個で描く (草のような小さな物が多い時に、大きな物の塊を残すため)
+			// ==============================================================
+			uint64_t needed = customCount, extra = 0;
+			for (const InstanceBatch& batch : _batches)
+			{
+				needed += batch.Count;
+				extra  += batch.Slots() - batch.Count;
+			}
+			uint64_t rest = needed < MAX_BATCH_SLOTS ? MAX_BATCH_SLOTS - needed : 0;
+			if (extra <= rest) return;
+
+			_clusterOrder.clear();
+			for (uint32_t i = 0; i < _batches.size(); ++i) if (_batches[i].Clusters) _clusterOrder.push_back(i);
+			std::stable_sort(_clusterOrder.begin(), _clusterOrder.end(), [this](uint32_t a, uint32_t b)
+			{
+				return _batches[a].Clusters->size() > _batches[b].Clusters->size();
+			});
+			for (const uint32_t index : _clusterOrder)
+			{
+				InstanceBatch& batch = _batches[index];
+				const uint32_t more = batch.Slots() - batch.Count;
+				if (more <= rest) rest -= more;
+				else              batch.Clusters = nullptr;
+			}
+		}
+
 		uint32_t CommandContext::writeDraws(DrawFrame& frame, Buffer* buffer, const RHI::DrawItem* items, uint32_t count, uint32_t batchSize)
 		{
 			// ==============================================================
@@ -2874,15 +2909,22 @@ namespace RHI
 			frame.ClusterExtraSlots = 0;
 			frame.ClusterDraws = 0;
 			frame.ClusterTriangles = 0;
+			frame.SkippedInstances = 0;
 
 			// 1. まとまりに分ける
+			uint32_t customCount = 0;
 			for (uint32_t i = 0; i < count; ++i)
 			{
 				const RHI::DrawItem& item = items[i];
 				if (!item.Object.IsValid() || item.IndexCount == 0) { _itemBatch[i] = UINT32_MAX; continue; }
 				const bool shadowOnly = item.ShadowMode == RHI::DRAW_SHADOW_LOD_ONLY;
 				if (shadowOnly && !_drawCullLayout) { _itemBatch[i] = UINT32_MAX; continue; }
-				if (buffer->GetMaterialShader(item.Material.Index) != 0) { _itemBatch[i] = shadowOnly ? UINT32_MAX : CUSTOM_ITEM; continue; }
+				if (buffer->GetMaterialShader(item.Material.Index) != 0)
+				{
+					_itemBatch[i] = shadowOnly ? UINT32_MAX : CUSTOM_ITEM;
+					if (!shadowOnly) customCount++;
+					continue;
+				}
 
 				uint32_t group = Pipeline::PIPELINE_OPAQUE;
 				if (buffer->GetMaterialBlend(item.Material.Index) == RHI::BlendMode::AlphaBlend) group = Pipeline::PIPELINE_ALPHA_BLEND;
@@ -2906,14 +2948,16 @@ namespace RHI
 			}
 
 			// 2. 範囲を割り当てる (入りきらない分は削る)
+			//    v8.3.3 : 先に全部の物の分 (1 個ずつ) を取り、塊には余りだけを使う
+			//    (以前は前から順に塊で埋めたので、後ろの物と自分のシェーダーの物が入らず、描かれないことがあった)
+			reserveClusterSlots(customCount);
 			uint32_t slot = 0;
 			for (auto& batch : _batches)
 			{
-				if (batch.Clusters && slot + batch.Slots() > MAX_DRAWS) batch.Clusters = nullptr;   // v7.8 ST5 : 入りきらなければ塊にしない
-				if (slot + batch.Count > MAX_DRAWS)
+				if (slot + batch.Count > MAX_BATCH_SLOTS)
 				{
-					warnTooManyDraws();
-					batch.Count = MAX_DRAWS - slot;
+					frame.SkippedInstances += slot + batch.Count - MAX_BATCH_SLOTS;
+					batch.Count = MAX_BATCH_SLOTS - slot;
 				}
 				batch.Start  = slot;
 				batch.Cursor = slot;
@@ -2992,7 +3036,7 @@ namespace RHI
 			{
 				if (_itemBatch[i] == CUSTOM_ITEM)
 				{
-					if (customSlot >= MAX_DRAWS) { warnTooManyDraws(); continue; }
+					if (customSlot >= MAX_DRAWS) { frame.SkippedInstances++; continue; }
 					drawData[customSlot] = { items[i].Object.Index, items[i].BaseVertex, items[i].Material.Index, 0 };
 					frame.Custom.push_back({ customSlot, items[i].IndexCount, items[i].FirstIndex, items[i].Material.Index, items[i].Object.Index,
 					                        buffer->GetVertexBounds(items[i].BaseVertex) });   // v7.2 : 境界球 (視錐台のカリング)
@@ -3023,6 +3067,8 @@ namespace RHI
 				drawData[batch.Cursor] = data;
 				batch.Cursor++;
 			}
+			frame.SlotsUsed = customSlot;
+			if (frame.SkippedInstances > 0) warnTooManyDraws(frame.SkippedInstances);
 			return slot;
 		}
 
@@ -3324,11 +3370,13 @@ namespace RHI
 			return true;
 		}
 
-		void CommandContext::warnTooManyDraws()
+		void CommandContext::warnTooManyDraws(uint32_t skipped)
 		{
 			if (!_warnedTooManyDraws)
 			{
-				Core::Logger::Log("[CommandContext] Too many draws. Draws over MAX_DRAWS are skipped.");
+				char text[160];
+				snprintf(text, sizeof(text), "[CommandContext] Too many draws : %u objects are not drawn (limit %u draw slots).", skipped, MAX_DRAWS);
+				Core::Logger::Log(text);
 				_warnedTooManyDraws = true;
 			}
 		}

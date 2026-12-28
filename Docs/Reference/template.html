@@ -387,6 +387,13 @@ float4 Surface(SurfaceInput IN)
   <li>カリング : C++ の <code>DrawFrame::CustomDraw.Sphere</code> (頂点の境界球) を <code>CommandContext::customVisible</code> が錐台 / 影の平面で見る (行列はシェーダー用に転置済みなので列ベクトルで読む)。GpuCulling がオフの時は見ない</li>
   <li><code>Tonemapper.Neutral</code> (= 3) : postProcess.shader の <code>applyTonemap</code> (Khronos PBR Neutral)</li>
 </ul>
+<h3>v8.3.3 描画の枠 (DrawData) の配り方</h3>
+<ul>
+  <li>DrawData / 引数 / CullInstance は <code>MAX_DRAWS</code> = 65536 個。<code>CullInstance::Draw</code> の引数の番号が 16 ビットなので、これより増やせない</li>
+  <li><code>CommandContext::reserveClusterSlots</code> : 全部の物 (自分のシェーダーの物も) の 1 個ずつを先に数え、残りを塊に使う。足りない時は塊の数の多いまとまりから配り、入らないまとまりは <code>Clusters = nullptr</code> (1 個で描く)</li>
+  <li><code>MAX_BATCH_SLOTS</code> = <code>MAX_DRAWS - 128</code> : まとまりの間を埋める空の引数 (最大 63 × 2) の分。残さないと引数が CullInstance / カウンターの領域へはみ出す</li>
+</ul>
+
 <h3>v8.3.1 Forward + SSAO の環境光</h3>
 <ul>
   <li>Forward + SSAO は 1 枚目にライトの光、2 枚目に環境光を描き、最後に「環境光 × 遮蔽」を足す。DrawCustom も同じ 2 枚に描くので、<code>PSCustom</code> / <code>PSCustomOutline</code> は 2 枚目に (0, 0, 0, α) を書き、隠した物の環境光を消す (書かないと、手前の物の上に足されて透けて見える)</li>

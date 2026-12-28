@@ -54,6 +54,8 @@ namespace RHI
 		uint64_t CameraTriangles   = 0;
 		uint32_t ClusterDraws      = 0;   // 塊の引数の数 (描画リストの中。カメラの形)
 		uint64_t ClusterTriangles  = 0;   // 塊にした物の三角形 (カリングの前)
+		uint32_t DrawSlots         = 0;   // v8.3.3 : 使った描画の枠 (DrawData の数。最大 MAX_DRAWS)
+		uint32_t SkippedInstances  = 0;   // v8.3.3 : 枠に入りきらず描けなかった物の数
 		uint64_t Triangles     = 0;
 		uint32_t Objects       = 0;     // 登録されている描画オブジェクトの数
 		bool     IndirectDraw  = false; // ExecuteIndirect で描いたか

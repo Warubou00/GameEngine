@@ -262,6 +262,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <li>塊ごとに描画が分かれますが、GPU で続いた塊の描画をつなげるので、描画の数は塊の数より少なくなります。全体を遠くから見る視点では省ける塊が少なく、効果はほとんどありません。</li>
 <li>GPU カリングの時だけ効きます。半透明のマテリアルのサブメッシュは分けません。</li>
 <li>シーンビューの <b>View &gt; Clusters</b> で、物を塊ごとの色で塗ります (塊の無い物は物ごとに 1 色)。右下に、カメラで描いた三角形 / 描画の数 / 塊の数 / 影の三角形が出ます。Profiler の値 <code>Camera triangles drawn</code> / <code>Camera draws</code> / <code>Cluster draws</code> / <code>Cluster triangles</code> でも見られます。</li>
+<li><b>描画の枠 (v8.3.3)</b> : 1 フレームで使える枠は 65,536 個です。物ごとに 1 個、塊に分けた物は塊ごとに 1 個使います。足りない時は、塊の多い大きなメッシュから先に枠を配り、残りの物は塊に分けずに描きます (絵は同じで、省ける三角形が減るだけです)。物の数だけで枠を超えた時だけ、入らない物が描かれず、Console に数が出ます。使った数は Profiler の値 <code>Draw slots used</code>、描けなかった数は <code>Draws skipped</code> で見られます。v8.3.2 までは塊が枠を先に使い切り、草や木の多いシーンで一部の物が描かれないことがありました。</li>
 </ul>
 
 <h3 id="editor-stage-import">ステージとして取り込む (v8.1)</h3>

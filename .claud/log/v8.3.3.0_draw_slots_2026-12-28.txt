@@ -1,0 +1,27 @@
+v8.3.3.0 : 描画の枠が足りない時に物が描かれない不具合の修正 (2026-12-28, ブランチ fix/draw-slots)
+
+■ 症状
+  SampleProject の toon_stage (草 1950 / 木 210 / 地形) を開くと Console に Too many draws。開いた直後 (LOD が決まるまで) に
+  2,311 個の物が描かれていなかった (数を出すようにして測った)。落ち着いた後の始めの場所では 0 個 (30,689 枠)。
+
+■ 原因
+  - writeDraws が、まとまりを前から順に、塊 (ST5) が入る限り塊で置いていた。草の塊で 65536 の枠が埋まり、
+    後ろのまとまりと、まとまりの後ろに置く自分のシェーダーの物 (地形 / 木 / 女の子) が入らなかった。
+  - 読んで気付いた別の不具合 : 描き方の間を埋める空の引数 (最大 63 × 2) を数えていなかった。枠をほぼ使い切ると、引数が MAX_DRAWS を超え、
+    CullInstance / カウンターの領域へ書く。
+
+■ 変えたこと
+  - CommandContext::reserveClusterSlots : 全部の物の分を先に取り、余りを塊の多いまとまりから配る。全部入る時は何もしない。
+  - MAX_BATCH_SLOTS = MAX_DRAWS - 128。
+  - 計測値 Draw slots used / Draws skipped。警告に描けなかった数。
+  - テスト : cluster (塊にすると入りきらない地面 1200 + 自分のシェーダーの箱 1500)、girl-stage-pad (パッドの値を差し替えて toon_stage を動かす)。
+  - マニュアル、開発者リファレンス、Engine.props 8.3.3.0。
+
+■ 確認
+  - cluster : 直す前 = 1,148 個が描かれず FAIL。直した後 = 0 個で PASS (65,196 枠)。
+  - toon_stage : 直す前 = 開いた直後に 2,311 個。直した後 = 警告なし。girl-stage-pad 13 / 0。
+  - エディターの全テスト : pass 1652 / fail 1 (sprites の a ray hits the sprite quad。前からある失敗)
+    1 回目は hierarchy-nav が 4 件 FAIL。cluster のテストが物を前から消したので、番号の使い回し (最後に消した物から) で
+    次のテストの物が逆の順に並んだため。後ろから消すようにして直った (エンジンの World.Clear と同じ)。
+  - python Tools/make_package.py : 成功 (153 秒。Package/Editor/TsumugiEngine_v8.3.3.0 を追加、前の版は残す)
+  - Package v8.3.3.0 のエディター + SampleProject : girl-stage-pad 13 / 0、cluster 19 / 0、customshader-ambient 6 / 0

@@ -193,12 +193,15 @@
          8.3.2.0 : 描画の修正 : Forward + SSAO で、粒 (GPU パーティクル / VFX の煙や不透明のメッシュ) の後ろにある普通の
                    マテリアルの物が透けて見えた。粒も環境光の描画先に書き、覆った分の環境光を消す (加算の粒は触らない)。
                    テスト particle-ambient
+         8.3.3.0 : 描画の修正 : 塊のカリング (ST5) が描画の枠 (65536) を先に使い切り、後ろの物が描かれないことがあった。
+                   先に全部の物の枠を取り、塊には余りだけを (大きなメッシュから) 使う。引数が隣の領域へはみ出すことがあったのも直す。
+                   Profiler の値 Draw slots used / Draws skipped。テスト cluster に枠が足りない時、girl-stage-pad
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>8.3.2.0</EngineVersion>
+    <EngineVersion>8.3.3.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>
