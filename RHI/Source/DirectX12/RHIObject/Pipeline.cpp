@@ -948,9 +948,23 @@ namespace RHI
             default:
                 break;
             }
-            // 2 枚目からの描画先 (SSAO の環境光など) には書かない
-            for (uint32_t i = 1; i < rtvCount; ++i) desc.BlendState.RenderTarget[i].RenderTargetWriteMask = 0;
-            if (rtvCount > 1) desc.BlendState.IndependentBlendEnable = TRUE;
+            // v8.3.1 : 2 枚目 (Forward + SSAO の環境光) は、覆った分だけ減らす。PSCustom が (0, 0, 0, α) を書く
+            //   不透明 : 0 で上書き / アルファ・乗算済み : 描いてある環境光 × (1 - α) (シーンの半透明と同じ) / 加算 : 後ろを隠さないので触らない
+            //   (以前は書かなかったので、隠した物の環境光が最後に足されて、手前の自分のシェーダーの物に透けて見えた)
+            if (rtvCount > 1)
+            {
+                desc.BlendState.IndependentBlendEnable = TRUE;
+                if (custom.Settings.Blend == RHI::CustomBlend::Additive) desc.BlendState.RenderTarget[1].RenderTargetWriteMask = 0;
+                else if (custom.Settings.Blend != RHI::CustomBlend::Opaque)
+                {
+                    auto& ambient = desc.BlendState.RenderTarget[1];
+                    ambient.BlendEnable = TRUE;
+                    ambient.SrcBlend    = D3D12_BLEND_ZERO;
+                    ambient.DestBlend   = D3D12_BLEND_INV_SRC_ALPHA;
+                    ambient.BlendOp     = D3D12_BLEND_OP_ADD;
+                }
+            }
+            for (uint32_t i = 2; i < rtvCount; ++i) desc.BlendState.RenderTarget[i].RenderTargetWriteMask = 0;
             if (!custom.Settings.DepthWrite) desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
 
             desc.NumRenderTargets = rtvCount;
@@ -966,7 +980,7 @@ namespace RHI
             // ==============================================================
             // v7.3 (TS4) : 自分のシェーダーの輪郭線 (@outline)
             //   VSOutline (裏面を px で押し出す) + PSCustomOutline。表面を捨てる (cull front)、深度のテストをして書く、ブレンドしない
-            //   2 枚目からの描画先 (SSAO の環境光など) には書かない (自分のシェーダーの本体と同じ)
+            //   2 枚目の描画先 (SSAO の環境光) は 0 で上書きする (自分のシェーダーの本体の不透明と同じ。v8.3.1)
             // ==============================================================
             if (!_sceneShaders || shader == 0 || shader > _customShaders.size() || !_customShaders[shader - 1] ||
                 rtvCount == 0 || rtvCount > RHI::MAX_PASS_COLOR_TARGETS) return nullptr;
@@ -988,7 +1002,7 @@ namespace RHI
             };
             desc.InputLayout = { inputElements, _countof(inputElements) };
             desc.RasterizerState.CullMode = D3D12_CULL_MODE_FRONT;
-            for (uint32_t i = 1; i < rtvCount; ++i) desc.BlendState.RenderTarget[i].RenderTargetWriteMask = 0;
+            for (uint32_t i = 2; i < rtvCount; ++i) desc.BlendState.RenderTarget[i].RenderTargetWriteMask = 0;
             if (rtvCount > 1) desc.BlendState.IndependentBlendEnable = TRUE;
             desc.NumRenderTargets = rtvCount;
             for (uint32_t i = 0; i < rtvCount; ++i) desc.RTVFormats[i] = rtvFormats[i];

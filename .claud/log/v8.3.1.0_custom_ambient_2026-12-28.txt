@@ -1,0 +1,36 @@
+v8.3.1.0 : Forward + SSAO で、自分のシェーダーの物の後ろが透ける不具合の修正 (2026-12-28, ブランチ fix/custom-ambient)
+
+■ 症状
+  Render Path = Forward で SSAO を付けると、自分のシェーダー (.hlsl) の物の後ろにある普通のマテリアルの物が透けて見える。
+  SampleProject の toon_stage で、木の幹や岩の上に後ろの草が写って見つかった (その時はカメラの SSAO を切って避けた)。
+
+■ 原因
+  - Forward + SSAO は 1 枚目にライトの光、2 枚目に環境光を描き、最後に「環境光 × 遮蔽」を足す。
+  - 自分のシェーダーの PSO は 2 枚目に書かない設定 (RenderTargetWriteMask = 0) だった。
+    隠した物の環境光が 2 枚目に残り、手前の物の上に足されていた。輪郭線 (@outline) / 半透明も同じ。
+  - Deferred と、SSAO 無しの Forward では起きない (環境光を別に描かない)。
+
+■ 変えたこと
+  - CSharp_console/GameEngine.Runtime/Assets/ShaderAsset.cs
+    - 生成する PSCustom / PSCustomOutline が 2 枚目に (0, 0, 0, α) を返す (_CustomOutput / _customOutput)。
+  - RHI/Source/DirectX12/RHIObject/Pipeline.cpp
+    - GetCustomPso : 2 枚目のブレンド。不透明 = 0 で上書き / アルファ・乗算済み = 環境光 × (1 - α) (シーンの半透明と同じ) / 加算 = 書かない。
+    - GetCustomOutlinePso : 2 枚目を 0 で上書き。
+  - CSharp_console/GameEngine.Runtime/Rendering/RenderPipeline.cs : コメントだけ。
+  - テスト customshader-ambient (EditorTest.CustomAmbient.cs) : 遮蔽の強さ 0 の SSAO の絵と、SSAO 無しの絵を窓から撮って画素で比べる。
+    普通の箱の前に 不透明 / 輪郭線 / アルファ / 加算 / 乗算済み の 5 枚。customshader-ambient-view はシーンを SSAO 無し / 有りで撮るだけ。
+  - マニュアル (SSAO と自分のシェーダー)、開発者リファレンス、Engine.props 8.3.1.0。
+
+■ 直していない物 (同じ仕組みで起きるはず。コードを読んだだけで、画面では確かめていない)
+  - 粒 (GPU パーティクル / VFX) は 1 枚目だけに描く。アルファで重ねる煙などは、後ろの普通の物の環境光が透ける。加算の光る粒は関係ない。
+
+■ ビルド
+  - RHI / Renderer (C++) Release : 成功 (警告 LNK4099 は前から)
+  - GameEngine.Editor.csproj Release : 成功 (エラー 0)
+  - python Tools/make_package.py : 成功 (377 秒。Package/Editor/TsumugiEngine_v8.3.1.0 を追加、前の版は残す)
+
+■ 確認
+  - customshader-ambient : 直す前 = 違う画素 41,872 / 303,808 (MSAA なし)、43,320 (MSAA 4x) で FAIL。直した後 = どちらも 0 で PASS。
+  - エディターの全テスト : pass 1645 / fail 1 (sprites の a ray hits the sprite quad。前からある失敗)
+  - Package v8.3.1.0 のエディター + SampleProject : customshader-ambient 6 / 0、girl-stage 8 / 0
+  - SampleProject の toon_stage を 3 か所から SSAO 無し / 有りで撮り、木の幹 / 女の子 / 岩に後ろの草が透けないことを目で確認。

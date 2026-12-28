@@ -355,7 +355,7 @@ public sealed class ForwardRenderPipeline : RenderPipeline
             {
                 cmd.SetRenderTargets([hdr, _ambient], RenderTexture.SceneDepth);
                 cmd.DrawScene(ScenePass.ForwardSplitAmbient, RenderQueue.Opaque);
-                cmd.DrawCustom(RenderQueue.Opaque);   // 自分のシェーダー (SH2。環境光の RT には書かない = 遮蔽を掛けない)
+                cmd.DrawCustom(RenderQueue.Opaque);   // 自分のシェーダー (SH2。環境光も 1 枚目に入る = 遮蔽を掛けない。環境光の RT は 0 にして、後ろの物が透けないようにする)
             }
             UpdateParticles(cmd, settings);   // GPU パーティクルを動かす (不透明の深度で跳ね返る)
 

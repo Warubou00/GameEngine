@@ -187,12 +187,15 @@
          8.3.0.0 : エディターの操作 : Hierarchy の十字キー (↑↓ で前 / 次の行、← で閉じる / 親へ、→ で開く / 最初の子へ) で
                    選んでいる物が変わり、Inspector もその物を出す (以前は ImGui のキー操作の枠だけが動いた)。
                    Project の .hlsl / .posteffect.hlsl をダブルクリック (右クリック > Open) で Visual Studio で開く。テスト hierarchy-nav
+         8.3.1.0 : 描画の修正 : Forward + SSAO で、自分のシェーダー (.hlsl) の物の後ろにある普通のマテリアルの物が透けて見えた。
+                   自分のシェーダーと輪郭線も環境光の描画先に書き、覆った分の環境光を消す (不透明 0 / アルファ・乗算済み (1 - α) 倍 /
+                   加算は触らない)。テスト customshader-ambient (窓を撮って画素で比べる)
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>8.3.0.0</EngineVersion>
+    <EngineVersion>8.3.1.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>
