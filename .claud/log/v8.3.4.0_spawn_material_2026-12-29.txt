@@ -1,0 +1,32 @@
+v8.3.4.0 : 置いたばかりの物が 1 フレームだけ白く描かれる不具合の修正 (2026-12-29, ブランチ fix/spawn-material)
+
+■ 症状
+  敵の光の弾 (SampleProject の toon_demo) を撃つたびに、1 コマだけ白い箱が見えた。女の子の魔法の魔法陣 / 雷でも、足元に大きな白い板が 1 コマ出ていた。
+
+■ 原因
+  - RenderSyncSystem が、マテリアル / 影の印 / レイヤー / アウトラインを、描画オブジェクトを作る前に送っていた。
+    作ったばかりの物には次のフレームまで付かず、モデルのマテリアル (白) で描かれた。無効 → 有効でも同じ。
+  - テストを書いて見つけた別の不具合 : 行列の計算の後 (UI のイベント / エディターの操作) に置いた物は、行列の無いまま作られ、
+    1 フレームだけ原点に等倍で描かれた。
+
+■ 変えたこと
+  - RenderSyncSystem.Update : createObjects → syncObjectSettings → sendTransforms の順にした。
+  - 行列の無い物 (Transform.HasMatrix が false) は、行列ができる次のフレームに作る。
+  - テスト spawn-material (EditorTest.SpawnMaterial.cs)。開発者リファレンス、Engine.props 8.3.4.0。
+
+■ 確認
+  - spawn-material : 直す前 3 / 3 → 直した後 6 / 0 (3 回)。
+  - toon_demo の写し (白い箱を隠す工夫を外した) を 1 コマずつ 420 コマ : 白い箱 直す前 6 回 → 直した後 0 回。
+  - エディターの全テスト 1 回目 1655 / 3、2 回目 1653 / 5。
+    sprites の a ray hits the sprite quad (前からある) / help はマニュアルを作り直す前だった (1 回目だけ) /
+    audio の LowPass の位置 (2 回目だけ。audio だけで 3 回やり直して全部 26 / 0) /
+    「書き出したゲームと同じに動く」が 1 回目 physics、2 回目 particles / showcase_rigid / primitives。食い違ったのは全部 FreeCamera のカメラだけで、
+    ほかの物の誤差は 0。テスト中のキー / マウスの入力を拾ったと見ている (入力そのものは記録していない)。
+  - Package : make_package.py は、開いていたランチャーの .NET を消せずに止まった (dotnet.exe が 1 つ消えたので戻した)。
+    --out で別の場所に作り、Editor/TsumugiEngine_v8.3.4.0 と README だけを足した。ランチャー本体は 8.3.3.0 のまま (中身のコードは変わらない)。
+  - Package v8.3.4.0 のエディター : spawn-material 6 / 0、help 18 / 0、girl-magic (toon_demo) 12 / 1
+    (Ice の後片付けの 1 件は、敵の魔法のエフェクトが出ている時間に数えているため。直す前から同じ)
+
+■ 気を付けること
+  - 窓を PrintWindow で撮る時は、合成 (約 16 ms) を待たないと 1 つ前のフレームが写る。
+  - make_package.py は、Package のランチャーを閉じてから動かす。

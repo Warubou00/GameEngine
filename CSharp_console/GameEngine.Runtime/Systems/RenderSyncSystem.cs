@@ -108,16 +108,26 @@ internal sealed unsafe class RenderSyncSystem : ISystem
         var entities   = renderers.Entities;
         var components = renderers.Components;
 
-        // マテリアル / 影の印 / レイヤー (v1.5) : 変わった物を探して C++ へ送る
-        //   (以前はマテリアルのアセットがある時だけ見回った。印とレイヤーも見るので毎フレーム。C# の中で比べるだけ)
-        syncObjectSettings(world, entities, components);
-
-        // 何も増えず、どの行列も変わっていなければ何もしない (止まっているシーンでは全部の物を見て回らない)
+        // 何も増えず、どの行列も変わっていなければ、作る物も送る行列も無い (止まっているシーンでは全部の物を見て回らない)
         // ※MeshRenderer を外して付け直すと数が同じになるので、外された時も _knownRenderers を減らしている
         TransformsSentLastFrame = 0;
         var activityChanged = world.ActivityVersion != _knownActivity;
-        if (components.Length <= _knownRenderers && _transforms.ChangedCount == 0 && !activityChanged) return;
+        var changed = components.Length > _knownRenderers || _transforms.ChangedCount != 0 || activityChanged;
+        if (changed) createObjects(world, entities, components, transforms, activityChanged);
 
+        // マテリアル / 影の印 / レイヤー (v1.5) : 変わった物を探して C++ へ送る
+        //   (以前はマテリアルのアセットがある時だけ見回った。印とレイヤーも見るので毎フレーム。C# の中で比べるだけ)
+        //   v8.3.4 : 作った後に送る。以前は作る前だったので、置いたばかりの物が 1 フレームだけモデルのマテリアル (白) と既定の影で描かれた
+        syncObjectSettings(world, entities, components);
+
+        if (!changed) return;
+        sendTransforms(entities, components, transforms);
+        _knownRenderers = components.Length;
+    }
+
+    // 描画オブジェクトを作る / 無効になった物の分を消す
+    private void createObjects(World world, ReadOnlySpan<Entity> entities, Span<MeshRenderer> components, ComponentPool<Transform> transforms, bool activityChanged)
+    {
         // 0. 無効になった物の描画オブジェクトを消す (有効に戻ると 1 で作り直す。ED2)
         if (activityChanged)
         {
@@ -138,6 +148,10 @@ internal sealed unsafe class RenderSyncSystem : ISystem
         for (int i = 0; i < components.Length; i++)
         {
             if (components[i].Created || !components[i].Model.IsValid || !world.IsActive(entities[i])) continue;
+            // v8.3.4 : 行列がまだ無い物 (行列の計算の後に、UI のイベントやエディターの操作で置いた物) は、行列ができる次のフレームに作る
+            //   以前はすぐ作っていたので、1 フレームだけ原点に等倍で描かれた。Transform の無い物は以前と同じくすぐ作る (原点)
+            ref var placed = ref transforms.TryGet(entities[i].Id, out var hasTransform);
+            if (hasTransform && !placed.HasMatrix) continue;
             var model = components[i].Model.Handle;
             if (!_pendingCreate.TryGetValue(model, out var list)) _pendingCreate[model] = list = new List<int>();
             list.Add(i);
@@ -160,7 +174,7 @@ internal sealed unsafe class RenderSyncSystem : ISystem
                     ref var renderer = ref components[list[n]];
                     renderer.Handle  = _created[n];
                     renderer.Created = true;
-                    renderer.AppliedMaterialPlusOne = 0;   // 新しい描画オブジェクトはモデルのマテリアル (次のフレームで syncObjectSettings が付ける)
+                    renderer.AppliedMaterialPlusOne = 0;   // 新しい描画オブジェクトはモデルのマテリアル (この後の syncObjectSettings が付ける)
                     renderer.AppliedMaterialsHash   = 0;
                     renderer.AppliedFlagsPlusOne    = 0;
                     renderer.AppliedLod             = 0;   // v7.6 ST2 : 新しい描画オブジェクトは本体の形 (LodSystem が選び直す)
@@ -169,8 +183,11 @@ internal sealed unsafe class RenderSyncSystem : ISystem
                 }
             }
         }
+    }
 
-        // 2. 行列が変わった物を集めて、まとめて送る
+    // 2. 行列が変わった物を集めて、まとめて送る
+    private void sendTransforms(ReadOnlySpan<Entity> entities, Span<MeshRenderer> components, ComponentPool<Transform> transforms)
+    {
         var count = 0;
         for (int i = 0; i < components.Length; i++)
         {
@@ -198,7 +215,6 @@ internal sealed unsafe class RenderSyncSystem : ISystem
             }
         }
         TransformsSentLastFrame = count;
-        _knownRenderers = components.Length;
     }
 
     // プロファイラー用 : このフレームで C++ へ送った行列の数

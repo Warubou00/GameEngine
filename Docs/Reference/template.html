@@ -387,6 +387,12 @@ float4 Surface(SurfaceInput IN)
   <li>カリング : C++ の <code>DrawFrame::CustomDraw.Sphere</code> (頂点の境界球) を <code>CommandContext::customVisible</code> が錐台 / 影の平面で見る (行列はシェーダー用に転置済みなので列ベクトルで読む)。GpuCulling がオフの時は見ない</li>
   <li><code>Tonemapper.Neutral</code> (= 3) : postProcess.shader の <code>applyTonemap</code> (Khronos PBR Neutral)</li>
 </ul>
+<h3>v8.3.4 描画オブジェクトを作る順番 (RenderSyncSystem)</h3>
+<ul>
+  <li><code>RenderSyncSystem.Update</code> : 消す → <code>createObjects</code> → <code>syncObjectSettings</code> (マテリアル / 影の印 / レイヤー / アウトライン) → <code>sendTransforms</code>。作ったフレームのうちに全部を送る (以前は作る前に送っていたので、1 フレームだけモデルのマテリアルで描かれた)</li>
+  <li><code>Transform.HasMatrix</code> が false の物 (行列の計算の後に、UI のイベントやエディターの操作で置いた物) は、描画オブジェクトを次のフレームに作る。<code>MeshRenderer.IsCreated</code> もその時に true になる</li>
+</ul>
+
 <h3>v8.3.3 描画の枠 (DrawData) の配り方</h3>
 <ul>
   <li>DrawData / 引数 / CullInstance は <code>MAX_DRAWS</code> = 65536 個。<code>CullInstance::Draw</code> の引数の番号が 16 ビットなので、これより増やせない</li>

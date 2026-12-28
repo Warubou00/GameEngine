@@ -45,7 +45,7 @@ public struct MeshRenderer : IComponent
     // C++ に描画オブジェクトがあるか (無効なエンティティ / 作る前は false)
     public readonly bool IsCreated => Created;
 
-    // Material を C++ の描画オブジェクトに付け終わったか (ED5。付けるのは次の RenderSyncSystem)
+    // Material を C++ の描画オブジェクトに付け終わったか (ED5。付けるのは次の RenderSyncSystem。v8.3.4 : 描画オブジェクトを作ったフレームのうちに付く)
     // v1.5 : C++ へ送った物の印とレイヤー (下 8 bit = 1 影を落とさない / 2 影を受けない、その上 = レイヤーの番号。確認用)
     public readonly uint AppliedObjectFlags => AppliedFlagsPlusOne == 0 ? 0u : AppliedFlagsPlusOne - 1;
 
