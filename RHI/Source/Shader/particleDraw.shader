@@ -110,7 +110,24 @@ VSOutput VSParticle(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID
     return output;
 }
 
-float4 PSParticle(VSOutput input) : SV_TARGET
+// v8.3.2 : 2 枚目 = Forward + SSAO の環境光の描画先 (後ろの物の環境光を、覆った分だけ消す)
+//   乗算済みアルファのブレンド (自分 + 下 × (1 - a)) がそのまま掛かるので、色 0 とアルファだけ書く。加算 (a = 0) は何も消さない
+//   描画先が 1 枚の時 (SSAO 無し / Deferred / 縮小バッファ) は捨てられる
+struct ParticleOutput
+{
+    float4 Color   : SV_TARGET0;
+    float4 Ambient : SV_TARGET1;
+};
+
+ParticleOutput particleOutput(float4 color)
+{
+    ParticleOutput output;
+    output.Color   = color;
+    output.Ambient = float4(0.0f, 0.0f, 0.0f, color.a);
+    return output;
+}
+
+ParticleOutput PSParticle(VSOutput input)
 {
     // 形 : 四角の中心からの距離で濃さを決める (テクスチャは使わない)
     const float  d2     = dot(input.Corner, input.Corner);
@@ -157,5 +174,5 @@ float4 PSParticle(VSOutput input) : SV_TARGET
     const float  alpha = saturate(color.a * shape * fade);
     // 乗算済みアルファ : 加算は α を 0 にして後ろを消さない
     const bool additive = (input.Flags & EMITTER_ADDITIVE) != 0;
-    return float4(max(color.rgb, 0.0f) * alpha, additive ? 0.0f : alpha);
+    return particleOutput(float4(max(color.rgb, 0.0f) * alpha, additive ? 0.0f : alpha));
 }

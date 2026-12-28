@@ -238,7 +238,9 @@ public abstract class RenderPipeline : IDisposable
     //     縮小バッファ : rgb = 乗算済みの色の合計 / a = 覆った割合。合成は 色 + HDR × (1 - a) で、HDR に直接描いた時と同じ式
     //     (以前は HDR に直接描くだけだった。画面を覆う大きな煙で、塗りつぶしと重ね描きが重かった)
     //   v5.1 VX1 : VFX も同じ描画先へ GPU パーティクルの後に描く (前後の並べ替えはそれぞれの中だけ)。VFX だけの時はパスの名前が "VFX"
-    protected void DrawParticles(RenderCommandBuffer cmd, RenderTexture hdr, GraphicsSettings settings)
+    //   v8.3.2 : ambient (Forward + SSAO の環境光) を渡すと一緒に描画先にし、粒が覆った分だけ環境光を消す
+    //     (消さないと、後ろの物の環境光が最後に足されて、煙などの上に透けて見える)
+    protected void DrawParticles(RenderCommandBuffer cmd, RenderTexture hdr, GraphicsSettings settings, RenderTexture? ambient = null)
     {
         var particles = settings.Particles.Enabled;
         var vfx       = settings.Vfx.Enabled && settings.Vfx.Active;
@@ -246,7 +248,8 @@ public abstract class RenderPipeline : IDisposable
         using var pass = cmd.BeginPass(particles ? "Particles" : "VFX");   // v1.10 P2
         if (!settings.Particles.HalfResolution)
         {
-            cmd.SetRenderTarget(hdr);
+            if (ambient != null) cmd.SetRenderTargets([hdr, ambient]);
+            else                 cmd.SetRenderTarget(hdr);
             if (particles) cmd.DrawParticles();
             if (vfx) cmd.DrawVfx();
             if (vfx) DrawVfxDistortion(cmd, hdr, settings);
@@ -258,7 +261,8 @@ public abstract class RenderPipeline : IDisposable
         cmd.ClearColor(Vector4.Zero);
         if (particles) cmd.DrawParticles();
         if (vfx) cmd.DrawVfx();
-        cmd.SetRenderTarget(hdr);
+        if (ambient != null) cmd.SetRenderTargets([hdr, ambient]);
+        else                 cmd.SetRenderTarget(hdr);
         cmd.DrawFullscreen(_particleComposite, [_particleTarget], [], FullscreenBlend.Premultiplied);
         if (vfx) DrawVfxDistortion(cmd, hdr, settings);
     }
@@ -370,7 +374,7 @@ public sealed class ForwardRenderPipeline : RenderPipeline
                 cmd.DrawCustom(RenderQueue.Transparent);   // SH2
                 cmd.DrawCustom(RenderQueue.Transparent, readDepth: true);   // SH3 : 深度を読む物 (雲)。深度を描画先から外して読む
             }
-            DrawParticles(cmd, hdr, settings);   // 光る物は遮蔽を掛けない (環境光の RT には書かない)
+            DrawParticles(cmd, hdr, settings, _ambient);   // 粒には遮蔽を掛けない。環境光の RT は、覆った分だけ減らす (v8.3.2)
             Tonemap(cmd, hdr, settings, ao, _ambient);
             return;
         }

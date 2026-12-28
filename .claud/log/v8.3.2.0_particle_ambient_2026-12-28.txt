@@ -1,0 +1,35 @@
+v8.3.2.0 : Forward + SSAO で、粒の後ろの物が透ける不具合の修正 (2026-12-28, ブランチ fix/particle-ambient)
+
+■ 症状
+  Render Path = Forward で SSAO を付けると、GPU パーティクル / VFX の粒 (煙、光を受ける粒、自分のシェーダーの粒、不透明のメッシュ) の
+  後ろにある普通のマテリアルの物が透けて見える。加算の光る粒では起きない。
+  v8.3.1.0 (自分のシェーダーの同じ不具合) を直した時にコードを読んで気付き、今回テストの画面で確かめた。
+
+■ 原因
+  - 粒を HDR (1 枚目) だけに描いていた。隠した物の環境光が 2 枚目に残り、最後に粒の上に足されていた。
+
+■ 変えたこと
+  - RHI/Source/Shader/particleDraw.shader / vfxDraw.shader / postProcess.shader (PSParticleComposite)
+    - 2 枚目に (0, 0, 0, a) を書く。乗算済みアルファのブレンドが両方の描画先に掛かり、環境光 × (1 - a) になる。加算は a = 0 なので何も消さない。
+      PSO (C++) は変えていない。
+  - CSharp_console/GameEngine.Runtime/Rendering/RenderPipeline.cs
+    - DrawParticles に省略できる引数 ambient を足した。Forward + SSAO が渡す。半分の解像度の時は、重ねる時に 2 枚へ書く。
+  - テスト particle-ambient (EditorTest.CustomAmbient.cs)
+    - 動かない粒 6 種類 (VFX のアルファ / 光を受ける / 自分のシェーダー / 不透明のメッシュ / 加算、GPU パーティクルのアルファ) を白い箱の前に置き、
+      遮蔽の強さ 0 の SSAO の絵と、SSAO 無しの絵を画素で比べる。MSAA なし / MSAA 4x / 半分の解像度。
+  - マニュアル、開発者リファレンス、Engine.props 8.3.2.0。
+
+■ 変えていない物
+  - 歪みの粒 (Blend = Distortion) は 1 枚目 (ライトの光) だけをずらす。Forward + SSAO では環境光の分はずれない (前から)。
+
+■ ビルド
+  - GameEngine_console.csproj Release (Visual Studio の MSBuild) : 成功。エディターはここに写したシェーダーを読むので、.shader を直したら要る
+    (dotnet build では MSB4803 で失敗する。1 回目はこれに気付かず、古いシェーダーのままテストが FAIL した)
+  - GameEngine.Editor.csproj Release : 成功 (エラー 0)
+  - python Tools/make_package.py : 成功 (98 秒。Package/Editor/TsumugiEngine_v8.3.2.0 を追加、前の版は残す)
+
+■ 確認
+  - particle-ambient : 直す前 = 違う画素 24,223 (MSAA なし) / 24,534 (MSAA 4x) / 25,068 (半分の解像度) で FAIL。直した後 = 全部 0 で PASS (303,808 画素中)。
+  - customshader-ambient : 6 / 0
+  - エディターの全テスト : pass 1651 / fail 1 (sprites の a ray hits the sprite quad。前からある失敗)
+  - Package v8.3.2.0 のエディター + SampleProject : particle-ambient 7 / 0、customshader-ambient 6 / 0
