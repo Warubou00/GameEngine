@@ -203,13 +203,13 @@ internal sealed partial class EditorTest
         var face = Vector3.Transform(-Vector3.UnitZ, world.Get<Transform>(girl).Rotation).Flat().NormalizedOrZero();
         check(Vector3.Dot(face, look().Flat().NormalizedOrZero()) > 0.99f, "[girl-stage-pad] right stick press : the camera goes behind the girl");
 
-        // 十字キー : 近づく
+        // RB : 近づく (十字キーは魔法の選択)
         pad();
         for (int i = 0; i < 60; i++) yield return 0;
         var far = distance();
-        pad(buttons: GamepadButton.DPadUp);
+        pad(buttons: GamepadButton.RightShoulder);
         for (int i = 0; i < 30; i++) yield return 0;
-        check(distance() < far - 1.0f, $"[girl-stage-pad] D-pad up moves the camera closer ({far:F2} -> {distance():F2})");
+        check(distance() < far - 1.0f, $"[girl-stage-pad] RB moves the camera closer ({far:F2} -> {distance():F2})");
 
         // パッドが抜けた時 : 止まる
         pad(connected: false);
