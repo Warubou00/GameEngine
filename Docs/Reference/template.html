@@ -391,6 +391,7 @@ float4 Surface(SurfaceInput IN)
 <ul>
   <li>Forward + SSAO は 1 枚目にライトの光、2 枚目に環境光を描き、最後に「環境光 × 遮蔽」を足す。DrawCustom も同じ 2 枚に描くので、<code>PSCustom</code> / <code>PSCustomOutline</code> は 2 枚目に (0, 0, 0, α) を書き、隠した物の環境光を消す (書かないと、手前の物の上に足されて透けて見える)</li>
   <li>ブレンドは <code>GetCustomPso</code> : 不透明 = 0 で上書き / アルファ・乗算済み = 環境光 × (1 - α) / 加算 = 書かない。描画先が 1 枚の時は 2 枚目の出力は捨てられる</li>
+  <li>粒 (v8.3.2) : <code>DrawParticles(cmd, hdr, settings, ambient)</code> が 2 枚を描画先にし、<code>PSParticle</code> / <code>PSVfx*</code> / <code>PSParticleComposite</code> も 2 枚目に (0, 0, 0, a) を書く。乗算済みアルファのブレンドが両方の描画先に掛かるので、PSO は変えていない。歪み (<code>PSVfxDistort</code>) は 1 枚目だけ。自分のパイプラインで環境光を分ける時も <code>ambient</code> を渡す</li>
 </ul>
 <h3>v7.3 (TS4) 輪郭線のパス (@outline)</h3>
 <ul>

@@ -241,7 +241,24 @@ float4 PSComposite(FullscreenOutput input) : SV_TARGET
 //   線形補間で拡大して出す。合成は 色 + HDR × (1 - a) (C# の FullscreenBlend.Premultiplied)
 //   縮小バッファに描くと、画面を覆う大きな煙の塗りつぶしが 1/4 になる (細かい粒は少しぼやける)
 // ==============================================================
-float4 PSParticleComposite(FullscreenOutput input) : SV_TARGET
+// v8.3.2 : 2 枚目 = Forward + SSAO の環境光の描画先 (後ろの物の環境光を、覆った分だけ消す)
+//   乗算済みアルファのブレンド (自分 + 下 × (1 - a)) がそのまま掛かるので、色 0 とアルファだけ書く。加算 (a = 0) は何も消さない
+//   描画先が 1 枚の時 (SSAO 無し / Deferred) は捨てられる
+struct ParticleCompositeOutput
 {
-    return g_Textures[g_Inputs[0].x].SampleLevel(g_LinearClamp, input.UV, 0);
+    float4 Color   : SV_TARGET0;
+    float4 Ambient : SV_TARGET1;
+};
+
+ParticleCompositeOutput particleCompositeOutput(float4 color)
+{
+    ParticleCompositeOutput output;
+    output.Color   = color;
+    output.Ambient = float4(0.0f, 0.0f, 0.0f, color.a);
+    return output;
+}
+
+ParticleCompositeOutput PSParticleComposite(FullscreenOutput input)
+{
+    return particleCompositeOutput(g_Textures[g_Inputs[0].x].SampleLevel(g_LinearClamp, input.UV, 0));
 }

@@ -724,6 +724,9 @@ public sealed class GunSystem : Behaviour&lt;Gun&gt;
 <p>コマ送りの <b>FrameBlend</b> (前後のコマを混ぜる) は法線マップにも効きます。光を受ける粒は VFX Editor のプレビューでは窓の決まった光で描きます。</p>
 <p>見本 : <b>Assets &gt; Create VFX Samples</b> で <code>LitSmoke.vfx.json</code> (法線マップの煙。日の光と柱の影、根元の火の色を受ける)、<code>Shockwave.vfx.json</code> (2 秒ごとに歪みの輪が広がる + 光 (Intensity) + 陽炎)、<code>MagicOrbs.vfx.json</code> と <code>ParticleGlow.shadergraph.json</code> (Particle ノードの乱数と時間で脈打つ光の玉) と、シーン <code>Assets/Scenes/vfx_lit_distortion.scene.json</code> もできます。</p>
 
+<p><b>SSAO と粒 (v8.3.2)</b> : 粒には SSAO の遮蔽は掛かりません。v8.3.1 までは、Forward + SSAO で、煙や不透明のメッシュの粒の後ろにある普通のマテリアルの物が透けて見える不具合がありました。
+v8.3.2 で直しました (VFX と GPU パーティクルの両方。半分の解像度で描く時も)。エフェクトの書き直しは要りません。加算の光る粒は前と同じです。</p>
+
 <h3 id="vfx-graph">自分のモジュール : VFX のグラフ (v5.5)</h3>
 <p>決まったモジュールで足りない動きは、ノードをつないだ<b>式のグラフ</b>で作れます。Project で右クリック &gt; <b>Create &gt; VFX Graph</b> (<code>.vfxgraph.json</code>) で作り、ダブルクリック (または <b>View &gt; VFX Graph</b>) で開きます。窓の使い方はシェーダーグラフと同じです (右クリックでノードを足す、ピンをドラッグでつなぐ、Ctrl+Z / Ctrl+Y)。保存すると (変えてから少し後に自動で) HLSL を作り、<b>別のスレッドで</b>コンパイルします (ふつう 50 ms ほど。エディターは止まりません)。出来ると、そのグラフで動いている粒がそのまま新しい計算に替わります。エラーの時は前のグラフのまま動き、エラーの出たノードが赤くなります。</p>
 <table>

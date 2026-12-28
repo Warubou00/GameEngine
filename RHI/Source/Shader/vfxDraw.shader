@@ -373,15 +373,32 @@ float4 shadeVfx(VfxOutput input, bool sceneLit)
     return float4(rgb * alpha, additive ? 0.0f : alpha);
 }
 
-float4 PSVfx(VfxOutput input) : SV_TARGET
+// v8.3.2 : 2 枚目 = Forward + SSAO の環境光の描画先 (後ろの物の環境光を、覆った分だけ消す)
+//   乗算済みアルファのブレンド (自分 + 下 × (1 - a)) がそのまま掛かるので、色 0 とアルファだけ書く。加算 (a = 0) は何も消さない
+//   描画先が 1 枚の時 (SSAO 無し / Deferred / 縮小バッファ) は捨てられる
+struct VfxTargets
 {
-    return shadeVfx(input, false);
+    float4 Color   : SV_TARGET0;
+    float4 Ambient : SV_TARGET1;
+};
+
+VfxTargets vfxOutput(float4 color)
+{
+    VfxTargets output;
+    output.Color   = color;
+    output.Ambient = float4(0.0f, 0.0f, 0.0f, color.a);
+    return output;
+}
+
+VfxTargets PSVfx(VfxOutput input)
+{
+    return vfxOutput(shadeVfx(input, false));
 }
 
 #ifdef VFX_WITH_SCENE
-float4 PSVfxLit(VfxOutput input) : SV_TARGET
+VfxTargets PSVfxLit(VfxOutput input)
 {
-    return shadeVfx(input, true);
+    return vfxOutput(shadeVfx(input, true));
 }
 #endif
 
@@ -435,12 +452,12 @@ float4 PSVfxDistort(VfxOutput input) : SV_TARGET
 // v5.4 VX4 : 自分のシェーダー (ShaderGraph / .hlsl の Surface) の粒。g_Inputs[1].y = パラメーターの先頭 (g_CustomData)、g_Params[0].x = 時間
 //   IN.UV = 四角の UV / Color = 粒の色 / Particle* = 粒の値。Lit() はシーンの光
 // ==============================================================
-float4 PSVfxCustom(VfxOutput input) : SV_TARGET
+VfxTargets PSVfxCustom(VfxOutput input)
 {
     const uint bits = input.Bits;
     float fade;
     if (!vfxDepthFade(input.Position, input.ViewZ, bits, fade)) discard;
-    if (g_Inputs[0].z == 1u) return float4(0.045f, 0.018f, 0.006f, 0.0f);
+    if (g_Inputs[0].z == 1u) return vfxOutput(float4(0.045f, 0.018f, 0.006f, 0.0f));
 
     _shaderParamBase = g_Inputs[1].y;
     _initShaderParams();
@@ -470,7 +487,7 @@ float4 PSVfxCustom(VfxOutput input) : SV_TARGET
     const float4 color = Surface(IN);
     const float  alpha = saturate(color.a * fade);
     const bool additive = (bits & (1u << 24)) != 0;
-    return float4(max(color.rgb, 0.0f) * alpha, additive ? 0.0f : alpha);
+    return vfxOutput(float4(max(color.rgb, 0.0f) * alpha, additive ? 0.0f : alpha));
 }
 #endif
 
@@ -749,14 +766,14 @@ float4 shadeVfxMesh(MeshOutput input, bool sceneLit)
     return float4(max(color.rgb, 0.0f) * alpha, additive ? 0.0f : alpha);
 }
 
-float4 PSVfxMesh(MeshOutput input) : SV_TARGET
+VfxTargets PSVfxMesh(MeshOutput input)
 {
-    return shadeVfxMesh(input, false);
+    return vfxOutput(shadeVfxMesh(input, false));
 }
 
 #ifdef VFX_WITH_SCENE
-float4 PSVfxMeshLit(MeshOutput input) : SV_TARGET
+VfxTargets PSVfxMeshLit(MeshOutput input)
 {
-    return shadeVfxMesh(input, true);
+    return vfxOutput(shadeVfxMesh(input, true));
 }
 #endif

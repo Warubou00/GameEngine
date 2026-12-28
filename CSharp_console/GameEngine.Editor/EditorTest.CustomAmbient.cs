@@ -44,6 +44,110 @@ internal sealed partial class EditorTest
         return (pixels, width, height);
     }
 
+    // 窓の真ん中 (シーンビューの中) だけ比べる。dark = 手前の物 (暗い色) が写っている画素 / different = 色が 6 / 255 より違う画素
+    private static (int Width, int Height, int Total, int Dark, int Different, int Worst) compareWindows((byte[] Pixels, int Width, int Height) first, (byte[] Pixels, int Width, int Height) second)
+    {
+        var (a, width, height) = first;
+        var b = second.Pixels;
+        int different = 0, total = 0, worst = 0, dark = 0;
+        if (a.Length > 0 && a.Length == b.Length)
+            for (int y = height / 5; y < height * 3 / 5; y++)
+                for (int x = width / 4; x < width * 3 / 4; x++)
+                {
+                    var at = (y * width + x) * 4;
+                    var d = 0;
+                    for (int c = 0; c < 3; c++) d = Math.Max(d, Math.Abs(a[at + c] - b[at + c]));
+                    worst = Math.Max(worst, d);
+                    if (d > 6) different++;
+                    if (Math.Max(a[at], Math.Max(a[at + 1], a[at + 2])) is > 20 and < 100) dark++;
+                    total++;
+                }
+        return (width, height, total, dark, different, worst);
+    }
+
+    // v8.3.2 : 粒 (GPU パーティクル / VFX) の後ろの物も透けない (--editor-test-section particle-ambient)
+    //   動かない粒を 1 つずつ : VFX のアルファ / 光を受ける / 自分のシェーダー / 不透明のメッシュ / 加算 と、GPU パーティクルのアルファ
+    private IEnumerable<int> particleAmbient()
+    {
+        for (int i = 0; i < 3; i++) yield return 0;
+        _app.CloseToolWindowsForTest();
+        var assets = _app.Engine.Assets;
+        var database = _app.Database;
+        var graphics = _app.Engine.Graphics;
+        var save = Environment.GetEnvironmentVariable("CUSTOM_AMBIENT_SAVE");
+        Directory.CreateDirectory(database.FullPath(AmbientTestFolder));
+        toonNewScene();
+        for (int i = 0; i < 2; i++) yield return 0;
+        var oldDelta = Time.CaptureDeltaTime;
+        Time.CaptureDeltaTime = 1.0f / 60.0f;
+
+        var white = assets.CreateMaterialAsset(AmbientTestFolder, "White");
+        white.Roughness = 1.0f;
+        white.Apply();
+        toonPrimitive(PrimitiveShape.Cube, white, new Vector3(0, 1.5f, 3.0f), new Vector3(9.0f, 4.0f, 0.5f), "Behind");
+        var shaderPath = $"{AmbientTestFolder}/Particle.hlsl";
+        File.WriteAllText(database.FullPath(shaderPath), "// @queue transparent\n// @blend alpha\nfloat4 Surface(SurfaceInput IN) { return float4(0.02f, 0.03f, 0.05f, 0.75f); }");
+        database.Refresh();
+        var renders = new[]
+        {
+            """{ "Blend": "Alpha", "SoftDistance": 0 }""",
+            """{ "Blend": "Alpha", "SoftDistance": 0, "Lighting": "Lit" }""",
+            $$"""{ "Blend": "Alpha", "SoftDistance": 0, "Shader": "{{shaderPath}}" }""",
+            """{ "Blend": "Opaque", "Type": "Mesh", "MeshOrientation": "Up" }""",
+            """{ "Blend": "Additive", "SoftDistance": 0 }""",
+        };
+        for (int i = 0; i < renders.Length; i++)
+        {
+            var asset = VisualEffectAsset.FromJson($$"""
+            { "Emitters": [ { "Name": "Still", "Spawn": { "Rate": 0, "Bursts": [ { "Time": 0, "Count": 1 } ] },
+                "Initialize": { "Shape": "Point", "Speed": 0, "Lifetime": 1000, "Size": 0.6, "Color": [0.03, 0.03, 0.05, 1] },
+                "Update": { "Gravity": [0, 0, 0] }, "Render": {{renders[i]}} } ] }
+            """);
+            var e = World.CreateEntity($"Vfx {i}");
+            World.Add(e, new Transform(new Vector3((i - 2.5f) * 1.3f, 1.5f, 0)));
+            World.Add(e, new VisualEffect(asset) { Seed = 7 });
+        }
+        var emitter = World.CreateEntity("Particle");
+        World.Add(emitter, new Transform(new Vector3(2.5f * 1.3f, 1.5f, 0)));
+        World.Add(emitter, new ParticleEmitter
+        {
+            Rate = 0, Burst = 1, SpeedMin = 0, SpeedMax = 0, LifeMin = 1000, LifeMax = 1000, Gravity = Vector3.Zero, Blend = ParticleBlend.Alpha,
+            ColorStart = new Vector4(0.03f, 0.03f, 0.05f, 1), ColorEnd = new Vector4(0.03f, 0.03f, 0.05f, 1), SizeStart = 0.6f, SizeEnd = 0.6f,
+        });
+        _app.Selected = Entity.Null;
+        _app.SetEditorCamera(new Vector3(0, 1.5f, -6.0f), 0.0f, 0.0f);
+        for (int i = 0; i < 30; i++) yield return 0;
+
+        var oldHalf = graphics.Particles.HalfResolution;
+        foreach (var (label, aa, half) in new[] { ("no AA", AntiAliasing.None, false), ("MSAA 4x", AntiAliasing.Msaa4x, false), ("half resolution", AntiAliasing.None, true) })
+        {
+            graphics.Particles.HalfResolution = half;
+            var shots = new List<(byte[] Pixels, int Width, int Height)>();
+            foreach (var ssao in new[] { false, true })
+            {
+                toonCameraAndSun(RenderPath.Forward, aa, ssao, Tonemapper.None, 30.0f, 45.0f);
+                foreach (var e in World.Entities.Where(e => World.Has<Camera>(e)).ToList()) World.Get<Camera>(e).Ssao.Intensity = 0.0f;
+                for (int i = 0; i < 12; i++) yield return 0;
+                shots.Add(captureEditorWindow(save == null ? null : Path.Combine(save, $"particle_{aa}_{(half ? "half_" : "")}{(ssao ? "ssao" : "off")}.png")));
+            }
+            var (width, height, total, dark, different, worst) = compareWindows(shots[0], shots[1]);
+            check(total > 0 && dark > total / 200, $"[particle-ambient] {label} : the window is captured with the particles ({width}x{height}, {dark} dark of {total})");
+            check(total > 0 && different < total / 2000, $"[particle-ambient] {label} : objects behind particles do not shine through with SSAO ({different} of {total} pixels differ, worst {worst})");
+        }
+        graphics.Particles.HalfResolution = oldHalf;
+        Time.CaptureDeltaTime = oldDelta;
+        ambientCleanup();
+        for (int i = 0; i < 2; i++) yield return 0;
+    }
+
+    private void ambientCleanup()
+    {
+        toonNewScene();
+        if (Directory.Exists(_app.Database.FullPath(AmbientTestFolder))) Directory.Delete(_app.Database.FullPath(AmbientTestFolder), true);
+        if (File.Exists(_app.Database.FullPath(AmbientTestFolder) + ".meta")) File.Delete(_app.Database.FullPath(AmbientTestFolder) + ".meta");
+        _app.Database.Refresh();
+    }
+
     private IEnumerable<int> customShaderAmbientView()
     {
         for (int i = 0; i < 3; i++) yield return 0;
@@ -115,30 +219,12 @@ internal sealed partial class EditorTest
                 for (int i = 0; i < 12; i++) yield return 0;
                 shots.Add(captureEditorWindow(save == null ? null : Path.Combine(save, $"ambient_{aa}_{(ssao ? "ssao" : "off")}.png")));
             }
-            var (a, width, height) = shots[0];
-            var b = shots[1].Pixels;
-            // 窓の真ん中 (シーンビューの中) だけ比べる
-            int different = 0, total = 0, worst = 0, dark = 0;
-            if (a.Length > 0 && a.Length == b.Length)
-                for (int y = height / 5; y < height * 3 / 5; y++)
-                    for (int x = width / 4; x < width * 3 / 4; x++)
-                    {
-                        var at = (y * width + x) * 4;
-                        var d = 0;
-                        for (int c = 0; c < 3; c++) d = Math.Max(d, Math.Abs(a[at + c] - b[at + c]));
-                        worst = Math.Max(worst, d);
-                        if (d > 6) different++;
-                        if (Math.Max(a[at], Math.Max(a[at + 1], a[at + 2])) is > 20 and < 100) dark++;   // 板 (暗い色) が写っている
-                        total++;
-                    }
+            var (width, height, total, dark, different, worst) = compareWindows(shots[0], shots[1]);
             check(total > 0 && dark > total / 50, $"[custom-ambient] {label} : the window is captured with the test objects ({width}x{height}, {dark} dark of {total})");
             check(total > 0 && different < total / 2000, $"[custom-ambient] {label} : objects behind custom shaders do not shine through with SSAO ({different} of {total} pixels differ, worst {worst})");
         }
 
-        toonNewScene();
-        if (Directory.Exists(database.FullPath(AmbientTestFolder))) Directory.Delete(database.FullPath(AmbientTestFolder), true);
-        if (File.Exists(database.FullPath(AmbientTestFolder) + ".meta")) File.Delete(database.FullPath(AmbientTestFolder) + ".meta");
-        database.Refresh();
+        ambientCleanup();
         for (int i = 0; i < 2; i++) yield return 0;
     }
 }
