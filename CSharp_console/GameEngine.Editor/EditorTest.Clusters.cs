@@ -190,6 +190,29 @@ internal sealed partial class EditorTest
               $"[cluster] the far side of the pillar faces away and is culled ({pillarOff.Drawn:N0} → {pillarOn.Drawn:N0} tris)");
         world.DestroyEntity(pillarEntity);
 
+        // ---------- 7. 枠が足りない時 (v8.3.3) : 塊をやめる物はあっても、描かない物は無い ----------
+        //   地面を枠 (65536) に入りきらない数だけ置く (塊にすると 1 個で 70 前後の枠を使う)。自分のシェーダーの物は枠の後ろに入るので、先に塊で埋めると描けなくなる
+        var crowd = new List<Entity>();
+        for (int i = 0; i < 1200; i++)
+        {
+            var e = world.CreateEntity($"ClusterCrowd{i}");
+            world.Add(e, new Transform { Position = new Vector3(i % 40 * 3 - 60, -2, i / 40 * 3), Scale = new Vector3(0.02f) });
+            world.Add(e, new MeshRenderer(ground));
+            crowd.Add(e);
+        }
+        var crowdShader = $"{ClusterTestFolder}/Crowd.hlsl";
+        File.WriteAllText(database.FullPath(crowdShader), "float4 Surface(SurfaceInput IN) { return float4(1, 0, 0, 1); }");
+        database.Refresh();
+        var crowdMaterial = assets.CreateMaterialAsset(ClusterTestFolder, "Crowd");
+        crowdMaterial.Shader = crowdShader;
+        crowdMaterial.Apply();
+        for (int i = 0; i < 1500; i++) crowd.Add(toonPrimitive(PrimitiveShape.Cube, crowdMaterial, new Vector3(i % 50 - 25, 0, i / 50), new Vector3(0.4f), $"ClusterCustom{i}"));
+        _app.SetEditorCamera(new Vector3(0, 40.0f, -60.0f), 0, 35);
+        foreach (var s in settle()) yield return s;
+        double slots = profilerValue("Draw slots used"), skipped = profilerValue("Draws skipped"), split = profilerValue("Cluster draws");
+        check(skipped == 0 && slots is > 40000 and <= 65536, $"[cluster] out of draw slots : nothing is skipped ({slots:N0} slots used, {split:N0} cluster draws, {skipped:N0} objects skipped)");
+        for (int i = crowd.Count - 1; i >= 0; i--) world.DestroyEntity(crowd[i]);   // 後ろから消す (番号は最後に消した物から使い回す。前から消すと、次に作る物が逆の順に並ぶ)
+
         // 片付け
         ProjectSettings.Current.Rendering = savedRendering;
         _app.RequestNewScene();

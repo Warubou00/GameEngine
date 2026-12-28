@@ -363,6 +363,9 @@ namespace RHI
             // 2 つ目以降のまとまりの先頭を、この数の倍数にそろえる (カリングの詰め直しは 64 個ずつまとめて処理するため、
             // 64 個のまとまりの中に別の描き方が混ざらないようにする。間は空の描画で埋める)
             static constexpr uint32_t GROUP_ALIGNMENT = 64;
+            // v8.3.3 : まとまりの物に使う枠の最大数。引数はまとまりごとに 1 個 + まとまりの間を埋める空の描画 (最大 63 × 2 個) なので、
+            // その分を残して、引数が MAX_DRAWS を超えない (隣の領域に書かない) ようにする
+            static constexpr uint32_t MAX_BATCH_SLOTS = MAX_DRAWS - GROUP_ALIGNMENT * 2;
             // DrawFrame のバッファ内で、ExecuteIndirect の引数が始まる位置 (DrawData × MAX_DRAWS の後ろ)
             static constexpr UINT64 DRAW_ARGS_OFFSET = static_cast<UINT64>(MAX_DRAWS) * sizeof(DrawData);
             static constexpr UINT64 DRAW_ARGS_SIZE   = static_cast<UINT64>(MAX_DRAWS) * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
@@ -445,6 +448,8 @@ namespace RHI
                 uint32_t                   ClusterExtraSlots = 0;   // v7.8 ST5 : 塊にしたカメラの形で増えた DrawData の数 (物の数 × (塊の数 - 1))
                 uint32_t                   ClusterDraws = 0;        // v7.8 ST5 : 塊の引数の数 (カメラの形)
                 uint64_t                   ClusterTriangles = 0;    // v7.8 ST5 : 塊にした物の三角形 (カメラの形)
+                uint32_t                   SlotsUsed = 0;           // v8.3.3 : 使った DrawData の数 (塊で増えた分と、自分のシェーダーの物も含む)
+                uint32_t                   SkippedInstances = 0;    // v8.3.3 : MAX_DRAWS に入りきらず描けなかった物の数
                 bool                       CullLayout = false;      // ST3 : 書いた時に GPU カリングを使う前提だったか (違えば影だけの形を入れる / 捨てるが変わる)
                 bool                       Instanced = false;       // インスタンシングでまとめて書いたか
                 uint64_t                   Layout    = 0;           // 書いた時の Buffer::GetDrawLayoutVersion (ED5)
@@ -534,6 +539,7 @@ namespace RHI
             };
             std::unordered_map<MeshKey, uint32_t, MeshKeyHash>   _openBatch;        // メッシュ → 書き込み中の _batches の番号
             std::vector<InstanceBatch>                           _batches;
+            std::vector<uint32_t>                                _clusterOrder;     // v8.3.3 : 塊の枠を配る順 (_batches の番号)
             std::vector<uint32_t>                                _itemBatch;        // DrawItem ごとの _batches の番号
             std::vector<uint8_t>                                 _maskDraws;        // v2.8 : 描画の引数ごとに、アウトラインの物を含むか
             Pipeline*                                            _currentPipeline = nullptr;   // RenderStart で受け取ったもの (所有しない)
@@ -683,6 +689,7 @@ namespace RHI
 
             // DrawItem をまとまり (同じメッシュ・同じ描き方を最大 batchSize 個) に分けて、DrawData と引数を書く。戻り値 = 書いた DrawData の数
             // インスタンシングしない時は batchSize = 1 (以前は別の関数 writeDrawsDirect だった)
+            void     reserveClusterSlots(uint32_t customCount);   // v8.3.3 : 塊に使える枠を配る (_batches を直す)
             uint32_t writeDraws(DrawFrame& frame, Buffer* buffer, const RHI::DrawItem* items, uint32_t count, uint32_t batchSize);
 
             // GPU カリングを記録する (Culled に映ったものだけの DrawData と引数ができる)
@@ -695,7 +702,7 @@ namespace RHI
             bool createHiZ(uint32_t width, uint32_t height);
             void buildHiZ(Buffer* buffer);
             void transitionHiZ(D3D12_RESOURCE_STATES after);
-            void     warnTooManyDraws();
+            void     warnTooManyDraws(uint32_t skipped);
 
             // ---------- GPU パーティクル (CommandContext_Particles.cpp) ----------
             //   _particleData    : パーティクル本体 [2][容量] (64byte。シェーダーの struct Particle)。毎フレーム 入力 / 出力 を入れ替え、

@@ -658,6 +658,9 @@ namespace RHI
         if (stats.VisibleValid) _profiler.SetValue("Camera draws", static_cast<double>(stats.VisibleDraws));
         _profiler.SetValue("Cluster draws", static_cast<double>(stats.ClusterDraws));
         _profiler.SetValue("Cluster triangles", static_cast<double>(stats.ClusterTriangles));
+        // v8.3.3 : 描画の枠 (塊ごとに 1 個ずつ使う) と、入りきらなかった物
+        _profiler.SetValue("Draw slots used", static_cast<double>(stats.DrawSlots));
+        _profiler.SetValue("Draws skipped", static_cast<double>(stats.SkippedInstances));
 
         // GPU パーティクル (使っている時だけ。GPU の値は FRAME_COUNT フレーム前)
         const ParticleStats particles = _commandContext->GetParticleStats();
