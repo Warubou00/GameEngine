@@ -387,11 +387,16 @@ float4 Surface(SurfaceInput IN)
   <li>カリング : C++ の <code>DrawFrame::CustomDraw.Sphere</code> (頂点の境界球) を <code>CommandContext::customVisible</code> が錐台 / 影の平面で見る (行列はシェーダー用に転置済みなので列ベクトルで読む)。GpuCulling がオフの時は見ない</li>
   <li><code>Tonemapper.Neutral</code> (= 3) : postProcess.shader の <code>applyTonemap</code> (Khronos PBR Neutral)</li>
 </ul>
+<h3>v8.3.1 Forward + SSAO の環境光</h3>
+<ul>
+  <li>Forward + SSAO は 1 枚目にライトの光、2 枚目に環境光を描き、最後に「環境光 × 遮蔽」を足す。DrawCustom も同じ 2 枚に描くので、<code>PSCustom</code> / <code>PSCustomOutline</code> は 2 枚目に (0, 0, 0, α) を書き、隠した物の環境光を消す (書かないと、手前の物の上に足されて透けて見える)</li>
+  <li>ブレンドは <code>GetCustomPso</code> : 不透明 = 0 で上書き / アルファ・乗算済み = 環境光 × (1 - α) / 加算 = 書かない。描画先が 1 枚の時は 2 枚目の出力は捨てられる</li>
+</ul>
 <h3>v7.3 (TS4) 輪郭線のパス (@outline)</h3>
 <ul>
   <li>C# : <code>parse()</code> が <code>@outline</code> / <code>@outline-width</code> / <code>-offset</code> / <code>-fade</code> を読み (float のパラメーターの名前。不透明だけ)、<code>generate()</code> が <code>PSCustomOutline</code> (ユーザーの <code>Outline(SurfaceInput)</code>、無ければ黒) を書き足す。<code>SurfaceInput</code> を作る所は <code>_surfaceInput()</code> にまとめて PSCustom と共用</li>
   <li><code>RHI::CustomShaderSettings</code> の <code>Outline</code> と <code>OutlineParams</code> (パラメーターの番号を 8 bit ずつ : 太さ / ずらす量 / 薄くなる距離。0xFF = 無し)。C# の NativeMethods.CustomShaderSettings と同じ 32 byte</li>
-  <li>Pipeline : <code>compileCustomShader</code> がソースに <code>PSCustomOutline(</code> があれば 2 つ目の PS もコンパイル。<code>GetCustomOutlinePso</code> = hlslTemplate の <code>VSOutline</code> + その PS、cull front / 深度テストと書き込み / 2 枚目からの描画先には書かない</li>
+  <li>Pipeline : <code>compileCustomShader</code> がソースに <code>PSCustomOutline(</code> があれば 2 つ目の PS もコンパイル。<code>GetCustomOutlinePso</code> = hlslTemplate の <code>VSOutline</code> + その PS、cull front / 深度テストと書き込み / 2 枚目の描画先 (SSAO の環境光) は 0 にする (v8.3.1)</li>
   <li>CommandContext : <code>drawCustom</code> の不透明 (深度を読まない) の後に <code>drawCustomOutlines</code>。マテリアルの値 (<code>GetMaterialParams</code> の番号 × 4) から g_Params[1] = (太さ px, ずらす量, 薄くなる距離) をルート定数に入れて 1 個ずつ描く。太さ 0 は描かない。描く物がある時だけパス「Outline (custom)」を開く。Frame Debugger は <code>FrameDebugEventType::CustomOutline</code> (= 11)</li>
   <li>VSOutline : VSMain の出力を使い、位置をクリップ空間へ。法線をビュー → クリップへ写して <code>g_ScreenSize</code> を掛けて正規化した向きへ 太さ × 頂点の色 A × 2 / 画面 × w だけ動かす (割った後に px で一定)。DrawCustom は影の視点では呼ばれないので影には入らない</li>
   <li>確認用 : <code>GraphicsSettings.CustomOutlineCount</code> (Engine.Graphics) (最後のフレームで描いた線の数)。テストは <code>--editor-test-section customshader-outline</code> / <code>-view-&lt;forward|msaa|deferred|ssao&gt;</code> / <code>-bench</code>。球のモデルは <code>FbxSamples.OutlineSpheres</code> (頂点の色 A 1 / 0.5 / 0)</li>
@@ -607,7 +612,7 @@ PSO = エンジンの VSMain (頂点) + あなたの PSCustom (ピクセル)</co
 <tr><td><code>VSOutput</code> / <code>g_Lights</code> / <code>g_Textures[]</code> / <code>g_Sampler</code> / <code>g_CameraPosition</code> / <code>shade()</code> / <code>toLinear()</code> …</td><td><code>RHI/Source/Shader/hlslTemplate.shader</code> の全文 (前につなぐ)</td></tr>
 <tr><td><code>SurfaceInput</code> / <code>Lit</code> / <code>ToLinear</code> / <code>MainLight*</code> / <code>AdditionalLight*</code> / <code>AmbientColor</code> / <code>SceneDepth</code></td><td>C# の <code>ShaderAsset.generate()</code> が書き足す</td></tr>
 <tr><td><code>@param</code> の名前 (<code>BaseColor</code> …)</td><td><code>generate()</code> が <code>static</code> の変数 / <code>#define</code> にする。値は <code>PSCustom</code> の始めに <code>g_CustomData</code> (t5) から読む</td></tr>
-<tr><td><code>PSCustom</code> (入口)</td><td><code>generate()</code> が最後に書く。中身は <code>return Surface(_surfaceInput(...));</code></td></tr>
+<tr><td><code>PSCustom</code> (入口)</td><td><code>generate()</code> が最後に書く。中身は <code>return _customOutput(Surface(_surfaceInput(...)));</code> (2 枚目 = SSAO の環境光を消す値)</td></tr>
 </table>
 <ul>
   <li><b>名前がぶつかる</b> : エンジンの全部の関数と同じ所に入る。<code>@param</code> の予約の名前は先に弾くが、関数の名前は弾かない。エンジンの中は小文字始まり (<code>shade</code>)、公開は大文字始まり (<code>Lit</code>)。自分の物は <code>My</code> / <code>Toon</code> などを前に付ける</li>

@@ -649,17 +649,27 @@ public sealed class ShaderAsset : IDisposable
         b.AppendLine("    IN.ParticleColor = float4(1.0f, 1.0f, 1.0f, 1.0f);");
         b.AppendLine("    return IN;");
         b.AppendLine("}");
-        b.AppendLine("float4 PSCustom(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_TARGET");   // v7.2 : 表の面か (以前は input だけ)
+        // v8.3.1 : 2 枚目 = Forward + SSAO の環境光の描画先。後ろの物の環境光を消す (不透明 0 / 半透明は (1 - α) 倍。ブレンドは Pipeline.cpp)
+        //   (消さないと、隠した物の環境光が最後に足されて透けて見える)。描画先が 1 枚の時は捨てられる
+        b.AppendLine("struct _CustomOutput { float4 Color : SV_TARGET0; float4 Ambient : SV_TARGET1; };");
+        b.AppendLine("_CustomOutput _customOutput(float4 color)");
         b.AppendLine("{");
-        b.AppendLine("    return Surface(_surfaceInput(input, frontFacing));");
+        b.AppendLine("    _CustomOutput output;");
+        b.AppendLine("    output.Color   = color;");
+        b.AppendLine("    output.Ambient = float4(0.0f, 0.0f, 0.0f, saturate(color.a));");
+        b.AppendLine("    return output;");
+        b.AppendLine("}");
+        b.AppendLine("_CustomOutput PSCustom(VSOutput input, bool frontFacing : SV_IsFrontFace)");   // v7.2 : 表の面か (以前は input だけ)
+        b.AppendLine("{");
+        b.AppendLine("    return _customOutput(Surface(_surfaceInput(input, frontFacing)));");
         b.AppendLine("}");
         if (parsed.Outline)
         {
             // v7.3 (TS4) : 輪郭線の色 (VSOutline が押し出した裏面。ユーザーの Outline() が無ければ黒)。不透明で書く
             if (!parsed.UserOutline) b.AppendLine("float4 Outline(SurfaceInput IN) { return float4(0.0f, 0.0f, 0.0f, 1.0f); }");
-            b.AppendLine("float4 PSCustomOutline(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_TARGET");
+            b.AppendLine("_CustomOutput PSCustomOutline(VSOutput input, bool frontFacing : SV_IsFrontFace)");
             b.AppendLine("{");
-            b.AppendLine("    return float4(Outline(_surfaceInput(input, frontFacing)).rgb, 1.0f);");
+            b.AppendLine("    return _customOutput(float4(Outline(_surfaceInput(input, frontFacing)).rgb, 1.0f));");
             b.AppendLine("}");
         }
         return b.ToString();
