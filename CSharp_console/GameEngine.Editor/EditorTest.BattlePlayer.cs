@@ -45,7 +45,7 @@ internal sealed partial class EditorTest
         string? env(string name) => Environment.GetEnvironmentVariable(name);
         int number(string name, int otherwise) => int.TryParse(env(name), out var n) ? n : otherwise;
         var save = env("BATTLE_SAVE");
-        var keys = env("BATTLE_KEYS") ?? "acldjmhv";
+        var keys = env("BATTLE_KEYS") ?? "acldjmhgv";
         int step = Math.Max(number("BATTLE_STEP", 6), 1), first = number("BATTLE_FIRST", 0), last = number("BATTLE_LAST", 99999);
         _app.CloseToolWindowsForTest();
         _app.OpenScene(full);
@@ -245,6 +245,48 @@ internal sealed partial class EditorTest
             Input.SimulateKeyPress(Keys.Enter);
             for (int i = 0; i < 40; i++) { yield return 0; shoot("again", i); }
             check(life(girl) == 100 && state() == "None" && clip() != "Down" && get(hud, "BattleHud", "Result")!.ToString() == "Fighting", $"[battle-player] Enter starts again ({life(girl):F0}, {clip()})");
+        }
+
+        if (keys.Contains('g'))
+        {
+            // 必殺技の間は、弾も魔法も届かない。終わった後の後隙は、当たる
+            rest();
+            for (int i = 0; i < 20; i++) yield return 0;
+            attack(6);
+            string phase() => get(enemy, "EnemyUltimate", "Phase")!.ToString()!;
+            void aim(float distance)
+            {
+                var way = Vector3.Normalize(at(enemy).Flat());
+                place(girl, (at(enemy) - way * distance).Flat());
+                world.Get<Transform>(girl).Rotation = MathEx.LookRotation(-way, Vector3.UnitY);
+            }
+            var before = life(enemy);
+            var ages = new Dictionary<string, int>();
+            var bullets = new Dictionary<string, HashSet<Entity>>();
+            float lost = 0, open = 0, closest = 99;
+            var columns = 0;
+            for (int f = 0; f < 1800 && !(ages.ContainsKey("Recover") && phase() == "None"); f++)
+            {
+                yield return 0;
+                set(girl, "BattleHealth", "Dodge", 1.0f);   // 女の子は、当たらない
+                var p = phase();
+                var age = ages[p] = ages.GetValueOrDefault(p) + 1;
+                if (p is "Icicles" or "Radiance" && age == 30 || p == "Recover" && age == 90) aim(5);
+                if (p is "Icicles" or "Radiance" && age is 32 or 44 or 58 || p == "Recover" && age is 92 or 104 or 118) Input.SimulateKeyPress(Keys.F);
+                if (p == "Icicles" && age == 150) { aim(5); Input.SimulateKeyPress(Keys.X); }
+                foreach (var b in all("GirlBullet").Concat(all("GirlBigBullet")))
+                {
+                    if (!bullets.TryGetValue(p, out var set_)) bullets[p] = set_ = [];
+                    set_.Add(b);
+                    if (p is "Icicles" or "Radiance") closest = MathF.Min(closest, (at(b) - at(enemy)).Flat().Length());
+                }
+                if (world.Pools.FirstOrDefault(q => q.ComponentType.Name == "SpellDamage") is { Count: > 0 }) columns++;
+                if (p is "Rise" or "Icicles" or "Royal" or "Radiance") lost = MathF.Max(lost, before - life(enemy));
+                if (p == "Recover") open = MathF.Max(open, before - life(enemy));
+                shoot("guard", f);
+            }
+            check(lost == 0 && columns > 0 && bullets.GetValueOrDefault("Icicles")?.Count >= 4 && bullets.GetValueOrDefault("Radiance")?.Count >= 4, $"[battle-player] during the ultimate nothing reaches the enemy ({lost:F0} damage, {string.Join(" / ", bullets.Select(b => $"{b.Key} {b.Value.Count} bullets"))}, never closer than {closest:F1}, spell {columns > 0})");
+            check(open > 20, $"[battle-player] afterwards the worn out enemy can be hit ({open:F0} damage)");
         }
 
         if (keys.Contains('v'))
