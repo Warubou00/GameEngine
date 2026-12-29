@@ -12,9 +12,11 @@ namespace GameEngine.Editor;
 //                    飛び散る大玉 10 発は等間隔で、円の外を向く。間は、ぎりぎり通れる広さ
 //     - 瞬間移動   : 消えてから別の所に現れる / 相手に詰める・離れるの両方 / 現れた時は相手を向き、大きさが元に戻る
 //     - ガラスの刃 : 追尾弾の動きで詠唱し、突き出した時に爆発 + 8 本の長方形 (等間隔、接線に垂直) から刃が出る。追尾弾は出ない
+//     - 必殺技     : 空へ跳んでカメラが向く → 天蓋の結晶が全部に降る → レーザーが 3 秒ねらい、0.5 秒止まり、5 秒撃って爆発 → 近づいて同心円のガラス
+//                    7 = 立ったまま受ける (3 つとも当たる) / 8 = ダッシュの速さで逃げる (天蓋とレーザーには当たらない) / 9 = 途中でやめると地上に戻る
 //     - 順番       : 攻撃の前に、詰める / 離れる の瞬間移動をする
 //     - 円柱の壁   : どの向きへ動かしても、半径 12 の外へは出られない
-//   環境変数 BATTLE_SAVE=フォルダ : 撮った絵を PNG で残す / BATTLE_KEYS=出す攻撃 (既定 23456tw。t = 大きな玉の追尾 / w = 壁 / p = 順番) / BATTLE_STEP=撮る間隔 (コマ。既定 12)
+//   環境変数 BATTLE_SAVE=フォルダ : 撮った絵を PNG で残す / BATTLE_KEYS=出す攻撃 (既定 23456789tw。t = 大きな玉の追尾 / w = 壁 / p = 順番) / BATTLE_STEP=撮る間隔 (コマ。既定 12)
 //            BATTLE_FIRST / BATTLE_LAST=撮る範囲 (コマ) / BATTLE_VIEW="yaw pitch distance" : カメラ
 // ==========================================================================
 internal sealed partial class EditorTest
@@ -31,7 +33,7 @@ internal sealed partial class EditorTest
         string? env(string name) => Environment.GetEnvironmentVariable(name);
         int number(string name, int otherwise) => int.TryParse(env(name), out var n) ? n : otherwise;
         var save = env("BATTLE_SAVE");
-        var keys = env("BATTLE_KEYS") ?? "23456tw";
+        var keys = env("BATTLE_KEYS") ?? "23456789tw";
         int step = Math.Max(number("BATTLE_STEP", 12), 1), first = number("BATTLE_FIRST", 0), last = number("BATTLE_LAST", 99999);
         _app.CloseToolWindowsForTest();
         _app.OpenScene(full);
@@ -57,6 +59,12 @@ internal sealed partial class EditorTest
         Vector3 at(Entity e) => world.Get<Transform>(e).Position;
         List<Entity> all(string name) => world.GetPool<Transform>().Entities.ToArray().Where(e => world.GetName(e) == name && at(e).Y > -50).ToList();
         bool under(Entity e, Entity root) { while (world.IsAlive(e)) { if (e == root) return true; e = world.Get<Transform>(e).Parent; } return false; }
+        void look()   // カメラを敵の方へ向ける
+        {
+            var w = walkers.GetBoxed(girl.Id)!;
+            w.GetType().GetField("Yaw")!.SetValue(w, MathEx.SignedAngle(Vector3.UnitZ, (at(enemy) - at(girl)).Flat(), Vector3.UnitY));
+            walkers.SetBoxed(girl, w);
+        }
         int misplaced = 0;
         void check2(bool fine) { if (!fine) misplaced++; }
         float facing()
@@ -147,6 +155,11 @@ internal sealed partial class EditorTest
         foreach (var (key, name, scatter) in new[] { ('3', "blast", false), ('4', "scatter", true) })
         {
             if (!keys.Contains(key)) continue;
+            // 前の攻撃で歩いた分を戻し、敵の方を見てから
+            Input.SimulateKeyPress(Keys.R);
+            for (int f = 0; f < 30; f++) yield return 0;
+            look();
+            for (int f = 0; f < 5; f++) yield return 0;
             Input.SimulateKeyPress(key == '3' ? Keys.D3 : Keys.D4);
             var head = world.Entities.First(e => world.GetName(e) == "Head" && under(e, enemy));
             float inside = 99, wide = 0, lane = 0, grownAt = -1, low = 99, high = 0, away = 0, collapsing = -1, flew = -1, boom = -1, slowest = 99, fastest = 0, biggest = 0;
@@ -222,6 +235,9 @@ internal sealed partial class EditorTest
                 var name = dash ? "dash" : "walk";
                 Input.SimulateKeyPress(Keys.R);
                 for (int f = 0; f < 60; f++) yield return 0;
+                look();
+                // 壁に当たって止まらないように、舞台の広い側へ
+                var side = Vector3.Dot(Vector3.Cross(Vector3.UnitY, (at(enemy) - at(girl)).Flat()), -at(girl)) >= 0 ? Keys.D : Keys.A;
                 Input.SimulateKeyPress(Keys.D3);
                 float bend = 0, turn = 0, miss = -1, left = 0, hit = 0;
                 var landed = false;
@@ -238,7 +254,7 @@ internal sealed partial class EditorTest
                         {
                             (start, aim) = (was, at(girl));
                             left = f / 60.0f;
-                            Input.SimulateKeyHold(Keys.D, true);
+                            Input.SimulateKeyHold(side, true);
                             Input.SimulateKeyHold(Keys.ShiftKey, dash);
                         }
                         if (all("LightCollapse").Count > 0) landed = true;   // 着弾して縮み始めた
@@ -257,7 +273,7 @@ internal sealed partial class EditorTest
                     {
                         miss = (at(blast) - at(girl)).Flat().Length();
                         hit = f / 60.0f - left;
-                        Input.SimulateKeyHold(Keys.D, false);
+                        Input.SimulateKeyHold(side, false);
                         Input.SimulateKeyHold(Keys.ShiftKey, false);
                     }
                     shoot("track_" + name, f);
@@ -367,6 +383,108 @@ internal sealed partial class EditorTest
             check(new[] { "GlassChant", "GlassBlast", "GlassShatter", "GlassHit" }.All(n => all(n).Count == 0), "[battle] glass : everything is removed at the end");
         }
 
+        const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        object? ultimate(string name)
+        {
+            var boxed = world.Pools.First(p => p.ComponentType.Name == "EnemyUltimate").GetBoxed(enemy.Id)!;
+            return boxed.GetType().GetField(name, Any)!.GetValue(boxed);
+        }
+        foreach (var dodge in new[] { false, true })
+        {
+            if (!keys.Contains(dodge ? '8' : '7')) continue;
+            var title = dodge ? "ultimate, running" : "ultimate";
+            Input.SimulateKeyPress(Keys.D9);
+            for (int f = 0; f < 200; f++) yield return 0;
+            void put(Vector3 p) { world.Get<Transform>(girl).Position = p; }
+            var camera = world.Find("Main Camera");
+            float seen(Vector3 p) => MathEx.Angle(Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation), p - world.Get<Transform>(camera).Position);
+            Input.SimulateKeyPress(Keys.D7);
+            var time = new Dictionary<string, float>();      // 段階ごとの始まり
+            var hurt = new Dictionary<string, int>();
+            var known = new HashSet<Entity>();
+            float highest = 0, outside = 0, offScreen = 0, aimMoved = 0, thin = 99, thick = 0, locked = -1, fired = -1, burst = -1, near = 99, ringAt = -1;
+            Vector3 aim = default, lockedAim = default;
+            int drops = 0, unsafe_ = 0;
+            var once = false;
+            var burstOff = 0.0f;
+            var escape = Vector3.Zero;
+            Vector3[] safe = [];
+            double slowest = 0, total = 0; int slowestAt = 0, frames = 0;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            const float Dash = 4.2f / 60;
+            for (int f = 0; f < 1500; f++)
+            {
+                yield return 0;
+                var ms = clock.Elapsed.TotalMilliseconds; clock.Restart();
+                if (f > 0) { total += ms; frames++; if (ms > slowest) { slowest = ms; slowestAt = f; } }
+                var now = f / 60.0f;
+                var phase = ultimate("Phase")!.ToString()!;
+                if (phase == "None" && time.ContainsKey("Rings") && !once) { once = true; Input.SimulateKeyPress(Keys.D9); }   // くり返さない
+                if (time.TryAdd(phase, now) && phase == "Rings") near = (at(enemy) - at(girl)).Flat().Length();
+                foreach (var h in all("GlassHit")) if (known.Add(h) && (at(h) - at(girl) - Vector3.UnitY).Length() < 1.0f && phase is not "Rings") hurt[phase] = hurt.GetValueOrDefault(phase) + 1;
+                if (phase is "Canopy" or "Laser") { highest = MathF.Max(highest, at(enemy).Y); outside = MathF.Max(outside, at(enemy).Flat().Length()); }
+                if (phase == "Canopy" && now - time["Canopy"] > 1.0f || phase == "Laser" && fired < 0) offScreen = MathF.Max(offScreen, seen(at(enemy) + Vector3.UnitY));
+                if (phase == "Blast" && (at(girl) - lockedAim).Length() > 3) burstOff = MathF.Max(burstOff, seen(lockedAim));   // 着弾点に立っている時は、まわり全部が爆発
+                foreach (var drop in all("UltLanding")) if (known.Add(drop)) { drops++; if (safe.Any(z => (z - at(drop)).Flat().Length() < 1.9f)) unsafe_++; }
+                if (all("UltSafe") is { Count: > 0 } zones) safe = zones.Select(at).ToArray();
+                if (phase == "Laser")
+                {
+                    var t = now - time["Laser"]; var a = (Vector3)ultimate("Aim")!;
+                    if (t < 3.0f) aim = a;
+                    else { if (locked < 0) { locked = t; lockedAim = a; } aimMoved = MathF.Max(aimMoved, (a - lockedAim).Length()); }
+                    if ((bool)ultimate("Fired")!) { if (fired < 0) fired = t; }
+                }
+                if (phase == "Blast" && burst < 0) burst = now - time["Laser"];
+                if (all("UltRing").Count > 0 && ringAt < 0) ringAt = now - time["Rings"];
+                // 逃げる : 天蓋は近い光の輪へ、レーザーはねらわれた所から離れる方へ、ダッシュの速さで走る
+                if (dodge)
+                {
+                    var to = Vector3.Zero;
+                    if (phase == "Canopy" && safe.Length > 0) { var goal = safe.MinBy(z => (z - at(girl)).Flat().Length()); if ((goal - at(girl)).Flat().Length() > 0.1f) to = goal - at(girl); }
+                    else if ((phase == "Laser" && locked >= 0) || phase == "Blast")
+                    {
+                        // レーザーの下はくぐらず、横へ : 着弾点から 9.6 以上離れた、舞台の中の場所のうち、レーザーに一番直角な所
+                        var along = Vector3.Normalize((at(enemy) - lockedAim).Flat());
+                        if (escape == Vector3.Zero)
+                            escape = Enumerable.Range(0, 72).Select(n => new Vector3(MathF.Cos(n * MathF.Tau / 72), 0, MathF.Sin(n * MathF.Tau / 72)) * 10.8f)
+                                .Where(p => (p - lockedAim).Flat().Length() > 9.6f).MinBy(p => MathF.Abs(Vector3.Dot(Vector3.Normalize((p - lockedAim).Flat()), along)));
+                        var goal = escape;
+                        to = goal - at(girl);
+                        if ((goal - at(girl)).Flat().Length() < 0.2f) to = Vector3.Zero;
+                    }
+                    if (to.Flat().Length() > 0.05f) put(at(girl) + Vector3.Normalize(to.Flat()) * Dash);
+                }
+                shoot(dodge ? "dodge" : "ultimate", f);
+            }
+            float span(string a, string b) => time.TryGetValue(b, out var y) && time.TryGetValue(a, out var x) ? y - x : -1;
+            var order = string.Join(" > ", time.Where(p => p.Key != "None").OrderBy(p => p.Value).Select(p => $"{p.Key} {p.Value:F1}"));
+            check(new[] { "Rise", "Canopy", "Laser", "Blast", "Approach", "Rings" }.All(time.ContainsKey) && span("Rise", "Canopy") > 0 && span("Canopy", "Laser") > 0 && span("Laser", "Blast") > 0 && span("Blast", "Rings") > 0, $"[battle] {title} : the three attacks follow each other ({order})");
+            check(highest > 9 && outside > 13, $"[battle] {title} : flies out of reach ({highest:F1} high, {outside:F1} from the middle)");
+            check(offScreen < 38, $"[battle] {title} : the camera keeps looking at the enemy (at most {offScreen:F0} degrees from the middle of the screen)");
+            check(burstOff < 40, $"[battle] {title} : the explosion is on the screen (at most {burstOff:F0} degrees from the middle)");
+            check(drops > 20 && unsafe_ == 0 && safe.Length == 3, $"[battle] {title} : crystals fall everywhere except in the {safe.Length} circles of light ({drops} sprays, {unsafe_} inside)");
+            check(aimMoved < 0.01f && fired is > 3.4f and < 3.6f && burst is > 8.4f and < 8.65f, $"[battle] {title} : aims 3 s, stops, fires at {fired:F2} s, explodes at {burst:F2} s (moved {aimMoved:F2} after locking)");
+            check(near is > 1.8f and < 4.8f && ringAt is >= 0 and < 0.6f, $"[battle] {title} : appears {near:F1} away from the player, the rings come out after {ringAt:F2} s");
+            int harm(string p) => hurt.GetValueOrDefault(p);
+            if (dodge) check(hurt.Values.Sum() == 0, $"[battle] {title} : dashing is enough to escape the crystals, the beam and the shock wave ({string.Join(" / ", hurt.Select(p => $"{p.Key} {p.Value}"))})");
+            else check(harm("Canopy") > 0 && harm("Laser") > 3 && harm("Blast") > 0, $"[battle] {title} : standing still, everything hits (crystals {harm("Canopy")}, beam {harm("Laser")}, explosion {harm("Blast")})");
+            check(MathF.Abs(at(enemy).Y) < 0.05f && at(enemy).Flat().Length() < 9.7f && !(bool)ultimate("Begin")! && ultimate("Phase")!.ToString() == "None", $"[battle] {title} : back on the stage at the end");
+            check(!world.GetPool<Transform>().Entities.ToArray().Any(e => (world.GetName(e) ?? "").StartsWith("Ult") && at(e).Y > -50), $"[battle] {title} : everything is removed at the end");
+            if (save == null) Console.WriteLine($"[Test] [battle] {title} : {total / frames:F1} ms per frame, slowest {slowest:F0} ms (frame {slowestAt})");
+        }
+
+        if (keys.Contains('9'))   // 途中でやめる : 空にいる時 / 撃っている時 / 跳んでいる時
+            foreach (var stopAt in new[] { 20, 240, 780 })
+            {
+                Input.SimulateKeyPress(Keys.D7);
+                for (int f = 0; f < stopAt; f++) yield return 0;
+                Input.SimulateKeyPress(Keys.D9);
+                for (int f = 0; f < 240; f++) yield return 0;
+                var rest = world.GetPool<Transform>().Entities.ToArray().Count(e => (world.GetName(e) ?? "").StartsWith("Ult") && at(e).Y > -50);
+                var stand = Vector3.Transform(Vector3.UnitY, world.Get<Transform>(enemy).Rotation).Y;
+                check(MathF.Abs(at(enemy).Y) < 0.05f && at(enemy).Flat().Length() < 9.7f && stand > 0.999f && rest == 0 && world.Get<Transform>(enemy).Scale.X > 0.5f, $"[battle] ultimate : stopped after {stopAt / 60.0f:F1} s, it comes back down and nothing is left ({rest} left)");
+            }
+
         if (keys.Contains('p'))   // 順番 : 攻撃の前に跳ぶ。攻撃を始めた時の距離を見る
         {
             Input.SimulateKeyPress(Keys.D0);
@@ -374,8 +492,8 @@ internal sealed partial class EditorTest
             var close = new List<float>();
             var jumps = 0;
             var place = at(enemy);
-            bool wasChant = false, wasOther = false;
-            for (int f = 0; f < 60 * 44; f++)
+            bool wasChant = false, wasOther = false, special = false;
+            for (int f = 0; f < 60 * 80; f++)
             {
                 yield return 0;
                 if ((at(enemy) - place).Length() > 1) jumps++;
@@ -384,11 +502,12 @@ internal sealed partial class EditorTest
                 var distance = (at(enemy) - at(girl)).Flat().Length();
                 if (chant && !wasChant) { seen.Add($"glass {distance:F1}"); close.Add(distance); }
                 if (other && !wasOther) seen.Add($"other {distance:F1}");
+                if (!special && ultimate("Phase")!.ToString() == "Canopy") { special = true; seen.Add($"ultimate {f / 60} s"); }
                 (wasChant, wasOther) = (chant, other);
                 shoot("order", f);
             }
             Input.SimulateKeyPress(Keys.D9);
-            check(jumps >= 3 && close.Count >= 2 && close.All(d => d < 4.8f), $"[battle] order : blinks before the attacks ({jumps} times : {string.Join(" / ", seen)})");
+            check(jumps >= 3 && close.Count >= 2 && close.All(d => d < 4.8f) && special, $"[battle] order : blinks before the attacks, and the ultimate comes at the end ({jumps} times : {string.Join(" / ", seen)})");
             for (int f = 0; f < 420; f++) yield return 0;
         }
 

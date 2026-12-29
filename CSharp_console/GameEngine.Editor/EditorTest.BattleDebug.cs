@@ -5,7 +5,7 @@ namespace GameEngine.Editor;
 // ==========================================================================
 // SampleProject の battle_debug (案山子へ敵の攻撃を出して確かめるシーン) の確認
 //   --editor-test --editor-test-section battle-debug --project <SampleProject>
-//     - 1 ～ 6 を 1 回押すと、その攻撃が 1 回だけ出て、案山子に当たる (女の子は狙わない)
+//     - 1 ～ 7 を 1 回押すと、その攻撃が 1 回だけ出て、案山子に当たる (女の子は狙わない)
 //     - 9 : 途中でやめる / 0 : 自動 / L : くり返す / T : 案山子が動く / Q E : 距離 / R : 元に戻す / C : カメラ / H : 表示
 //   環境変数 BATTLE_SAVE=フォルダ : 撮った絵を PNG で残す
 // ==========================================================================
@@ -48,10 +48,10 @@ internal sealed partial class EditorTest
         for (int f = 0; f < 200; f++) yield return 0;
         shoot("start");
         check(!attacking() && hits() == 0 && MathF.Abs(apart() - 7.5f) < 0.01f, $"[battle-debug] nothing happens until a key is pressed ({apart():F1} away)");
-        check(words("Attacks").Contains("ガラスの刃") && words("Options").Contains("くり返す") && words("State").Contains("命中 0"), "[battle-debug] the panel shows the keys and the state");
+        check(words("Attacks").Contains("必殺技") && words("Options").Contains("くり返す") && words("State").Contains("命中 0"), "[battle-debug] the panel shows the keys and the state");
 
         // 1 回押す = 1 回だけ。案山子に当たる
-        foreach (var (key, name, kind, frames, look) in new[] { (Keys.D1, "barrage", "Bullets", 420, 130), (Keys.D2, "funnel", "Bullets", 420, 215), (Keys.D3, "blast", "Explosions", 620, 400), (Keys.D4, "scatter", "Explosions", 700, 330), (Keys.D6, "glass", "Glasses", 480, 215) })
+        foreach (var (key, name, kind, frames, look) in new[] { (Keys.D1, "barrage", "Bullets", 420, 130), (Keys.D2, "funnel", "Bullets", 420, 215), (Keys.D3, "blast", "Explosions", 620, 400), (Keys.D4, "scatter", "Explosions", 700, 330), (Keys.D6, "glass", "Glasses", 480, 215), (Keys.D7, "ultimate", "Glasses", 1420, 330) })
         {
             Input.SimulateKeyPress(Keys.R);
             for (int f = 0; f < 5; f++) yield return 0;
