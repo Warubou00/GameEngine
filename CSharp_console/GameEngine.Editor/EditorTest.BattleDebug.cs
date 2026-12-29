@@ -53,7 +53,7 @@ internal sealed partial class EditorTest
         check(words("Attacks").Contains("必殺技") && words("Attacks").Contains("極太レーザー") && words("Attacks").Contains("近づいて爆発") && words("Options").Contains("くり返す") && words("State").Contains("命中 0"), "[battle-debug] the panel shows the keys and the state");
 
         // 1 回押す = 1 回だけ。案山子に当たる
-        foreach (var (key, name, kind, frames, look) in new[] { (Keys.D1, "barrage", "Bullets", 420, 130), (Keys.D2, "funnel", "Bullets", 420, 215), (Keys.D3, "blast", "Explosions", 620, 400), (Keys.D4, "scatter", "Explosions", 700, 330), (Keys.D6, "glass", "Glasses", 480, 215), (Keys.D7, "ultimate", "Glasses", 1560, 330), (Keys.D8, "laser", "Explosions", 960, 500), (Keys.D9, "rings", "Glasses", 300, 80) })
+        foreach (var (key, name, kind, frames, look) in new[] { (Keys.D1, "barrage", "Bullets", 420, 130), (Keys.D2, "funnel", "Bullets", 420, 215), (Keys.D3, "blast", "Explosions", 620, 400), (Keys.D4, "scatter", "Explosions", 700, 330), (Keys.D6, "glass", "Glasses", 480, 215), (Keys.D7, "ultimate", "Glasses", 1810, 330), (Keys.D8, "laser", "Explosions", 960, 500), (Keys.D9, "rings", "Glasses", 300, 80) })
         {
             Input.SimulateKeyPress(Keys.R);
             for (int f = 0; f < 5; f++) yield return 0;

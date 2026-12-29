@@ -411,14 +411,15 @@ internal sealed partial class EditorTest
             var big = new List<Vector3>();
             float outside = 99, height = 0, offScreen = 0, down = 99, circle = 0, tearAt = -1, white = 0, closest = 99, tearOff = 99;
             int pulses = 0;
-            float turned = 0, glance = 0;
+            float turned = 0, glance = 0, pull = 0, near = 0, closer = 99, held = 99, moved = 0;
+            int resting = 0; Vector3? spent = null;
             Quaternion? still = null;
             float early = 0, whole = -1;
             var once = false;
             double slowest = 0, total = 0; int slowestAt = 0, frames = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var radiance = world.Pools.First(p => p.ComponentType.Name == "EnemyUltimate").ComponentType.Assembly.GetType("GameEngine_console.BattleRadiance")!;
-            for (int f = 0; f < 1560; f++)
+            for (int f = 0; f < 1860; f++)
             {
                 yield return 0;
                 var ms = clock.Elapsed.TotalMilliseconds; clock.Restart();
@@ -447,6 +448,18 @@ internal sealed partial class EditorTest
                 if (all("UltCircle") is { Count: > 0 } circles) circle = at(circles[0]).Y;
                 if (all("UltTear") is { Count: > 0 } tears) tearOff = at(tears[0]).Flat().Length();
                 // 魔法陣が開く間は、軽く見上げる
+                var apart = (world.Get<Transform>(camera).Position - at(girl)).Flat().Length();
+                if (phase == "Royal" && t is > 1 and < 3.2f) pull = MathF.Max(pull, apart);
+                if (phase == "Royal" && t is > 0.3f and < 3) closer = MathF.Min(closer, apart);
+                if (phase == "Royal" && t > 3 || phase == "Radiance") held = MathF.Min(held, apart);   // 爆発が終わるまで、引いたまま
+                // 後隙 : 敵は舞台の上で動かない。その間に、カメラが戻る
+                if (phase == "Recover" && t > 1)
+                {
+                    resting++;
+                    near = apart;
+                    spent ??= at(enemy);
+                    moved = MathF.Max(moved, (at(enemy) - spent.Value).Length());
+                }
                 if (phase == "Royal" && t is > 1 and < 2.9f) glance = MathF.Max(glance, MathF.Asin(Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation).Y) * MathEx.Rad2Deg);
                 if (phase == "Royal" && t > 5)
                 {
@@ -510,6 +523,8 @@ internal sealed partial class EditorTest
             check(big.Count == 3 && big.All(p => p.Flat().Length() is > 4.5f and < 7.5f), $"[battle] {title} : {big.Count} big icicles stay ({string.Join(" / ", big.Select(p => p.Flat().Length().ToString("F1")))} from the middle)");
             check(circle is > 15 and < 20 && tearOff < 0.01f && tearAt is > 7 and < 8.2f && still != null && turned < 6, $"[battle] {title} : the circle opens {circle:F1} up, one tear falls on the middle after {tearAt:F2} s and the camera does not turn by itself ({turned:F1} degrees, shake included)");
             check(glance is > 5 and < 25, $"[battle] {title} : the camera glances up at the circle while it opens (up to {glance:F0} degrees above the horizon)");
+            check(pull - near is > 3.5f and < 6 && pull - closer > 1.2f && held > near + 3, $"[battle] {title} : the camera moves back while the circle opens, stays there until the burst is over, then returns ({closer:F1} > {pull:F1}, at least {held:F1} until the end, then {near:F1} units from the player)");
+            check(resting > 150 && moved < 0.05f && spent is { } worn && worn.Flat().Length() < 12, $"[battle] {title} : afterwards the enemy is worn out on the stage ({resting / 60.0f:F1} s, moves {moved:F2})");
             check(white > 0.95f && early < 0.6f && whole is > 1.5f and < 2.6f && pulses >= 3, $"[battle] {title} : waves run out one after another, and the screen turns white little by little ({early:F2} at first, white after {whole:F2} s, {pulses} waves at once)");
             int harm(string p) => hurt.GetValueOrDefault(p);
             if (dodge)
