@@ -5,8 +5,10 @@ namespace GameEngine.Editor;
 // ==========================================================================
 // SampleProject の battle_stage (水面の上で敵と戦うシーン) の確認
 //   --editor-test --editor-test-section battle --project <SampleProject>
-//     - ファンネル : 10 発が、相手から見て反時計回りに 1 つずつ置かれる / 体は相手を向いたまま / 一斉に飛んで追いかける
-//     - 大きな玉   : 体の中心でふくらむ / 杖を突き出した時に飛ぶ / 着弾すると爆発する / 飛び散る弾 10 発は等間隔で、円の外を向く
+//     - 弾幕       : 速く飛ぶ
+//     - ファンネル : 10 発が、相手から見て反時計回りに 1 つずつ置かれる / 体は相手を向いたまま / 一斉に飛び、大きく弧を描いて相手へ集まる
+//     - 大きな玉   : 頭の 3 m 上でふくらむ / 杖を突き出した時に飛ぶ / 着弾すると吸い込んでから爆発する
+//                    飛び散る大玉 10 発は等間隔で、円の外を向く。間は、ぎりぎり通れる広さ
 //     - 円柱の壁   : どの向きへ動かしても、半径 12 の外へは出られない
 //   環境変数 BATTLE_SAVE=フォルダ : 撮った絵を PNG で残す / BATTLE_KEYS=出す攻撃 (既定 234w。w = 壁) / BATTLE_STEP=撮る間隔 (コマ。既定 12)
 //            BATTLE_FIRST / BATTLE_LAST=撮る範囲 (コマ) / BATTLE_VIEW="yaw pitch distance" : カメラ
@@ -50,6 +52,7 @@ internal sealed partial class EditorTest
         }
         Vector3 at(Entity e) => world.Get<Transform>(e).Position;
         List<Entity> all(string name) => world.GetPool<Transform>().Entities.ToArray().Where(e => world.GetName(e) == name && at(e).Y > -50).ToList();
+        bool under(Entity e, Entity root) { while (world.IsAlive(e)) { if (e == root) return true; e = world.Get<Transform>(e).Parent; } return false; }
         float facing()
         {
             var ahead = Vector3.Transform(-Vector3.UnitZ, world.Get<Transform>(enemy).Rotation);
@@ -64,13 +67,22 @@ internal sealed partial class EditorTest
         {
             Input.SimulateKeyPress(Keys.D1);
             var most = 0;
+            float quickest = 0;
+            var was = new Dictionary<Entity, Vector3>();
             for (int f = 0; f < 560; f++)
             {
                 yield return 0;
                 if (f == 30) Input.SimulateKeyPress(Keys.D9);   // くり返さない
-                most = Math.Max(most, all("LightBullet").Count);
+                var bullets = all("LightBullet");
+                most = Math.Max(most, bullets.Count);
+                foreach (var b in bullets)
+                {
+                    if (was.TryGetValue(b, out var old)) quickest = MathF.Max(quickest, (at(b) - old).Length() * 60);
+                    was[b] = at(b);
+                }
                 shoot("barrage", f);
             }
+            check(quickest > 11.5f, $"[battle] barrage : the bullets are fast ({quickest:F1} units per second)");
             check(most > 10 && all("LightBullet").Count == 0, $"[battle] barrage : bullets fly and are gone at the end (at most {most} at once)");
         }
 
@@ -79,7 +91,8 @@ internal sealed partial class EditorTest
             Input.SimulateKeyPress(Keys.D2);
             Input.SimulateKeyHold(Keys.D, true);   // 横へ歩きながら : 体が追うか / 弾が曲がるか
             var order = new List<Entity>();
-            float worst = 0, launched = -1, turned = 0;
+            float worst = 0, launched = -1, turned = 0, swing = 0, near = 99, flight = 0;
+            var starts = new Dictionary<Entity, Vector3>();
             var seats = new List<float>();
             var firstWay = new Dictionary<Entity, Vector3>();
             var before = new Dictionary<Entity, Vector3>();
@@ -102,6 +115,13 @@ internal sealed partial class EditorTest
                     {
                         if (launched < 0) launched = f / 60.0f;
                         var way = Vector3.Normalize(at(b) - old);
+                        starts.TryAdd(b, old);
+                        // 弧の大きさ : 置いた所と相手を結ぶ線からの離れ
+                        var line = Vector3.Normalize(at(girl) + Vector3.UnitY - starts[b]);
+                        var away = at(b) - starts[b];
+                        swing = MathF.Max(swing, (away - line * Vector3.Dot(away, line)).Length());
+                        near = MathF.Min(near, (at(b) - at(girl) - Vector3.UnitY).Length());
+                        flight = f / 60.0f - launched;
                         if (!firstWay.TryAdd(b, way)) turned = MathF.Max(turned, MathEx.Angle(firstWay[b], way));
                     }
                     before[b] = at(b);
@@ -113,47 +133,58 @@ internal sealed partial class EditorTest
             check(order.Count == 10 && steps.All(s => MathF.Abs(s - 36) < 4), $"[battle] funnel : 10 bullets, counter clockwise ({order.Count}, steps {string.Join(" ", steps.Select(s => s.ToString("F0")))} degrees)");
             check(worst < 12, $"[battle] funnel : the enemy keeps facing the player while the bullets appear (worst {worst:F1} degrees)");
             check(launched is > 2.9f and < 3.3f && firstWay.Count == 10, $"[battle] funnel : all bullets leave together at the thrust ({launched:F2} s, {firstWay.Count} flying)");
-            check(turned is > 5 and < 115, $"[battle] funnel : the bullets turn after the player (up to {turned:F0} degrees)");
-            check(all("FunnelBullet").Count == 0, $"[battle] funnel : the bullets are gone at the end ({all("FunnelBullet").Count} left)");
+            check(swing is > 2 and < 6 && turned > 45, $"[battle] funnel : the bullets swing out in a big arc ({swing:F1} units off the straight line, turn {turned:F0} degrees)");
+            check(near < 0.8f && flight < 2.5f, $"[battle] funnel : the bullets reach the player quickly (nearest {near:F2}, last one after {flight:F2} s)");
+            check(all("FunnelBullet").Count == 0 && all("FunnelTrail").Count == 0, $"[battle] funnel : the bullets are gone at the end ({all("FunnelBullet").Count} left)");
         }
 
         foreach (var (key, name, scatter) in new[] { ('3', "blast", false), ('4', "scatter", true) })
         {
             if (!keys.Contains(key)) continue;
             Input.SimulateKeyPress(key == '3' ? Keys.D3 : Keys.D4);
-            float grownAt = -1, away = 0, flew = -1, boom = -1, slowest = 99, fastest = 0, biggest = 0;
+            var head = world.Entities.First(e => world.GetName(e) == "Head" && under(e, enemy));
+            float wide = 0, lane = 0, grownAt = -1, low = 99, high = 0, away = 0, collapsing = -1, flew = -1, boom = -1, slowest = 99, fastest = 0, biggest = 0;
             var target = at(girl);
             var previous = Vector3.Zero;
             var landed = Vector3.Zero;
             var most = 0;
             float spread = 0, offAxis = 0, scatterSpeed = 0;
             var old = new Dictionary<Entity, Vector3>();
-            for (int f = 0; f < 640; f++)
+            for (int f = 0; f < 860; f++)
             {
                 yield return 0;
                 if (f == 30) Input.SimulateKeyPress(Keys.D9);   // くり返さない
-                var orb = all("LightOrb").FirstOrDefault();
+                var orb = all(scatter ? "StarOrb" : "LightOrb").FirstOrDefault();
                 if (!orb.IsNull)
                 {
                     var position = at(orb);
                     if (grownAt < 0) grownAt = f / 60.0f;
-                    if (f < 215) away = MathF.Max(away, (position - at(enemy) - Vector3.UnitY * 1.15f).Length());
+                    if (f < 215) {
+                        away = MathF.Max(away, (position - at(enemy)).Flat().Length());
+                        var gap = position.Y - world.Get<Transform>(head).WorldPosition.Y;
+                        low = MathF.Min(low, gap);
+                        high = MathF.Max(high, gap);
+                    }
                     if (f < 255) biggest = MathF.Max(biggest, world.Get<PointLight>(orb).Intensity);
                     if (f > 274 && boom < 0 && previous != Vector3.Zero)
                     {
                         var speed = (position - previous).Length() * 60;
                         if (flew < 0) { flew = f / 60.0f; target = at(girl); }
-                        if (speed > 0.5f) { slowest = MathF.Min(slowest, speed); fastest = MathF.Max(fastest, speed); }
+                        if (flew > 0 && collapsing < 0 && MathF.Abs(speed - 4.5f) > 0.3f) collapsing = f / 60.0f;
+                        if (speed > 0.5f && collapsing < 0) { slowest = MathF.Min(slowest, speed); fastest = MathF.Max(fastest, speed); }
                     }
                     previous = position;
                 }
-                var blast = all("LightBlast").FirstOrDefault();
+                var blast = all(scatter ? "StarBlast" : "LightBlast").FirstOrDefault();
                 if (!blast.IsNull && boom < 0) { boom = f / 60.0f; landed = at(blast); }
-                var bullets = all("ScatterBullet");
-                if (bullets.Count > 0 && f / 60.0f > boom + 0.8f && scatterSpeed == 0 && bullets.All(old.ContainsKey))
+                var bullets = all("StarBullet");
+                if (bullets.Count > 0 && f / 60.0f > boom + 0.85f && scatterSpeed == 0 && bullets.All(old.ContainsKey))
                 {
                     var angles = bullets.Select(b => MathF.Atan2(at(b).Z - landed.Z, at(b).X - landed.X) * MathEx.Rad2Deg).Order().ToArray();
                     spread = angles.Skip(1).Zip(angles, (a, b) => MathF.Abs(a - b - 36)).Max();
+                    // 相手が 4 m 離れた時の、隣の弾とのすき間 (見た目の大きさで)
+                    wide = bullets.Average(b => world.Get<Transform>(b).Scale.X) * 0.225f;
+                    lane = 8 * MathF.Sin(MathF.PI / bullets.Count) - 2 * wide;
                     offAxis = bullets.Max(b => MathEx.Angle(at(b) - old[b], (at(b) - landed).Flat()));
                     scatterSpeed = bullets.Average(b => (at(b) - old[b]).Length() * 60);
                 }
@@ -161,12 +192,14 @@ internal sealed partial class EditorTest
                 foreach (var b in bullets) old[b] = at(b);
                 shoot(name, f);
             }
-            check(grownAt is >= 0 and < 1.2f && away < 0.05f && biggest > 8, $"[battle] {name} : the orb grows in the middle of the body ({grownAt:F2} s, off by {away:F3})");
-            check(flew > 0 && slowest > 3 && fastest < 4.2f, $"[battle] {name} : the orb flies slowly ({slowest:F1} - {fastest:F1} units per second)");
-            check(boom > flew && (landed - target).Flat().Length() < 1.6f && MathF.Abs(landed.Y) < 0.05f, $"[battle] {name} : it explodes where the player stood ({boom:F2} s, {(landed - target).Flat().Length():F2} away, height {landed.Y:F2})");
-            if (scatter) check(most == 10 && spread < 1 && offAxis < 1 && scatterSpeed is > 4 and < 6, $"[battle] {name} : 10 bullets leave the circle evenly, square to the tangent ({most}, uneven {spread:F2}, off {offAxis:F2} degrees, {scatterSpeed:F1} units per second)");
+            check(grownAt is >= 0 and < 1.2f && away < 0.05f && low > 2.8f && high < 3.2f && biggest > 12, $"[battle] {name} : the orb grows 3 units above the head ({grownAt:F2} s, {low:F2} - {high:F2} up, off by {away:F3})");
+            check(flew > 0 && slowest > 4 && fastest < 5, $"[battle] {name} : the orb flies slowly ({slowest:F1} - {fastest:F1} units per second)");
+            check(boom > flew && (landed - target).Flat().Length() < 2.0f && MathF.Abs(landed.Y) < 0.05f, $"[battle] {name} : it explodes where the player stood ({boom:F2} s, {(landed - target).Flat().Length():F2} away, height {landed.Y:F2})");
+            check(boom - collapsing > (scatter ? 1.0f : 0.25f) && collapsing > 0, $"[battle] {name} : it pulls everything in before the explosion ({boom - collapsing:F2} s)");
+            if (scatter) check(most == 10 && spread < 1 && offAxis < 1 && scatterSpeed is > 6 and < 8, $"[battle] {name} : 10 bullets leave the circle evenly, square to the tangent ({most}, uneven {spread:F2}, off {offAxis:F2} degrees, {scatterSpeed:F1} units per second)");
+            if (scatter) check(wide is > 0.65f and < 0.8f && lane is > 0.6f and < 1.4f, $"[battle] {name} : the bullets are big and can only just be avoided (radius {wide:F2}, {lane:F2} between them 4 units away)");
             else check(most == 0, $"[battle] {name} : no bullets after the explosion ({most})");
-            check(all("LightOrb").Count == 0 && all("LightBlast").Count == 0 && all("ScatterBullet").Count == 0, $"[battle] {name} : everything is removed at the end");
+            check(new[] { "LightOrb", "StarOrb", "LightBlast", "StarBlast", "StarBullet", "StarTrail", "StarHit", "LightGather", "StarGather", "LightCollapse", "StarCollapse" }.All(n => all(n).Count == 0), $"[battle] {name} : everything is removed at the end");
         }
 
         if (keys.Contains('w'))
