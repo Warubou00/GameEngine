@@ -28,7 +28,9 @@ internal sealed partial class EditorTest
         _app.Selected = Entity.Null;
         Time.CaptureDeltaTime = 1.0f / 60;
         _app.TogglePlay();
-        for (int i = 0; i < 40; i++) yield return 0;
+        for (int i = 0; i < 2; i++) yield return 0;
+        quietBattle();   // 女の子の戦いと体力は battle-player で見る
+        for (int i = 0; i < 38; i++) yield return 0;
 
         var world = World;
         Entity girl = world.Find("Toon Girl"), enemy = world.Find("enemy01"), dummy = world.Find("Training Dummy"), hud = world.Find("Enemy Debug"), camera = world.Find("Main Camera");
