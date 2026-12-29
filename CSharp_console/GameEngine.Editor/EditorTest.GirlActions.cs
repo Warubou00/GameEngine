@@ -93,7 +93,7 @@ internal sealed partial class EditorTest
         check(name == "Jump" && idle(), $"[girl-actions] X in the air is ignored (then {clip()})");
         for (int i = 0; i < 40; i++) yield return 0;
 
-        // ---------- ジャンプ : 歩き / ダッシュ ----------
+        // ---------- ジャンプ : 走りながら (B を押していても同じ) ----------
         var far = new List<float>();
         foreach (var button in new[] { GamepadButton.None, GamepadButton.B })
         {
@@ -101,21 +101,20 @@ internal sealed partial class EditorTest
             for (int i = 0; i < 4; i++) yield return 0;
             pad(1, button);
             for (int i = 0; i < 50; i++) yield return 0;
-            foreach (var w in play(button == GamepadButton.B ? "dashjump" : "walkjump", "Jump", () => pad(1, button | GamepadButton.A), () => pad(1, button), shots: new[] { 4, 10, 16, 22, 28, 34, 40, 43 })) yield return w;
+            foreach (var w in play(button == GamepadButton.B ? "runjumpb" : "runjump", "Jump", () => pad(1, button | GamepadButton.A), () => pad(1, button), shots: new[] { 4, 10, 16, 22, 28, 34, 40, 43 })) yield return w;
             far.Add(moved);
-            var expected = button == GamepadButton.B ? "Run" : "Walk2";
-            check(name == "Jump" && highest > 0.3f && clip() == expected && seconds < 0.85f, $"[girl-actions] A while moving : jumps {moved:F2} units in {seconds:F2} s, feet up {highest:F2}, then {clip()}");
+            check(name == "Jump" && highest > 0.3f && clip() == "Run" && seconds < 0.85f, $"[girl-actions] A while moving : jumps {moved:F2} units in {seconds:F2} s, feet up {highest:F2}, then {clip()}");
             pad();
             for (int i = 0; i < 60; i++) yield return 0;
         }
-        check(far[0] is > 0.7f and < 1.3f && far[1] > far[0] * 2, $"[girl-actions] a dash jump goes farther ({far[0]:F2} < {far[1]:F2})");
+        check(far[0] > 1.8f && MathF.Abs(far[1] - far[0]) < 0.2f, $"[girl-actions] a running jump goes far ({far[0]:F2}, {far[1]:F2})");
 
         // ---------- 魔法 ----------
         foreach (var w in play("cast", "Cast", () => pad(buttons: GamepadButton.X), () => pad(), f => { if (f == 60) pad(1, GamepadButton.A); if (f == 64) pad(); }, new[] { 6, 60, 100, 115, 130, 150, 180, 190, 205, 212 })) yield return w;
         check(name == "Cast" && moved < 0.02f && idle() && seconds is > 3.4f and < 3.8f, $"[girl-actions] X casts the spell, A and the stick are ignored ({name}, moved {moved:F3}, {seconds:F2} s, then {clip()})");
         for (int i = 0; i < 40; i++) yield return 0;
         foreach (var w in play("castmove", "Cast", () => pad(buttons: GamepadButton.X), () => pad(), f => { if (f == 150) pad(1); })) yield return w;
-        check(clip() == "Walk2" && seconds is > 3.3f and < 3.55f, $"[girl-actions] moving after CastCancelTime goes on walking ({seconds:F2} s, then {clip()})");
+        check(clip() == "Run" && seconds is > 3.3f and < 3.55f, $"[girl-actions] moving after CastCancelTime goes on running ({seconds:F2} s, then {clip()})");
         pad();
         for (int i = 0; i < 60; i++) yield return 0;
 

@@ -51,32 +51,32 @@ internal sealed partial class EditorTest
         for (int i = 0; i < 30; i++) yield return 0;
         check(isIdle(clipName()) && (girlPosition() - start).Length() < 1e-4f, $"[girl] starts standing ({clipName()}, not moving)");
 
-        // ---------- 2. W : 歩く (カメラの前 = +Z)、背中をカメラに向ける (モデルは -Z が前 → Yaw 180) ----------
+        // ---------- 2. W : 走る (カメラの前 = +Z)、背中をカメラに向ける (モデルは -Z が前 → Yaw 180) ----------
         Input.SimulateKeyHold(Keys.W, true);
         for (int i = 0; i < 90; i++) yield return 0;
-        var walked = girlPosition() - start;
-        var walkClip = clipName();
+        var ran = girlPosition() - start;
+        var runClip = clipName();
         var p0 = girlPosition();
         for (int i = 0; i < 30; i++) yield return 0;
-        var walkSpeed = (girlPosition() - p0).Length() / 0.5f;
-        check(walkClip == "Girl_Walk2.anm.fbx" && walked.Z > 0.5f && MathF.Abs(walked.X) < 1e-3f && MathF.Abs(MathEx.DeltaAngle(girlYaw(), 180)) < 1.0f,
-              $"[girl] W walks forward ({walkClip}, moved {walked.Z:F2} on Z, yaw {girlYaw():F1})");
-        check(walkSpeed is > 1.2f and < 1.6f, $"[girl] walking speed is about WalkSpeed 1.4 ({walkSpeed:F2} / s)");
+        var runSpeed = (girlPosition() - p0).Length() / 0.5f;
+        check(runClip == "Girl_Run.anm.fbx" && ran.Z > 2.0f && MathF.Abs(ran.X) < 1e-3f && MathF.Abs(MathEx.DeltaAngle(girlYaw(), 180)) < 1.0f,
+              $"[girl] W runs forward ({runClip}, moved {ran.Z:F2} on Z, yaw {girlYaw():F1})");
+        check(runSpeed is > 3.8f and < 4.4f, $"[girl] running speed is about DashSpeed 4.2 ({runSpeed:F2} / s)");
 
-        // ---------- 3. W + Shift : ダッシュ (速くなる) ----------
+        // ---------- 3. W + Shift : 変わらない (Shift はもう使わない) ----------
         Input.SimulateKeyHold(Keys.ShiftKey, true);
         for (int i = 0; i < 60; i++) yield return 0;
         var dashClip = clipName();
         p0 = girlPosition();
         for (int i = 0; i < 30; i++) yield return 0;
         var dashSpeed = (girlPosition() - p0).Length() / 0.5f;
-        check(dashClip == "Girl_Run.anm.fbx" && dashSpeed > 3.8f, $"[girl] Shift dashes ({dashClip}, {dashSpeed:F2} / s)");
+        check(dashClip == "Girl_Run.anm.fbx" && MathF.Abs(dashSpeed - runSpeed) < 0.1f, $"[girl] Shift changes nothing ({dashClip}, {dashSpeed:F2} / s)");
 
         // ---------- 4. カメラが追う (最初の位置関係に近い) ----------
         var lag = (cameraPosition() - (girlPosition() + offset)).Length();
         check((cameraPosition() - cameraStart).Z > 2.0f && lag < 1.5f, $"[girl] the camera follows (moved {(cameraPosition() - cameraStart).Z:F2}, lag {lag:F2})");
 
-        // ---------- 5. D だけ : 右 (+X) へ歩き、体が回る (前は Yaw 90 → モデルは 270 = -90) ----------
+        // ---------- 5. D だけ : 右 (+X) へ走り、体が回る (前は Yaw 90 → モデルは 270 = -90) ----------
         Input.SimulateKeyHold(Keys.ShiftKey, false);
         Input.SimulateKeyHold(Keys.W, false);
         Input.SimulateKeyHold(Keys.D, true);
@@ -88,9 +88,9 @@ internal sealed partial class EditorTest
         p0 = girlPosition();
         for (int i = 0; i < 10; i++) yield return 0;
         var sideways = girlPosition() - p0;
-        check(clipName() == "Girl_Walk2.anm.fbx" && sideways.X > 0.1f && MathF.Abs(sideways.Z) < 0.02f && MathF.Abs(MathEx.DeltaAngle(girlYaw(), -90)) < 1.0f
+        check(clipName() == "Girl_Run.anm.fbx" && sideways.X > 0.1f && MathF.Abs(sideways.Z) < 0.02f && MathF.Abs(MathEx.DeltaAngle(girlYaw(), -90)) < 1.0f
               && yawStep <= 540.0f / 60 + 0.1f,
-              $"[girl] D walks right and turns smoothly (yaw {girlYaw():F1}, at most {yawStep:F1} degrees a frame)");
+              $"[girl] D runs right and turns smoothly (yaw {girlYaw():F1}, at most {yawStep:F1} degrees a frame)");
 
         // ---------- 6. 離す : 止まり、待機へ ----------
         Input.SimulateKeyHold(Keys.D, false);

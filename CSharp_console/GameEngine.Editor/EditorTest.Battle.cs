@@ -231,10 +231,8 @@ internal sealed partial class EditorTest
             check(new[] { "LightOrb", "StarOrb", "LightBlast", "StarBlast", "StarBullet", "StarTrail", "StarHit", "LightGather", "StarGather", "LightCollapse", "StarCollapse" }.All(n => all(n).Count == 0), $"[battle] {name} : everything is removed at the end");
         }
 
-        if (keys.Contains('t'))   // 玉が飛んでいる間、横へ歩く / ダッシュする
-            foreach (var dash in new[] { false, true })
+        if (keys.Contains('t'))   // 玉が飛んでいる間、横へ走る
             {
-                var name = dash ? "dash" : "walk";
                 Input.SimulateKeyPress(Keys.R);
                 for (int f = 0; f < 60; f++) yield return 0;
                 look();
@@ -257,7 +255,6 @@ internal sealed partial class EditorTest
                             (start, aim) = (was, at(girl));
                             left = f / 60.0f;
                             Input.SimulateKeyHold(side, true);
-                            Input.SimulateKeyHold(Keys.ShiftKey, dash);
                         }
                         if (all("LightCollapse").Count > 0) landed = true;   // 着弾して縮み始めた
                         if (start != default && !landed)
@@ -276,11 +273,10 @@ internal sealed partial class EditorTest
                         miss = (at(blast) - at(girl)).Flat().Length();
                         hit = f / 60.0f - left;
                         Input.SimulateKeyHold(side, false);
-                        Input.SimulateKeyHold(Keys.ShiftKey, false);
                     }
-                    shoot("track_" + name, f);
+                    shoot("track", f);
                 }
-                check(bend > 1 && turn < 90 && hit < 3 && (dash ? miss is > 3 and < 6 : miss is >= 0 and < 2.5f), $"[battle] track : the orb follows a player who {(dash ? "dashes, but falls soon and can be avoided" : "walks, and hits")} ({bend:F1} units to the side, {turn:F0} degrees per second at most, explodes {miss:F1} away after {hit:F1} s)");
+                check(bend > 1 && turn < 90 && hit < 3 && miss is > 3 and < 6, $"[battle] track : the orb follows a player who runs, but falls soon and can be avoided ({bend:F1} units to the side, {turn:F0} degrees per second at most, explodes {miss:F1} away after {hit:F1} s)");
             }
 
         if (keys.Contains('5'))
@@ -415,7 +411,7 @@ internal sealed partial class EditorTest
             var big = new List<Vector3>();
             float outside = 99, height = 0, offScreen = 0, down = 99, circle = 0, tearAt = -1, white = 0, closest = 99, tearOff = 99;
             int pulses = 0;
-            float turned = 0;
+            float turned = 0, glance = 0;
             Quaternion? still = null;
             float early = 0, whole = -1;
             var once = false;
@@ -450,9 +446,11 @@ internal sealed partial class EditorTest
                 if (phase == "Icicles" && t > 2) { offScreen = MathF.Max(offScreen, seen(at(enemy) + Vector3.UnitY)); down = MathF.Min(down, -MathF.Asin(Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation).Y) * MathEx.Rad2Deg); }
                 if (all("UltCircle") is { Count: > 0 } circles) circle = at(circles[0]).Y;
                 if (all("UltTear") is { Count: > 0 } tears) tearOff = at(tears[0]).Flat().Length();
-                if (phase == "Royal" && t > 1)
+                // 魔法陣が開く間は、軽く見上げる
+                if (phase == "Royal" && t is > 1 and < 2.9f) glance = MathF.Max(glance, MathF.Asin(Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation).Y) * MathEx.Rad2Deg);
+                if (phase == "Royal" && t > 5)
                 {
-                    // つららの見下ろしから戻った後は、勝手に向きが変わらない
+                    // 雫が現れて元へ戻った後は、勝手に向きが変わらない
                     var cameraTurn = world.Get<Transform>(camera).Rotation;
                     still ??= cameraTurn;
                     turned = MathF.Max(turned, MathEx.Angle(Vector3.Transform(Vector3.UnitZ, still.Value), Vector3.Transform(Vector3.UnitZ, cameraTurn)));
@@ -511,6 +509,7 @@ internal sealed partial class EditorTest
             check(landings.Count > 100 && most <= 16 && landings.Max() - landings.Min() > 5, $"[battle] {title} : many icicles, a few at a time ({landings.Count} in {landings.DefaultIfEmpty(0).Max() - landings.DefaultIfEmpty(0).Min():F1} s, at most {most} in 0.2 s)");
             check(big.Count == 3 && big.All(p => p.Flat().Length() is > 4.5f and < 7.5f), $"[battle] {title} : {big.Count} big icicles stay ({string.Join(" / ", big.Select(p => p.Flat().Length().ToString("F1")))} from the middle)");
             check(circle is > 15 and < 20 && tearOff < 0.01f && tearAt is > 7 and < 8.2f && still != null && turned < 6, $"[battle] {title} : the circle opens {circle:F1} up, one tear falls on the middle after {tearAt:F2} s and the camera does not turn by itself ({turned:F1} degrees, shake included)");
+            check(glance is > 5 and < 25, $"[battle] {title} : the camera glances up at the circle while it opens (up to {glance:F0} degrees above the horizon)");
             check(white > 0.95f && early < 0.6f && whole is > 1.5f and < 2.6f && pulses >= 3, $"[battle] {title} : waves run out one after another, and the screen turns white little by little ({early:F2} at first, white after {whole:F2} s, {pulses} waves at once)");
             int harm(string p) => hurt.GetValueOrDefault(p);
             if (dodge)
@@ -660,7 +659,6 @@ internal sealed partial class EditorTest
         if (keys.Contains('w'))
         {
             Input.SimulateKeyPress(Keys.Back);   // 攻撃しない
-            Input.SimulateKeyHold(Keys.ShiftKey, true);
             float farthest = 0, nearest = 99, height = 0;
             foreach (var key in new[] { Keys.W, Keys.D, Keys.S, Keys.A })
             {
@@ -677,7 +675,6 @@ internal sealed partial class EditorTest
                 nearest = MathF.Min(nearest, reach);
                 Input.SimulateKeyHold(key, false);
             }
-            Input.SimulateKeyHold(Keys.ShiftKey, false);
             for (int f = 0; f < 5; f++) yield return 0;
             check(nearest > 11 && farthest < 12, $"[battle] the cylinder wall stops the player in every direction (reached {nearest:F2} - {farthest:F2} of 12)");
             check(height < 0.05f, $"[battle] the player stays on the water (height up to {height:F3})");

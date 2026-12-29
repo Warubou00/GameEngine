@@ -48,7 +48,6 @@ internal sealed partial class EditorTest
         for (var t = DateTime.Now; (DateTime.Now - t).TotalSeconds < hold;) yield return 0;
 
         var keys = new[] { new[] { Keys.W }, new[] { Keys.W, Keys.D }, new[] { Keys.D }, new[] { Keys.D, Keys.S }, new[] { Keys.S }, new[] { Keys.S, Keys.A }, new[] { Keys.A }, new[] { Keys.A, Keys.W } };
-        foreach (var dash in new[] { false, true })
         {
             float worst = 0, climbed = 0, longest = 0;
             var text = new List<string>();
@@ -57,11 +56,10 @@ internal sealed partial class EditorTest
                 Input.SimulateKeyPress(Keys.R);
                 for (int i = 0; i < 5; i++) yield return 0;
                 foreach (var key in pressed) Input.SimulateKeyHold(key, true);
-                if (dash) Input.SimulateKeyHold(Keys.ShiftKey, true);
                 var from = feet();
                 float path = 0;
                 var last = from;
-                for (int i = 0; i < (dash ? 600 : 300); i++)
+                for (int i = 0; i < 600; i++)
                 {
                     yield return 0;
                     var p = feet();
@@ -71,13 +69,12 @@ internal sealed partial class EditorTest
                     climbed = MathF.Max(climbed, MathF.Abs(p.Y - from.Y));
                 }
                 foreach (var key in pressed) Input.SimulateKeyHold(key, false);
-                if (dash) Input.SimulateKeyHold(Keys.ShiftKey, false);
                 for (int i = 0; i < 30; i++) yield return 0;
                 longest = MathF.Max(longest, path);
                 text.Add($"{string.Concat(pressed)} {path:F1}");
             }
-            check(worst < 0.15f, $"[girl-stage] {(dash ? "dash" : "walk")} : the feet stay on the ground in 8 directions (worst gap {worst:F3}, height change up to {climbed:F1})");
-            check(longest > (dash ? 25 : 5.5f), $"[girl-stage] {(dash ? "dash" : "walk")} : moves over the terrain ({string.Join(" / ", text)})");
+            check(worst < 0.15f, $"[girl-stage] run : the feet stay on the ground in 8 directions (worst gap {worst:F3}, height change up to {climbed:F1})");
+            check(longest > 25, $"[girl-stage] run : moves over the terrain ({string.Join(" / ", text)})");
         }
 
         // カメラと女の子の間に地形が無い
@@ -157,7 +154,7 @@ internal sealed partial class EditorTest
         shot("start");
         check(profilerValue("Draws skipped") == 0, $"[girl-stage-pad] every object is drawn ({profilerValue("Draw slots used"):N0} draw slots, {profilerValue("Cluster draws"):N0} cluster draws, {profilerValue("Draws skipped"):N0} skipped)");
 
-        // 左スティック : カメラから見た前へ。倒す量で速さが変わる。B でダッシュ
+        // 左スティック : カメラから見た前へ。倒す量にも B にも関係なく、いつも走る
         var moved = new List<float>();
         foreach (var (stick, button) in new[] { (0.5f, GamepadButton.None), (1.0f, GamepadButton.None), (1.0f, GamepadButton.B) })
         {
@@ -171,9 +168,9 @@ internal sealed partial class EditorTest
             for (int i = 0; i < 90; i++) yield return 0;
             var step = (feet() - from).Flat();
             moved.Add(step.Length());
-            check(Vector3.Dot(step.NormalizedOrZero(), forward) > 0.8f, $"[girl-stage-pad] left stick {stick:F1} + {button} : walks away from the camera ({step.Length():F2} units in 1.5 s)");
+            check(Vector3.Dot(step.NormalizedOrZero(), forward) > 0.8f, $"[girl-stage-pad] left stick {stick:F1} + {button} : runs away from the camera ({step.Length():F2} units in 1.5 s)");
         }
-        check(moved[0] < moved[1] * 0.7f && moved[2] > moved[1] * 1.8f, $"[girl-stage-pad] half tilt < full tilt < dash ({string.Join(" / ", moved.Select(m => m.ToString("F2")))})");
+        check(moved[0] > 4 && moved.Max() < moved.Min() * 1.1f, $"[girl-stage-pad] always the same running speed ({string.Join(" / ", moved.Select(m => m.ToString("F2")))})");
         shot("dash");
         pad();
         for (int i = 0; i < 90; i++) yield return 0;
