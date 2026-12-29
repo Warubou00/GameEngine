@@ -8,12 +8,13 @@ namespace GameEngine.Editor;
 //     - 弾幕       : 速く飛ぶ
 //     - ファンネル : 10 発が、相手から見て反時計回りに 1 つずつ置かれる / 体は相手を向いたまま / 一斉に飛び、大きく弧を描いて相手へ集まる
 //     - 大きな玉   : 頭の 5.2 m 上でふくらみ、画面に収まる / 杖を突き出した時に飛ぶ / 着弾すると吸い込んでから爆発する
+//                    歩く相手には当たり、ダッシュの相手も少し追う。逃げられても 3 秒以内に着弾する
 //                    飛び散る大玉 10 発は等間隔で、円の外を向く。間は、ぎりぎり通れる広さ
 //     - 瞬間移動   : 消えてから別の所に現れる / 相手に詰める・離れるの両方 / 現れた時は相手を向き、大きさが元に戻る
 //     - ガラスの刃 : 追尾弾の動きで詠唱し、突き出した時に爆発 + 8 本の長方形 (等間隔、接線に垂直) から刃が出る。追尾弾は出ない
 //     - 順番       : 攻撃の前に、詰める / 離れる の瞬間移動をする
 //     - 円柱の壁   : どの向きへ動かしても、半径 12 の外へは出られない
-//   環境変数 BATTLE_SAVE=フォルダ : 撮った絵を PNG で残す / BATTLE_KEYS=出す攻撃 (既定 23456w。w = 壁 / p = 順番) / BATTLE_STEP=撮る間隔 (コマ。既定 12)
+//   環境変数 BATTLE_SAVE=フォルダ : 撮った絵を PNG で残す / BATTLE_KEYS=出す攻撃 (既定 23456tw。t = 大きな玉の追尾 / w = 壁 / p = 順番) / BATTLE_STEP=撮る間隔 (コマ。既定 12)
 //            BATTLE_FIRST / BATTLE_LAST=撮る範囲 (コマ) / BATTLE_VIEW="yaw pitch distance" : カメラ
 // ==========================================================================
 internal sealed partial class EditorTest
@@ -30,7 +31,7 @@ internal sealed partial class EditorTest
         string? env(string name) => Environment.GetEnvironmentVariable(name);
         int number(string name, int otherwise) => int.TryParse(env(name), out var n) ? n : otherwise;
         var save = env("BATTLE_SAVE");
-        var keys = env("BATTLE_KEYS") ?? "23456w";
+        var keys = env("BATTLE_KEYS") ?? "23456tw";
         int step = Math.Max(number("BATTLE_STEP", 12), 1), first = number("BATTLE_FIRST", 0), last = number("BATTLE_LAST", 99999);
         _app.CloseToolWindowsForTest();
         _app.OpenScene(full);
@@ -214,6 +215,55 @@ internal sealed partial class EditorTest
             else check(most == 0, $"[battle] {name} : no bullets after the explosion ({most})");
             check(new[] { "LightOrb", "StarOrb", "LightBlast", "StarBlast", "StarBullet", "StarTrail", "StarHit", "LightGather", "StarGather", "LightCollapse", "StarCollapse" }.All(n => all(n).Count == 0), $"[battle] {name} : everything is removed at the end");
         }
+
+        if (keys.Contains('t'))   // 玉が飛んでいる間、横へ歩く / ダッシュする
+            foreach (var dash in new[] { false, true })
+            {
+                var name = dash ? "dash" : "walk";
+                Input.SimulateKeyPress(Keys.R);
+                for (int f = 0; f < 60; f++) yield return 0;
+                Input.SimulateKeyPress(Keys.D3);
+                float bend = 0, turn = 0, miss = -1, left = 0, hit = 0;
+                var landed = false;
+                Vector3 start = default, aim = default, was = default, way = default;
+                for (int f = 0; f < 760; f++)
+                {
+                    yield return 0;
+                    if (f == 30) Input.SimulateKeyPress(Keys.D9);   // くり返さない
+                    var orb = all("LightOrb").FirstOrDefault();
+                    if (f > 274 && miss < 0 && !orb.IsNull && was != default)
+                    {
+                        var moved = at(orb) - was;
+                        if (start == default && moved.Length() > 0.03f)
+                        {
+                            (start, aim) = (was, at(girl));
+                            left = f / 60.0f;
+                            Input.SimulateKeyHold(Keys.D, true);
+                            Input.SimulateKeyHold(Keys.ShiftKey, dash);
+                        }
+                        if (all("LightCollapse").Count > 0) landed = true;   // 着弾して縮み始めた
+                        if (start != default && !landed)
+                        {
+                            var line = (aim - start).Flat().NormalizedOrZero();
+                            var off = (at(orb) - start).Flat();
+                            bend = MathF.Max(bend, (off - line * Vector3.Dot(off, line)).Length());
+                            if (way != default) turn = MathF.Max(turn, MathEx.Angle(way, moved) * 60);
+                            way = moved;
+                        }
+                    }
+                    was = orb.IsNull ? default : at(orb);
+                    var blast = all("LightBlast").FirstOrDefault();
+                    if (!blast.IsNull && miss < 0)
+                    {
+                        miss = (at(blast) - at(girl)).Flat().Length();
+                        hit = f / 60.0f - left;
+                        Input.SimulateKeyHold(Keys.D, false);
+                        Input.SimulateKeyHold(Keys.ShiftKey, false);
+                    }
+                    shoot("track_" + name, f);
+                }
+                check(bend > 1 && turn < 90 && hit < 3 && (dash ? miss is > 3 and < 6 : miss is >= 0 and < 2.5f), $"[battle] track : the orb follows a player who {(dash ? "dashes, but falls soon and can be avoided" : "walks, and hits")} ({bend:F1} units to the side, {turn:F0} degrees per second at most, explodes {miss:F1} away after {hit:F1} s)");
+            }
 
         if (keys.Contains('5'))
         {
