@@ -7,10 +7,13 @@ namespace GameEngine.Editor;
 //   --editor-test --editor-test-section battle --project <SampleProject>
 //     - 弾幕       : 速く飛ぶ
 //     - ファンネル : 10 発が、相手から見て反時計回りに 1 つずつ置かれる / 体は相手を向いたまま / 一斉に飛び、大きく弧を描いて相手へ集まる
-//     - 大きな玉   : 頭の 3 m 上でふくらむ / 杖を突き出した時に飛ぶ / 着弾すると吸い込んでから爆発する
+//     - 大きな玉   : 頭の 5.2 m 上でふくらみ、画面に収まる / 杖を突き出した時に飛ぶ / 着弾すると吸い込んでから爆発する
 //                    飛び散る大玉 10 発は等間隔で、円の外を向く。間は、ぎりぎり通れる広さ
+//     - 瞬間移動   : 消えてから別の所に現れる / 相手に詰める・離れるの両方 / 現れた時は相手を向き、大きさが元に戻る
+//     - ガラスの刃 : 追尾弾の動きで詠唱し、突き出した時に爆発 + 8 本の長方形 (等間隔、接線に垂直) から刃が出る。追尾弾は出ない
+//     - 順番       : 攻撃の前に、詰める / 離れる の瞬間移動をする
 //     - 円柱の壁   : どの向きへ動かしても、半径 12 の外へは出られない
-//   環境変数 BATTLE_SAVE=フォルダ : 撮った絵を PNG で残す / BATTLE_KEYS=出す攻撃 (既定 234w。w = 壁) / BATTLE_STEP=撮る間隔 (コマ。既定 12)
+//   環境変数 BATTLE_SAVE=フォルダ : 撮った絵を PNG で残す / BATTLE_KEYS=出す攻撃 (既定 23456w。w = 壁 / p = 順番) / BATTLE_STEP=撮る間隔 (コマ。既定 12)
 //            BATTLE_FIRST / BATTLE_LAST=撮る範囲 (コマ) / BATTLE_VIEW="yaw pitch distance" : カメラ
 // ==========================================================================
 internal sealed partial class EditorTest
@@ -27,7 +30,7 @@ internal sealed partial class EditorTest
         string? env(string name) => Environment.GetEnvironmentVariable(name);
         int number(string name, int otherwise) => int.TryParse(env(name), out var n) ? n : otherwise;
         var save = env("BATTLE_SAVE");
-        var keys = env("BATTLE_KEYS") ?? "234w";
+        var keys = env("BATTLE_KEYS") ?? "23456w";
         int step = Math.Max(number("BATTLE_STEP", 12), 1), first = number("BATTLE_FIRST", 0), last = number("BATTLE_LAST", 99999);
         _app.CloseToolWindowsForTest();
         _app.OpenScene(full);
@@ -53,6 +56,8 @@ internal sealed partial class EditorTest
         Vector3 at(Entity e) => world.Get<Transform>(e).Position;
         List<Entity> all(string name) => world.GetPool<Transform>().Entities.ToArray().Where(e => world.GetName(e) == name && at(e).Y > -50).ToList();
         bool under(Entity e, Entity root) { while (world.IsAlive(e)) { if (e == root) return true; e = world.Get<Transform>(e).Parent; } return false; }
+        int misplaced = 0;
+        void check2(bool fine) { if (!fine) misplaced++; }
         float facing()
         {
             var ahead = Vector3.Transform(-Vector3.UnitZ, world.Get<Transform>(enemy).Rotation);
@@ -143,7 +148,7 @@ internal sealed partial class EditorTest
             if (!keys.Contains(key)) continue;
             Input.SimulateKeyPress(key == '3' ? Keys.D3 : Keys.D4);
             var head = world.Entities.First(e => world.GetName(e) == "Head" && under(e, enemy));
-            float wide = 0, lane = 0, grownAt = -1, low = 99, high = 0, away = 0, collapsing = -1, flew = -1, boom = -1, slowest = 99, fastest = 0, biggest = 0;
+            float inside = 99, wide = 0, lane = 0, grownAt = -1, low = 99, high = 0, away = 0, collapsing = -1, flew = -1, boom = -1, slowest = 99, fastest = 0, biggest = 0;
             var target = at(girl);
             var previous = Vector3.Zero;
             var landed = Vector3.Zero;
@@ -164,6 +169,13 @@ internal sealed partial class EditorTest
                         var gap = position.Y - world.Get<Transform>(head).WorldPosition.Y;
                         low = MathF.Min(low, gap);
                         high = MathF.Max(high, gap);
+                    }
+                    if (f is > 100 and < 380)   // 玉の上の端が、画面の上の端からどれだけ下にあるか (度)
+                    {
+                        var eye = world.Get<Transform>(world.Find("Main Camera"));
+                        var ahead = Vector3.Transform(Vector3.UnitZ, eye.Rotation);
+                        var to = position - eye.Position;
+                        inside = MathF.Min(inside, (MathF.Asin(ahead.Y) - MathF.Atan2(to.Y + 2.4f * MathF.Min(f / 220.0f, 1), to.Flat().Length())) * MathEx.Rad2Deg + 28.65f);
                     }
                     if (f < 255) biggest = MathF.Max(biggest, world.Get<PointLight>(orb).Intensity);
                     if (f > 274 && boom < 0 && previous != Vector3.Zero)
@@ -192,7 +204,8 @@ internal sealed partial class EditorTest
                 foreach (var b in bullets) old[b] = at(b);
                 shoot(name, f);
             }
-            check(grownAt is >= 0 and < 1.2f && away < 0.05f && low > 2.8f && high < 3.2f && biggest > 12, $"[battle] {name} : the orb grows 3 units above the head ({grownAt:F2} s, {low:F2} - {high:F2} up, off by {away:F3})");
+            check(grownAt is >= 0 and < 1.2f && away < 0.05f && low > 5 && high < 5.4f && biggest > 22, $"[battle] {name} : the orb grows high above the head ({grownAt:F2} s, {low:F2} - {high:F2} up, off by {away:F3}, light {biggest:F1})");
+            check(inside > 0, $"[battle] {name} : the whole orb stays on the screen ({inside:F1} degrees below the top edge)");
             check(flew > 0 && slowest > 4 && fastest < 5, $"[battle] {name} : the orb flies slowly ({slowest:F1} - {fastest:F1} units per second)");
             check(boom > flew && (landed - target).Flat().Length() < 2.0f && MathF.Abs(landed.Y) < 0.05f, $"[battle] {name} : it explodes where the player stood ({boom:F2} s, {(landed - target).Flat().Length():F2} away, height {landed.Y:F2})");
             check(boom - collapsing > (scatter ? 1.0f : 0.25f) && collapsing > 0, $"[battle] {name} : it pulls everything in before the explosion ({boom - collapsing:F2} s)");
@@ -200,6 +213,133 @@ internal sealed partial class EditorTest
             if (scatter) check(wide is > 0.65f and < 0.8f && lane is > 0.6f and < 1.4f, $"[battle] {name} : the bullets are big and can only just be avoided (radius {wide:F2}, {lane:F2} between them 4 units away)");
             else check(most == 0, $"[battle] {name} : no bullets after the explosion ({most})");
             check(new[] { "LightOrb", "StarOrb", "LightBlast", "StarBlast", "StarBullet", "StarTrail", "StarHit", "LightGather", "StarGather", "LightCollapse", "StarCollapse" }.All(n => all(n).Count == 0), $"[battle] {name} : everything is removed at the end");
+        }
+
+        if (keys.Contains('5'))
+        {
+            foreach (var approach in new[] { true, false })
+            {
+                Input.SimulateKeyPress(Keys.D5);
+                var from = at(enemy);
+                float thinnest = 1, jumped = -1, back = -1, walked = 0;
+                int rings = 0, arrive = 0;
+                var place = from;
+                for (int f = 0; f < 110; f++)
+                {
+                    yield return 0;
+                    if (f == 2) Input.SimulateKeyPress(Keys.D9);
+                    var wide = world.Get<Transform>(enemy).Scale.X;
+                    var step_ = (at(enemy) - place).Length();
+                    place = at(enemy);
+                    if (step_ > 1) { jumped = f / 60.0f; check(wide < 0.01f, $"[battle] blink : the body cannot be seen while it jumps (width {wide:F4})"); }
+                    else walked = MathF.Max(walked, step_);
+                    thinnest = MathF.Min(thinnest, wide);
+                    if (jumped > 0 && back < 0 && wide > 0.999f) { back = f / 60.0f; check(facing() < 3, $"[battle] blink : it faces the player when it appears ({facing():F1} degrees)"); }
+                    rings = Math.Max(rings, all("BlinkOut").Count);
+                    arrive = Math.Max(arrive, all("BlinkIn").Count);
+                    if (jumped > 0 && all("BlinkIn") is [var ring, ..] && back < 0) check2((at(ring) - at(enemy)).Flat().Length() < 0.05f);
+                    shoot(approach ? "blinknear" : "blinkfar", f);
+                }
+                var distance = (at(enemy) - at(girl)).Flat().Length();
+                check(jumped is > 0.2f and < 0.5f && back is > 0.6f and < 1.1f && thinnest < 0.01f && walked < 0.1f, $"[battle] blink : gone after {jumped:F2} s, back after {back:F2} s");
+                check(rings == 1 && arrive == 1 && misplaced == 0, $"[battle] blink : a ring where it leaves and a ring where it appears ({rings}, {arrive})");
+                check(approach ? distance is > 2 and < 4.6f : distance > 6.5f, $"[battle] blink : {(approach ? "closes in" : "gets away")} ({(from - at(girl)).Flat().Length():F1} -> {distance:F1})");
+                check(at(enemy).Flat().Length() < 9.6f, $"[battle] blink : stays inside the stage ({at(enemy).Flat().Length():F1})");
+            }
+            for (int f = 0; f < 60; f++) yield return 0;
+            check(all("BlinkOut").Count + all("BlinkIn").Count == 0, "[battle] blink : the rings are gone at the end");
+        }
+
+        if (keys.Contains('6'))
+        {
+            Input.SimulateKeyPress(Keys.D6);
+            var fields = world.Pools.First(p => p.ComponentType.Name == "EnemyGlassAttack");
+            object? field = null;
+            T of<T>(string name) => (T)field!.GetType().GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(field)!;
+            float chant = -1, burst = -1, lockedFor = 0, square = 0, even = 0, wrongLane = 0, end = -1;
+            int bullets = 0, blasts = 0, pieces = 0, hits = 0, lanes = 0;
+            float angle = 0;
+            double slowest = 0, total = 0;
+            var slowestAt = 0;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Input.SimulateKeyHold(Keys.D, true);   // 歩いて、長方形が追うこと / 止まることを見る
+            for (int f = 0; f < 420; f++)
+            {
+                yield return 0;
+                if (f == 30) Input.SimulateKeyPress(Keys.D9);
+                var ms = clock.Elapsed.TotalMilliseconds;
+                clock.Restart();
+                total += ms;
+                if (f > 0 && ms > slowest) { slowest = ms; slowestAt = f; }
+                if (f == 134) Input.SimulateKeyHold(Keys.D, false);
+                var data = fields.GetBoxed(enemy.Id);
+                field ??= data.GetType().GetField("Field", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(data);
+                bullets = Math.Max(bullets, all("FunnelBullet").Count);
+                blasts = Math.Max(blasts, all("GlassBlast").Count);
+                pieces = Math.Max(pieces, all("GlassShatter").Count);
+                hits = Math.Max(hits, all("GlassHit").Count);
+                if (field != null)
+                {
+                    if (chant < 0) { chant = f / 60.0f; lanes = of<int>("Lanes"); }
+                    if (of<float>("Angle") != angle) { angle = of<float>("Angle"); lockedFor = 0; } else if (burst < 0) lockedFor += 1 / 60.0f;
+                    if (burst < 0 && of<float>("Burst") >= 0)
+                    {
+                        burst = f / 60.0f;
+                        var way = field.GetType().GetMethod("Way")!;
+                        var ways = Enumerable.Range(0, lanes).Select(i => (Vector3)way.Invoke(field, [i])!).ToArray();
+                        even = Enumerable.Range(0, lanes).Max(i => MathF.Abs(MathEx.Angle(ways[i], ways[(i + 1) % lanes]) - 360.0f / lanes));
+                        wrongLane = ways.Min(w => MathEx.Angle(w, (at(girl) - at(enemy)).Flat()));
+                    }
+                    // 長方形 : 中心線は接線に垂直。発動の少し後に、線の上は刃の中 / 線と線の間は外
+                    if (burst > 0 && MathF.Abs(f / 60.0f - burst - 0.7f) < 0.009f)
+                    {
+                        var inside = field.GetType().GetMethod("Contains")!;
+                        for (int i = 0; i < lanes; i++)
+                            foreach (var r in new[] { 5.0f, 7.0f, 10.0f })
+                            {
+                                Vector3 point(float a, float side) => at(enemy) + new Vector3(MathF.Cos(a), 0, MathF.Sin(a)) * r + new Vector3(-MathF.Sin(a), 0, MathF.Cos(a)) * side;
+                                var a = angle + MathF.Tau * i / lanes;
+                                bool inLane(float a, float side) => (bool)inside.Invoke(field, [point(a, side), 0.0f])!;
+                                if (!inLane(a, 0) || !inLane(a, 1.25f) || !inLane(a, -1.25f) || inLane(a, 1.35f) || inLane(a, -1.35f) || inLane(a + MathF.PI / lanes, 0)) square++;
+                            }
+                    }
+                    if (burst > 0 && end < 0 && f / 60.0f - burst > 0.1f && of<float>("Burst") >= of<float>("Stand") + 1.4f) end = f / 60.0f;
+                }
+                shoot("glass", f);
+            }
+            check(chant is > 0.3f and < 0.6f && burst is > 2.9f and < 3.2f, $"[battle] glass : chants from {chant:F2} s, goes off at the thrust ({burst:F2} s)");
+            if (save == null) Console.WriteLine($"[Test] [battle] glass : {total / 420:F1} ms per frame, slowest {slowest:F0} ms (frame {slowestAt})");
+            check(lockedFor is > 0.7f and < 1, $"[battle] glass : the rectangles stop moving before they go off ({lockedFor:F2} s to get away)");
+            check(lanes == 8 && even < 0.1f && square == 0, $"[battle] glass : {lanes} rectangles, 2.6 wide, evenly spaced and square to the tangent (uneven {even:F2} degrees, {square} wrong)");
+            check(wrongLane < 8 && hits >= 1, $"[battle] glass : one of them points at the player and hits (off by {wrongLane:F1} degrees, {hits} hit effects)");
+            check(blasts == 1 && pieces == lanes * 4, $"[battle] glass : one big explosion, and the glass breaks at the end ({blasts}, {pieces} pieces)");
+            check(bullets == 0, $"[battle] glass : no funnel bullets with the same clip ({bullets})");
+            check(new[] { "GlassChant", "GlassBlast", "GlassShatter", "GlassHit" }.All(n => all(n).Count == 0), "[battle] glass : everything is removed at the end");
+        }
+
+        if (keys.Contains('p'))   // 順番 : 攻撃の前に跳ぶ。攻撃を始めた時の距離を見る
+        {
+            Input.SimulateKeyPress(Keys.D0);
+            var seen = new List<string>();
+            var close = new List<float>();
+            var jumps = 0;
+            var place = at(enemy);
+            bool wasChant = false, wasOther = false;
+            for (int f = 0; f < 60 * 44; f++)
+            {
+                yield return 0;
+                if ((at(enemy) - place).Length() > 1) jumps++;
+                place = at(enemy);
+                bool chant = all("GlassChant").Count > 0, other = all("LightCircle").Count > 0;
+                var distance = (at(enemy) - at(girl)).Flat().Length();
+                if (chant && !wasChant) { seen.Add($"glass {distance:F1}"); close.Add(distance); }
+                if (other && !wasOther) seen.Add($"other {distance:F1}");
+                (wasChant, wasOther) = (chant, other);
+                shoot("order", f);
+            }
+            Input.SimulateKeyPress(Keys.D9);
+            check(jumps >= 3 && close.Count >= 2 && close.All(d => d < 4.8f), $"[battle] order : blinks before the attacks ({jumps} times : {string.Join(" / ", seen)})");
+            for (int f = 0; f < 420; f++) yield return 0;
         }
 
         if (keys.Contains('w'))
