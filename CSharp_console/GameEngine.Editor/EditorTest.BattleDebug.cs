@@ -48,10 +48,10 @@ internal sealed partial class EditorTest
         for (int f = 0; f < 200; f++) yield return 0;
         shoot("start");
         check(!attacking() && hits() == 0 && MathF.Abs(apart() - 7.5f) < 0.01f, $"[battle-debug] nothing happens until a key is pressed ({apart():F1} away)");
-        check(words("Attacks").Contains("必殺技") && words("Options").Contains("くり返す") && words("State").Contains("命中 0"), "[battle-debug] the panel shows the keys and the state");
+        check(words("Attacks").Contains("必殺技") && words("Attacks").Contains("極太レーザー") && words("Attacks").Contains("近づいて爆発") && words("Options").Contains("くり返す") && words("State").Contains("命中 0"), "[battle-debug] the panel shows the keys and the state");
 
         // 1 回押す = 1 回だけ。案山子に当たる
-        foreach (var (key, name, kind, frames, look) in new[] { (Keys.D1, "barrage", "Bullets", 420, 130), (Keys.D2, "funnel", "Bullets", 420, 215), (Keys.D3, "blast", "Explosions", 620, 400), (Keys.D4, "scatter", "Explosions", 700, 330), (Keys.D6, "glass", "Glasses", 480, 215), (Keys.D7, "ultimate", "Glasses", 1420, 330) })
+        foreach (var (key, name, kind, frames, look) in new[] { (Keys.D1, "barrage", "Bullets", 420, 130), (Keys.D2, "funnel", "Bullets", 420, 215), (Keys.D3, "blast", "Explosions", 620, 400), (Keys.D4, "scatter", "Explosions", 700, 330), (Keys.D6, "glass", "Glasses", 480, 215), (Keys.D7, "ultimate", "Glasses", 1560, 330), (Keys.D8, "laser", "Explosions", 960, 500), (Keys.D9, "rings", "Glasses", 300, 80) })
         {
             Input.SimulateKeyPress(Keys.R);
             for (int f = 0; f < 5; f++) yield return 0;
@@ -107,9 +107,9 @@ internal sealed partial class EditorTest
         Input.SimulateKeyPress(Keys.D6);
         for (int f = 0; f < 80; f++) yield return 0;
         var on = attacking();
-        Input.SimulateKeyPress(Keys.D9);
+        Input.SimulateKeyPress(Keys.Back);
         for (int f = 0; f < 200; f++) yield return 0;
-        check(on && !attacking() && hits() == 0, "[battle-debug] 9 stops the attack before it goes off");
+        check(on && !attacking() && hits() == 0, "[battle-debug] Backspace stops the attack before it goes off");
 
         // くり返す + 動く案山子
         Input.SimulateKeyPress(Keys.L);
@@ -179,9 +179,9 @@ internal sealed partial class EditorTest
         var auto = 0;
         before = false;
         for (int f = 0; f < 700; f++) { yield return 0; if (attacking() && !before) auto++; before = attacking(); }
-        Input.SimulateKeyPress(Keys.D9);
+        Input.SimulateKeyPress(Keys.Back);
         for (int f = 0; f < 5; f++) yield return 0;
-        check(auto >= 2 && !attacking(), $"[battle-debug] 0 plays the attacks in order, 9 stops ({auto})");
+        check(auto >= 2 && !attacking(), $"[battle-debug] 0 plays the attacks in order, Backspace stops ({auto})");
 
         _app.TogglePlay();
         for (int i = 0; i < 3; i++) yield return 0;
