@@ -33,7 +33,7 @@ internal sealed partial class EditorTest
         string? env(string name) => Environment.GetEnvironmentVariable(name);
         int number(string name, int otherwise) => int.TryParse(env(name), out var n) ? n : otherwise;
         var save = env("BATTLE_SAVE");
-        var keys = env("BATTLE_KEYS") ?? "23456789tw";
+        var keys = env("BATTLE_KEYS") ?? "234567d8e9stw";
         int step = Math.Max(number("BATTLE_STEP", 12), 1), first = number("BATTLE_FIRST", 0), last = number("BATTLE_LAST", 99999);
         _app.CloseToolWindowsForTest();
         _app.OpenScene(full);
@@ -86,7 +86,7 @@ internal sealed partial class EditorTest
             for (int f = 0; f < 560; f++)
             {
                 yield return 0;
-                if (f == 30) Input.SimulateKeyPress(Keys.D9);   // くり返さない
+                if (f == 30) Input.SimulateKeyPress(Keys.Back);   // くり返さない
                 var bullets = all("LightBullet");
                 most = Math.Max(most, bullets.Count);
                 foreach (var b in bullets)
@@ -114,7 +114,7 @@ internal sealed partial class EditorTest
             {
                 yield return 0;
                 if (f == 100) Input.SimulateKeyHold(Keys.D, false);
-                if (f == 110) Input.SimulateKeyPress(Keys.D9);   // くり返さない
+                if (f == 110) Input.SimulateKeyPress(Keys.Back);   // くり返さない
                 var bullets = all("FunnelBullet");
                 foreach (var b in bullets)
                 {
@@ -172,7 +172,7 @@ internal sealed partial class EditorTest
             for (int f = 0; f < 860; f++)
             {
                 yield return 0;
-                if (f == 30) Input.SimulateKeyPress(Keys.D9);   // くり返さない
+                if (f == 30) Input.SimulateKeyPress(Keys.Back);   // くり返さない
                 var orb = all(scatter ? "StarOrb" : "LightOrb").FirstOrDefault();
                 if (!orb.IsNull)
                 {
@@ -245,7 +245,7 @@ internal sealed partial class EditorTest
                 for (int f = 0; f < 760; f++)
                 {
                     yield return 0;
-                    if (f == 30) Input.SimulateKeyPress(Keys.D9);   // くり返さない
+                    if (f == 30) Input.SimulateKeyPress(Keys.Back);   // くり返さない
                     var orb = all("LightOrb").FirstOrDefault();
                     if (f > 274 && miss < 0 && !orb.IsNull && was != default)
                     {
@@ -293,7 +293,7 @@ internal sealed partial class EditorTest
                 for (int f = 0; f < 110; f++)
                 {
                     yield return 0;
-                    if (f == 2) Input.SimulateKeyPress(Keys.D9);
+                    if (f == 2) Input.SimulateKeyPress(Keys.Back);
                     var wide = world.Get<Transform>(enemy).Scale.X;
                     var step_ = (at(enemy) - place).Length();
                     place = at(enemy);
@@ -332,7 +332,7 @@ internal sealed partial class EditorTest
             for (int f = 0; f < 420; f++)
             {
                 yield return 0;
-                if (f == 30) Input.SimulateKeyPress(Keys.D9);
+                if (f == 30) Input.SimulateKeyPress(Keys.Back);
                 var ms = clock.Elapsed.TotalMilliseconds;
                 clock.Restart();
                 total += ms;
@@ -389,44 +389,168 @@ internal sealed partial class EditorTest
             var boxed = world.Pools.First(p => p.ComponentType.Name == "EnemyUltimate").GetBoxed(enemy.Id)!;
             return boxed.GetType().GetField(name, Any)!.GetValue(boxed);
         }
+        var camera = world.Find("Main Camera");
+        float seen(Vector3 p) => MathEx.Angle(Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation), p - world.Get<Transform>(camera).Position);
+        void put(Vector3 p) { world.Get<Transform>(girl).Position = p; }
+        int left_() => world.GetPool<Transform>().Entities.ToArray().Count(e => (world.GetName(e) ?? "").StartsWith("Ult") && at(e).Y > -50);
+        bool home() => MathF.Abs(at(enemy).Y) < 0.05f && at(enemy).Flat().Length() < 9.7f && ultimate("Phase")!.ToString() == "None";
+        const float Dash = 4.2f / 60;
+
+        // ---------- 必殺技 : つらら → 魔法陣 → 涙 → 全体を焼く光 ----------
         foreach (var dodge in new[] { false, true })
         {
-            if (!keys.Contains(dodge ? '8' : '7')) continue;
-            var title = dodge ? "ultimate, running" : "ultimate";
-            Input.SimulateKeyPress(Keys.D9);
-            for (int f = 0; f < 200; f++) yield return 0;
-            void put(Vector3 p) { world.Get<Transform>(girl).Position = p; }
-            var camera = world.Find("Main Camera");
-            float seen(Vector3 p) => MathEx.Angle(Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation), p - world.Get<Transform>(camera).Position);
+            if (!keys.Contains(dodge ? 'd' : '7')) continue;
+            var title = dodge ? "ultimate, hiding" : "ultimate";
+            Input.SimulateKeyPress(Keys.Back);
+            Input.SimulateKeyPress(Keys.R);
+            for (int f = 0; f < 60; f++) yield return 0;
             Input.SimulateKeyPress(Keys.D7);
-            var time = new Dictionary<string, float>();      // 段階ごとの始まり
+            var time = new Dictionary<string, float>();
             var hurt = new Dictionary<string, int>();
-            var known = new HashSet<Entity>();
-            float highest = 0, outside = 0, offScreen = 0, aimMoved = 0, thin = 99, thick = 0, locked = -1, fired = -1, burst = -1, near = 99, ringAt = -1;
-            Vector3 aim = default, lockedAim = default;
-            int drops = 0, unsafe_ = 0;
+            var known = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            var knownHits = new HashSet<Entity>();
+            var landings = new List<float>();
+            var big = new List<Vector3>();
+            float outside = 99, height = 0, offScreen = 0, down = 99, circle = 0, tearAt = -1, white = 0, closest = 99, tearOff = 99;
+            int pulses = 0;
+            float turned = 0;
+            Quaternion? still = null;
+            float early = 0, whole = -1;
             var once = false;
-            var burstOff = 0.0f;
-            var escape = Vector3.Zero;
-            Vector3[] safe = [];
             double slowest = 0, total = 0; int slowestAt = 0, frames = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            const float Dash = 4.2f / 60;
-            for (int f = 0; f < 1500; f++)
+            var radiance = world.Pools.First(p => p.ComponentType.Name == "EnemyUltimate").ComponentType.Assembly.GetType("GameEngine_console.BattleRadiance")!;
+            for (int f = 0; f < 1560; f++)
             {
                 yield return 0;
                 var ms = clock.Elapsed.TotalMilliseconds; clock.Restart();
                 if (f > 0) { total += ms; frames++; if (ms > slowest) { slowest = ms; slowestAt = f; } }
                 var now = f / 60.0f;
                 var phase = ultimate("Phase")!.ToString()!;
-                if (phase == "None" && time.ContainsKey("Rings") && !once) { once = true; Input.SimulateKeyPress(Keys.D9); }   // くり返さない
-                if (time.TryAdd(phase, now) && phase == "Rings") near = (at(enemy) - at(girl)).Flat().Length();
-                foreach (var h in all("GlassHit")) if (known.Add(h) && (at(h) - at(girl) - Vector3.UnitY).Length() < 1.0f && phase is not "Rings") hurt[phase] = hurt.GetValueOrDefault(phase) + 1;
-                if (phase is "Canopy" or "Laser") { highest = MathF.Max(highest, at(enemy).Y); outside = MathF.Max(outside, at(enemy).Flat().Length()); }
-                if (phase == "Canopy" && now - time["Canopy"] > 1.0f || phase == "Laser" && fired < 0) offScreen = MathF.Max(offScreen, seen(at(enemy) + Vector3.UnitY));
+                if (phase == "None" && time.ContainsKey("Radiance") && !once) { once = true; Input.SimulateKeyPress(Keys.Back); }
+                time.TryAdd(phase, now);
+                var t = now - time[phase];
+                foreach (var h in all("GlassHit")) if (knownHits.Add(h) && (at(h) - at(girl) - Vector3.UnitY).Length() < 1.0f) hurt[phase] = hurt.GetValueOrDefault(phase) + 1;
+                // 降っているつらら
+                var marks = new List<(Vector3 At, float Land, bool Big)>();
+                if (ultimate("Ice") is { } field)
+                {
+                    object? of(object o, string n) => o.GetType().GetField(n, Any)!.GetValue(o);
+                    var clockIce = (float)of(field, "Burst")!;
+                    foreach (var drop in (System.Collections.IEnumerable)of(field, "Ice")!)
+                    {
+                        var (spot, isBig, landed) = ((Vector3)of(drop, "At")!, (bool)of(drop, "Big")!, (bool)of(drop, "Landed")!);
+                        if (landed && known.Add(drop)) { if (isBig) big.Add(spot); else landings.Add(now); }
+                        if (!landed) marks.Add((spot, (float)of(drop, "Land")! - clockIce, isBig));
+                    }
+                }
+                if (phase is "Icicles" or "Royal" or "Radiance") { outside = MathF.Min(outside, at(enemy).Flat().Length()); height = MathF.Max(height, at(enemy).Y); }
+                if (phase == "Icicles" && t > 2) { offScreen = MathF.Max(offScreen, seen(at(enemy) + Vector3.UnitY)); down = MathF.Min(down, -MathF.Asin(Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation).Y) * MathEx.Rad2Deg); }
+                if (all("UltCircle") is { Count: > 0 } circles) circle = at(circles[0]).Y;
+                if (all("UltTear") is { Count: > 0 } tears) tearOff = at(tears[0]).Flat().Length();
+                if (phase == "Royal" && t > 1)
+                {
+                    // つららの見下ろしから戻った後は、勝手に向きが変わらない
+                    var cameraTurn = world.Get<Transform>(camera).Rotation;
+                    still ??= cameraTurn;
+                    turned = MathF.Max(turned, MathEx.Angle(Vector3.Transform(Vector3.UnitZ, still.Value), Vector3.Transform(Vector3.UnitZ, cameraTurn)));
+                }
+                if (tearAt < 0 && all("UltTearSplash").Count > 0) tearAt = t;
+                if (phase == "Radiance")
+                {
+                    var bright = (float)radiance.GetField("White", Any | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+                    if (t is > 0.25f and < 0.7f) early = MathF.Max(early, bright);
+                    if (whole < 0 && bright > 0.98f) whole = t;
+                    pulses = Math.Max(pulses, all("UltPulse").Count);
+                }
+                white = MathF.Max(white, (float)radiance.GetField("White", Any | System.Reflection.BindingFlags.Static)!.GetValue(null)!);
+                foreach (var p in big) if (phase == "Royal" && t > 0.3f) closest = MathF.Min(closest, (at(girl) - p).Flat().Length());
+                if (dodge)
+                {
+                    var to = Vector3.Zero;
+                    if (phase == "Icicles")
+                    {
+                        // 印を見て、いちばん危なくない向きへ走る
+                        float danger(Vector3 way)
+                        {
+                            var sum = 0.0f;
+                            foreach (var m in marks)
+                            {
+                                var p = at(girl) + way * 4.2f * MathF.Min(m.Land, 0.45f);
+                                sum += MathF.Max((m.Big ? 2.2f : 1.25f) - (p - m.At).Flat().Length(), 0) / (m.Land + 0.12f);
+                            }
+                            return sum + MathF.Max((at(girl) + way).Flat().Length() - 9.0f, 0) * 2 + way.Length() * 0.02f;
+                        }
+                        to = Enumerable.Range(0, 25).Select(n => n == 24 ? Vector3.Zero : new Vector3(MathF.Cos(n * MathF.Tau / 24), 0, MathF.Sin(n * MathF.Tau / 24))).MinBy(danger);
+                    }
+                    else if (phase is "Royal" or "Radiance" && big.Count > 0)
+                    {
+                        // 始めは、つららを突き抜けようとしてみる → 裏へ回り込む
+                        var ice = big.MinBy(p => (p - at(girl)).Flat().Length());
+                        var goal = ice + Vector3.Normalize(ice.Flat()) * 2.3f;
+                        to = (phase == "Royal" && t < 1.3f ? ice : goal) - at(girl);
+                        var off = (at(girl) - ice).Flat();
+                        if ((phase != "Royal" || t >= 1.3f) && off.Length() < 2.7f && Vector3.Dot(Vector3.Normalize(to.Flat() + Vector3.UnitX * 1e-4f), Vector3.Normalize(off)) < -0.2f)
+                        {
+                            var side = Vector3.Cross(Vector3.UnitY, Vector3.Normalize(off));
+                            to = side * (Vector3.Dot(side, to) >= 0 ? 1 : -1) + Vector3.Normalize(off) * (off.Length() < 2.2f ? 0.6f : 0);
+                        }
+                        else if (to.Flat().Length() < 0.1f) to = Vector3.Zero;
+                    }
+                    if (to.Flat().Length() > 0.05f) put(at(girl) + Vector3.Normalize(to.Flat()) * Dash);
+                }
+                shoot(dodge ? "hide" : "royal", f);
+            }
+            var order = string.Join(" > ", time.Where(p => p.Key != "None").OrderBy(p => p.Value).Select(p => $"{p.Key} {p.Value:F1}"));
+            check(new[] { "Rise", "Icicles", "Royal", "Radiance" }.All(time.ContainsKey) && time["Rise"] < time["Icicles"] && time["Icicles"] < time["Royal"] && time["Royal"] < time["Radiance"] && !time.ContainsKey("Laser") && !time.ContainsKey("Rings"), $"[battle] {title} : icicles, then the circle, then the light ({order})");
+            check(outside > 12.5f && height is > 0.5f and < 3, $"[battle] {title} : stands outside the stage, not above it ({outside:F1} from the middle, {height:F1} high)");
+            check(offScreen < 32 && down > 15, $"[battle] {title} : the camera looks down, and the enemy stays on the screen (down {down:F0} degrees, at most {offScreen:F0} from the middle)");
+            var most = landings.Select(a => landings.Count(b => b >= a && b < a + 0.2f)).DefaultIfEmpty(0).Max();
+            check(landings.Count > 100 && most <= 16 && landings.Max() - landings.Min() > 5, $"[battle] {title} : many icicles, a few at a time ({landings.Count} in {landings.DefaultIfEmpty(0).Max() - landings.DefaultIfEmpty(0).Min():F1} s, at most {most} in 0.2 s)");
+            check(big.Count == 3 && big.All(p => p.Flat().Length() is > 4.5f and < 7.5f), $"[battle] {title} : {big.Count} big icicles stay ({string.Join(" / ", big.Select(p => p.Flat().Length().ToString("F1")))} from the middle)");
+            check(circle is > 15 and < 20 && tearOff < 0.01f && tearAt is > 7 and < 8.2f && still != null && turned < 6, $"[battle] {title} : the circle opens {circle:F1} up, one tear falls on the middle after {tearAt:F2} s and the camera does not turn by itself ({turned:F1} degrees, shake included)");
+            check(white > 0.95f && early < 0.6f && whole is > 1.5f and < 2.6f && pulses >= 3, $"[battle] {title} : waves run out one after another, and the screen turns white little by little ({early:F2} at first, white after {whole:F2} s, {pulses} waves at once)");
+            int harm(string p) => hurt.GetValueOrDefault(p);
+            if (dodge)
+            {
+                check(hurt.Values.Sum() == 0, $"[battle] {title} : the icicles can be avoided, and behind the ice the light does not hit (ends {at(girl).Flat().Length():F1} from the middle, {string.Join(" / ", hurt.Select(p => $"{p.Key} {p.Value}"))})");
+                check(closest > 0.95f, $"[battle] {title} : the girl cannot walk through the ice (never closer than {closest:F2})");
+            }
+            else check(harm("Icicles") > 2 && harm("Radiance") > 3, $"[battle] {title} : standing still, everything hits (icicles {harm("Icicles")}, light {harm("Radiance")})");
+            check(home() && left_() == 0, $"[battle] {title} : back on the stage, and everything is removed at the end ({left_()} left)");
+            if (save == null) Console.WriteLine($"[Test] [battle] {title} : {total / frames:F1} ms per frame, slowest {slowest:F0} ms (frame {slowestAt})");
+        }
+
+        foreach (var dodge in new[] { false, true })
+        {
+            if (!keys.Contains(dodge ? 'e' : '8')) continue;
+            var title = dodge ? "laser, running" : "laser";
+            Input.SimulateKeyPress(Keys.Back);
+            for (int f = 0; f < 200; f++) yield return 0;
+            Input.SimulateKeyPress(Keys.D8);
+            var time = new Dictionary<string, float>();      // 段階ごとの始まり
+            var hurt = new Dictionary<string, int>();
+            var known = new HashSet<Entity>();
+            float highest = 0, outside = 0, offScreen = 0, aimMoved = 0, locked = -1, fired = -1, burst = -1;
+            Vector3 aim = default, lockedAim = default;
+            var once = false;
+            var burstOff = 0.0f;
+            var escape = Vector3.Zero;
+            double slowest = 0, total = 0; int slowestAt = 0, frames = 0;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            for (int f = 0; f < 960; f++)
+            {
+                yield return 0;
+                var ms = clock.Elapsed.TotalMilliseconds; clock.Restart();
+                if (f > 0) { total += ms; frames++; if (ms > slowest) { slowest = ms; slowestAt = f; } }
+                var now = f / 60.0f;
+                var phase = ultimate("Phase")!.ToString()!;
+                if (phase == "None" && time.ContainsKey("Blast") && !once) { once = true; Input.SimulateKeyPress(Keys.Back); }   // くり返さない
+                time.TryAdd(phase, now);
+                foreach (var h in all("GlassHit")) if (known.Add(h) && (at(h) - at(girl) - Vector3.UnitY).Length() < 1.0f) hurt[phase] = hurt.GetValueOrDefault(phase) + 1;
+                if (phase == "Laser") { highest = MathF.Max(highest, at(enemy).Y); outside = MathF.Max(outside, at(enemy).Flat().Length()); }
+                if (phase == "Laser" && now - time["Laser"] > 1.0f && fired < 0) offScreen = MathF.Max(offScreen, seen(at(enemy) + Vector3.UnitY));
                 if (phase == "Blast" && (at(girl) - lockedAim).Length() > 3) burstOff = MathF.Max(burstOff, seen(lockedAim));   // 着弾点に立っている時は、まわり全部が爆発
-                foreach (var drop in all("UltLanding")) if (known.Add(drop)) { drops++; if (safe.Any(z => (z - at(drop)).Flat().Length() < 1.9f)) unsafe_++; }
-                if (all("UltSafe") is { Count: > 0 } zones) safe = zones.Select(at).ToArray();
                 if (phase == "Laser")
                 {
                     var t = now - time["Laser"]; var a = (Vector3)ultimate("Aim")!;
@@ -435,13 +559,11 @@ internal sealed partial class EditorTest
                     if ((bool)ultimate("Fired")!) { if (fired < 0) fired = t; }
                 }
                 if (phase == "Blast" && burst < 0) burst = now - time["Laser"];
-                if (all("UltRing").Count > 0 && ringAt < 0) ringAt = now - time["Rings"];
                 // 逃げる : 天蓋は近い光の輪へ、レーザーはねらわれた所から離れる方へ、ダッシュの速さで走る
                 if (dodge)
                 {
                     var to = Vector3.Zero;
-                    if (phase == "Canopy" && safe.Length > 0) { var goal = safe.MinBy(z => (z - at(girl)).Flat().Length()); if ((goal - at(girl)).Flat().Length() > 0.1f) to = goal - at(girl); }
-                    else if ((phase == "Laser" && locked >= 0) || phase == "Blast")
+                    if ((phase == "Laser" && locked >= 0) || phase == "Blast")
                     {
                         // レーザーの下はくぐらず、横へ : 着弾点から 9.6 以上離れた、舞台の中の場所のうち、レーザーに一番直角な所
                         var along = Vector3.Normalize((at(enemy) - lockedAim).Flat());
@@ -454,66 +576,88 @@ internal sealed partial class EditorTest
                     }
                     if (to.Flat().Length() > 0.05f) put(at(girl) + Vector3.Normalize(to.Flat()) * Dash);
                 }
-                shoot(dodge ? "dodge" : "ultimate", f);
+                shoot(dodge ? "laserrun" : "laser", f);
             }
             float span(string a, string b) => time.TryGetValue(b, out var y) && time.TryGetValue(a, out var x) ? y - x : -1;
             var order = string.Join(" > ", time.Where(p => p.Key != "None").OrderBy(p => p.Value).Select(p => $"{p.Key} {p.Value:F1}"));
-            check(new[] { "Rise", "Canopy", "Laser", "Blast", "Approach", "Rings" }.All(time.ContainsKey) && span("Rise", "Canopy") > 0 && span("Canopy", "Laser") > 0 && span("Laser", "Blast") > 0 && span("Blast", "Rings") > 0, $"[battle] {title} : the three attacks follow each other ({order})");
+            check(new[] { "Rise", "Laser", "Blast" }.All(time.ContainsKey) && span("Rise", "Laser") > 0 && span("Laser", "Blast") > 0 && !time.ContainsKey("Icicles"), $"[battle] {title} : only the laser ({order})");
             check(highest > 9 && outside > 13, $"[battle] {title} : flies out of reach ({highest:F1} high, {outside:F1} from the middle)");
             check(offScreen < 38, $"[battle] {title} : the camera keeps looking at the enemy (at most {offScreen:F0} degrees from the middle of the screen)");
             check(burstOff < 40, $"[battle] {title} : the explosion is on the screen (at most {burstOff:F0} degrees from the middle)");
-            check(drops > 20 && unsafe_ == 0 && safe.Length == 3, $"[battle] {title} : crystals fall everywhere except in the {safe.Length} circles of light ({drops} sprays, {unsafe_} inside)");
             check(aimMoved < 0.01f && fired is > 3.4f and < 3.6f && burst is > 8.4f and < 8.65f, $"[battle] {title} : aims 3 s, stops, fires at {fired:F2} s, explodes at {burst:F2} s (moved {aimMoved:F2} after locking)");
-            check(near is > 1.8f and < 4.8f && ringAt is >= 0 and < 0.6f, $"[battle] {title} : appears {near:F1} away from the player, the rings come out after {ringAt:F2} s");
             int harm(string p) => hurt.GetValueOrDefault(p);
-            if (dodge) check(hurt.Values.Sum() == 0, $"[battle] {title} : dashing is enough to escape the crystals, the beam and the shock wave ({string.Join(" / ", hurt.Select(p => $"{p.Key} {p.Value}"))})");
-            else check(harm("Canopy") > 0 && harm("Laser") > 3 && harm("Blast") > 0, $"[battle] {title} : standing still, everything hits (crystals {harm("Canopy")}, beam {harm("Laser")}, explosion {harm("Blast")})");
-            check(MathF.Abs(at(enemy).Y) < 0.05f && at(enemy).Flat().Length() < 9.7f && !(bool)ultimate("Begin")! && ultimate("Phase")!.ToString() == "None", $"[battle] {title} : back on the stage at the end");
-            check(!world.GetPool<Transform>().Entities.ToArray().Any(e => (world.GetName(e) ?? "").StartsWith("Ult") && at(e).Y > -50), $"[battle] {title} : everything is removed at the end");
+            if (dodge) check(hurt.Values.Sum() == 0, $"[battle] {title} : dashing is enough to escape the beam and the shock wave ({string.Join(" / ", hurt.Select(p => $"{p.Key} {p.Value}"))})");
+            else check(harm("Laser") > 3 && harm("Blast") > 0, $"[battle] {title} : standing still, everything hits (beam {harm("Laser")}, explosion {harm("Blast")})");
+            check(home() && left_() == 0, $"[battle] {title} : back on the stage, and everything is removed at the end ({left_()} left)");
             if (save == null) Console.WriteLine($"[Test] [battle] {title} : {total / frames:F1} ms per frame, slowest {slowest:F0} ms (frame {slowestAt})");
         }
 
-        if (keys.Contains('9'))   // 途中でやめる : 空にいる時 / 撃っている時 / 跳んでいる時
-            foreach (var stopAt in new[] { 20, 240, 780 })
+        if (keys.Contains('9'))   // 近づいて爆発
+        {
+            Input.SimulateKeyPress(Keys.Back);
+            Input.SimulateKeyPress(Keys.R);
+            for (int f = 0; f < 60; f++) yield return 0;
+            Input.SimulateKeyPress(Keys.D9);
+            float begun = -1, near = 99, ringAt = -1;
+            bool other = false, stopped = false;
+            var struck = 0;
+            for (int f = 0; f < 300; f++)
             {
-                Input.SimulateKeyPress(Keys.D7);
+                yield return 0;
+                if (begun >= 0 && f / 60.0f > begun + 0.7f && !stopped) { stopped = true; Input.SimulateKeyPress(Keys.Back); }   // くり返さない
+                var phase = ultimate("Phase")!.ToString();
+                other |= phase is "Icicles" or "Laser";
+                if (begun < 0 && phase == "Rings") { begun = f / 60.0f; near = (at(enemy) - at(girl)).Flat().Length(); }
+                struck = Math.Max(struck, all("GlassHit").Count(h => (at(h) - at(girl) - Vector3.UnitY).Length() < 1.0f));
+                if (ringAt < 0 && all("UltRing").Count > 0) ringAt = f / 60.0f - begun;
+                shoot("rings", f);
+            }
+            check(!other && near is > 1.8f and < 4.8f && ringAt is >= 0 and < 0.6f && struck > 0, $"[battle] rings : appears {near:F1} away from the player, the rings come out after {ringAt:F2} s, and hit when the player stands still ({struck} hits)");
+            check(home() && left_() == 0, $"[battle] rings : nothing is left at the end ({left_()} left)");
+        }
+
+        if (keys.Contains('s'))   // 途中でやめる : 跳んでいる時 / つらら / 氷が残っている時 / 光の中 / レーザー
+            foreach (var (key, name, stopAt) in new[] { (Keys.D7, "ultimate", 20), (Keys.D7, "ultimate", 300), (Keys.D7, "ultimate", 700), (Keys.D7, "ultimate", 1130), (Keys.D8, "laser", 420) })
+            {
+                Input.SimulateKeyPress(key);
                 for (int f = 0; f < stopAt; f++) yield return 0;
-                Input.SimulateKeyPress(Keys.D9);
+                var was = ultimate("Phase");
+                Input.SimulateKeyPress(Keys.Back);
                 for (int f = 0; f < 240; f++) yield return 0;
-                var rest = world.GetPool<Transform>().Entities.ToArray().Count(e => (world.GetName(e) ?? "").StartsWith("Ult") && at(e).Y > -50);
                 var stand = Vector3.Transform(Vector3.UnitY, world.Get<Transform>(enemy).Rotation).Y;
-                check(MathF.Abs(at(enemy).Y) < 0.05f && at(enemy).Flat().Length() < 9.7f && stand > 0.999f && rest == 0 && world.Get<Transform>(enemy).Scale.X > 0.5f, $"[battle] ultimate : stopped after {stopAt / 60.0f:F1} s, it comes back down and nothing is left ({rest} left)");
+                check(home() && stand > 0.999f && left_() == 0 && ultimate("Ice") == null && world.Get<Transform>(enemy).Scale.X > 0.5f, $"[battle] {name} : stopped after {stopAt / 60.0f:F1} s ({was}), it comes back and nothing is left ({left_()} left)");
             }
 
         if (keys.Contains('p'))   // 順番 : 攻撃の前に跳ぶ。攻撃を始めた時の距離を見る
         {
             Input.SimulateKeyPress(Keys.D0);
-            var seen = new List<string>();
+            var order_ = new List<string>();
             var close = new List<float>();
             var jumps = 0;
             var place = at(enemy);
             bool wasChant = false, wasOther = false, special = false;
-            for (int f = 0; f < 60 * 80; f++)
+            for (int f = 0; f < 60 * 115; f++)
             {
                 yield return 0;
                 if ((at(enemy) - place).Length() > 1) jumps++;
                 place = at(enemy);
                 bool chant = all("GlassChant").Count > 0, other = all("LightCircle").Count > 0;
                 var distance = (at(enemy) - at(girl)).Flat().Length();
-                if (chant && !wasChant) { seen.Add($"glass {distance:F1}"); close.Add(distance); }
-                if (other && !wasOther) seen.Add($"other {distance:F1}");
-                if (!special && ultimate("Phase")!.ToString() == "Canopy") { special = true; seen.Add($"ultimate {f / 60} s"); }
+                if (chant && !wasChant) { order_.Add($"glass {distance:F1}"); close.Add(distance); }
+                if (other && !wasOther) order_.Add($"other {distance:F1}");
+                if (!special && ultimate("Phase")!.ToString() == "Icicles") { special = true; order_.Add($"ultimate {f / 60} s"); }
+                foreach (var (p, n) in new[] { ("Laser", "laser"), ("Rings", "rings") }) if (ultimate("Phase")!.ToString() == p && !order_.Contains(n)) order_.Add(n);
                 (wasChant, wasOther) = (chant, other);
                 shoot("order", f);
             }
-            Input.SimulateKeyPress(Keys.D9);
-            check(jumps >= 3 && close.Count >= 2 && close.All(d => d < 4.8f) && special, $"[battle] order : blinks before the attacks, and the ultimate comes at the end ({jumps} times : {string.Join(" / ", seen)})");
+            Input.SimulateKeyPress(Keys.Back);
+            check(jumps >= 3 && close.Count >= 2 && close.All(d => d < 4.8f) && special && order_.Contains("laser") && order_.Contains("rings"), $"[battle] order : blinks before the attacks, and the ultimate comes at the end ({jumps} times : {string.Join(" / ", order_)})");
             for (int f = 0; f < 420; f++) yield return 0;
         }
 
         if (keys.Contains('w'))
         {
-            Input.SimulateKeyPress(Keys.D9);   // 攻撃しない
+            Input.SimulateKeyPress(Keys.Back);   // 攻撃しない
             Input.SimulateKeyHold(Keys.ShiftKey, true);
             float farthest = 0, nearest = 99, height = 0;
             foreach (var key in new[] { Keys.W, Keys.D, Keys.S, Keys.A })
