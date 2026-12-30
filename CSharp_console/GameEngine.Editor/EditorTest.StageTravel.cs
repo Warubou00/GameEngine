@@ -5,7 +5,7 @@ namespace GameEngine.Editor;
 // ==========================================================================
 // SampleProject の toon_stage → 天界の門 → battle_stage の流れの確認
 //   --editor-test --editor-test-section stage-travel --project <SampleProject>
-//     ガラスの階段を上る (足が離れない / 落ちない) → 門に入る → 真っ白 → ロード中の表示 → battle_stage に変わる
+//     ガラスの道を上る (前に進むだけで、カメラが道なりに曲がる。足が離れない / 落ちない) → 山の頂上 → さらに上の空の門に入る → 真っ白 → ロード中の表示 → battle_stage に変わる
 //     → 白が晴れて、女の子が門から歩いてくる (正面 → 右斜め前) → カメラが敵へ → 敵の紹介 → 戦いが始まる
 //   環境変数 BATTLE_KEYS : s = 階段と門を、いろいろな所から撮るだけ / BATTLE_SAVE / BATTLE_STEP は、battle-player と同じ
 // ==========================================================================
@@ -41,10 +41,15 @@ internal sealed partial class EditorTest
         var eye = world.Find("Main Camera");
         var gate = world.Find("Celestial Gate");
         var door = at(gate);
-        var bottom = at(world.Find("Glass Step 01"));
+        var bottom = at(world.Find("Glass Step 001"));
         void place(Vector3 to) { if (_app.Engine.Physics.Raycast(to + Vector3.UnitY * 0.8f, -Vector3.UnitY, out var under, 5)) to = under.Point; world.Get<Transform>(girl).Position = to; set(girl, "StageWalker", "LastPosition", to); set(girl, "StageWalker", "Yaw", 0.0f); set(girl, "StageWalker", "Pitch", 14.0f); }
-        var steps = Enumerable.Range(1, 40).Count(i => !world.Find($"Glass Step {i:d2}").IsNull);
-        check(steps is >= 18 and <= 24, $"[stage-travel] a stairway of {steps} glass steps ({at(world.Find($"Glass Step {steps:d2}")).Y - bottom.Y:F1} high)");
+        var road = Enumerable.Range(1, 400).Select(i => world.Find($"Glass Step {i:d3}")).TakeWhile(e => !e.IsNull).Select(at).ToArray();
+        var summit = at(world.Find("Glass Platform Summit"));
+        var highest = 0.0f;   // 地形の一番高い所
+        for (float x = -30; x < 56; x += 1) for (float z = 40; z < 95; z += 1) if (_app.Engine.Physics.Raycast(new Vector3(x, 45, z), -Vector3.UnitY, out var top, 60) && world.GetName(top.Entity) == "Stage_COL") highest = MathF.Max(highest, top.Point.Y);
+        check(road.Length > 100 && door.Y > highest + 8 && summit.Y > highest - 0.5f, $"[stage-travel] a road of {road.Length} glass steps to the summit ({summit.Y:F1}, the terrain is {highest:F1} high) and on to the gate in the sky ({door.Y:F1})");
+        var gap = Enumerable.Range(1, road.Length - 1).First(i => (road[i] - road[i - 1]).Length() > 3);   // 台地の上を歩く所
+        var stones = Enumerable.Range(1, 40).Select(i => world.Find($"Glass Stone {i:d2}")).TakeWhile(e => !e.IsNull).Select(at).Append(road[gap]).ToArray();
 
         // ---------- 上る ----------
         place(bottom + new Vector3(0, 0.6f, -3));
@@ -52,15 +57,14 @@ internal sealed partial class EditorTest
         if ((Environment.GetEnvironmentVariable("BATTLE_KEYS") ?? "").Contains('s'))
         {
             set(girl, "StageWalker", "OrbitCamera", false);
-            var middle = (bottom + door) * 0.5f;
             var views = new (Vector3 From, Vector3 At)[]
             {
-                (bottom + new Vector3(-5, 2.2f, -9), middle + Vector3.UnitY * 3), (bottom + new Vector3(0.4f, 1.7f, -4), door + Vector3.UnitY * 3), (middle + new Vector3(9, 3, -4), middle + new Vector3(0, 1, 2)), (door + new Vector3(-1.2f, 1.7f, -7.5f), door + Vector3.UnitY * 3.2f),
-                (door + new Vector3(3.2f, 1.6f, -4.2f), door + new Vector3(0, 2.4f, 0.7f)), (bottom + new Vector3(-1.6f, 2.2f, 2.5f), bottom + new Vector3(0, 0.9f, 4.5f)), (door + new Vector3(4, 5, 9), door + Vector3.UnitY * 2), (bottom + new Vector3(-14, 6, -30), door + Vector3.UnitY * 1),
+                (new Vector3(20, 0.5f, -42), door), (new Vector3(3, 11, 12), door - Vector3.UnitY * 12), (bottom + new Vector3(0.4f, 1.7f, -5), door - Vector3.UnitY * 8), (road[gap - 1] + new Vector3(0.6f, 1.6f, -1.5f), road[gap] + Vector3.UnitY),
+                (road[gap] + new Vector3(0.3f, 1.8f, -3.5f), road[gap + 14] + Vector3.UnitY), (new Vector3(14, 34, 40), summit), (road[gap + 55] + new Vector3(0, 2, -1), road[gap + 70]), (summit + new Vector3(-4, 2.4f, 1), door), (door + new Vector3(-1.2f, 1.7f, -9), door + Vector3.UnitY * 3.2f), (new Vector3(-60, 58, 20), summit + new Vector3(8, 0, 0)), (new Vector3(30, 60, 110), summit + new Vector3(8, 2, 0)), (road[gap + 120] + new Vector3(0, 1.8f, 0), road[gap + 135] + Vector3.UnitY),
             };
             for (int v = 0; v < views.Length; v++)
             {
-                if (v == 5) place(bottom + new Vector3(0, 1.9f, 3.4f));
+                if (v == 4) place(road[gap + 2]);
                 for (int i = 0; i < 24; i++)
                 {
                     ref var camera = ref world.Get<Transform>(eye);
@@ -79,21 +83,30 @@ internal sealed partial class EditorTest
         string scene() => scenes.ActiveScene?.Name ?? "";
         Entity travel() => world.Find("Stage Travel");
         string state() => travel().IsNull ? "" : get(travel(), "StageTravel", "State")!.ToString()!;
-        float worst = 0, glow = 0; var began = -1; var frames = 0; var last = at(girl); var still = 0;
+        float worst = 0, glow = 0, peak = 99; var stone = 0; var began = -1; var frames = 0; var last = at(girl); var still = 0;
         Input.SimulateKeyHold(Keys.W, true);
-        for (int f = 0; f < 900 && began < 0 && still < 60; f++)
+        for (int f = 0; f < 4200 && began < 0 && still < 60; f++)
         {
             yield return 0;
             frames = f;
             var p = at(girl);
             still = (p - last).Length() < 1e-4f ? still + 1 : 0;
             last = p;
+            peak = MathF.Min(peak, (p - summit).Length());
+            // 台地の上だけは、道しるべの板の方へ向く。ガラスの道では、前に進むだけ
+            if ((p - road[gap - 1]).Flat().Length() < 0.8f) stone = Math.Max(stone, 1);
+            if (stone > 0 && stone <= stones.Length)
+            {
+                var to = (stones[stone - 1] - p).Flat();
+                if (to.Length() < 0.5f) stone++;
+                set(girl, "StageWalker", "Yaw", MathEx.SignedAngle(Vector3.UnitZ, to, Vector3.UnitY));
+            }
             worst = MathF.Max(worst, physics.Raycast(p + Vector3.UnitY * 0.8f, -Vector3.UnitY, out var hit, 3) ? MathF.Abs(p.Y - hit.Point.Y) : 9);
             glow = MathF.Max(glow, (float)get(gate, "StageGate", "Glow")!);
             if (state() == "Entering") began = f;
             shoot("climb", f);
         }
-        check(began > 0 && worst < 0.15f && glow > 0.9f, $"[stage-travel] climbs the stairs and enters the gate ({frames / 60.0f:F1} s, worst gap {worst:F3}, the steps light up {glow:F2}, at {at(girl) - door:F2} from the gate)");
+        check(began > 0 && worst < 0.15f && glow > 0.9f && peak < 3.5f, $"[stage-travel] climbs over the summit ({peak:F1} from the middle) and enters the gate ({frames / 60.0f:F1} s, worst gap {worst:F3}, the steps light up {glow:F2}, at {at(girl) - door:F2} from the gate)");
         if (began < 0) { Input.SimulateKeyHold(Keys.W, false); yield break; }
 
         // ---------- 白く光って、次のシーンへ ----------
