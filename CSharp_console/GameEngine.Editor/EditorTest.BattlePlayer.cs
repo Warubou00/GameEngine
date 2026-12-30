@@ -630,7 +630,7 @@ internal sealed partial class EditorTest
             bool on() => (bool)get(enemy, "EnemyRage", "On")!;
             set(enemy, "EnemyBattle", "Manual", false);
             set(enemy, "EnemyBattle", "Timer", -30.0f);
-            set(enemy, "BattleHealth", "Left", max * 0.505f);
+            set(enemy, "BattleHealth", "Left", max * 0.5f + 5);
             Input.SimulateKeyPress(Keys.F);
             float level() => (float)world.Pools.First(p => p.ComponentType.Name == "EnemyUltimate").ComponentType.Assembly.GetType("GameEngine_console.BattleDusk")!.GetField("Level", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
             int began = -1, burst = -1, ended = -1, flamesDuring = 0, flamesAfter = 0; float lowest = 99, near = 99; var eye = world.Find("Main Camera");

@@ -72,9 +72,11 @@ internal sealed partial class EditorTest
             ("魔法1 等 魔法2", 1), ("魔法1 等 魔法2 近 ガラス1", 2), ("魔法1 等 魔法2 近 ガラス2", 2), ("魔法1 等 魔法2 近 ガラス1の追撃", 2), ("魔法1 魔法2 等 大魔法2", 3),
             ("魔法1 等 魔法2 大魔法2", 3), ("魔法1 等 魔法2 等 大魔法2", 3), ("ガラス3 ガラス3", 2), ("ガラス3 ガラス3 ガラス3", 2), ("ガラス3 ガラス3 魔法3", 1),
             ("ガラス3 ガラス3 魔法4", 1), ("ガラス3 ガラス3 魔法3 魔法4", 1), ("ガラス3 ガラス3 大魔法2", 3), ("ガラス3 ガラス3 ガラス3 大魔法2", 3), ("ガラス3 ガラス3 ビーム2", 3),
-            ("ガラス3 ガラス3 ガラス3 ビーム2", 3), ("大魔法2 ガラス1", 2), ("大魔法2 ガラス2", 2), ("大魔法2 ガラス1の追撃", 2), ("大魔法2 ガラス3", 2),
+            ("ガラス3 ガラス3 ガラス3 ビーム2", 3), ("大魔法2 ガラス1", 2), ("大魔法2 近 ガラス2", 2), ("大魔法2 ガラス1の追撃", 2), ("大魔法2 ガラス3", 2),
             ("大魔法2 ガラス3 ガラス3", 2), ("大魔法2 ビーム2", 3), ("大魔法2", 3), ("ビーム2", 3), ("必殺技2", 5)
         };
+        var glass = (System.Collections.IEnumerable)assembly.GetType("GameEngine_console.GlassField")!.GetField("All", any)!.GetValue(null)!;
+        object? of(object o, string field) => o.GetType().GetField(field, any)!.GetValue(o);
         var ranges = new[] { ('p', 1, 12), ('s', 13, 21), ('u', 22, 30) };
         foreach (var (key, from, to) in ranges)
         {
@@ -85,7 +87,7 @@ internal sealed partial class EditorTest
                 for (int i = 0; i < 40; i++) { safe(); yield return 0; }
                 var (steps, tail) = table[route - 1];
                 set(enemy, "EnemyBattle", "Request", 200 + route);
-                var seen = new List<string>(); var links = new List<float>(); var warps = new List<string>(); var casts = new List<string>();
+                var seen = new List<string>(); var links = new List<float>(); var stars = new List<float>(); var blades = new HashSet<object>(glass.Cast<object>()); var bladeAt = -1; var warps = new List<string>(); var casts = new List<string>();
                 int before = -1, linked = -1, cast = -1, ended = -1, launched = 0, wrong = 0, royal = -1; float distance = 0; var phase = "";
                 var made = (int)get(enemy, "EnemyCombo", "Started")!;
                 for (int f = 0; f < 3600; f++)
@@ -93,6 +95,8 @@ internal sealed partial class EditorTest
                     safe();
                     yield return 0;
                     if (get(enemy, "EnemyBattle", "Steps") is not int[] codes) { if (seen.Count > 0) { ended = f; break; } continue; }
+                    // ガラス3 の刃が、本当に出た時
+                    foreach (var field in glass) if (steps.Contains("ガラス3") && of(field, "Small") is true && (float)of(field, "Burst")! >= 0 && blades.Add(field)) { if (bladeAt >= 0 && f - bladeAt < 60) stars.Add((f - bladeAt) / 60.0f); bladeAt = f; }
                     var index = battle<int>("Step");
                     var now = battle<object>("Phase").ToString()!;
                     if (index != before)
@@ -121,9 +125,10 @@ internal sealed partial class EditorTest
                     shoot($"route{route}", f);
                 }
                 var left = battle<float>("Gap");
+                var pairs = steps.Split(' ').Zip(steps.Split(' ').Skip(1)).Count(p => p is ("ガラス3", "ガラス3"));
                 var after = seen.Count > 0 && seen[^1] is "ビーム2" ? 3 : seen.Count > 0 && seen[^1] is "必殺技2" ? (linked - royal) / 60.0f : (ended - linked) / 60.0f + left;
-                check(string.Join(" ", seen) == steps && wrong == 0 && links.All(l => MathF.Abs(l - 0.4f) < 0.035f) && MathF.Abs(after - tail) < 0.06f && ended > 0,
-                    $"[battle-routes] {route} : {string.Join(" → ", seen)} (between {string.Join(" ", links.Select(l => l.ToString("F2")))} s, warps {string.Join(" ", warps)}, rest {after:F2} s, wrong {wrong}; {string.Join(", ", casts)})");
+                check(string.Join(" ", seen) == steps && wrong == 0 && stars.Count == pairs && stars.All(t => MathF.Abs(t - 0.8f) < 0.02f) && links.All(l => MathF.Abs(l - 0.4f) < 0.035f) && MathF.Abs(after - tail) < 0.06f && ended > 0,
+                    $"[battle-routes] {route} : {string.Join(" → ", seen)} (blades every {string.Join(" ", stars.Select(l => l.ToString("F2")))} s, between {string.Join(" ", links.Select(l => l.ToString("F2")))} s, warps {string.Join(" ", warps)}, rest {after:F2} s, wrong {wrong}; {string.Join(", ", casts)})");
                 for (int i = 0; i < 400 && (world.Pools.FirstOrDefault(p => p.ComponentType.Name == "LightOrb")?.Count > 0 || blinking()); i++) { safe(); yield return 0; }
             }
         }
