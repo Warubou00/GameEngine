@@ -50,14 +50,32 @@ internal sealed partial class EditorTest
         for (int f = 0; f < 200; f++) yield return 0;
         shoot("start");
         check(!attacking() && hits() == 0 && MathF.Abs(apart() - 7.5f) < 0.01f, $"[battle-debug] nothing happens until a key is pressed ({apart():F1} away)");
-        check(words("Attacks").Contains("必殺技") && words("Attacks").Contains("極太レーザー") && words("Attacks").Contains("近づいて爆発") && words("Options").Contains("くり返す") && words("State").Contains("命中 0"), "[battle-debug] the panel shows the keys and the state");
+        check(new[] { "1  魔法1", "2  魔法2", "O  魔法3", "P  魔法4", "6  ガラス1", "G  ガラス1の追撃", "9  ガラス2", "I  ガラス3", "3  大魔法1", "4  大魔法2", "7  必殺技1", "U  必殺技2", "8  ビーム1", "Y  ビーム2", "5  ワープ" }.All(words("Attacks").Contains) && words("Options").Contains("くり返す") && words("State").Contains("命中 0"), "[battle-debug] the panel shows the keys and the state");
 
         // 1 回押す = 1 回だけ。案山子に当たる
-        foreach (var (key, name, kind, frames, look) in new[] { (Keys.D1, "barrage", "Bullets", 420, 130), (Keys.D2, "funnel", "Bullets", 420, 215), (Keys.D3, "blast", "Explosions", 620, 400), (Keys.D4, "scatter", "Explosions", 700, 330), (Keys.D6, "glass", "Glasses", 480, 215), (Keys.D7, "ultimate", "Glasses", 1810, 330), (Keys.D8, "laser", "Explosions", 960, 500), (Keys.D9, "rings", "Glasses", 300, 80) })
+        // 名前は State に出る。rage : 1 = 覚醒の後 / 0 = 前 (技が決める物は、押した時に変わる)
+        var keys = Environment.GetEnvironmentVariable("BATTLE_KEYS") ?? "abc";   // a = 覚醒の前の技 / b = 覚醒の後の技 / c = 操作
+        foreach (var (key, name, title, kind, rage, frames, look) in new[]
         {
+            (Keys.D1, "magic1", "魔法1", "Bullets", 0, 420, 130), (Keys.D2, "magic2", "魔法2", "Bullets", 0, 420, 215), (Keys.D3, "bigmagic1", "大魔法1", "Explosions", 0, 620, 400), (Keys.D6, "glass1", "ガラス1", "Glasses", 0, 480, 215),
+            (Keys.D8, "beam1", "ビーム1", "Explosions", 0, 960, 500), (Keys.D9, "glass2", "ガラス2", "Glasses", 0, 300, 80),
+            (Keys.D4, "bigmagic2", "大魔法2", "Explosions", 1, 700, 250), (Keys.D7, "ultimate1", "必殺技1", "Glasses", 1, 1810, 330), (Keys.U, "ultimate2", "必殺技2", "Glasses", 1, 1810, 330), (Keys.Y, "beam2", "ビーム2", "Explosions", 1, 960, 330),
+            (Keys.O, "magic3", "魔法3", "Bullets", 1, 300, 50), (Keys.P, "magic4", "魔法4", "Bullets", 1, 300, 70), (Keys.I, "glass3", "ガラス3", "Glasses", 1, 240, 45), (Keys.G, "glass1follow", "ガラス1 ＋ ガラス1の追撃", "Glasses", 1, 480, 100)
+        })
+        {
+            if (!keys.Contains(rage == 0 ? 'a' : 'b')) continue;
             Input.SimulateKeyPress(Keys.R);
             for (int f = 0; f < 5; f++) yield return 0;
+            if (key == Keys.P)   // 渦は、離れるほど弾のすき間が広い (遠いと、止まっている案山子の横を抜ける)。近づけてから
+            {
+                Input.SimulateKeyHold(Keys.Q, true);
+                for (int f = 0; f < 60; f++) yield return 0;
+                Input.SimulateKeyHold(Keys.Q, false);
+                for (int f = 0; f < 3; f++) yield return 0;
+            }
             Input.SimulateKeyPress(key);
+            var alone = kind is not null && key is Keys.O or Keys.P or Keys.I;   // 本体は立ったまま
+            var shown = false; var flames = 0;
             var begun = 0;
             var was = false;
             var lean = 0.0f;
@@ -69,13 +87,23 @@ internal sealed partial class EditorTest
                 was = now;
                 lean = MathF.Max(lean, MathEx.Angle(Vector3.Transform(Vector3.UnitY, world.Get<Transform>(dummy).Rotation), Vector3.UnitY));
                 if (f == look) shoot(name);
+                shown |= words("State").StartsWith(title + "  ");
+                flames = Math.Max(flames, world.Pools.FirstOrDefault(p => p.ComponentType.Name == "DarkFlame")?.Count ?? 0);
             }
-            check(begun == 1 && !attacking() && count(kind) > 0 && lean > 1, $"[battle-debug] {name} : once for one key, and it hits the dummy ({begun} times, bullets {count("Bullets")} / explosions {count("Explosions")} / glass {count("Glasses")}, leans {lean:F0} degrees)");
+            check(begun == (alone ? 0 : 1) && !attacking() && shown && (bool)of(enemy, "EnemyRage", "On")! == (rage == 1) && (key != Keys.U || flames > 0) && (key != Keys.D7 || flames == 0) && count(kind) > 0 && lean > 1, $"[battle-debug] {name} : once for one key with its name ({shown}, {begun} times, {flames} flames left), and it hits the dummy ( bullets {count("Bullets")} / explosions {count("Explosions")} / glass {count("Glasses")}, leans {lean:F0} degrees)");
         }
 
-        // 瞬間移動 : 詰める → 離れる
+        if (keys.Contains('c')) {
+        // ワープ : 詰める → 離れる
+        var yaw = (float)of(girl, "StageWalker", "Yaw")!;
+        Input.SimulateKeyHold(Keys.A, true);   // 動いて、カメラの向きも変える
+        for (int f = 0; f < 30; f++) yield return 0;
+        Input.SimulateKeyHold(Keys.A, false);
+        { var pool = world.Pools.First(p => p.ComponentType.Name == "StageWalker"); var eye = pool.GetBoxed(girl.Id)!; eye.GetType().GetField("Yaw")!.SetValue(eye, yaw + 60); eye.GetType().GetField("Pitch")!.SetValue(eye, -20.0f); pool.SetBoxed(girl, eye); }
+        for (int f = 0; f < 10; f++) yield return 0;
         Input.SimulateKeyPress(Keys.R);
         for (int f = 0; f < 10; f++) yield return 0;
+        check(MathF.Abs((float)of(girl, "StageWalker", "Yaw")! + 42) < 0.5f && MathF.Abs((float)of(girl, "StageWalker", "Pitch")! - 9) < 0.5f, "[battle-debug] R turns the camera back to the start");
         check(hits() == 0 && MathF.Abs(apart() - 7.5f) < 0.01f, "[battle-debug] R clears the hits and puts everything back");
         Input.SimulateKeyPress(Keys.D5);
         for (int f = 0; f < 90; f++) yield return 0;
@@ -184,6 +212,7 @@ internal sealed partial class EditorTest
         Input.SimulateKeyPress(Keys.Back);
         for (int f = 0; f < 5; f++) yield return 0;
         check(auto >= 2 && !attacking(), $"[battle-debug] 0 plays the attacks in order, Backspace stops ({auto})");
+        }
 
         _app.TogglePlay();
         for (int i = 0; i < 3; i++) yield return 0;
