@@ -89,7 +89,9 @@ internal sealed partial class EditorTest
         if (keys.Contains('i') && has("BattleIntro"))
         {
             // 登場 : カメラが近づき、名前が出て、戦いが始まる。その間は動けない
+            // (門から歩いてくる場面は stage-travel で見る。ここでは、敵の紹介が始まる所から数える)
             var eye = world.Find("Main Camera");
+            for (int f = 0; f < 700 && (bool)get(hud, "BattleIntro", "Arriving")!; f++) { yield return 0; shoot("arrive", f); }
             float start = -1, closest = 99, name = 0, bars = 1, panels = 1; var length = 0; var from = at(girl); var opened = -1; var played = false;
             Input.SimulateKeyHold(Keys.W, true);
             for (int f = 0; f < 520; f++)
