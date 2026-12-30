@@ -48,7 +48,7 @@ internal sealed partial class EditorTest
         string? env(string name) => Environment.GetEnvironmentVariable(name);
         int number(string name, int otherwise) => int.TryParse(env(name), out var n) ? n : otherwise;
         var save = env("BATTLE_SAVE");
-        var keys = env("BATTLE_KEYS") ?? "acldjmhgvinkr";
+        var keys = env("BATTLE_KEYS") ?? "acldjmqhgvinkr";
         int step = Math.Max(number("BATTLE_STEP", 6), 1), first = number("BATTLE_FIRST", 0), last = number("BATTLE_LAST", 99999);
         _app.CloseToolWindowsForTest();
         _app.OpenScene(full);
@@ -262,6 +262,47 @@ internal sealed partial class EditorTest
                 shoot("magic", f);
             }
             check(distance < 0.5f && before - life(enemy) is > 100 and < 115, $"[battle-player] the spell appears at the enemy ({distance:F1} away) and hurts it ({before - life(enemy):F0} damage)");
+        }
+
+        if (keys.Contains('q') && has("HealItem"))
+        {
+            // 回復アイテム : 十字キーの右。50 % ずつ、5 個。満タン / 無い時は減らない。やり直すと戻る
+            rest();
+            var magic = world.Find("Magic HUD");
+            int left() => (int)get(girl, "HealItem", "Left")!;
+            string text(string name) => UI.GetWidget(magic)!.GetWidget<UTextBlock>(name)!.Text;
+            void hp(float value) => set(girl, "BattleHealth", "Left", value);
+            for (int i = 0; i < 20; i++) yield return 0;
+            Input.SimulateKeyPress(Keys.Right);
+            for (int i = 0; i < 60; i++) { yield return 0; if (i == 5) check(left() == 5 && text("SpellName").Contains("満タン"), $"[battle-player] heal : at full health nothing is used ({left()}, {text("SpellName")})"); }
+            hp(20);
+            Input.SimulateKeyHold(Keys.D, true);
+            Input.SimulateKeyPress(Keys.Right);
+            var from = at(girl); var early = 0.0f; var effect = false;
+            for (int f = 0; f < 60; f++) { yield return 0; if (f == 10) early = life(girl); effect |= all("GirlHeal").Count > 0; shoot("heal", f); }
+            Input.SimulateKeyHold(Keys.D, false);
+            check(MathF.Abs(life(girl) - 70) < 0.01f && early is > 25 and < 60 && effect && (at(girl) - from).Length() > 2 && left() == 4 && text("ItemCount") == "×4", $"[battle-player] heal : half of the health comes back little by little while running (20 > {early:F0} > {life(girl):F0}, {text("ItemCount")})");
+            Input.SimulateKeyPress(Keys.Right);
+            for (int i = 0; i < 60; i++) yield return 0;
+            check(life(girl) == 100 && left() == 3, $"[battle-player] heal : never more than full ({life(girl):F0}, {left()} left)");
+            for (int n = 0; n < 3; n++)
+            {
+                hp(10);
+                Input.SimulateKeyPress(Keys.Right);
+                for (int i = 0; i < 60; i++) yield return 0;
+            }
+            hp(10);
+            Input.SimulateKeyPress(Keys.Right);
+            for (int i = 0; i < 20; i++) { yield return 0; shoot("empty", i); }
+            check(left() == 0 && life(girl) == 10 && text("SpellName").Contains("ありません") && text("ItemCount") == "×0", $"[battle-player] heal : 5 items, then nothing ({life(girl):F0}, {text("SpellName")}, {text("ItemCount")})");
+            check(get(girl, "MagicCaster", "Selected")!.ToString() == "Up", "[battle-player] heal : the selected spell stays");
+            hp(1);
+            attack(5);
+            for (int f = 0; f < 560; f++) { yield return 0; if (f == 400) Input.SimulateKeyPress(Keys.Right); }
+            check(get(hud, "BattleHud", "Result")!.ToString() == "Lost" && life(girl) == 0, "[battle-player] heal : it cannot be used after the defeat");
+            Input.SimulateKeyPress(Keys.Enter);
+            for (int i = 0; i < 40; i++) yield return 0;
+            check(left() == 5 && life(girl) == 100, $"[battle-player] heal : trying again gives {left()} items");
         }
 
         if (keys.Contains('h'))

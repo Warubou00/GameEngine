@@ -62,7 +62,7 @@ internal sealed partial class EditorTest
         float eye() => (world.Get<Transform>(world.Find("Main Camera")).WorldPosition - world.Get<Transform>(world.Find("Toon Girl")).WorldPosition).Length();
         IEnumerable<int> press(GamepadButton button) { pad(button); for (int i = 0; i < 3; i++) yield return 0; pad(); for (int i = 0; i < 24; i++) yield return 0; }
 
-        check(slots() == "Fire Ice Thunder -" && chosen() == "Up" && title() == "炎", $"[girl-spells] start : {slots()}, selected {chosen()} ({title()})");
+        check(slots() == "Fire Ice Thunder HealPotion" && chosen() == "Up" && title() == "炎", $"[girl-spells] start : {slots()}, selected {chosen()} ({title()})");
         shot("0_start");
         var before = eye();
         foreach (var _ in press(GamepadButton.DPadLeft)) yield return 0;
@@ -72,7 +72,7 @@ internal sealed partial class EditorTest
         check(chosen() == "Down" && title() == "雷", $"[girl-spells] D-pad down selects thunder ({chosen()}, {title()})");
         shot("2_thunder");
         foreach (var _ in press(GamepadButton.DPadRight)) yield return 0;
-        check(chosen() == "Down" && title() != "雷", $"[girl-spells] D-pad right : empty, thunder stays selected ({chosen()}, {title()})");
+        check(chosen() == "Down" && title().Contains("満タン") && hud.GetWidget<UTextBlock>("ItemCount")!.Text == "×5", $"[girl-spells] D-pad right : the healing item, not used at full health, thunder stays selected ({chosen()}, {title()})");
         foreach (var _ in press(GamepadButton.DPadUp)) yield return 0;
         check(chosen() == "Up" && MathF.Abs(eye() - before) < 0.05f, $"[girl-spells] D-pad up selects fire, the camera does not move ({before:F2} -> {eye():F2})");
 
@@ -81,20 +81,20 @@ internal sealed partial class EditorTest
         check(hud.GetWidget("SetPanel")!.IsVisible, "[girl-spells] View opens the set mode");
         shot("3_set");
         foreach (var _ in press(GamepadButton.DPadUp)) yield return 0;
-        check(slots() == "Ice Fire Thunder -", $"[girl-spells] set mode : up changes to ice and swaps with left ({slots()})");
+        check(slots() == "Ice Fire Thunder HealPotion", $"[girl-spells] set mode : up changes to ice and swaps with left ({slots()})");
         foreach (var _ in press(GamepadButton.DPadRight)) yield return 0;
-        check(slots() == "Ice - Thunder Fire", $"[girl-spells] set mode : right takes fire ({slots()})");
+        check(slots() == "Ice Fire Thunder HealPotion", $"[girl-spells] set mode : right stays the healing item ({slots()})");
         shot("4_swapped");
         foreach (var _ in press(GamepadButton.Back)) yield return 0;
-        check(!hud.GetWidget("SetPanel")!.IsVisible && chosen() == "Right" && title() == "炎", $"[girl-spells] the selection follows the spell ({chosen()}, {title()})");
+        check(!hud.GetWidget("SetPanel")!.IsVisible && chosen() == "Left" && title() == "炎", $"[girl-spells] the selection follows the spell ({chosen()}, {title()})");
 
         // キーボードと、枠のクリック
         Input.SimulateKeyPress(Keys.Up);
         for (int i = 0; i < 24; i++) yield return 0;
         check(chosen() == "Up" && title() == "氷", $"[girl-spells] arrow up selects the new spell ({chosen()}, {title()})");
-        hud.GetWidget<UButton>("ButtonRight")!.Click();
+        hud.GetWidget<UButton>("ButtonLeft")!.Click();
         for (int i = 0; i < 24; i++) yield return 0;
-        check(chosen() == "Right", $"[girl-spells] clicking a slot selects it ({chosen()})");
+        check(chosen() == "Left", $"[girl-spells] clicking a slot selects it ({chosen()})");
         // 撃っている途中で選び直しても、撃ち始めた魔法が出る
         Input.SimulateKeyPress(Keys.X);
         for (int i = 0; i < 30; i++) yield return 0;
@@ -107,7 +107,7 @@ internal sealed partial class EditorTest
         _app.TogglePlay();
         for (int i = 0; i < 60; i++) yield return 0;
         hud = UI.GetWidget(World.Find("Magic HUD"))!;
-        check(slots() == "Fire Ice Thunder -", $"[girl-spells] playing again starts from the scene's slots ({slots()})");
+        check(slots() == "Fire Ice Thunder HealPotion", $"[girl-spells] playing again starts from the scene's slots ({slots()})");
         _app.TogglePlay();
         systems.Remove(injector);
         states.SetValue(Activator.CreateInstance(stateType)!, 0);
