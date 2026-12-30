@@ -8,6 +8,7 @@ namespace GameEngine.Editor;
 //     a 光の弾   : 3 連射。敵の方を向き、弾が当たって敵の体力が減る。3 発目は大きい
 //     c ため     : 押し続けてから離すと、大きな弾が 1 つ出る。普通の弾より大きく減る
 //     l ロックオン : 切 → 入で、カメラが敵を追う。もう一度で、追わなくなる / 魔法陣と 王の雫 の間は追わない
+//     b ビームとロックオン : ビーム1 / ビーム2 で敵が遠くの空にいる間も、走り回っても、カメラが追い続ける (敵が画面に入っている)
 //     d 回避     : 入力の向きへ動き、始めは当たらない。入力が無ければ後ろへ
 //     j ジャスト : 弾が当たる直前に避けると、まわりが遅くなり、終わると元の速さに戻る。魔法がすぐに出る
 //     s 特別な魔法 : ジャスト回避の後は、炎 = 大ダメージ / 氷 = スローが延びて、次の 1 回を防ぐ盾 / 雷 = 敵のそばへ飛び、光の弾につながる
@@ -49,7 +50,7 @@ internal sealed partial class EditorTest
         string? env(string name) => Environment.GetEnvironmentVariable(name);
         int number(string name, int otherwise) => int.TryParse(env(name), out var n) ? n : otherwise;
         var save = env("BATTLE_SAVE");
-        var keys = env("BATTLE_KEYS") ?? "acldjsmqhgvinkrt";
+        var keys = env("BATTLE_KEYS") ?? "aclbdjsmqhgvinkrt";
         int step = Math.Max(number("BATTLE_STEP", 6), 1), first = number("BATTLE_FIRST", 0), last = number("BATTLE_LAST", 99999);
         _app.CloseToolWindowsForTest();
         _app.OpenScene(full);
@@ -197,6 +198,69 @@ internal sealed partial class EditorTest
             check(MathF.Abs(yaw() + 100) < 0.1f, "[battle-player] pressing again turns lock-on off");
         }
 
+        if (keys.Contains('b') && has("EnemyTrinity"))
+        {
+            var lens_ = world.Find("Main Camera");
+            // 画面の中の場所 (-1 ～ 1)。後ろなら 9
+            Vector2 onScreen(Vector3 p)
+            {
+                var pose = world.Get<Transform>(lens_);
+                var v = Vector3.Transform(p - pose.Position, Quaternion.Conjugate(pose.Rotation));
+                var tall = MathF.Tan(world.Get<Camera>(lens_).FieldOfView * 0.5f * MathF.PI / 180);
+                return v.Z < 0.5f ? new Vector2(9, 9) : new Vector2(v.X / (v.Z * tall * 16 / 9), v.Y / (v.Z * tall));
+            }
+            // 敵は舞台の中心の向こう側へ飛ぶ : 端で戦っていると、カメラの真横へ行く
+            foreach (var (title, request, pitch, edge) in new[] { ("beam 1", 7, 14.0f, 0.0f), ("beam 1, looking down", 7, 45.0f, 0.0f), ("beam 1 from the edge", 7, 14.0f, 8.0f), ("beam 2 from the edge", 307, 14.0f, 8.0f) })
+            {
+                // ビーム2 (3 体に分身) は、覚醒の後だけ
+                var second = request == 307;
+                rest();
+                world.Pools.First(p => p.ComponentType.Name == "EnemyRage").ComponentType.GetMethod("Set", any | System.Reflection.BindingFlags.Static)!.Invoke(null, [world, enemy, second]);
+                if (second) set(enemy, "BattleHealth", "Left", (float)get(enemy, "BattleHealth", "Max")! * 0.45f);
+                var twins_ = 0;
+                if (edge > 0) { place(girl, new Vector3(edge, 0, -3)); place(enemy, new Vector3(edge, 0, 3)); }
+                set(girl, "StageWalker", "Pitch", pitch);
+                for (int i = 0; i < 40; i++) yield return 0;
+                Input.SimulateKeyPress(Keys.V);
+                for (int i = 0; i < 40; i++) yield return 0;
+                set(enemy, "EnemyBattle", "Request", request);
+                int seenFrames = 0, inPicture = 0, girlIn = 0, away = 0, ended_ = -1; float side_ = 0, highest_ = 0, farthest_ = 0; var held_ = Keys.D; var markOn = 0;
+                var worst_ = ""; var settle = 0;
+                for (int f = 0; f < 900 && (ended_ < 0 || f < ended_ + 50); f++)
+                {
+                    if (f % 80 == 0) { Input.SimulateKeyHold(held_, false); held_ = held_ == Keys.D ? Keys.A : Keys.D; Input.SimulateKeyHold(held_, true); }   // 左右に走る
+                    set(girl, "BattleHealth", "Dodge", 1.0f);
+                    yield return 0;
+                    var up = at(enemy).Y > 3;
+                    if ((bool)get(enemy, "EnemyTrinity", "Apart")! && !(bool)get(enemy, "EnemyTrinity", "Joined")!) twins_++;
+                    if (up) { away = 1; highest_ = MathF.Max(highest_, at(enemy).Y); farthest_ = MathF.Max(farthest_, (at(enemy) - at(girl)).Flat().Length()); }
+                    if (away > 0 && ended_ < 0 && !up && !(bool)get(enemy, "EnemyTrinity", "Active")! && get(enemy, "EnemyUltimate", "Phase")!.ToString() == "None") ended_ = f;
+                    // 瞬間移動の後、カメラが向くまで 0.6 秒待つ
+                    var blink = (bool)get(enemy, "EnemyBlink", "Active")! || world.Get<Transform>(enemy).Scale.X < 0.9f;
+                    settle = blink ? 0 : settle + 1;
+                    if (away > 0 && settle > 36)
+                    {
+                        seenFrames++;
+                        var spot = onScreen(at(enemy) + Vector3.UnitY * 1.1f);
+                        if (MathF.Abs(spot.X) < 0.95f && MathF.Abs(spot.Y) < 0.95f) inPicture++; else if (worst_ == "") worst_ = $" first lost at {f} {spot}";
+                        side_ = MathF.Max(side_, MathF.Abs(spot.X));
+                        var foot = onScreen(at(girl) + Vector3.UnitY * 0.8f);
+                        if (MathF.Abs(foot.X) < 1 && MathF.Abs(foot.Y) < 1) girlIn++;
+                        if (widget("LockMark")?.Visibility == UIVisibility.HitTestInvisible) markOn++;
+                    }
+                    shoot(title.Replace(" ", "").Replace(",", ""), f);
+                }
+                Input.SimulateKeyHold(held_, false);
+                check(seenFrames > 200 && inPicture == seenFrames && girlIn == seenFrames && side_ < 0.5f && highest_ > 5 && twins_ > 0 == second, $"[battle-player] {title} : with lock-on the camera keeps following the enemy ({highest_:F0} up, {farthest_:F0} away) : in the picture {inPicture} of {seenFrames} frames, the girl {girlIn}, at most {side_:F2} from the middle, mark {markOn}{worst_}");
+                check((bool)get(girl, "GirlCombat", "Locked")! && yawOff() < 12 && ended_ > 0, $"[battle-player] {title} : still locked on when it is back on the ground ({yawOff():F0} degrees off)");
+                Input.SimulateKeyPress(Keys.V);
+                for (int i = 0; i < 60; i++) yield return 0;
+            }
+            set(girl, "StageWalker", "Pitch", 14.0f);
+            world.Pools.First(p => p.ComponentType.Name == "EnemyRage").ComponentType.GetMethod("Set", any | System.Reflection.BindingFlags.Static)!.Invoke(null, [world, enemy, false]);
+            rest();
+        }
+
         if (keys.Contains('d'))
         {
             rest();
@@ -264,7 +328,7 @@ internal sealed partial class EditorTest
                 rest();
                 place(girl, new Vector3(0, 0, -5)); place(enemy, new Vector3(0, 0, 5));
                 set(girl, "MagicCaster", "Selected", Enum.Parse(slotType, slotName));
-                for (int i = 0; i < 40; i++) yield return 0;
+                for (int i = 0; i < 300 && (i < 40 || all(strikeName).Count > 0); i++) yield return 0;   // 前の確認で出した柱が消えるまで待つ
                 var fullLife = life(enemy); var girlLife = life(girl); var count = (int)get(girl, "GirlCombat", "Justs")!;
                 Input.SimulateKeyPress(Keys.ShiftKey);
                 for (int i = 0; i < 4; i++) yield return 0;
