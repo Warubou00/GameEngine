@@ -98,7 +98,7 @@ internal sealed partial class EditorTest
                 }
                 shoot("barrage", f);
             }
-            check(quickest > 11.5f, $"[battle] barrage : the bullets are fast ({quickest:F1} units per second)");
+            check(quickest > 18.5f, $"[battle] barrage : the bullets are fast ({quickest:F1} units per second)");
             check(most > 10 && all("LightBullet").Count == 0, $"[battle] barrage : bullets fly and are gone at the end (at most {most} at once)");
         }
 
@@ -125,7 +125,7 @@ internal sealed partial class EditorTest
                         order.Add(b);
                         // 相手から見た角度 (右 = 体の +X)
                         var local = Vector3.Transform(at(b) - at(enemy), Quaternion.Conjugate(world.Get<Transform>(enemy).Rotation));
-                        seats.Add(MathF.Atan2(local.Y - 1.45f, local.X) * MathEx.Rad2Deg);
+                        seats.Add(MathF.Atan2(local.Y - 1.75f, local.X) * MathEx.Rad2Deg);
                     }
                     if (before.TryGetValue(b, out var old) && (at(b) - old).Length() > 0.06f)
                     {
@@ -142,13 +142,13 @@ internal sealed partial class EditorTest
                     }
                     before[b] = at(b);
                 }
-                if (order.Count is > 0 and < 10) worst = MathF.Max(worst, facing());
+                if (order.Count is > 0 and < 16) worst = MathF.Max(worst, facing());
                 shoot("funnel", f);
             }
             var steps = seats.Skip(1).Zip(seats, (a, b) => MathEx.Repeat(a - b, 360)).ToArray();
-            check(order.Count == 10 && steps.All(s => MathF.Abs(s - 36) < 4), $"[battle] funnel : 10 bullets, counter clockwise ({order.Count}, steps {string.Join(" ", steps.Select(s => s.ToString("F0")))} degrees)");
+            check(order.Count == 16 && steps.All(s => MathF.Abs(s - 22.5f) < 4), $"[battle] funnel : 16 bullets, counter clockwise ({order.Count}, steps {string.Join(" ", steps.Select(s => s.ToString("F0")))} degrees)");
             check(worst < 12, $"[battle] funnel : the enemy keeps facing the player while the bullets appear (worst {worst:F1} degrees)");
-            check(launched is > 2.9f and < 3.3f && firstWay.Count == 10, $"[battle] funnel : all bullets leave together at the thrust ({launched:F2} s, {firstWay.Count} flying)");
+            check(launched is > 2.9f and < 3.3f && firstWay.Count == 16, $"[battle] funnel : all bullets leave together at the thrust ({launched:F2} s, {firstWay.Count} flying)");
             check(swing is > 2 and < 6 && turned > 45, $"[battle] funnel : the bullets swing out in a big arc ({swing:F1} units off the straight line, turn {turned:F0} degrees)");
             check(near < 0.8f && flight < 2.5f, $"[battle] funnel : the bullets reach the player quickly (nearest {near:F2}, last one after {flight:F2} s)");
             check(all("FunnelBullet").Count == 0 && all("FunnelTrail").Count == 0, $"[battle] funnel : the bullets are gone at the end ({all("FunnelBullet").Count} left)");
@@ -198,7 +198,7 @@ internal sealed partial class EditorTest
                     {
                         var speed = (position - previous).Length() * 60;
                         if (flew < 0) { flew = f / 60.0f; target = at(girl); }
-                        if (flew > 0 && collapsing < 0 && MathF.Abs(speed - 4.5f) > 0.3f) collapsing = f / 60.0f;
+                        if (flew > 0 && collapsing < 0 && MathF.Abs(speed - 8.0f) > 0.5f) collapsing = f / 60.0f;
                         if (speed > 0.5f && collapsing < 0) { slowest = MathF.Min(slowest, speed); fastest = MathF.Max(fastest, speed); }
                     }
                     previous = position;
@@ -209,7 +209,7 @@ internal sealed partial class EditorTest
                 if (bullets.Count > 0 && f / 60.0f > boom + 0.85f && scatterSpeed == 0 && bullets.All(old.ContainsKey))
                 {
                     var angles = bullets.Select(b => MathF.Atan2(at(b).Z - landed.Z, at(b).X - landed.X) * MathEx.Rad2Deg).Order().ToArray();
-                    spread = angles.Skip(1).Zip(angles, (a, b) => MathF.Abs(a - b - 36)).Max();
+                    spread = angles.Skip(1).Zip(angles, (a, b) => MathF.Abs(a - b - 30)).Max();
                     // 相手が 4 m 離れた時の、隣の弾とのすき間 (見た目の大きさで)
                     wide = bullets.Average(b => world.Get<Transform>(b).Scale.X) * 0.225f;
                     lane = 8 * MathF.Sin(MathF.PI / bullets.Count) - 2 * wide;
@@ -222,11 +222,11 @@ internal sealed partial class EditorTest
             }
             check(grownAt is >= 0 and < 1.2f && away < 0.05f && low > 5 && high < 5.4f && biggest > 22, $"[battle] {name} : the orb grows high above the head ({grownAt:F2} s, {low:F2} - {high:F2} up, off by {away:F3}, light {biggest:F1})");
             check(inside > 0, $"[battle] {name} : the whole orb stays on the screen ({inside:F1} degrees below the top edge)");
-            check(flew > 0 && slowest > 4 && fastest < 5, $"[battle] {name} : the orb flies slowly ({slowest:F1} - {fastest:F1} units per second)");
+            check(flew > 0 && slowest > 7.4f && fastest < 8.6f, $"[battle] {name} : the orb flies at an even speed ({slowest:F1} - {fastest:F1} units per second)");
             check(boom > flew && (landed - target).Flat().Length() < 2.0f && MathF.Abs(landed.Y) < 0.05f, $"[battle] {name} : it explodes where the player stood ({boom:F2} s, {(landed - target).Flat().Length():F2} away, height {landed.Y:F2})");
             check(boom - collapsing > (scatter ? 1.0f : 0.25f) && collapsing > 0, $"[battle] {name} : it pulls everything in before the explosion ({boom - collapsing:F2} s)");
-            if (scatter) check(most == 10 && spread < 1 && offAxis < 1 && scatterSpeed is > 6 and < 8, $"[battle] {name} : 10 bullets leave the circle evenly, square to the tangent ({most}, uneven {spread:F2}, off {offAxis:F2} degrees, {scatterSpeed:F1} units per second)");
-            if (scatter) check(wide is > 0.65f and < 0.8f && lane is > 0.6f and < 1.4f, $"[battle] {name} : the bullets are big and can only just be avoided (radius {wide:F2}, {lane:F2} between them 4 units away)");
+            if (scatter) check(most == 12 && spread < 1 && offAxis < 1 && scatterSpeed is > 11 and < 13, $"[battle] {name} : 12 bullets leave the circle evenly, square to the tangent ({most}, uneven {spread:F2}, off {offAxis:F2} degrees, {scatterSpeed:F1} units per second)");
+            if (scatter) check(wide is > 0.65f and < 0.8f && lane is > 0.4f and < 1.4f, $"[battle] {name} : the bullets are big and can only just be avoided (radius {wide:F2}, {lane:F2} between them 4 units away)");
             else check(most == 0, $"[battle] {name} : no bullets after the explosion ({most})");
             check(new[] { "LightOrb", "StarOrb", "LightBlast", "StarBlast", "StarBullet", "StarTrail", "StarHit", "LightGather", "StarGather", "LightCollapse", "StarCollapse" }.All(n => all(n).Count == 0), $"[battle] {name} : everything is removed at the end");
         }
@@ -364,7 +364,7 @@ internal sealed partial class EditorTest
                                 Vector3 point(float a, float side) => at(enemy) + new Vector3(MathF.Cos(a), 0, MathF.Sin(a)) * r + new Vector3(-MathF.Sin(a), 0, MathF.Cos(a)) * side;
                                 var a = angle + MathF.Tau * i / lanes;
                                 bool inLane(float a, float side) => (bool)inside.Invoke(field, [point(a, side), 0.0f])!;
-                                if (!inLane(a, 0) || !inLane(a, 1.25f) || !inLane(a, -1.25f) || inLane(a, 1.35f) || inLane(a, -1.35f) || inLane(a + MathF.PI / lanes, 0)) square++;
+                                if (!inLane(a, 0) || !inLane(a, 1.35f) || !inLane(a, -1.35f) || inLane(a, 1.45f) || inLane(a, -1.45f) || inLane(a + MathF.PI / lanes, 0)) square++;
                             }
                     }
                     if (burst > 0 && end < 0 && f / 60.0f - burst > 0.1f && of<float>("Burst") >= of<float>("Stand") + 1.4f) end = f / 60.0f;
@@ -374,7 +374,7 @@ internal sealed partial class EditorTest
             check(chant is > 0.3f and < 0.6f && burst is > 2.9f and < 3.2f, $"[battle] glass : chants from {chant:F2} s, goes off at the thrust ({burst:F2} s)");
             if (save == null) Console.WriteLine($"[Test] [battle] glass : {total / 420:F1} ms per frame, slowest {slowest:F0} ms (frame {slowestAt})");
             check(lockedFor is > 0.7f and < 1, $"[battle] glass : the rectangles stop moving before they go off ({lockedFor:F2} s to get away)");
-            check(lanes == 8 && even < 0.1f && square == 0, $"[battle] glass : {lanes} rectangles, 2.6 wide, evenly spaced and square to the tangent (uneven {even:F2} degrees, {square} wrong)");
+            check(lanes == 8 && even < 0.1f && square == 0, $"[battle] glass : {lanes} rectangles, 2.8 wide, evenly spaced and square to the tangent (uneven {even:F2} degrees, {square} wrong)");
             check(wrongLane < 8 && hits >= 1, $"[battle] glass : one of them points at the player and hits (off by {wrongLane:F1} degrees, {hits} hit effects)");
             check(blasts == 1 && pieces == lanes * 4, $"[battle] glass : one big explosion, and the glass breaks at the end ({blasts}, {pieces} pieces)");
             check(bullets == 0, $"[battle] glass : no funnel bullets with the same clip ({bullets})");
@@ -411,7 +411,7 @@ internal sealed partial class EditorTest
             var big = new List<Vector3>();
             float outside = 99, height = 0, offScreen = 0, down = 99, circle = 0, tearAt = -1, white = 0, closest = 99, tearOff = 99;
             int pulses = 0;
-            float turned = 0, glance = 0, pull = 0, near = 0, closer = 99, held = 99, moved = 0;
+            float turned = 0, glance = 0, pull = 0, near = 0, closer = 99, held = 99, moved = 0, kept = 99, faced = 0, waited = -1;
             int resting = 0; Vector3? spent = null;
             Quaternion? still = null;
             float early = 0, whole = -1;
@@ -419,7 +419,7 @@ internal sealed partial class EditorTest
             double slowest = 0, total = 0; int slowestAt = 0, frames = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var radiance = world.Pools.First(p => p.ComponentType.Name == "EnemyUltimate").ComponentType.Assembly.GetType("GameEngine_console.BattleRadiance")!;
-            for (int f = 0; f < 1860; f++)
+            for (int f = 0; f < 2040; f++)
             {
                 yield return 0;
                 var ms = clock.Elapsed.TotalMilliseconds; clock.Restart();
@@ -444,7 +444,13 @@ internal sealed partial class EditorTest
                     }
                 }
                 if (phase is "Icicles" or "Royal" or "Radiance") { outside = MathF.Min(outside, at(enemy).Flat().Length()); height = MathF.Max(height, at(enemy).Y); }
-                if (phase == "Icicles" && t > 2) { offScreen = MathF.Max(offScreen, seen(at(enemy) + Vector3.UnitY)); down = MathF.Min(down, -MathF.Asin(Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation).Y) * MathEx.Rad2Deg); }
+                if (phase == "Icicles" && t > 4.2f) { offScreen = MathF.Max(offScreen, seen(at(enemy) + Vector3.UnitY)); down = MathF.Min(down, -MathF.Asin(Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation).Y) * MathEx.Rad2Deg); }
+                if (phase == "Icicles")
+                {
+                    // 始めは敵を近くから見せる → 戻ってから、少し待って降り始める
+                    if ((world.Get<Transform>(camera).Position - at(enemy)).Length() < 6.5f && seen(at(enemy) + Vector3.UnitY) < 25) faced = MathF.Max(faced, t);
+                    if (waited < 0 && marks.Count > 0) waited = t;
+                }
                 if (all("UltCircle") is { Count: > 0 } circles) circle = at(circles[0]).Y;
                 if (all("UltTear") is { Count: > 0 } tears) tearOff = at(tears[0]).Flat().Length();
                 // 魔法陣が開く間は、軽く見上げる
@@ -461,9 +467,10 @@ internal sealed partial class EditorTest
                     moved = MathF.Max(moved, (at(enemy) - spent.Value).Length());
                 }
                 if (phase == "Royal" && t is > 1 and < 2.9f) glance = MathF.Max(glance, MathF.Asin(Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation).Y) * MathEx.Rad2Deg);
+                if (phase == "Royal" && t > 3 || phase == "Radiance" || phase == "Recover") kept = MathF.Min(kept, MathF.Asin(Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation).Y) * MathEx.Rad2Deg);
                 if (phase == "Royal" && t > 5)
                 {
-                    // 雫が現れて元へ戻った後は、勝手に向きが変わらない
+                    // 魔法陣へ向けた後は、勝手に向きが変わらない
                     var cameraTurn = world.Get<Transform>(camera).Rotation;
                     still ??= cameraTurn;
                     turned = MathF.Max(turned, MathEx.Angle(Vector3.Transform(Vector3.UnitZ, still.Value), Vector3.Transform(Vector3.UnitZ, cameraTurn)));
@@ -518,12 +525,28 @@ internal sealed partial class EditorTest
             check(new[] { "Rise", "Icicles", "Royal", "Radiance" }.All(time.ContainsKey) && time["Rise"] < time["Icicles"] && time["Icicles"] < time["Royal"] && time["Royal"] < time["Radiance"] && !time.ContainsKey("Laser") && !time.ContainsKey("Rings"), $"[battle] {title} : icicles, then the circle, then the light ({order})");
             check(outside > 12.5f && height is > 0.5f and < 3, $"[battle] {title} : stands outside the stage, not above it ({outside:F1} from the middle, {height:F1} high)");
             check(offScreen < 32 && down > 15, $"[battle] {title} : the camera looks down, and the enemy stays on the screen (down {down:F0} degrees, at most {offScreen:F0} from the middle)");
+            check(faced is > 1.9f and < 2.8f && waited - faced > 1.1f && waited is > 3.6f and < 4, $"[battle] {title} : shows the enemy for {faced:F1} s, goes back, and the icicles start after {waited:F1} s");
             var most = landings.Select(a => landings.Count(b => b >= a && b < a + 0.2f)).DefaultIfEmpty(0).Max();
             check(landings.Count > 100 && most <= 16 && landings.Max() - landings.Min() > 5, $"[battle] {title} : many icicles, a few at a time ({landings.Count} in {landings.DefaultIfEmpty(0).Max() - landings.DefaultIfEmpty(0).Min():F1} s, at most {most} in 0.2 s)");
             check(big.Count == 3 && big.All(p => p.Flat().Length() is > 4.5f and < 7.5f), $"[battle] {title} : {big.Count} big icicles stay ({string.Join(" / ", big.Select(p => p.Flat().Length().ToString("F1")))} from the middle)");
             check(circle is > 15 and < 20 && tearOff < 0.01f && tearAt is > 7 and < 8.2f && still != null && turned < 6, $"[battle] {title} : the circle opens {circle:F1} up, one tear falls on the middle after {tearAt:F2} s and the camera does not turn by itself ({turned:F1} degrees, shake included)");
             check(glance is > 5 and < 25, $"[battle] {title} : the camera glances up at the circle while it opens (up to {glance:F0} degrees above the horizon)");
-            check(pull - near is > 3.5f and < 6 && pull - closer > 1.2f && held > near + 3, $"[battle] {title} : the camera moves back while the circle opens, stays there until the burst is over, then returns ({closer:F1} > {pull:F1}, at least {held:F1} until the end, then {near:F1} units from the player)");
+            check(kept > glance - 6, $"[battle] {title} : and stays turned to it until the end (at least {kept:F0} degrees)");
+            {
+                // プレイヤーがカメラを回し始めても、見えている向きから続く
+                Vector3 ahead() => Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation);
+                var (from, jump) = (ahead(), 0.0f);
+                for (int f = 0; f < 90; f++)
+                {
+                    var w = walkers.GetBoxed(girl.Id)!;
+                    w.GetType().GetField("LockRest", Any)!.SetValue(w, 0.7f);
+                    walkers.SetBoxed(girl, w);
+                    yield return 0;
+                    jump = MathF.Max(jump, MathEx.Angle(from, ahead()));
+                }
+                check(jump < 1.5f, $"[battle] {title} : when the player takes the camera, it goes on from there ({jump:F1} degrees)");
+            }
+            check(pull - near is > 3.5f and < 8 && near > 3 && pull - closer > 1.2f && held > near + 3, $"[battle] {title} : the camera moves back while the circle opens, stays there until the burst is over, then returns ({closer:F1} > {pull:F1}, at least {held:F1} until the end, then {near:F1} units from the player)");
             check(resting > 150 && moved < 0.05f && spent is { } worn && worn.Flat().Length() < 12, $"[battle] {title} : afterwards the enemy is worn out on the stage ({resting / 60.0f:F1} s, moves {moved:F2})");
             check(white > 0.95f && early < 0.6f && whole is > 1.5f and < 2.6f && pulses >= 3, $"[battle] {title} : waves run out one after another, and the screen turns white little by little ({early:F2} at first, white after {whole:F2} s, {pulses} waves at once)");
             int harm(string p) => hurt.GetValueOrDefault(p);
@@ -547,10 +570,10 @@ internal sealed partial class EditorTest
             var time = new Dictionary<string, float>();      // 段階ごとの始まり
             var hurt = new Dictionary<string, int>();
             var known = new HashSet<Entity>();
-            float highest = 0, outside = 0, offScreen = 0, aimMoved = 0, locked = -1, fired = -1, burst = -1;
+            float highest = 0, outside = 0, swung = 0, near = -1, far = 0, aimMoved = 0, locked = -1, fired = -1, burst = -1;
             Vector3 aim = default, lockedAim = default;
             var once = false;
-            var burstOff = 0.0f;
+            Vector3? held = null;
             var escape = Vector3.Zero;
             double slowest = 0, total = 0; int slowestAt = 0, frames = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -565,13 +588,20 @@ internal sealed partial class EditorTest
                 time.TryAdd(phase, now);
                 foreach (var h in all("GlassHit")) if (known.Add(h) && (at(h) - at(girl) - Vector3.UnitY).Length() < 1.0f) hurt[phase] = hurt.GetValueOrDefault(phase) + 1;
                 if (phase == "Laser") { highest = MathF.Max(highest, at(enemy).Y); outside = MathF.Max(outside, at(enemy).Flat().Length()); }
-                if (phase == "Laser" && now - time["Laser"] > 1.0f && fired < 0) offScreen = MathF.Max(offScreen, seen(at(enemy) + Vector3.UnitY));
-                if (phase == "Blast" && (at(girl) - lockedAim).Length() > 3) burstOff = MathF.Max(burstOff, seen(lockedAim));   // 着弾点に立っている時は、まわり全部が爆発
+                if (phase is "Rise" or "Laser" or "Blast")
+                {
+                    var gaze_ = Vector3.Transform(Vector3.UnitZ, world.Get<Transform>(camera).Rotation);
+                    var apart = (world.Get<Transform>(camera).Position - at(girl)).Length();
+                    held ??= gaze_;
+                    if (near < 0) near = apart;
+                    far = MathF.Max(far, apart);
+                    swung = MathF.Max(swung, MathEx.Angle(held.Value, gaze_));
+                }
                 if (phase == "Laser")
                 {
                     var t = now - time["Laser"]; var a = (Vector3)ultimate("Aim")!;
-                    if (t < 3.0f) aim = a;
-                    else { if (locked < 0) { locked = t; lockedAim = a; } aimMoved = MathF.Max(aimMoved, (a - lockedAim).Length()); }
+                    if (t < 2.4f) aim = a;
+                    else if (!(bool)ultimate("Fired")!) { if (locked < 0) { locked = t; lockedAim = a; } aimMoved = MathF.Max(aimMoved, (a - lockedAim).Length()); }
                     if ((bool)ultimate("Fired")!) { if (fired < 0) fired = t; }
                 }
                 if (phase == "Blast" && burst < 0) burst = now - time["Laser"];
@@ -581,11 +611,11 @@ internal sealed partial class EditorTest
                     var to = Vector3.Zero;
                     if ((phase == "Laser" && locked >= 0) || phase == "Blast")
                     {
-                        // レーザーの下はくぐらず、横へ : 着弾点から 9.6 以上離れた、舞台の中の場所のうち、レーザーに一番直角な所
+                        // レーザーの下はくぐらず、横へ : 着弾点から 13.2 以上 (撃っている間も、ゆっくり追ってくる)離れた、舞台の中の場所のうち、レーザーに一番直角な所
                         var along = Vector3.Normalize((at(enemy) - lockedAim).Flat());
                         if (escape == Vector3.Zero)
                             escape = Enumerable.Range(0, 72).Select(n => new Vector3(MathF.Cos(n * MathF.Tau / 72), 0, MathF.Sin(n * MathF.Tau / 72)) * 10.8f)
-                                .Where(p => (p - lockedAim).Flat().Length() > 9.6f).MinBy(p => MathF.Abs(Vector3.Dot(Vector3.Normalize((p - lockedAim).Flat()), along)));
+                                .Where(p => (p - lockedAim).Flat().Length() > 13.2f).MinBy(p => MathF.Abs(Vector3.Dot(Vector3.Normalize((p - lockedAim).Flat()), along)));
                         var goal = escape;
                         to = goal - at(girl);
                         if ((goal - at(girl)).Flat().Length() < 0.2f) to = Vector3.Zero;
@@ -598,9 +628,8 @@ internal sealed partial class EditorTest
             var order = string.Join(" > ", time.Where(p => p.Key != "None").OrderBy(p => p.Value).Select(p => $"{p.Key} {p.Value:F1}"));
             check(new[] { "Rise", "Laser", "Blast" }.All(time.ContainsKey) && span("Rise", "Laser") > 0 && span("Laser", "Blast") > 0 && !time.ContainsKey("Icicles"), $"[battle] {title} : only the laser ({order})");
             check(highest > 9 && outside > 13, $"[battle] {title} : flies out of reach ({highest:F1} high, {outside:F1} from the middle)");
-            check(offScreen < 38, $"[battle] {title} : the camera keeps looking at the enemy (at most {offScreen:F0} degrees from the middle of the screen)");
-            check(burstOff < 40, $"[battle] {title} : the explosion is on the screen (at most {burstOff:F0} degrees from the middle)");
-            check(aimMoved < 0.01f && fired is > 3.4f and < 3.6f && burst is > 8.4f and < 8.65f, $"[battle] {title} : aims 3 s, stops, fires at {fired:F2} s, explodes at {burst:F2} s (moved {aimMoved:F2} after locking)");
+            check(swung < 6 && far - near is > 4 and < 9, $"[battle] {title} : the camera does not turn to the beam ({swung:F1} degrees, shake included), it moves back to show everything ({near:F1} > {far:F1})");
+            check(aimMoved < 0.01f && fired is > 2.8f and < 3.0f && burst is > 6.8f and < 7.05f, $"[battle] {title} : aims 2.4 s, stops, fires at {fired:F2} s, explodes at {burst:F2} s (moved {aimMoved:F2} after locking)");
             int harm(string p) => hurt.GetValueOrDefault(p);
             if (dodge) check(hurt.Values.Sum() == 0, $"[battle] {title} : dashing is enough to escape the beam and the shock wave ({string.Join(" / ", hurt.Select(p => $"{p.Key} {p.Value}"))})");
             else check(harm("Laser") > 3 && harm("Blast") > 0, $"[battle] {title} : standing still, everything hits (beam {harm("Laser")}, explosion {harm("Blast")})");
@@ -667,7 +696,7 @@ internal sealed partial class EditorTest
                 shoot("order", f);
             }
             Input.SimulateKeyPress(Keys.Back);
-            check(jumps >= 3 && close.Count >= 2 && close.All(d => d < 4.8f) && special && order_.Contains("laser") && order_.Contains("rings"), $"[battle] order : blinks before the attacks, and the ultimate comes at the end ({jumps} times : {string.Join(" / ", order_)})");
+            check(jumps >= 3 && close.Count >= 2 && close.All(d => d < 4.8f) && !special && order_.Contains("laser") && order_.Contains("rings"), $"[battle] order : blinks before the attacks, and there is no ultimate while the health is above half ({jumps} times : {string.Join(" / ", order_)})");
             for (int f = 0; f < 420; f++) yield return 0;
         }
 

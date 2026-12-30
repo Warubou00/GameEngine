@@ -13,6 +13,9 @@ namespace GameEngine.Editor;
 //     m 魔法     : 敵の足元に出て、体力が減る
 //     h 被弾     : 体力が減り、強い攻撃でのけぞる → 無くなると負け → もう一度で、始めに戻る
 //     v 勝ち     : 敵が消えて勝ち → もう一度で、始めに戻る
+//     i 登場     : カメラが敵へ近づき、名前が出て、戦いが始まる。Enter で飛ばせる
+//     n 瞬間移動 : 詰め寄る / 続けて当てる と離れる。詠唱の途中なら、離れてからやり直す
+//     r 覚醒     : 体力が半分で覚醒 → 速い必殺技 (炎が残る) → 速い攻撃 → 勝って、もう一度で元に戻る
 //   環境変数 BATTLE_KEYS=出す項目 / BATTLE_SAVE / BATTLE_STEP / BATTLE_FIRST / BATTLE_LAST は、battle と同じ
 // ==========================================================================
 internal sealed partial class EditorTest
@@ -20,13 +23,13 @@ internal sealed partial class EditorTest
     // 前からある確認 (敵の攻撃だけを見る物) では、女の子の戦いと体力を切っておく
     private void quietBattle()
     {
-        foreach (var (name, field) in new[] { ("GirlCombat", "Active"), ("BattleHealth", "Active") })
+        foreach (var (name, field, value) in new (string, string, object)[] { ("GirlCombat", "Active", false), ("BattleHealth", "Active", false), ("BattleIntro", "Active", false), ("EnemyBattle", "Pace", 1.0f) })   // Pace : 秒を、クリップの秒と比べるため
         {
             if (World.Pools.FirstOrDefault(p => p.ComponentType.Name == name) is not { } pool) continue;
             foreach (var entity in World.GetPool<Transform>().Entities.ToArray().Where(e => pool.Has(e.Id)))
             {
                 var data = pool.GetBoxed(entity.Id)!;
-                data.GetType().GetField(field)!.SetValue(data, false);
+                data.GetType().GetField(field)!.SetValue(data, value);
                 pool.SetBoxed(entity, data);
             }
         }
@@ -45,7 +48,7 @@ internal sealed partial class EditorTest
         string? env(string name) => Environment.GetEnvironmentVariable(name);
         int number(string name, int otherwise) => int.TryParse(env(name), out var n) ? n : otherwise;
         var save = env("BATTLE_SAVE");
-        var keys = env("BATTLE_KEYS") ?? "acldjmhgv";
+        var keys = env("BATTLE_KEYS") ?? "acldjmhgvinkr";
         int step = Math.Max(number("BATTLE_STEP", 6), 1), first = number("BATTLE_FIRST", 0), last = number("BATTLE_LAST", 99999);
         _app.CloseToolWindowsForTest();
         _app.OpenScene(full);
@@ -54,7 +57,7 @@ internal sealed partial class EditorTest
         _app.Selected = Entity.Null;
         Time.CaptureDeltaTime = 1.0f / 60;
         _app.TogglePlay();
-        for (int i = 0; i < 40; i++) yield return 0;
+        for (int i = 0; i < 2; i++) yield return 0;
 
         var world = World;
         var girl = world.Find("Toon Girl");
@@ -80,6 +83,48 @@ internal sealed partial class EditorTest
             foreach (var e in new[] { girl, enemy }) set(e, "BattleHealth", "Left", (float)get(e, "BattleHealth", "Max")!);
             set(girl, "StageWalker", "Yaw", 0.0f);
         }
+        bool has(string type) => world.Pools.Any(p => p.ComponentType.Name == type);
+        UWidget? widget(string name) => UI.GetWidget(hud)?.GetWidget(name);
+        bool intro() => (bool)get(hud, "BattleIntro", "Running")!;
+        if (keys.Contains('i') && has("BattleIntro"))
+        {
+            // 登場 : カメラが近づき、名前が出て、戦いが始まる。その間は動けない
+            var eye = world.Find("Main Camera");
+            float start = -1, closest = 99, name = 0, bars = 1, panels = 1; var length = 0; var from = at(girl); var opened = -1; var played = false;
+            Input.SimulateKeyHold(Keys.W, true);
+            for (int f = 0; f < 520; f++)
+            {
+                if (f == 300) Input.SimulateKeyHold(Keys.W, false);
+                yield return 0;
+                var away = (at(eye) - at(enemy)).Length();
+                if (f == 10) start = away;
+                if (intro())
+                {
+                    length = f;
+                    closest = MathF.Min(closest, away);
+                    if (widget("NamePanel") is { Visibility: not UIVisibility.Hidden }) { name = MathF.Max(name, widget("NameLetter4")!.RenderOpacity); if (opened < 0) opened = f; }
+                    if (f == 200) panels = MathF.Max(widget("EnemyPanel")!.RenderOpacity, widget("GirlPanel")!.RenderOpacity);
+                    if (f == 200) bars = MathF.Abs(widget("BarTop")!.RenderTransform.Translation.Y);
+                    played |= Path.GetFileName(world.Get<Animator>(enemy).Clip?.Path ?? "").Contains("Intro");
+                    if (f == 299) check((at(girl) - from).Length() < 0.01f && !(bool)get(enemy, "EnemyBattle", "Attacking")!, "[battle-player] intro : the girl cannot move and the enemy does not attack");
+                }
+                shoot("intro", f);
+            }
+            check(start > 8 && closest < 2.6f && played, $"[battle-player] intro : the camera goes to the enemy ({start:F1} -> {closest:F1} away)");
+            check(name > 0.99f && panels < 0.01f && bars < 0.01f && opened is > 200 and < 260, $"[battle-player] intro : the name appears ({opened / 60.0f:F1} s), the health bars are hidden");
+            check(length is > 400 and < 460 && widget("EnemyPanel")!.RenderOpacity > 0.99f && widget("NamePanel")!.Visibility == UIVisibility.Hidden && (at(eye) - at(girl)).Length() < 7.5f, $"[battle-player] intro : then the battle starts ({length / 60.0f:F1} s)");
+            _app.TogglePlay();
+            for (int i = 0; i < 3; i++) yield return 0;
+            _app.TogglePlay();
+            for (int i = 0; i < 60; i++) yield return 0;
+            world = World; girl = world.Find("Toon Girl"); enemy = world.Find("enemy01"); hud = world.Find("Battle HUD");
+            Input.SimulateKeyPress(Keys.Enter);
+            var skipped = -1;
+            for (int f = 0; f < 120 && skipped < 0; f++) { yield return 0; if (!intro()) skipped = f; shoot("skip", f); }
+            check(skipped is > 5 and < 60, $"[battle-player] intro : Enter skips it ({skipped / 60.0f:F1} s)");
+        }
+        else if (has("BattleIntro")) set(hud, "BattleIntro", "Active", false);
+        for (int i = 0; i < 40; i++) yield return 0;
         void attack(int pattern) => set(enemy, "EnemyBattle", "Request", pattern);
         rest();
         for (int i = 0; i < 30; i++) yield return 0;
@@ -287,6 +332,216 @@ internal sealed partial class EditorTest
             }
             check(lost == 0 && columns > 0 && bullets.GetValueOrDefault("Icicles")?.Count >= 4 && bullets.GetValueOrDefault("Radiance")?.Count >= 4, $"[battle-player] during the ultimate nothing reaches the enemy ({lost:F0} damage, {string.Join(" / ", bullets.Select(b => $"{b.Key} {b.Value.Count} bullets"))}, never closer than {closest:F1}, spell {columns > 0})");
             check(open > 20, $"[battle-player] afterwards the worn out enemy can be hit ({open:F0} damage)");
+        }
+
+        bool blinking() => (bool)get(enemy, "EnemyBlink", "Active")!;
+        float apart() => (at(enemy) - at(girl)).Flat().Length();
+        if (keys.Contains('k') && has("EnemyCombo"))
+        {
+            // 体力が半分より上 : 重ね技は出ない。短い間で、次々に攻撃する
+            rest();
+            for (int i = 0; i < 20; i++) yield return 0;
+            int started() => (int)get(enemy, "EnemyCombo", "Started")!;
+            int waiting() => (get(enemy, "EnemyCombo", "Parts") as System.Collections.ICollection)?.Count ?? 0;
+            var (before, count, both, was, fastest, slow) = (started(), 0, 0, false, 0.0f, 0.0f);
+            var starts = new List<int>(); var used = new HashSet<string>(); double total = 0, worst = 0; int frames = 0;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            set(enemy, "EnemyBattle", "Manual", false);
+            for (int f = 0; f < 3600 && count < 9; f++)
+            {
+                yield return 0;
+                var ms = clock.Elapsed.TotalMilliseconds; clock.Restart();
+                if (f > 0) { total += ms; frames++; worst = Math.Max(worst, ms); }
+                set(girl, "BattleHealth", "Dodge", 1.0f);
+                set(enemy, "EnemyBattle", "Hits", 0);
+                var busy = (bool)get(enemy, "EnemyBattle", "Attacking")!;
+                if (busy && !was) { count++; slow = 0; starts.Add(f); used.Add(get(enemy, "EnemyBattle", "Chosen")!.ToString()!); }
+                if (waiting() > 0) both++;
+                if (!busy) slow += 1 / 60.0f;
+                if (busy && world.Get<Animator>(enemy) is { Loop: false } a && a.Time > 0.3f) fastest = MathF.Max(fastest, a.Speed);
+                was = busy;
+                shoot("combo", f);
+            }
+            if (save == null) Console.WriteLine($"[Test] [battle-player] tempo : {total / frames:F1} ms per frame, slowest {worst:F0} ms");
+            var every = starts.Skip(1).Zip(starts, (a, b) => (a - b) / 60.0f).ToArray();
+            check(count == 9 && both == 0 && started() == before, $"[battle-player] tempo : above half health the attacks come one at a time ({started() - before} overlapping in {count} attacks)");
+            check(used.Contains("2") && !used.Contains("3"), $"[battle-player] tempo : above half health the big orb does not scatter ({string.Join(" ", used.Order())})");
+            check(every.Average() < 5.2f, $"[battle-player] tempo : an attack every {every.Average():F1} s ({string.Join(" ", every.Select(v => v.ToString("F1")))})");
+            check(MathF.Abs(fastest - 1.5f) < 0.01f, $"[battle-player] tempo : 1.5 times as fast before the awakening ({fastest:F2})");
+            set(enemy, "EnemyBattle", "Manual", true); attack(100);
+            for (int i = 0; i < 30; i++) yield return 0;
+            for (int i = 0; i < 300; i++) yield return 0;
+        }
+
+        if (keys.Contains('n') && has("EnemyRage"))
+        {
+            // 詰め寄る / 続けて当てる : 瞬間移動で離れる
+            rest();
+            var calm = (float)get(enemy, "EnemyBattle", "RestTime")!;
+            set(enemy, "EnemyBattle", "RestTime", 60.0f);   // 攻撃の前の瞬間移動と、間違えないように
+            set(enemy, "EnemyBattle", "Manual", false);
+            set(enemy, "EnemyBattle", "Timer", 0.0f);
+            set(enemy, "EnemyBattle", "Escape", 99.0f);
+            for (int i = 0; i < 20; i++) yield return 0;
+            var early = blinking();
+            place(girl, at(enemy) - Vector3.Normalize((at(enemy) - at(girl)).Flat()) * 1.6f);
+            var jumped = -1;
+            for (int f = 0; f < 90; f++) { yield return 0; if (jumped < 0 && blinking()) jumped = f; }
+            check(!early && jumped is >= 0 and < 10 && apart() > 6, $"[battle-player] pressed : the enemy blinks away when the girl comes too close ({jumped} frames, {apart():F1} away)");
+
+            rest();
+            set(enemy, "EnemyBattle", "Manual", false);
+            set(enemy, "EnemyBattle", "Timer", 0.0f);
+            set(enemy, "EnemyBattle", "Hits", 0);
+            set(enemy, "EnemyBattle", "Escape", 0.0f);
+            var before = (int)get(enemy, "BattleHealth", "Hits")!; var taken = -1;
+            for (int f = 0; f < 900 && taken < 0; f++)
+            {
+                if (f % 14 == 0) Input.SimulateKeyPress(Keys.F);
+                yield return 0;
+                if (blinking()) taken = (int)get(enemy, "BattleHealth", "Hits")! - before;
+                if (f > 0 && f % 150 == 0) place(girl, at(enemy) - Vector3.Normalize(at(enemy).Flat()) * 5);
+                shoot("pressed", f);
+            }
+            for (int i = 0; i < 70; i++) yield return 0;
+            check(taken is >= 8 and < 20, $"[battle-player] pressed : it blinks away after several hits ({taken})");
+
+            // 詠唱の途中 : やめて跳び、同じ攻撃をやり直す
+            rest();
+            set(enemy, "EnemyBattle", "RestTime", calm);
+            set(enemy, "EnemyBattle", "Next", 2);
+            set(enemy, "EnemyBattle", "Picked", false);
+            set(enemy, "EnemyBattle", "Manual", false);
+            set(enemy, "EnemyBattle", "Timer", 0.0f);
+            string casting() => (bool)get(enemy, "EnemyBattle", "Attacking")! ? Path.GetFileName(world.Get<Animator>(enemy).Clip?.Path ?? "") : "";
+            var first_ = ""; var again = ""; jumped = -1;
+            for (int f = 0; f < 700 && again == ""; f++)
+            {
+                yield return 0;
+                set(girl, "BattleHealth", "Dodge", 1.0f);
+                if (first_ == "" && casting() != "") { first_ = casting(); set(enemy, "EnemyBattle", "Escape", 99.0f); place(girl, at(enemy) - Vector3.Normalize((at(enemy) - at(girl)).Flat()) * 1.6f); }
+                else if (first_ != "" && jumped < 0 && blinking()) jumped = f;
+                else if (jumped >= 0 && !blinking() && casting() != "") again = casting();
+            }
+            check(first_.Contains("Funnel") && jumped > 0 && again == first_ && apart() > 5, $"[battle-player] pressed : while chanting it gives up, blinks and casts the same attack again ({first_}, {again}, {apart():F1} away)");
+            set(enemy, "EnemyBattle", "Manual", true); attack(100);
+            for (int i = 0; i < 60; i++) yield return 0;
+        }
+
+        if (keys.Contains('r') && has("EnemyRage"))
+        {
+            // 体力が半分 : 覚醒 → 必殺技 → 速い攻撃
+            rest();
+            for (int i = 0; i < 20; i++) yield return 0;
+            var max = (float)get(enemy, "BattleHealth", "Max")!;
+            string phase() => get(enemy, "EnemyUltimate", "Phase")!.ToString()!;
+            bool raging() => (bool)get(enemy, "EnemyRage", "Running")!;
+            bool on() => (bool)get(enemy, "EnemyRage", "On")!;
+            set(enemy, "EnemyBattle", "Manual", false);
+            set(enemy, "EnemyBattle", "Timer", -30.0f);
+            set(enemy, "BattleHealth", "Left", max * 0.505f);
+            Input.SimulateKeyPress(Keys.F);
+            float level() => (float)world.Pools.First(p => p.ComponentType.Name == "EnemyUltimate").ComponentType.Assembly.GetType("GameEngine_console.BattleDusk")!.GetField("Level", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+            int began = -1, burst = -1, ended = -1, flamesDuring = 0, flamesAfter = 0; float lowest = 99, near = 99; var eye = world.Find("Main Camera");
+            var ages = new Dictionary<string, int>(); var pillars = new HashSet<Entity>(); var half = 0.0f; var guarded = true; float before_ = -1, halfway = -1; float burned = 0, aura = 0; var burning = -1;
+            for (int f = 0; f < 2600; f++)
+            {
+                yield return 0;
+                var p = phase();
+                if (began < 0 && raging()) { began = f; half = life(enemy); }
+                if (began >= 0 && burst < 0 && on()) burst = f;
+                if (burst >= 0 && ended < 0 && !raging()) ended = f;
+                if (before_ < 0) before_ = level();
+                if (raging() && f - began == 90) halfway = level();
+                if (raging())
+                {
+                    if ((f - began) % 14 == 0) Input.SimulateKeyPress(Keys.F);
+                    if (f - began is > 60 and < 200) near = MathF.Min(near, (at(eye) - at(enemy)).Length());
+                    guarded &= life(enemy) == half;
+                }
+                if (p != "None" || ended < 0) ages[p] = ages.GetValueOrDefault(p) + 1;
+                foreach (var e in all("UltPillar")) pillars.Add(e);
+                var flames = all("DarkFlame");
+                if (p == "Icicles") flamesDuring = Math.Max(flamesDuring, flames.Count);
+                if (p == "Recover") flamesAfter = Math.Max(flamesAfter, flames.Count);
+                if (p != "Recover") set(girl, "BattleHealth", "Dodge", 1.0f);
+                if (on()) aura = all("RageAura").Count;
+                shoot("rage", f);
+                if (ages.ContainsKey("Recover") && p == "None") break;
+            }
+            float span(string name) => ages.GetValueOrDefault(name) / 60.0f;
+            check(began >= 0 && burst - began is > 200 and < 220 && ended - began is > 340 and < 370 && near < 4.6f && guarded, $"[battle-player] awakening : at half health it gathers power, bursts after {(burst - began) / 60.0f:F1} s, nothing reaches it, the camera is {near:F1} away");
+            check(span("Icicles") is > 8 and < 9.2f && span("Royal") is > 4.8f and < 5.6f, $"[battle-player] awakening : the ultimate follows (icicles {span("Icicles"):F1} s, tear {span("Royal"):F1} s)");
+            check(pillars.Count == 2 && flamesDuring + flamesAfter == 0, $"[battle-player] awakening : only {pillars.Count} big icicles, and the first ultimate leaves no flames ({flamesDuring + flamesAfter})");
+
+            // 半分より下 : 速い詠唱、短い休み、ばらばらの順番
+            place(girl, new Vector3(0, 0, -6));
+            var overlaid = (int)get(enemy, "EnemyCombo", "Started")!;
+            check(level() == 1 && before_ == 0 && halfway is > 0.2f and < 0.95f, $"[battle-player] awakening : the sky gets dark while it gathers power ({before_:F1} > {halfway:F1} > {level():F1})");
+            int kinds() => (get(enemy, "EnemyCombo", "Parts") as System.Collections.IEnumerable)?.Cast<object>().Select(p => p.GetType().GetField("Kind", any)!.GetValue(p)!.ToString() == "Follow" ? "Glass" : p.GetType().GetField("Kind", any)!.GetValue(p)!.ToString()).Distinct().Count() ?? 0;
+            var most = 0; double spent = 0, longest = 0; var watch = new System.Diagnostics.Stopwatch();
+            var casts = new List<string>(); var rests = new List<float>(); var speeds = new List<float>(); float idleFor = 0; var was = false; int wildFor = 0;
+            for (int f = 0; f < 3000 && casts.Count < 6; f++)
+            {
+                yield return 0;
+                set(girl, "BattleHealth", "Dodge", 1.0f);
+                set(enemy, "EnemyBattle", "Since", -99);   // ここでは必殺技を出させない (長いので)
+                var busy = (bool)get(enemy, "EnemyBattle", "Attacking")!;
+                if (busy && !was) { casts.Add(get(enemy, "EnemyBattle", "Last")!.ToString()!); if (casts.Count > 1) rests.Add(idleFor); idleFor = 0; }
+                if (busy && casts.Count > 0 && phase() == "None" && world.Get<Animator>(enemy) is { Loop: false } a && a.Time > 0.3f) speeds.Add(a.Speed);
+                if (!busy) idleFor += 1 / 60.0f;
+                was = busy;
+                if (casts.Count > 0) wildFor++;
+                most = Math.Max(most, kinds());
+                if (watch.IsRunning) { spent += watch.Elapsed.TotalMilliseconds; longest = Math.Max(longest, watch.Elapsed.TotalMilliseconds); }
+                watch.Restart();
+                shoot("wild", f);
+            }
+            if (save == null) Console.WriteLine($"[Test] [battle-player] awakened : {spent / Math.Max(wildFor, 1):F1} ms per frame, slowest {longest:F0} ms");
+            check((int)get(enemy, "EnemyCombo", "Started")! - overlaid >= casts.Count && most <= 2, $"[battle-player] awakened : other attacks overlap every attack, at most {most} other kinds ({(int)get(enemy, "EnemyCombo", "Started")! - overlaid} in {casts.Count} attacks)");
+            check(casts.Count == 6 && casts.Zip(casts.Skip(1)).All(c => c.First != c.Second) && casts.Distinct().Count() >= 4 && !casts.Contains("2"), $"[battle-player] awakened : attacks in any order ({string.Join(" ", casts)})");
+            check(speeds.Count > 0 && speeds.All(v => MathF.Abs(v - 2.3f) < 0.01f) && rests.Max() < 2.2f && aura == 1, $"[battle-player] awakened : 2.3 times as fast, only {rests.Min():F1} - {rests.Max():F1} s between attacks, an attack every {wildFor / 60.0f / 5:F1} s");
+            for (int i = 0; i < 700; i++) { yield return 0; set(girl, "BattleHealth", "Dodge", 1.0f); flamesDuring = Math.Max(flamesDuring, all("DarkFlame").Count); if (!(bool)get(enemy, "EnemyBattle", "Attacking")!) break; }
+
+            // 途中でやめると、まだ出ていない重ね技もやめる
+            int left() => (get(enemy, "EnemyCombo", "Parts") as System.Collections.ICollection)?.Count ?? 0;
+            for (int i = 0; i < 600 && left() == 0; i++) { yield return 0; set(girl, "BattleHealth", "Dodge", 1.0f); set(enemy, "EnemyBattle", "Since", -99); }
+            var some = left();
+            set(enemy, "EnemyBattle", "Manual", true); attack(100);
+            for (int i = 0; i < 30; i++) yield return 0;
+            check(some > 0 && left() == 0, $"[battle-player] awakened : stopping the attack stops the others ({some} -> {left()})");
+            set(enemy, "EnemyBattle", "Manual", false);
+
+            // 2 回目の必殺技 : 水面に炎が残る
+            check(flamesDuring == 0, $"[battle-player] awakened : the other attacks leave no flames ({flamesDuring})");
+            var chance = get(enemy, "EnemyRage", "UltimateChance")!;
+            set(enemy, "EnemyRage", "UltimateChance", 1.0f); set(enemy, "EnemyBattle", "Since", 99); set(enemy, "EnemyBattle", "Picked", false);
+            flamesAfter = 0; var seen_ = 0;
+            for (int f = 0; f < 2400; f++)
+            {
+                yield return 0;
+                var p = phase(); var flames = all("DarkFlame");
+                if (p == "Icicles") flamesDuring = Math.Max(flamesDuring, flames.Count);
+                if (p == "Recover") { seen_++; flamesAfter = Math.Max(flamesAfter, flames.Count); }
+                else set(girl, "BattleHealth", "Dodge", 1.0f);
+                if (seen_ == 90 && burning < 0 && flames.Count > 0) { set(girl, "BattleHealth", "Dodge", 0.0f); burning = f; burned = life(girl); place(girl, at(flames[0]).Flat()); }
+                if (burning >= 0 && f == burning + 90) burned -= life(girl);
+                shoot("again", f);
+                if (seen_ > 0 && p == "None") break;
+            }
+            set(enemy, "EnemyRage", "UltimateChance", chance);
+            check(flamesDuring >= 2 && flamesAfter >= 5, $"[battle-player] awakened : from the second ultimate on, flames stay on the water ({flamesDuring} while the icicles fall, {flamesAfter} after the light)");
+            check(burned is > 5 and < 30, $"[battle-player] awakened : standing in the flames hurts ({burned:F0} in 1.5 s)");
+
+            // 倒す → もう一度 : 覚醒の前に戻る
+            rest();
+            set(enemy, "BattleHealth", "Left", 5.0f);
+            for (int f = 0; f < 420; f++) { if (f % 20 == 0 && life(enemy) > 0) Input.SimulateKeyPress(Keys.F); yield return 0; }
+            var won = get(hud, "BattleHud", "Result")!.ToString() == "Won";
+            Input.SimulateKeyPress(Keys.Enter);
+            for (int i = 0; i < 150; i++) yield return 0;
+            check(level() == 0, $"[battle-player] awakened : the sky is clear again ({level():F1})");
+            check(won && !on() && !raging() && all("RageAura").Count == 0 && all("DarkFlame").Count == 0 && life(enemy) == max && !intro(), $"[battle-player] awakened : after winning ({won}), Enter starts again from the first half ({all("RageAura").Count + all("DarkFlame").Count} flames left)");
         }
 
         if (keys.Contains('v'))
