@@ -10,6 +10,7 @@ namespace GameEngine.Editor;
 //     l ロックオン : 切 → 入で、カメラが敵を追う。もう一度で、追わなくなる / 魔法陣と 王の雫 の間は追わない
 //     d 回避     : 入力の向きへ動き、始めは当たらない。入力が無ければ後ろへ
 //     j ジャスト : 弾が当たる直前に避けると、まわりが遅くなり、終わると元の速さに戻る。魔法がすぐに出る
+//     s 特別な魔法 : ジャスト回避の後は、炎 = 大ダメージ / 氷 = スローが延びて、次の 1 回を防ぐ盾 / 雷 = 敵のそばへ飛び、光の弾につながる
 //     m 魔法     : 敵の足元に出て、体力が減る
 //     h 被弾     : 体力が減り、強い攻撃でのけぞる → 無くなると負け → もう一度で、始めに戻る
 //     v 勝ち     : 敵が消えて勝ち → もう一度で、始めに戻る
@@ -48,7 +49,7 @@ internal sealed partial class EditorTest
         string? env(string name) => Environment.GetEnvironmentVariable(name);
         int number(string name, int otherwise) => int.TryParse(env(name), out var n) ? n : otherwise;
         var save = env("BATTLE_SAVE");
-        var keys = env("BATTLE_KEYS") ?? "acldjmqhgvinkrt";
+        var keys = env("BATTLE_KEYS") ?? "acldjsmqhgvinkrt";
         int step = Math.Max(number("BATTLE_STEP", 6), 1), first = number("BATTLE_FIRST", 0), last = number("BATTLE_LAST", 99999);
         _app.CloseToolWindowsForTest();
         _app.OpenScene(full);
@@ -236,14 +237,79 @@ internal sealed partial class EditorTest
                 if (justs > 0) slowest = MathF.Min(slowest, Time.DeltaTime * 60);
                 if (justs > 0 && cast < 0) { cast = f; }
                 if (cast >= 0 && f == cast + 28) Input.SimulateKeyPress(Keys.X);
-                if (cast >= 0 && column < 0 && all("FirePillar").Count > 0) column = (f - cast - 28) / 60.0f;
+                if (cast >= 0 && column < 0 && (all("FirePillar").Count > 0 || all("CounterFire").Count > 0)) column = (f - cast - 28) / 60.0f;
                 if (cast >= 0 && end < 0 && f > cast + 10 && Time.DeltaTime > 0.99f / 60) end = f;
                 shoot("just", f);
                 if (cast >= 0 && f > cast + 260) break;
             }
             check(justs == 1 && MathF.Abs(hurt - life(girl)) < 0.1f, $"[battle-player] dodging at the last moment is a perfect dodge ({justs}), nothing hits");
             check(slowest < 0.3f && end > 0 && MathF.Abs(Time.DeltaTime - 1 / 60.0f) < 1e-5f, $"[battle-player] everything slows down ({slowest:F2}x) and goes back to normal after {(end - cast) / 60.0f:F1} s");
-            check(column is >= 0 and < 1.0f, $"[battle-player] the spell comes out right away ({column:F2} s)");
+            check(column >= 0 && column < (has("SpellCounter") ? 1.7f : 1.0f), $"[battle-player] the spell comes out right away ({column:F2} s)");
+        }
+
+        if (keys.Contains('s') && has("SpellCounter"))
+        {
+            // ジャスト回避 (避けたことにする) → X。普段の魔法は m で見る
+            var healthType = world.Pools.First(p => p.ComponentType.Name == "BattleHealth").ComponentType;
+            var hitMethod = healthType.GetMethod("Hit")!;
+            var slotType = get(girl, "MagicCaster", "Selected")!.GetType();
+            bool strikeGirl()   // 敵の弾が当たったことにする
+            {
+                set(girl, "BattleHealth", "Dodge", 0.0f); set(girl, "BattleHealth", "Safe", 0.0f);
+                return (bool)hitMethod.Invoke(null, new object[] { new GameObject(world, girl), Enum.ToObject(hitMethod.GetParameters()[1].ParameterType, 0), at(enemy), 1.0f })!;
+            }
+            var strikes = new Dictionary<string, float>();
+            foreach (var (slotName, strikeName) in new[] { ("Up", "CounterFire"), ("Left", "CounterIce"), ("Down", "CounterThunder") })
+            {
+                rest();
+                place(girl, new Vector3(0, 0, -5)); place(enemy, new Vector3(0, 0, 5));
+                set(girl, "MagicCaster", "Selected", Enum.Parse(slotType, slotName));
+                for (int i = 0; i < 40; i++) yield return 0;
+                var fullLife = life(enemy); var girlLife = life(girl); var count = (int)get(girl, "GirlCombat", "Justs")!;
+                Input.SimulateKeyPress(Keys.ShiftKey);
+                for (int i = 0; i < 4; i++) yield return 0;
+                set(girl, "BattleHealth", "Evaded", true);
+                int slowEnd = -1, castAt = -1, strikeAt = -1, shotAt = -1, nearAt = -1, hits = 0; float last_ = fullLife, afterSpell = fullLife, shieldLeft = 0;
+                for (int f = 0; f < 330; f++)
+                {
+                    if (f == 28) Input.SimulateKeyPress(Keys.X);
+                    if (slotName == "Down" && f == 40) Input.SimulateKeyPress(Keys.F);
+                    yield return 0;
+                    if (castAt < 0 && get(girl, "GirlAnmController", "State")!.ToString() == "Cast") castAt = f;
+                    if (slowEnd < 0 && f > 6 && Time.DeltaTime > 0.99f / 60) slowEnd = f;
+                    if (strikeAt < 0 && all(strikeName).Count > 0) strikeAt = f;
+                    if (shotAt < 0 && all("GirlBullet").Count > 0) shotAt = f;
+                    if (nearAt < 0 && (at(girl) - at(enemy)).Flat().Length() < 2.6f) nearAt = f;
+                    if (life(enemy) < last_ - 1) { hits++; if (shotAt < 0) afterSpell = life(enemy); last_ = life(enemy); }
+                    shieldLeft = MathF.Max(shieldLeft, (float)get(girl, "BattleHealth", "Shield")!);
+                    if (slotName == "Left" && f == 200)
+                    {
+                        var shells = all("IceShield").Count;
+                        strikeGirl();
+                        for (int i = 0; i < 2; i++) yield return 0;
+                        check(shells == 1 && life(girl) == girlLife && state() != "Hurt" && all("IceShieldBreak").Count == 1, $"[battle-player] ice : the shield takes the next hit ({girlLife - life(girl):F0} damage)");
+                        strikeGirl();
+                        yield return 0;
+                        check(life(girl) < girlLife, $"[battle-player] ice : only one hit ({girlLife - life(girl):F0} damage from the second)");
+                    }
+                    shoot($"counter{slotName}", f);
+                }
+                strikes[slotName] = fullLife - afterSpell;
+                var word = $"cast {(castAt - 28) / 60.0f:F2} s, strike {(strikeAt - 28) / 60.0f:F2} s, slow until {slowEnd / 60.0f:F2} s, {strikes[slotName]:F0} damage in {hits} hits";
+                check((int)get(girl, "GirlCombat", "Justs")! == count + 1 && castAt >= 0 && strikeAt > 0, $"[battle-player] {strikeName} : {word}");
+                if (slotName == "Up") check(hits == 1 && strikes["Up"] is > 470 and < 490 && slowEnd < 90, "[battle-player] fire : one heavy hit");
+                if (slotName == "Left") check(slowEnd > 120 && shieldLeft > 7 && strikes["Left"] is > 40 and < 60, $"[battle-player] ice : the slow motion lasts longer and a shield appears ({shieldLeft:F1} s)");
+                if (slotName == "Down") check(nearAt > 0 && nearAt - 28 < 24 && shotAt > strikeAt && shotAt - strikeAt < 60, $"[battle-player] thunder : next to the enemy after {(nearAt - 28) / 60.0f:F2} s, the shots go on {(shotAt - strikeAt) / 60.0f:F2} s after the strike");
+                for (int i = 0; i < 60; i++) yield return 0;
+            }
+            // その後の魔法は、いつもの物
+            rest();
+            set(girl, "MagicCaster", "Selected", Enum.Parse(slotType, "Up"));
+            for (int i = 0; i < 130; i++) yield return 0;
+            Input.SimulateKeyPress(Keys.X);
+            int normal = 0, special = 0;
+            for (int f = 0; f < 240; f++) { yield return 0; normal = Math.Max(normal, all("FirePillar").Count); special = Math.Max(special, all("CounterFire").Count); }
+            check(normal == 1 && special == 0, "[battle-player] without a perfect dodge the spell is the usual one");
         }
 
         if (keys.Contains('m'))
