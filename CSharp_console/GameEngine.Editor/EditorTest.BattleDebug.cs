@@ -112,6 +112,23 @@ internal sealed partial class EditorTest
         for (int f = 0; f < 90; f++) yield return 0;
         check(near < 4.5f && apart() > 7, $"[battle-debug] 5 : closes in, then gets away ({near:F1}, {apart():F1})");
 
+        // 連続技 : PageDown で 4 番を選び、Enter で最後まで出す
+        for (int i = 0; i < 3; i++) { Input.SimulateKeyPress(Keys.PageDown); for (int f = 0; f < 3; f++) yield return 0; }
+        var chosen = words("Route");
+        Input.SimulateKeyPress(Keys.Enter);
+        var parts = new HashSet<string>(); var lasted = 0;
+        for (int f = 0; f < 1200; f++)
+        {
+            yield return 0;
+            var text = words("Route");
+            if (text.IndexOf('[') is var open and >= 0) parts.Add(text[(open + 1)..text.IndexOf(']')]);
+            if (of(enemy, "EnemyBattle", "Steps") is int[]) lasted = f; else if (f > 5) break;
+            if (f == 330) shoot("route4");
+        }
+        check(chosen.Contains(" 4  後隙 2 秒") && parts.SetEquals(new[] { "魔法1", "魔法2", "ワープ(近く)", "ガラス1の追撃" }) && lasted > 300, $"[battle-debug] PageDown and Enter : plays route 4 ({parts.Count} steps, {lasted / 60.0f:F1} s)");
+        Input.SimulateKeyPress(Keys.R);
+        for (int f = 0; f < 60; f++) yield return 0;
+
         // 瞬間移動の途中で R : 終わってから戻る。体の大きさも元のまま
         Input.SimulateKeyPress(Keys.D5);
         for (int f = 0; f < 14; f++) yield return 0;
@@ -203,6 +220,23 @@ internal sealed partial class EditorTest
         Input.SimulateKeyHold(Keys.W, false);
         for (int f = 0; f < 3; f++) yield return 0;
         check(closest is > 0.35f and < 1, $"[battle-debug] the girl cannot walk through the dummy (never closer than {closest:F2})");
+
+        // 決まった秒数 : 前隙 → 攻撃中 → 後隙 が、残りの秒と一緒に出る
+        void fix(bool value) { var pool = world.Pools.First(p => p.ComponentType.Name == "EnemyBattle"); var data = pool.GetBoxed(enemy.Id)!; data.GetType().GetField("Fixed")!.SetValue(data, value); pool.SetBoxed(enemy, data); }
+        fix(true);
+        Input.SimulateKeyPress(Keys.H);
+        Input.SimulateKeyPress(Keys.R);
+        for (int f = 0; f < 5; f++) yield return 0;
+        Input.SimulateKeyPress(Keys.D6);
+        var stages = new List<string>();
+        for (int f = 0; f < 480; f++)
+        {
+            yield return 0;
+            foreach (var stage in new[] { "前隙", "攻撃中", "後隙", "待機" }) if (words("State").Contains(stage) && stages.LastOrDefault() != stage) stages.Add(stage);
+            if (f == 250) shoot("timing");
+        }
+        check(string.Join(" ", stages).EndsWith("前隙 攻撃中 後隙 待機"), $"[battle-debug] the state shows the stages of the attack ({string.Join(" > ", stages)})");
+        fix(false);
 
         // 自動
         Input.SimulateKeyPress(Keys.D0);
