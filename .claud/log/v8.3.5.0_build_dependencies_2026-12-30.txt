@@ -1,0 +1,26 @@
+v8.3.5.0 : Build Game で、使っている物が漏れる不具合の修正 (2026-12-30, ブランチ fix/build-dependencies)
+
+■ 症状
+  ActionGame を SampleProject から分ける時に、エンジンの AssetDependencies で使っている物を集めたら、草原の地形 (Stage.mod.fbx) が漏れた。
+  Build Game も同じ所を使うので、書き出したゲームに地形が出ない。調べると、戦いのポストエフェクト 5 つ (水面 / ガラス / 光 / 雫 / ゆがみ) も漏れていた。
+
+■ 原因
+  - シーンの "Assets/....mod.fbx#ノード" (guid の無い物) を、# の付いたままファイルとして探していた。guid のある物は guid で見つかっていた。
+  - GameBuilder.CollectAssets が Scripts のコードだけを見ていた。Assets の .cs (v1.1 から) の "Assets/..." は見ていなかった。
+
+■ 変えたこと
+  - AssetDependencies.find : そのままのファイルが無ければ、# の前のファイルを探す (名前に # の付いたファイルは今までどおり)。
+  - AddScripts : Assets にも使う。途中の Editor フォルダも除く。理由と注意には Assets/ か Scripts/ を付ける。
+  - テスト build-assets (EditorTest.BuildAssets.cs)。BUILD_ASSETS_OUT=フォルダ で、開いているプロジェクトを本当に書き出す。
+  - battle-player のテスト : 前の項目の覚醒の色が消えるまで待つ (いつも 1 件落ちていた)。
+
+■ 確認
+  - エディターの全テスト 1660 / 1 (sprites の a ray hits the sprite quad。前からある)。
+  - ActionGame を書き出し (532 個、673 MB、約 107 秒)、toon_stage と battle_stage の窓を撮って、地形と水面の映り込みを見た。
+  - Package v8.3.5.0 のエディター : build-assets (書き出しも) 5 / 0、help 18 / 0。書き出したゲームも起動する。
+  - Package は、ランチャーが開いていたので --out で別の場所に作り、Editor/TsumugiEngine_v8.3.5.0 と README だけを足した。
+
+■ 気付いたこと (直していない)
+  - ActionGame の書き出したゲームは、起動から最初の絵まで約 20 秒、窓が白いまま。
+  - 書き出したゲームで battle_stage を直接開くと、最初の絵に「ジャスト回避！」「もう一度」など、隠れているはずの表示が写った。
+  - Player の --run-in-background は、後ろに値が要る (--run-in-background 1)。

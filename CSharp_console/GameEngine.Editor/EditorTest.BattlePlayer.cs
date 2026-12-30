@@ -753,7 +753,7 @@ internal sealed partial class EditorTest
         {
             // 体力が半分 : 覚醒 → 必殺技 → 速い攻撃
             rest();
-            for (int i = 0; i < 20; i++) yield return 0;
+            for (int i = 0; i < 120; i++) yield return 0;   // 前の項目の、覚醒の色が消えるまで
             var max = (float)get(enemy, "BattleHealth", "Max")!;
             string phase() => get(enemy, "EnemyUltimate", "Phase")!.ToString()!;
             bool raging() => (bool)get(enemy, "EnemyRage", "Running")!;
@@ -819,7 +819,7 @@ internal sealed partial class EditorTest
             }
             float span(string name) => ages.GetValueOrDefault(name) / 60.0f;
             check(!early && panelAt is > 110 and < 160 && others < 0.01f && sweepFrom is > 205 and < 230 && swept - sweepFrom is > 30 and < 60 && letters[0] >= swept && letters[1] > letters[0] + 8 && letters[1] < 340 && stayed,
-                $"[battle-player] awakening : only the enemy's bar is shown (after {panelAt} frames), purple runs through it ({sweepFrom} - {swept}), then the letters are stamped ({string.Join(", ", letters)}) and stay");
+                $"[battle-player] awakening : only the enemy's bar is shown (after {panelAt} frames), purple runs through it ({sweepFrom} - {swept}), then the letters are stamped ({string.Join(", ", letters)}) and stay (early {early}, others {others:F3}, stayed {stayed})");
             check(dyedAt[0] > 0.1f && dyedAt[1] < 0.6f && dyedAt[2] > 0.99f, $"[battle-player] awakening : the body and the staff are dyed bit by bit, and completely after the burst ({string.Join(" > ", dyedAt.Select(d => d.ToString("F2")))})");
             check(began >= 0 && burst - began is > 200 and < 220 && ended - began is > 340 and < 370 && near < 4.6f && guarded, $"[battle-player] awakening : at half health it gathers power, bursts after {(burst - began) / 60.0f:F1} s, nothing reaches it, the camera is {near:F1} away");
             check(span("Icicles") is > 8 and < 9.2f && span("Royal") is > 4.8f and < 5.6f, $"[battle-player] awakening : the ultimate follows (icicles {span("Icicles"):F1} s, tear {span("Royal"):F1} s)");

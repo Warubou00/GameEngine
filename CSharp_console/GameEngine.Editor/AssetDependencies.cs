@@ -10,7 +10,9 @@ namespace GameEngine.Editor;
 //   モデル : .obj → mtllib の .mtl → map_Kd のテクスチャ / .pmx → テクスチャの表
 //            (テクスチャが無い時は、C++ と同じく同じ名前で拡張子の違う物 (.png / .jpg ...) を探す)
 //   テクスチャ : 隣の DDS のキャッシュ (名前.v1.dds) も入れる (初めの起動で作り直さなくてよい)
-//   ゲームのコード : Scripts の .cs の "Assets/..." / "../Model/..." の文字 (engine.Assets.LoadModel("...") で読む物)
+//   モデルの部品 ("xxx.mod.fbx#ノード") は # の前のファイル (v8.3.5。以前は guid の無い物が漏れて、書き出したゲームに出なかった)
+//   ゲームのコード : Scripts と Assets の .cs の "Assets/..." / "../Model/..." の文字 (engine.Assets.LoadModel("...") や
+//                    [PostEffect("...")] で読む物。Assets は v8.3.5 から。Editor フォルダは見ない)
 //   Resources という名前のフォルダの中は、いつも全部入れる (コードで名前を組み立てて読む物の置き場)
 // ==========================================================================
 internal sealed class AssetDependencies
@@ -44,19 +46,19 @@ internal sealed class AssetDependencies
         }
     }
 
-    // ゲームのコードの中の "Assets/..." (Editor / bin / obj の中は見ない)
+    // ゲームのコードの中の "Assets/..." (Editor / bin / obj の中は見ない)。folder = Scripts か Assets
     public void AddScripts(string scriptsFolder)
     {
         if (!Directory.Exists(scriptsFolder)) return;
+        var label = Path.GetFileName(Path.TrimEndingDirectorySeparator(scriptsFolder));
         foreach (var file in Directory.EnumerateFiles(scriptsFolder, "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(scriptsFolder, file).Replace('\\', '/');
-            if (relative.StartsWith("Editor/") || relative.StartsWith("bin/") || relative.StartsWith("obj/") || relative.Contains("/bin/") || relative.Contains("/obj/")) continue;
+            if (relative.StartsWith("Editor/") || relative.StartsWith("bin/") || relative.StartsWith("obj/") || relative.Contains("/bin/") || relative.Contains("/obj/") || relative.Contains("/Editor/")) continue;
             foreach (Match match in ScriptPath.Matches(File.ReadAllText(file, Encoding.UTF8)))
             {
-                var assetPath = _database.ToAssetPath(match.Groups[1].Value);
-                if (assetPath != null && File.Exists(_database.FullPath(assetPath))) add(assetPath, $"Scripts/{relative}");
-                else Warnings.Add($"Scripts/{relative} : \"{match.Groups[1].Value}\" is not an asset (not included)");
+                if (find(match.Groups[1].Value) is { } assetPath) add(assetPath, $"{label}/{relative}");
+                else Warnings.Add($"{label}/{relative} : \"{match.Groups[1].Value}\" is not an asset (not included)");
             }
         }
     }
@@ -77,6 +79,16 @@ internal sealed class AssetDependencies
     // ---------------------------------------------------------------------
     // 辿る
     // ---------------------------------------------------------------------
+
+    // 文字のパス → 今あるアセットのパス (無ければ null)。モデルの部品 ("xxx.mod.fbx#ノード") は # の前のファイル (v8.3.5)
+    private string? find(string text)
+    {
+        if (existing(text) is { } path) return path;
+        var hash = text.IndexOf('#');
+        return hash > 0 ? existing(text[..hash]) : null;
+
+        string? existing(string candidate) => _database.ToAssetPath(candidate) is { } assetPath && File.Exists(_database.FullPath(assetPath)) ? assetPath : null;
+    }
 
     private void add(string assetPath, string from)
     {
@@ -171,7 +183,7 @@ internal sealed class AssetDependencies
                 // guid で見つからない古い形式 / 文字で持っているパス
                 var text = element.GetString();
                 if (text != null && (text.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase) || text.StartsWith("../Model/", StringComparison.OrdinalIgnoreCase)) &&
-                    _database.ToAssetPath(text) is { } path && File.Exists(_database.FullPath(path)))
+                    find(text) is { } path)
                     add(path, assetPath);
                 break;
             }
