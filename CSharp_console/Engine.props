@@ -199,12 +199,14 @@
          8.3.4.0 : 描画の修正 : 再生中に置いた物が、最初の 1 フレームだけモデルのマテリアル (白) と既定の影で描かれた。
                    描画オブジェクトを作ったフレームのうちにマテリアルを送る。行列の計算の後に置いた物 (UI のイベント / エディターの操作) が
                    1 フレームだけ原点に描かれたのも直す (行列ができる次のフレームに作る)。テスト spawn-material
+         8.3.5.0 : 書き出しの修正 : 使っているのに Build Game で漏れていた物を入れる。シーンが "モデル.mod.fbx#ノード" とだけ書いているモデル
+                   (guid の無い物) と、Assets のスクリプトだけが指す物 (自分のポストエフェクトのシェーダーなど)。テスト build-assets
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>8.3.4.0</EngineVersion>
+    <EngineVersion>8.3.5.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

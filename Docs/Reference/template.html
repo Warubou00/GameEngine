@@ -326,7 +326,7 @@ using (cmd.BeginPass("Blur"))   // v1.11 : プロファイラー / PIX にパス
   <li>読む / 読み直す : <a href="#/t/GameEngine.AssetManager">AssetManager</a> (Model.cs) に <code>LoadXxx</code> / <code>ReloadXxx</code>。同じパスは同じ物を返す (キャッシュ)。名前が変わった時の付け替え (<code>onRenamed</code> の rekey) も</li>
   <li>エディター : <a href="#/t/GameEngine.Editor.ProjectPanel">ProjectPanel</a> のタイルの文字と色 (<code>builtInIcon</code>)、外で書き換えた時の読み直し (<code>reloadModified</code>)、作るボタン、ダブルクリック</li>
   <li>インスペクターの欄へドラッグで入れる : <code>ProjectPanel.AcceptDrop(AssetKind...)</code></li>
-  <li>書き出し : <a href="#/t/GameEngine.Editor.AssetDependencies">AssetDependencies</a> が JSON の中の <code>{"guid": ...}</code> と <code>"Assets/..."</code> の文字を辿る。別の形なら walk を足す</li>
+  <li>書き出し : <a href="#/t/GameEngine.Editor.AssetDependencies">AssetDependencies</a> が JSON の中の <code>{"guid": ...}</code> と <code>"Assets/..."</code> の文字を辿る (<code>"モデル.mod.fbx#ノード"</code> は # の前のファイル。v8.3.5)。別の形なら walk を足す。コードは Scripts と Assets の .cs の <code>"Assets/..."</code> の文字 (Editor フォルダは見ない)</li>
   <li><code>.gitignore</code> : Assets の <code>**/*.*</code> は外しているので、git に入れる種類は <code>!</code> の行を足す</li>
   <li>エディター拡張で済むなら <a href="#/t/GameEngine.Editor.AssetImporter">AssetImporter</a> (<code>[AssetImporter(".ext")]</code>) でも取り込める (エンジンを変えない)</li>
 </ol>
