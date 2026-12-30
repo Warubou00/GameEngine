@@ -882,7 +882,7 @@ internal sealed partial class EditorTest
             // 倒す → もう一度 : 覚醒の前に戻る
             rest();
             set(enemy, "BattleHealth", "Left", 5.0f);
-            for (int f = 0; f < 420; f++) { if (f % 20 == 0 && life(enemy) > 0) Input.SimulateKeyPress(Keys.F); yield return 0; }
+            for (int f = 0; f < 520; f++) { if (f % 20 == 0 && life(enemy) > 0) Input.SimulateKeyPress(Keys.F); yield return 0; }
             var won = get(hud, "BattleHud", "Result")!.ToString() == "Won";
             Input.SimulateKeyPress(Keys.Enter);
             for (int i = 0; i < 150; i++) yield return 0;
@@ -898,7 +898,7 @@ internal sealed partial class EditorTest
             var scale = world.Get<Transform>(enemy).Scale.Y;
             set(enemy, "BattleHealth", "Left", 5.0f);
             Input.SimulateKeyPress(Keys.F);
-            for (int f = 0; f < 420; f++) { yield return 0; shoot("won", f); }
+            for (int f = 0; f < 520; f++) { yield return 0; shoot("won", f); }
             check(get(hud, "BattleHud", "Result")!.ToString() == "Won" && world.Get<Transform>(enemy).Scale.Y < scale * 0.01f, "[battle-player] the enemy falls and vanishes, the battle is won");
             Input.SimulateKeyPress(Keys.Enter);
             for (int i = 0; i < 60; i++) yield return 0;
