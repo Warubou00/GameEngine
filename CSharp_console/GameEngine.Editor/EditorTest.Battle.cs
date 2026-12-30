@@ -570,7 +570,7 @@ internal sealed partial class EditorTest
             var time = new Dictionary<string, float>();      // 段階ごとの始まり
             var hurt = new Dictionary<string, int>();
             var known = new HashSet<Entity>();
-            float highest = 0, outside = 0, swung = 0, near = -1, far = 0, aimMoved = 0, locked = -1, fired = -1, burst = -1;
+            float highest = 0, outside = 0, swung = 0, near = -1, far = 0, aimMoved = 0, locked = -1, fired = -1, burst = -1, apart_ = 0;
             Vector3 aim = default, lockedAim = default;
             var once = false;
             Vector3? held = null;
@@ -604,18 +604,18 @@ internal sealed partial class EditorTest
                     else if (!(bool)ultimate("Fired")!) { if (locked < 0) { locked = t; lockedAim = a; } aimMoved = MathF.Max(aimMoved, (a - lockedAim).Length()); }
                     if ((bool)ultimate("Fired")!) { if (fired < 0) fired = t; }
                 }
-                if (phase == "Blast" && burst < 0) burst = now - time["Laser"];
+                if (phase == "Blast" && burst < 0) { burst = now - time["Laser"]; apart_ = (at(girl) - (Vector3)ultimate("Aim")!).Flat().Length(); }
                 // 逃げる : 天蓋は近い光の輪へ、レーザーはねらわれた所から離れる方へ、ダッシュの速さで走る
                 if (dodge)
                 {
                     var to = Vector3.Zero;
                     if ((phase == "Laser" && locked >= 0) || phase == "Blast")
                     {
-                        // レーザーの下はくぐらず、横へ : 着弾点から 13.2 以上 (撃っている間も、ゆっくり追ってくる)離れた、舞台の中の場所のうち、レーザーに一番直角な所
+                        // レーザーの下はくぐらず、横へ : 着弾点から 14.2 以上離れた (衝撃波 10.8 + 撃っている間に追ってくる 2.4 + 余裕 1)、舞台の中の場所のうち、レーザーに一番直角な所
                         var along = Vector3.Normalize((at(enemy) - lockedAim).Flat());
                         if (escape == Vector3.Zero)
                             escape = Enumerable.Range(0, 72).Select(n => new Vector3(MathF.Cos(n * MathF.Tau / 72), 0, MathF.Sin(n * MathF.Tau / 72)) * 10.8f)
-                                .Where(p => (p - lockedAim).Flat().Length() > 13.2f).MinBy(p => MathF.Abs(Vector3.Dot(Vector3.Normalize((p - lockedAim).Flat()), along)));
+                                .Where(p => (p - lockedAim).Flat().Length() > 14.2f).MinBy(p => MathF.Abs(Vector3.Dot(Vector3.Normalize((p - lockedAim).Flat()), along)));
                         var goal = escape;
                         to = goal - at(girl);
                         if ((goal - at(girl)).Flat().Length() < 0.2f) to = Vector3.Zero;
@@ -631,7 +631,7 @@ internal sealed partial class EditorTest
             check(swung < 6 && far - near is > 4 and < 9, $"[battle] {title} : the camera does not turn to the beam ({swung:F1} degrees, shake included), it moves back to show everything ({near:F1} > {far:F1})");
             check(aimMoved < 0.01f && fired is > 2.8f and < 3.0f && burst is > 6.8f and < 7.05f, $"[battle] {title} : aims 2.4 s, stops, fires at {fired:F2} s, explodes at {burst:F2} s (moved {aimMoved:F2} after locking)");
             int harm(string p) => hurt.GetValueOrDefault(p);
-            if (dodge) check(hurt.Values.Sum() == 0, $"[battle] {title} : dashing is enough to escape the beam and the shock wave ({string.Join(" / ", hurt.Select(p => $"{p.Key} {p.Value}"))})");
+            if (dodge) check(hurt.Values.Sum() == 0, $"[battle] {title} : dashing is enough to escape the beam and the shock wave ({apart_:F1} away at the explosion, {string.Join(" / ", hurt.Select(p => $"{p.Key} {p.Value}"))})");
             else check(harm("Laser") > 3 && harm("Blast") > 0, $"[battle] {title} : standing still, everything hits (beam {harm("Laser")}, explosion {harm("Blast")})");
             check(home() && left_() == 0, $"[battle] {title} : back on the stage, and everything is removed at the end ({left_()} left)");
             if (save == null) Console.WriteLine($"[Test] [battle] {title} : {total / frames:F1} ms per frame, slowest {slowest:F0} ms (frame {slowestAt})");
