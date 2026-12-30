@@ -193,6 +193,17 @@ internal sealed partial class EditorTest
             }
             foreach (var key in new[] { Keys.D, Keys.A }) Input.SimulateKeyHold(key, false);
             float time(int f) => (f - start) / 60.0f;
+            // 分身の材質は、体も杖も、本体と違う (透けた影)
+            Material? look(Entity e)
+            {
+                if (world.Has<MeshRenderer>(e)) return world.Get<MeshRenderer>(e).Materials[0];
+                foreach (var child in Hierarchy.GetChildren(world, e)) if (look(child) is { } m) return m;
+                return null;
+            }
+            string shader(Entity e) => look(e)?.ShaderAsset?.Path.Split('/')[^1] ?? "none";
+            var real = new[] { shader(enemy), shader(((GameObject)trinity("Staff")).Entity) };
+            var copies = twins.Concat(new[] { ((GameObject)trinity("StaffA")).Entity, ((GameObject)trinity("StaffB")).Entity }).Select(shader).ToArray();
+            check(real.All(n => n == "EnemyAwaken.hlsl") && copies.All(n => n == "EnemyPhantom.hlsl"), $"[battle-routes] beam 2 : the copies are see-through shadows, the real one is not ({string.Join(" ", copies)} / {string.Join(" ", real)})");
             check(hidden && twins.All(t => at(t).Y < -300), "[battle-routes] beam 2 : the two copies are only there while it splits");
             check(MathF.Abs(time(fired) - 4) < 0.05f && MathF.Abs(time(stopped) - 11) < 0.05f && time(burst) is > 6.8f and < 7.6f && merged > 0 && time(merged) is > 8 and < 10, $"[battle-routes] beam 2 : splits at {time(split):F2} s, fires at {time(fired):F2} s, explodes at {time(burst):F2} s, merges at {time(merged):F2} s, over at {time(stopped):F2} s");
             check(narrow > 35 && spread < 56, $"[battle-routes] beam 2 : the three are {narrow:F0} - {spread:F0} degrees apart, seen from the girl");

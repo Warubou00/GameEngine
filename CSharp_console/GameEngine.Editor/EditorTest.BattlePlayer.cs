@@ -764,6 +764,32 @@ internal sealed partial class EditorTest
             Input.SimulateKeyPress(Keys.F);
             float level() => (float)world.Pools.First(p => p.ComponentType.Name == "EnemyUltimate").ComponentType.Assembly.GetType("GameEngine_console.BattleDusk")!.GetField("Level", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
             int began = -1, burst = -1, ended = -1, flamesDuring = 0, flamesAfter = 0; float lowest = 99, near = 99; var eye = world.Find("Main Camera");
+            // 体力の棒と、体の色 : 場面に合わせて変わるか
+            Entity skin = Entity.Null;
+            void dig(Entity e) { if (world.Has<SkinnedMesh>(e)) skin = e; foreach (var child in Hierarchy.GetChildren(world, e)) dig(child); }
+            dig(enemy);
+            var staff_ = ((GameObject)get(enemy, "EnemyTrinity", "Staff")!).Entity;
+            float dyed(Entity e) => world.Get<MeshRenderer>(e).Materials[0] is { IsInstance: true } m && m.ShaderValues.TryGetValue("Rage", out var v) && v is float r ? r : -1;
+            bool shown(string name) => widget(name) is { } w && w.Visibility != UIVisibility.Hidden && w.RenderOpacity > 0.5f;
+            var panelAt = -1; var swept = -1; var sweepFrom = -1; var letters = new[] { -1, -1 }; var early = false; var others = 0.0f; var dyedAt = new[] { 0.0f, 0.0f, 0.0f }; var stayed = true;
+            void look(int f)
+            {
+                if (began < 0) { early |= shown("EnemyAwaken0") || dyed(skin) > 0; return; }
+                var t = f - began;
+                if (raging() && t > 30)
+                {
+                    others = MathF.Max(others, widget("GirlPanel")!.RenderOpacity);
+                    if (panelAt < 0 && shown("EnemyPanel")) panelAt = t;
+                    if (panelAt < 0 || t < 200) early |= shown("EnemyAwaken0") || shown("EnemyAwaken");
+                }
+                if (sweepFrom < 0 && shown("EnemyAwaken")) sweepFrom = t;
+                if (sweepFrom >= 0 && swept < 0 && !shown("EnemyAwaken")) swept = t;
+                for (int i = 0; i < 2; i++) if (letters[i] < 0 && shown($"EnemyAwaken{i}")) letters[i] = t;
+                if (t == 150) dyedAt[0] = MathF.Min(dyed(skin), dyed(staff_));
+                if (t == 205) dyedAt[1] = MathF.Max(dyed(skin), dyed(staff_));
+                if (t == 340) dyedAt[2] = MathF.Min(dyed(skin), dyed(staff_));
+                if (letters[1] >= 0 && t > letters[1] && t % 20 == 0) stayed &= widget("EnemyAwaken0")!.Visibility != UIVisibility.Hidden && widget("EnemyAwaken1")!.Visibility != UIVisibility.Hidden;
+            }
             var ages = new Dictionary<string, int>(); var pillars = new HashSet<Entity>(); var half = 0.0f; var guarded = true; float before_ = -1, halfway = -1; float burned = 0, aura = 0; var burning = -1;
             for (int f = 0; f < 2600; f++)
             {
@@ -787,10 +813,14 @@ internal sealed partial class EditorTest
                 if (p == "Recover") flamesAfter = Math.Max(flamesAfter, flames.Count);
                 if (p != "Recover") set(girl, "BattleHealth", "Dodge", 1.0f);
                 if (on()) aura = all("RageAura").Count;
+                look(f);
                 shoot("rage", f);
                 if (ages.ContainsKey("Recover") && p == "None") break;
             }
             float span(string name) => ages.GetValueOrDefault(name) / 60.0f;
+            check(!early && panelAt is > 110 and < 160 && others < 0.01f && sweepFrom is > 205 and < 230 && swept - sweepFrom is > 30 and < 60 && letters[0] >= swept && letters[1] > letters[0] + 8 && letters[1] < 340 && stayed,
+                $"[battle-player] awakening : only the enemy's bar is shown (after {panelAt} frames), purple runs through it ({sweepFrom} - {swept}), then the letters are stamped ({string.Join(", ", letters)}) and stay");
+            check(dyedAt[0] > 0.1f && dyedAt[1] < 0.6f && dyedAt[2] > 0.99f, $"[battle-player] awakening : the body and the staff are dyed bit by bit, and completely after the burst ({string.Join(" > ", dyedAt.Select(d => d.ToString("F2")))})");
             check(began >= 0 && burst - began is > 200 and < 220 && ended - began is > 340 and < 370 && near < 4.6f && guarded, $"[battle-player] awakening : at half health it gathers power, bursts after {(burst - began) / 60.0f:F1} s, nothing reaches it, the camera is {near:F1} away");
             check(span("Icicles") is > 8 and < 9.2f && span("Royal") is > 4.8f and < 5.6f, $"[battle-player] awakening : the ultimate follows (icicles {span("Icicles"):F1} s, tear {span("Royal"):F1} s)");
             check(pillars.Count == 2 && flamesDuring + flamesAfter == 0, $"[battle-player] awakening : only {pillars.Count} big icicles, and the first ultimate leaves no flames ({flamesDuring + flamesAfter})");
@@ -857,6 +887,7 @@ internal sealed partial class EditorTest
             Input.SimulateKeyPress(Keys.Enter);
             for (int i = 0; i < 150; i++) yield return 0;
             check(level() == 0, $"[battle-player] awakened : the sky is clear again ({level():F1})");
+            check(dyed(skin) == 0 && dyed(staff_) == 0 && widget("EnemyAwaken0")!.Visibility == UIVisibility.Hidden && widget("EnemyAwaken1")!.Visibility == UIVisibility.Hidden, $"[battle-player] awakened : the body, the staff and the name are back to the first half ({dyed(skin):F2}, {dyed(staff_):F2})");
             check(won && !on() && !raging() && all("RageAura").Count == 0 && all("DarkFlame").Count == 0 && life(enemy) == max && !intro(), $"[battle-player] awakened : after winning ({won}), Enter starts again from the first half ({all("RageAura").Count + all("DarkFlame").Count} flames left)");
         }
 
