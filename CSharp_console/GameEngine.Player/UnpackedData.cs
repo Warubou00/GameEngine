@@ -29,7 +29,8 @@ internal sealed class UnpackedData : IDisposable
         var parent = Path.Combine(Path.GetTempPath(), "TsumugiPlayer");
         Directory.CreateDirectory(parent);
         cleanStale(parent);
-        var root = Path.Combine(parent, $"{Environment.ProcessId}_{Guid.NewGuid():N}");
+        // v8.3.6 : 名前は短く (以前は番号 32 桁)。長いと、深い所のアセットのパスが Windows の上限 (260 文字) を超えて読めない
+        var root = Path.Combine(parent, $"{Environment.ProcessId}_{Guid.NewGuid().ToString("N")[..8]}");
         var directory = Directory.CreateDirectory(root);
         directory.Attributes |= FileAttributes.Hidden;
         var lockFile = new FileStream(Path.Combine(root, ".lock"), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);

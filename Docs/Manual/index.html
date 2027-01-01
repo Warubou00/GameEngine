@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v8.3.5.0</title>
+<title>Tsumugi Engine エディター マニュアル v8.3.6.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    8.3.5.0 / 2026-12-30 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    8.3.6.0 / 2027-01-02 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v8.3.5.0</div>
+  <div class="ver">エディター マニュアル v8.3.6.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -224,7 +224,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v8.3.5.0 ・ 2026-12-30 に作成 ・ 組み込みのコンポーネント 32 個</p>
+<p class="lead">Tsumugi Engine v8.3.6.0 ・ 2027-01-02 に作成 ・ 組み込みのコンポーネント 32 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -377,7 +377,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <table>
 <tr><th>窓</th><th>開き方</th><th>できること</th></tr>
 <tr><td>Project Settings</td><td>Edit &gt; Project Settings...</td><td>Time (物理の固定の刻み / 1 フレームの刻みの上限)、Rendering (光の計算 / 環境光 / 空 / 影 / ローカルライト / パーティクル)、物理、Layers (名前と当たる組の表)、Tags、Input (InputActions のキー / ボタン / 軸)、Audio (同時に音を出すボイスの上限。v4.2 / 使うミキサー <b>Mixer</b> (<code>.mixer.json</code>。空なら既定のバス。v4.4))、VFX (カリング / 品質の段 / LOD の倍率 / 粒・エフェクト・PlayAt の上限。v5.8)、Player (書き出す exe のアイコン)。元に戻せない (シーンの変更ではない)</td></tr>
-<tr><td>Build</td><td>File &gt; Build Game... (<kbd>Ctrl</kbd>+<kbd>B</kbd>)</td><td>ゲームを exe として書き出す (シーンの一覧 / 最初のシーン / .NET を同梱するか / カットシーンの品質 (Cutscene Quality。v3.2) / VFX のエミッターを外す品質 (VFX Strip Quality。v5.8))。v4.3 : 長い WAV は MS-ADPCM にして小さくする (音の取り込みの設定の Build Format。結果に音ごとの前後の大きさ)。入れるのは、選んだシーンから辿れる物と、Scripts / Assets の .cs に <code>"Assets/..."</code> と書いてある物 (v8.3.5)。名前を組み立てて読む物は <code>Resources</code> フォルダに置く</td></tr>
+<tr><td>Build</td><td>File &gt; Build Game... (<kbd>Ctrl</kbd>+<kbd>B</kbd>)</td><td>ゲームを exe として書き出す (シーンの一覧 / 最初のシーン / .NET を同梱するか / カットシーンの品質 (Cutscene Quality。v3.2) / VFX のエミッターを外す品質 (VFX Strip Quality。v5.8))。v4.3 : 長い WAV は MS-ADPCM にして小さくする (音の取り込みの設定の Build Format。結果に音ごとの前後の大きさ)。入れるのは、選んだシーンから辿れる物と、Scripts / Assets の .cs に <code>"Assets/..."</code> と書いてある物 (v8.3.5)。名前を組み立てて読む物は <code>Resources</code> フォルダに置く。v8.3.6 : 元の画像より古い変換済みのテクスチャは入れません。最初のシーンが重いと、読み終わるまで窓が白いままになるので、ロード画面だけの小さなシーンを最初にして、<code>LoadSceneAsync</code> で次を読んでください</td></tr>
 <tr><td>Shader Graph</td><td>View &gt; Shader Graph ・ <code>.shadergraph.json</code> をダブルクリック</td><td>ノードをつないでマテリアルのシェーダーを作る</td></tr>
 <tr><td>Widget Designer</td><td>View &gt; Widget Designer ・ <code>.widget.json</code></td><td>UI (Widget) を並べる。シーンでは <a href="#comp-UIWidget">UI Widget</a> で出す</td></tr>
 <tr><td>Collision Editor</td><td><code>.collision.json</code> をダブルクリック</td><td>モデルに箱 / 球 / カプセルの当たりを付ける。<a href="#comp-CompoundCollider">Compound Collider</a> で使う</td></tr>
@@ -2147,7 +2147,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v8.3.5.0 ・ Docs/Manual/make_manual.py が 2026-12-30 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v8.3.6.0 ・ Docs/Manual/make_manual.py が 2027-01-02 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 

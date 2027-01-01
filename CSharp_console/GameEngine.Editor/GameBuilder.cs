@@ -376,6 +376,7 @@ internal sealed class GameBuilder
         }
         foreach (var cache in dependencies.CacheFiles)
         {
+            if (IsStaleTextureCache(cache)) continue;   // v8.3.6 : 古い物を入れると、ゲームが前の画像を出す (展開すると日時がそろうので、古いと分からない)
             if (_database.ToAssetPath(cache) is { } path) copyFile(cache, Path.Combine(data, path.Replace('/', Path.DirectorySeparatorChar)));
         }
         // エンジンが作った 3D ノイズのキャッシュ (SH3。builtin:PerlinWorley3D など)。無いとゲームの初めの起動で作り直す (128^3 で約 2 秒)
@@ -593,6 +594,13 @@ internal sealed class GameBuilder
             Console.WriteLine($"[Build] .NET : left out {saved / 1024.0 / 1024.0:F1} MB (WPF / languages / debugging)");
         }
         return null;
+    }
+
+    /// <summary>変換済みのテクスチャ (名前.拡張子.v1.dds) が、元の画像より古いか</summary>
+    internal static bool IsStaleTextureCache(string cache)
+    {
+        var source = Path.ChangeExtension(Path.ChangeExtension(cache, null), null);   // .dds と .v1 を外す
+        return File.Exists(source) && File.GetLastWriteTimeUtc(cache) < File.GetLastWriteTimeUtc(source);
     }
 
     private static void copyFile(string source, string target)
