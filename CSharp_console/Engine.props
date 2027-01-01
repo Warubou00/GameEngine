@@ -204,12 +204,14 @@
          8.3.6.0 : 書き出したゲームの起動の修正 : Data.pak を展開したファイルに同じ日時を付ける。変換済みのテクスチャが元の画像より古く見えて、
                    起動のたびに変換し直していた。元の画像より古い変換済みのテクスチャは、書き出しに入れない。
                    展開先のフォルダの名前を短くする (長いパスのアセットが読めないことがあった)。テスト build-assets
+         8.3.7.0 : 非同期の読み込みの修正 : LoadSceneAsync で読んだキャラクターの骨が、動かないまま (T ポーズ) になることがあった。
+                   物を作っている途中で、まだ足りない骨を結んでいた。無効なシーンの Animator は、有効になるまで飛ばす。テスト scenes-animator
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>8.3.6.0</EngineVersion>
+    <EngineVersion>8.3.7.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

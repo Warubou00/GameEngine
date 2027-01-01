@@ -524,6 +524,7 @@ Time.FixedAlpha = 溜まった時間 / FixedDeltaTime    // Rigidbody.Interpolat
 <ul>
 <li>ゲームのコード (③〜⑧) の中で呼んだ <code>Scenes.LoadScene</code> / <code>UnloadScene</code> / <code>LoadSubScene</code> は、<b>次のフレームの ②</b> で行います。Update の途中で物が消えたり増えたりしません。</li>
 <li><code>LoadSceneAsync</code> はモデルの解析とテクスチャのデコードを別のスレッドで行い、GPU への登録だけをメインのスレッドで行います。</li>
+<li>読み込み中のシーンの <code>Animator</code> は動きません。読み終わってシーンが有効になった時に骨を探し、動きは始めから再生します (v8.3.7)。</li>
 <li>エディターの GUI (⑨) からの読み込みはすぐに行います。</li>
 </ul>
 
