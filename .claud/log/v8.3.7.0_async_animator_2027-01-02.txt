@@ -1,0 +1,15 @@
+v8.3.7.0 : 非同期で読んだキャラクターが T ポーズになる不具合の修正 (2027-01-02, ブランチ fix/async-animator)
+
+■ 症状
+  ActionGame の書き出したゲームで、お茶の席の天使が T ポーズ。エディターや、シーンを直接開いた時は正しい。
+
+■ 原因
+  書き出したゲームは LoadSceneAsync で天使界を読む。AnimationSystem が、物を作っている途中のシーンの Animator の骨を結び、足りないまま結び直さなかった。
+
+■ 変えたこと
+  - AnimationSystem : 無効なシーンの Animator を飛ばす。
+  - テスト scenes-animator (1 フレームに 1 つずつ作らせて、骨の数と姿勢を、同期の読み込みと比べる)。
+
+■ 確認
+  - scenes-animator : 直す前 FAIL (0 / 8)、直した後 PASS (8 / 8)。全テストは動かしていない。
+  - Package は、ランチャーが開いていたので --out で別の場所に作り、Editor/TsumugiEngine_v8.3.7.0 と README だけを足した。

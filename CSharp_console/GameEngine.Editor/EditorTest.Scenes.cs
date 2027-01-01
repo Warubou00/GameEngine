@@ -579,6 +579,48 @@ internal sealed partial class EditorTest
         check(assets.BeginLoadModel(pmx), "a background load is still running when the editor quits");
     }
 
+    // 骨のあるキャラクターを非同期で読む (v8.3.7。--editor-test-section scenes-animator)
+    //   以前は、物を作っている途中の、まだ骨がそろっていない時に結んでしまい、後から作られた骨が動かないままだった
+    private IEnumerable<int> sceneAsyncAnimator()
+    {
+        var scenes = _app.Engine.Scenes;
+        var assets = _app.Engine.Assets;
+        var folder = "Assets/SceneAnimatorTest";
+        var full = _app.Database.FullPath(folder);
+        var budget = scenes.AsyncBudgetMs;
+        var skeleton = assets.LoadSkeleton($"{FbxSamples.Folder}/Robot.skl.fbx");
+        var clip = assets.LoadAnimationClip($"{FbxSamples.Folder}/Robot_Walk.anm.fbx");
+        World.Clear();
+        var root = World.CreateEntity("Walker");
+        World.Add(root, new Transform());
+        World.Add(root, new Animator(skeleton, clip) { Time = clip.Duration * 0.25f });
+        AnimationRig.Build(World, assets, root, skeleton);
+        Directory.CreateDirectory(full);
+        File.WriteAllText(Path.Combine(full, "Walker.scene.json"), SceneSerializer.Save(World));
+        World.Clear();
+        yield return 0;
+        Quaternion[] pose() => skeleton.Bones.Select(b => World.Get<Transform>(findByName(b.Name)).Rotation).ToArray();
+
+        scenes.LoadScene($"{folder}/Walker.scene.json");
+        for (int i = 0; i < 3; i++) yield return 0;
+        var (expected, tracks) = (pose(), World.Get<Animator>(findByName("Walker")).AnimatedBoneCount);
+
+        scenes.AsyncBudgetMs = 0;   // 1 フレームに 1 つずつ作る
+        var op = scenes.LoadSceneAsync($"{folder}/Walker.scene.json");
+        for (int i = 0; i < 600 && !op.IsDone; i++) yield return 0;
+        scenes.AsyncBudgetMs = budget;
+        for (int i = 0; i < 3; i++) yield return 0;
+        var animator = World.Get<Animator>(findByName("Walker"));
+        check(op.IsDone && op.Frames > skeleton.Bones.Count && animator.BoundBoneCount == skeleton.Bones.Count && tracks > 0 && animator.AnimatedBoneCount == tracks && pose().SequenceEqual(expected),
+              $"an animated character loaded over {op.Frames} frames finds all its bones ({animator.BoundBoneCount} / {skeleton.Bones.Count}) and takes the same pose as the synchronous load");
+
+        World.Clear();
+        Directory.Delete(full, true);
+        if (File.Exists(full + ".meta")) File.Delete(full + ".meta");
+        _app.Database.Refresh();
+        yield return 0;
+    }
+
     // 目で見る用 (v1.14 S2。--editor-test-section scenes-demo-hold) : ロード画面を 4 秒出したままにする (窓を写して確かめる)
     private IEnumerable<int> sceneDemoHold()
     {

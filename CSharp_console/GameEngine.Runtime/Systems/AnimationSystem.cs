@@ -10,6 +10,7 @@ namespace GameEngine;
 //      Skeleton / Clip が読み直された時、骨のエンティティが消えた時に探し直す
 //   2. 時間を進める (再生中で Playing の時だけ。Speed 倍、Loop なら戻る)
 //   3. Clip の列がある骨に、その時間の 位置 / 回転 / 大きさ を書く (変わった時だけ。行列は TransformSystem が作る)
+//   無効なシーン (非同期の読み込みの途中も) の物は飛ばす。有効になってから骨を探す
 //   ShowBones : 骨を線で描く (親の骨 → 子の骨。行列ができた後に DrawBones で)
 //   CPU で動かすのは骨のエンティティの Transform だけ。メッシュを曲げる (スキン) のは AN4 (GPU)
 // ==========================================================================
@@ -30,6 +31,7 @@ internal sealed class AnimationSystem
         {
             ref var animator = ref world.Get<Animator>(entity);
             if (animator.Skeleton is not { } skeleton) continue;
+            if (sceneInactive(world, entity)) continue;
             AnimatorCount++;
             if (needsBinding(world, ref animator)) bind(world, entity, ref animator);
             if (animator.Clip is not { } clip || clip.FrameCount == 0 || animator.Tracks == null || animator.Bones == null) continue;
@@ -103,6 +105,10 @@ internal sealed class AnimationSystem
         }
         LastMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
+
+    // v8.3.7 : 無効なシーンの物は動かさない。非同期の読み込みの途中は、まだ作られていない骨があるので、ここで結ぶと足りないままになる
+    private static bool sceneInactive(World world, Entity entity) =>
+        world.AnySceneInactive && world.Has<EntityInfo>(entity) && (world.SceneFlags(world.Get<EntityInfo>(entity).SceneId) & World.SceneInactive) != 0;
 
     private static bool needsBinding(World world, ref Animator animator)
     {
