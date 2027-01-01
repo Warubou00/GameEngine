@@ -168,12 +168,16 @@ public static class Pak
         {
             var targets = Entries.Where(e => skip == null || !skip(e.Name)).ToList();
             long bytes = 0;
+            // v8.3.6 : 全部に同じ日時を付ける。並べて書くので、書いた時のままだと順番がばらばらになり、変換済みのテクスチャ (名前.v1.dds) が
+            //   元の画像より古く見えて、起動のたびに変換し直していた (大きな画像は 1 枚で数秒)
+            var stamp = DateTime.UtcNow;
             Parallel.ForEach(targets, entry =>
             {
                 var path = Path.Combine(folder, entry.Name.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 var data = read(entry);
                 File.WriteAllBytes(path, data);
+                File.SetLastWriteTimeUtc(path, stamp);
                 Interlocked.Add(ref bytes, data.Length);
             });
             return (targets.Count, bytes);
