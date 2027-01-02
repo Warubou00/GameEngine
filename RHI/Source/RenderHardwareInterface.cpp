@@ -376,6 +376,16 @@ namespace RHI
         return ok;
     }
 
+    bool RenderHardwareInterface::PrecompileShader(uint32_t kind, const char* source, const char* name, const char* entry, char* files, uint32_t filesCapacity, char* error, uint32_t errorCapacity)
+    {
+        if (!_isInitialized) { copyError("Renderer is not initialized", error, errorCapacity); return false; }
+        std::string written, message;
+        const bool ok = _pipeline->PrecompileShader(kind, source ? source : "", name ? name : "", entry ? entry : "", written, message);
+        copyError(written, files, filesCapacity);
+        copyError(message, error, errorCapacity);
+        return ok;
+    }
+
     void RenderHardwareInterface::DestroyCustomShader(uint32_t shader)
     {
         if (!_isInitialized) return;

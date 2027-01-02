@@ -57,6 +57,7 @@ internal sealed class BuildResult
     public string  ExePath = "";
     public int     AssetCount;      // 入れたアセットの数 (.meta とキャッシュを除く)
     public int     FileCount;       // 書き出した全部のファイルの数
+    public int     TexturesConverted;  // v8.5 : 書き出しの時に変換した画像の数
     public int     ShaderCacheFiles;   // 入れたコンパイル済みのシェーダーの数
     public long    Bytes;
     public long    AssetBytes;
@@ -238,6 +239,27 @@ internal sealed class GameBuilder
         var sep = Path.DirectorySeparatorChar;
         var releaseCache = cacheFolder.Replace($"{sep}Debug{sep}", $"{sep}Release{sep}");
         result.ShaderCacheFiles = copyShaderCache(Directory.Exists(releaseCache) ? releaseCache : cacheFolder, Path.Combine(output, "Data", "ShaderCache"), shaders);
+        // v8.5 : 自分のシェーダー / ポストエフェクト / 粒のシェーダーも、変換した物を入れる (以前は入らず、ゲーム中に初めて描く瞬間に変換して止まった)
+        progress?.Invoke("Compiling shaders...");
+        var prebuilt = BuildPreparation.Shaders(_database, dependencies.Assets.OrderBy(a => a, StringComparer.OrdinalIgnoreCase), out var failedShaders);
+        foreach (var file in prebuilt.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var target = Path.Combine(output, "Data", "ShaderCache", Path.GetFileName(file));
+            if (!File.Exists(file)) continue;
+            if (!File.Exists(target)) result.ShaderCacheFiles++;
+            copyFile(file, target);
+        }
+        foreach (var failedShader in failedShaders) result.Warnings.Add($"Shader not prebuilt : {failedShader}. The game compiles it at run time");
+        // v8.5 : 変換済みの無い画像 (エディターで一度も開いていない物など) を変換しておく。FBX に入っている画像は、取り出した物も入れる
+        progress?.Invoke("Converting textures...");
+        var embedded = embeddedTextures(dependencies).ToList();
+        result.TexturesConverted = BuildPreparation.Textures(_database, dependencies.Assets, embedded);
+        foreach (var file in embedded)
+        {
+            var target = Path.Combine(output, "Data", "Library", "FbxTextures", Path.GetFileName(file));
+            copyFile(file, target);
+            if (File.Exists(file + ".v1.dds")) copyFile(file + ".v1.dds", target + ".v1.dds");
+        }
 
         // Data : player.json / ProjectSettings.json / アセット
         var data = Path.Combine(output, "Data");
@@ -374,7 +396,8 @@ internal sealed class GameBuilder
                 if (File.Exists(meta)) copyFile(meta, Path.Combine(data, folder + ".meta"));
             }
         }
-        foreach (var cache in dependencies.CacheFiles)
+        foreach (var cache in dependencies.CacheFiles.Concat(dependencies.Assets.Where(a => AssetDatabase.KindOf(a) == AssetKind.Texture).Select(a => _database.FullPath(a) + ".v1.dds").Where(File.Exists))
+                                              .Distinct(StringComparer.OrdinalIgnoreCase))   // v8.5 : 今変換した物も
         {
             if (IsStaleTextureCache(cache)) continue;   // v8.3.6 : 古い物を入れると、ゲームが前の画像を出す (展開すると日時がそろうので、古いと分からない)
             if (_database.ToAssetPath(cache) is { } path) copyFile(cache, Path.Combine(data, path.Replace('/', Path.DirectorySeparatorChar)));
@@ -597,6 +620,16 @@ internal sealed class GameBuilder
     }
 
     /// <summary>変換済みのテクスチャ (名前.拡張子.v1.dds) が、元の画像より古いか</summary>
+    // v8.5 : 使うモデル (FBX) に入っている画像を取り出した物 (Library/FbxTextures の「FBX の名前_画像の名前」)
+    private IEnumerable<string> embeddedTextures(AssetDependencies dependencies)
+    {
+        var folder = Path.Combine(_database.ProjectRoot, "Library", "FbxTextures");
+        if (!Directory.Exists(folder)) yield break;
+        foreach (var model in dependencies.Assets.Where(a => AssetDatabase.KindOf(a) == AssetKind.FbxModel))
+            foreach (var file in Directory.EnumerateFiles(folder, Path.GetFileNameWithoutExtension(model) + "_*"))
+                if (!file.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) && !file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) yield return file;
+    }
+
     internal static bool IsStaleTextureCache(string cache)
     {
         var source = Path.ChangeExtension(Path.ChangeExtension(cache, null), null);   // .dds と .v1 を外す

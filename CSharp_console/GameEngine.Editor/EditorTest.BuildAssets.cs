@@ -59,6 +59,21 @@ internal sealed partial class EditorTest
             var old = GameBuilder.IsStaleTextureCache(cache);
             File.SetLastWriteTimeUtc(cache, File.GetLastWriteTimeUtc(image).AddSeconds(5));
             check(old && !GameBuilder.IsStaleTextureCache(cache), "[build-assets] a texture cache older than its image is not put in the game");
+
+            // v8.5 : 変換済みのシェーダーと画像を、書き出しの時に作る (ゲーム中に初めて描く瞬間に変換して止まらないように)
+            write("Assets/Look/Flat.hlsl", "// @param color Tint (1, 0, 0, 1)\nfloat4 Surface(SurfaceInput IN)\n{\n    return Tint;\n}\n");
+            write("Assets/Look/Red.posteffect.hlsl", "// @posteffect Test/Red\nfloat4 PostEffect(PostEffectInput IN)\n{\n    return SampleSource(IN.UV) * float4(1, 0, 0, 1);\n}\n");
+            write("Assets/Look/Broken.hlsl", "// @queue opaque\nfloat4 Surface(SurfaceInput IN)\n{\n    return nothing;\n}\n");
+            var prebuilt = BuildPreparation.Shaders(small, new[] { "Assets/Look/Flat.hlsl", "Assets/Look/Red.posteffect.hlsl", "Assets/Look/Broken.hlsl" }, out var broken);
+            var engineOnly = BuildPreparation.Shaders(small, Array.Empty<string>(), out _);
+            check(engineOnly.Count > 0 && prebuilt.Distinct().Count() == engineOnly.Distinct().Count() + 3 && prebuilt.All(File.Exists) && broken.SequenceEqual(new[] { "Assets/Look/Broken.hlsl" }),
+                  $"[build-assets] shaders of the project and of the particles are compiled while building ({engineOnly.Distinct().Count()} for particles, {prebuilt.Distinct().Count()} in all, failed : {string.Join(", ", broken)})");
+            write("Assets/Look/Dot.png", "");
+            File.WriteAllBytes(Path.Combine(root, "Assets/Look/Dot.png"), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="));
+            write("Assets/Look/Dot.material.json", """{ "texture": { "path": "Assets/Look/Dot.png" } }""");
+            var first = BuildPreparation.Textures(small, new[] { "Assets/Look/Dot.material.json" }, Array.Empty<string>());
+            var again = BuildPreparation.Textures(small, new[] { "Assets/Look/Dot.material.json" }, Array.Empty<string>());
+            check(first == 1 && again == 0 && File.Exists(Path.Combine(root, "Assets/Look/Dot.png.v1.dds")), $"[build-assets] an image that has no converted copy is converted while building, once ({first}, {again})");
         }
         finally
         {

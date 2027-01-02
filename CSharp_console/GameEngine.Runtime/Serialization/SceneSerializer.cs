@@ -480,7 +480,33 @@ public static partial class SceneSerializer
             }
         }
 
+        /// <summary>v8.5 : CollectAssetPaths と同じ物で、モデルの部品 (xxx.mod.fbx#ノード) の # の後も残す</summary>
+        public HashSet<string> CollectAssetReferences()
+        {
+            var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var element in _elements)
+            {
+                if (element.TryGetProperty("components", out var components)) CollectReferences(components, result);
+            }
+            return result;
+        }
+
         public void Dispose() => _document?.Dispose();
+    }
+
+    // v8.5 : JSON (シーン / プレハブ / マテリアル) の中のアセットへの参照 ({ "path": ... } / { "model": ... })
+    internal static void CollectReferences(JsonElement e, HashSet<string> result)
+    {
+        if (e.ValueKind == JsonValueKind.Array) { foreach (var item in e.EnumerateArray()) CollectReferences(item, result); return; }
+        if (e.ValueKind != JsonValueKind.Object) return;
+        foreach (var property in e.EnumerateObject())
+        {
+            if ((property.NameEquals("path") || property.NameEquals("model")) && property.Value.ValueKind == JsonValueKind.String)
+            {
+                if (property.Value.GetString() is { Length: > 0 } path) result.Add(path);
+            }
+            else CollectReferences(property.Value, result);
+        }
     }
 
     public static List<Entity> LoadFile(World world, string path, AssetManager? assets, List<string>? warnings = null) =>

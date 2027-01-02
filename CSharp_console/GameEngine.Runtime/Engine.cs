@@ -1548,6 +1548,7 @@ public sealed class Engine : IDisposable
         _live2DSystem.Shutdown();           // v7.9 L2D2 : 板 / マテリアル / 外されたモデル
         Live2DRuntime.Detach();             // v7.9 L2D2 : 外の描画の登録と描く先を返す (描画を止める前)
         Graphics.Shutdown();                // レンダーターゲットを先に返す
+        Assets.StopPreparations();          // v8.5 : 別のスレッドの下ごしらえ (C++ を使うので、解放する前に終わらせる)
         VfxGraphAsset.WaitAll();            // v5.5 VX5 : 別のスレッドの VFX のグラフのコンパイル (C++ を解放する前に終わらせる)
         NativeMethods.Renderer_CleanUp();   // GPU の完了を待ってから解放される
         Live2DRuntime.Shutdown();           // v7.9 L2D2 : Live2D.dll のモデルと GPU の物 (GPU が終わった後)

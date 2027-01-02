@@ -149,6 +149,13 @@ namespace RHI
             bool                                 Failed = false;
         };
 
+        // v8.5 : 別のスレッドで先に作った粒の PSO
+        struct Pipeline::VfxPrewarm
+        {
+            std::unique_ptr<ParticleDrawShaders>        Shaders;
+            Microsoft::WRL::ComPtr<ID3D12PipelineState> Pso;
+        };
+
         Pipeline::Pipeline() = default;
         Pipeline::~Pipeline() = default;
 
@@ -156,6 +163,8 @@ namespace RHI
 		{
 			// GPUの完了待ちは CommandContext::Dispose で済ませてある前提
 			// 新しく作った PSO があればキャッシュをファイルに保存する
+			_vfxPrewarm.clear();   // v8.5 : 別のスレッドの物が終わるのを待つ (シェーダーとデバイスを使っている)
+			_vfxPrewarmed.clear();
 			if (_pipelineCache) _pipelineCache->Release();
 			_pipelineCache.reset();
 			_shaderCompiler.reset();
@@ -894,6 +903,83 @@ namespace RHI
             // PSO は _psoMap に残る (鍵に番号と版が入る。番号を使い回すと版が 1 から数え直すので、ここで古い PSO を消す)
             _customShaders[shader - 1].reset();
             _psoMap.clear();
+        }
+
+        // ==============================================================
+        // v8.5 : 変換だけする (ディスクのキャッシュに置く)
+        //   メンバーは _shaderCompiler しか触らないので、別のスレッドから呼んでよい (DXC は中で 1 つずつ)
+        // ==============================================================
+        bool Pipeline::PrecompileShader(uint32_t kind, const std::string& source, const std::string& name, const std::string& entry, std::string& files, std::string& error)
+        {
+            if (!_shaderCompiler) { error = "Pipeline is not initialized"; return false; }
+            auto add = [&files](const Shader::CompiledShader& shader)
+            {
+                files.append(shader.CachePath.begin(), shader.CachePath.end());   // ASCII だけ
+                files += '\n';
+            };
+            auto fromSource = [&](const std::string& text, const std::wstring& label, const char* function, Shader::Stage stage)
+            {
+                Shader::CompiledShader compiled;
+                if (!_shaderCompiler->CompileSource(text, label, function, stage, compiled, &error)) return false;
+                add(compiled);
+                return true;
+            };
+            auto fromFile = [&](const wchar_t* path, const char* function, Shader::Stage stage)
+            {
+                Shader::CompiledShader compiled;
+                if (!_shaderCompiler->Compile(path, function, stage, compiled)) { error = std::string("Failed to compile ") + function; return false; }
+                add(compiled);
+                return true;
+            };
+            switch (kind)
+            {
+            case RHI::SHADER_PRECOMPILE_CUSTOM:
+            {
+                // compileCustomShader と同じソース
+                std::ifstream file(DEFAULT_SHADER_PATH, std::ios::binary);
+                if (!file) { error = "Scene shader (hlslTemplate.shader) not found"; return false; }
+                std::string full((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+                full += "\n";
+                full += source;
+                return fromSource(full, L"CustomShader", "PSCustom", Shader::Stage::Pixel) &&
+                       (source.find("PSCustomOutline(") == std::string::npos || fromSource(full, L"CustomShaderOutline", "PSCustomOutline", Shader::Stage::Pixel));
+            }
+            case RHI::SHADER_PRECOMPILE_FULLSCREEN:
+            {
+                // CreateFullscreenShaderSource と同じ
+                const std::wstring label = name.empty() ? L"PostEffect" : std::wstring(name.begin(), name.end());
+                return fromSource(source, label, "VSFullscreen", Shader::Stage::Vertex) && fromSource(source, label, entry.c_str(), Shader::Stage::Pixel);
+            }
+            case RHI::SHADER_PRECOMPILE_VFX:
+            {
+                // 粒の描き方ごとのシェーダー (Get...Pso が初めて描く時に使う物)
+                const std::string scene = vfxSceneSource(nullptr);
+                if (scene.empty()) { error = "VFX shader (vfxDraw.shader) not found"; return false; }
+                return fromSource(scene, L"VfxScene", "VSVfx",        Shader::Stage::Vertex) &&
+                       fromSource(scene, L"VfxScene", "VSVfxRibbon",  Shader::Stage::Vertex) &&
+                       fromSource(scene, L"VfxScene", "VSVfxMesh",    Shader::Stage::Vertex) &&
+                       fromSource(scene, L"VfxScene", "PSVfxLit",     Shader::Stage::Pixel) &&
+                       fromSource(scene, L"VfxScene", "PSVfxMeshLit", Shader::Stage::Pixel) &&
+                       fromFile(VFX_DRAW_SHADER_PATH, "VSVfx",        Shader::Stage::Vertex) &&
+                       fromFile(VFX_DRAW_SHADER_PATH, "VSVfxRibbon",  Shader::Stage::Vertex) &&
+                       fromFile(VFX_DRAW_SHADER_PATH, "PSVfx",        Shader::Stage::Pixel) &&
+                       fromFile(VFX_DRAW_SHADER_PATH, "PSVfxDistort", Shader::Stage::Pixel) &&
+                       fromFile(PARTICLE_DRAW_SHADER_PATH, "VSParticle", Shader::Stage::Vertex) &&
+                       fromFile(PARTICLE_DRAW_SHADER_PATH, "PSParticle", Shader::Stage::Pixel);
+            }
+            case RHI::SHADER_PRECOMPILE_VFX_CUSTOM:
+            {
+                // 自分のシェーダーの粒 (GetVfxCustomPso と同じソース)
+                const std::string scene = vfxSceneSource(&source);
+                if (scene.empty()) { error = "VFX shader (vfxDraw.shader) not found"; return false; }
+                return fromSource(scene, L"VfxScene", "VSVfx",       Shader::Stage::Vertex) &&
+                       fromSource(scene, L"VfxScene", "VSVfxRibbon", Shader::Stage::Vertex) &&
+                       fromSource(scene, L"VfxScene", "PSVfxCustom", Shader::Stage::Pixel);
+            }
+            default:
+                error = "Unknown kind";
+                return false;
+            }
         }
 
         const RHI::CustomShaderSettings* Pipeline::GetCustomShaderSettings(uint32_t shader)const
@@ -1990,6 +2076,72 @@ namespace RHI
             return createPso(key, L"Vfx", desc);
         }
 
+        // 粒の PSO の設定 (乗算済みアルファ)。makeVfxExtraPso と、先に作る PrewarmVfx が使う
+        static D3D12_GRAPHICS_PIPELINE_STATE_DESC makeVfxExtraDesc(ID3D12RootSignature* rootSignature, D3D12_SHADER_BYTECODE vs, D3D12_SHADER_BYTECODE ps,
+                                                                   const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount, DXGI_FORMAT dsvFormat, bool cullBack)
+        {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = makeBaseDesc(rootSignature);
+            desc.VS = vs;
+            desc.PS = ps;
+            desc.InputLayout = { nullptr, 0 };
+            desc.RasterizerState.CullMode = cullBack ? D3D12_CULL_MODE_BACK : D3D12_CULL_MODE_NONE;
+            const bool depth = dsvFormat != DXGI_FORMAT_UNKNOWN;
+            desc.DepthStencilState.DepthEnable    = depth ? TRUE : FALSE;
+            desc.DepthStencilState.DepthWriteMask = depth ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
+            desc.DepthStencilState.DepthFunc      = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+            auto& target = desc.BlendState.RenderTarget[0];
+            target.BlendEnable    = TRUE;
+            target.SrcBlend       = D3D12_BLEND_ONE;
+            target.DestBlend      = D3D12_BLEND_INV_SRC_ALPHA;
+            target.BlendOp        = D3D12_BLEND_OP_ADD;
+            target.SrcBlendAlpha  = D3D12_BLEND_ONE;
+            target.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+            target.BlendOpAlpha   = D3D12_BLEND_OP_ADD;
+            desc.NumRenderTargets = rtvCount;
+            for (uint32_t i = 0; i < rtvCount; ++i) desc.RTVFormats[i] = rtvFormats[i];
+            desc.DSVFormat        = dsvFormat;
+            desc.SampleDesc.Count = (std::max)(1u, sampleCount);
+            return desc;
+        }
+
+        // ==============================================================
+        // v8.5 : 光を受ける粒 (PSVfxLit) / メッシュの粒 (PSVfxMeshLit) の PSO を、別のスレッドで先に作る
+        //   シーンのシェーダーと続けた大きなシェーダーなので、グラフィックドライバーが初めて作る時に 200〜300 ms かかる。
+        //   以前は初めて描く瞬間に作っていて、最初の魔法で 0.5 秒止まった。粒を描き始めた所 (CommandContext::drawVfx) で頼んでおき、
+        //   makeVfxExtraPso が受け取る (まだ出来ていなければ、その時だけ待つ)
+        //   PipelineCache は 1 つのスレッドから使う前提なので、デバイスから直接作る
+        // ==============================================================
+        void Pipeline::PrewarmVfx(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount, DXGI_FORMAT meshDepth)
+        {
+            if (!_shaderCompiler || rtvCount == 0 || rtvCount > RHI::MAX_PASS_COLOR_TARGETS) return;
+            const uint64_t shape = hashFormats(fnv1a(&sampleCount, sizeof(sampleCount), 0x9E3779B9ull), rtvFormats, rtvCount, meshDepth);
+            if (!_vfxPrewarmed.emplace(shape, true).second) return;
+
+            const std::vector<DXGI_FORMAT> formats(rtvFormats, rtvFormats + rtvCount);
+            auto start = [&](uint64_t seed, const char* vs, const char* ps, DXGI_FORMAT depth, bool cullBack)
+            {
+                const uint64_t key = hashFormats(fnv1a(&sampleCount, sizeof(sampleCount), seed), rtvFormats, rtvCount, depth);
+                if (_psoMap.count(key) != 0 || _vfxPrewarm.count(key) != 0) return;
+                _vfxPrewarm[key] = std::async(std::launch::async, [this, formats, sampleCount, vs, ps, depth, cullBack]()
+                {
+                    auto result = std::make_shared<VfxPrewarm>();
+                    const std::string source = vfxSceneSource(nullptr);
+                    auto shaders = std::make_unique<ParticleDrawShaders>();
+                    if (source.empty() ||
+                        !_shaderCompiler->CompileSource(source, L"VfxScene", vs, Shader::Stage::Vertex, shaders->Vs, nullptr) ||
+                        !_shaderCompiler->CompileSource(source, L"VfxScene", ps, Shader::Stage::Pixel, shaders->Ps, nullptr)) return result;   // エラーは描く時に出す
+                    const D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = makeVfxExtraDesc(_rootSignature->Get(), shaders->Vs.View(), shaders->Ps.View(),
+                        formats.data(), static_cast<uint32_t>(formats.size()), sampleCount, depth, cullBack);
+                    if (FAILED(_device->GetDevice()->GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&result->Pso)))) return result;
+                    result->Shaders = std::move(shaders);
+                    return result;
+                });
+            };
+            start(0x5F1C0D3Bull, "VSVfx",       "PSVfxLit",     DXGI_FORMAT_UNKNOWN, false);   // GetVfxLitPso(false)
+            start(0x7B1B0A54ull, "VSVfxRibbon", "PSVfxLit",     DXGI_FORMAT_UNKNOWN, false);   // GetVfxLitPso(true)
+            start(0x3E5D1C78ull, "VSVfxMesh",   "PSVfxMeshLit", meshDepth,           true);    // GetVfxMeshPso
+        }
+
         // ==============================================================
         // v5.3 VX3 : Ribbon / Mesh の粒の PSO (vfxDraw.shader。乗算済みアルファ)
         //   Ribbon : 深度なし・両面 (GetVfxDrawPso と同じ)。Mesh : 裏を捨てる。dsvFormat があれば深度で比べて書く (不透明のメッシュ)
@@ -2003,6 +2155,19 @@ namespace RHI
             key = hashFormats(key, rtvFormats, rtvCount, dsvFormat);
             auto found = _psoMap.find(key);
             if (found != _psoMap.end()) return found->second.Get();
+            // v8.5 : 先に作ってあれば受け取る
+            auto warm = _vfxPrewarm.find(key);
+            if (warm != _vfxPrewarm.end())
+            {
+                const std::shared_ptr<VfxPrewarm> ready = warm->second.get();
+                _vfxPrewarm.erase(warm);
+                if (ready && ready->Pso)
+                {
+                    if (!shaders) shaders = std::move(ready->Shaders);
+                    _psoMap[key] = ready->Pso;
+                    return ready->Pso.Get();
+                }
+            }
 
             if (!shaders)
             {
@@ -2030,27 +2195,7 @@ namespace RHI
                 shaders = std::move(compiled);
             }
 
-            D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = makeBaseDesc(_rootSignature->Get());
-            desc.VS = shaders->Vs.View();
-            desc.PS = shaders->Ps.View();
-            desc.InputLayout = { nullptr, 0 };
-            desc.RasterizerState.CullMode = cullBack ? D3D12_CULL_MODE_BACK : D3D12_CULL_MODE_NONE;
-            const bool depth = dsvFormat != DXGI_FORMAT_UNKNOWN;
-            desc.DepthStencilState.DepthEnable    = depth ? TRUE : FALSE;
-            desc.DepthStencilState.DepthWriteMask = depth ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
-            desc.DepthStencilState.DepthFunc      = D3D12_COMPARISON_FUNC_LESS_EQUAL;
-            auto& target = desc.BlendState.RenderTarget[0];
-            target.BlendEnable    = TRUE;
-            target.SrcBlend       = D3D12_BLEND_ONE;
-            target.DestBlend      = D3D12_BLEND_INV_SRC_ALPHA;
-            target.BlendOp        = D3D12_BLEND_OP_ADD;
-            target.SrcBlendAlpha  = D3D12_BLEND_ONE;
-            target.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
-            target.BlendOpAlpha   = D3D12_BLEND_OP_ADD;
-            desc.NumRenderTargets = rtvCount;
-            for (uint32_t i = 0; i < rtvCount; ++i) desc.RTVFormats[i] = rtvFormats[i];
-            desc.DSVFormat        = dsvFormat;
-            desc.SampleDesc.Count = (std::max)(1u, sampleCount);
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = makeVfxExtraDesc(_rootSignature->Get(), shaders->Vs.View(), shaders->Ps.View(), rtvFormats, rtvCount, sampleCount, dsvFormat, cullBack);
             return createPso(key, name, desc);
         }
 

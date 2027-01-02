@@ -172,6 +172,29 @@ public sealed class ShaderPostEffect
 
     private FullscreenShader? compile(string text, string entry, out string? error, bool withEntry)
     {
+        if (buildSource(text, withEntry, out error) is not { } source) return null;
+        var shader = FullscreenShader.FromSource(source, Path.Replace('\\', '/'), entry, out error);
+        if (shader == null) Console.WriteLine($"[PostEffect] {Path} : {error}");
+        return shader;
+    }
+
+    // v8.5 : 書き出し用。このファイルの入口を全部、変換してディスクのキャッシュに置く (番号は作らない)。戻り値 = キャッシュのファイル
+    private static readonly Regex EntryLine = new(@"^\s*float4\s+([A-Za-z_]\w*)\s*\(\s*FullscreenOutput\b", RegexOptions.Compiled | RegexOptions.Multiline);
+    internal static List<string> Precompile(string path, string text)
+    {
+        var effect = new ShaderPostEffect(path);
+        effect.parse(text);
+        var entries = EntryLine.Matches(text).Select(m => (Entry: m.Groups[1].Value, WithEntry: false)).ToList();
+        if (effect.IsEffect) entries.Insert(0, ("PSPostEffect", true));
+        var files = new List<string>();
+        foreach (var (entry, withEntry) in entries)
+            if (effect.buildSource(text, withEntry, out _) is { } source && ShaderPrecompiler.Fullscreen(source, path.Replace('\\', '/'), entry, out var written)) files.AddRange(written);
+        return files;
+    }
+
+    // C++ に渡すソース (ひな形 + @param の定義 + ファイルの中身)
+    private string? buildSource(string text, bool withEntry, out string? error)
+    {
         error = null;
         string template;
         try { template = File.ReadAllText(TemplatePath, Encoding.UTF8); }
@@ -188,9 +211,7 @@ public sealed class ShaderPostEffect
             sb.Append("    PostEffectInput IN;\n    IN.UV = input.UV;\n    IN.Pixel = input.Position.xy;\n");
             sb.Append("    IN.Time = g_Params[0].x;\n    IN.DeltaTime = g_Params[0].y;\n    return PostEffect(IN);\n}\n");
         }
-        var shader = FullscreenShader.FromSource(sb.ToString(), Path.Replace('\\', '/'), entry, out error);
-        if (shader == null) Console.WriteLine($"[PostEffect] {Path} : {error}");
-        return shader;
+        return sb.ToString();
     }
 
     private void compileEffect(string text)

@@ -297,6 +297,25 @@ extern "C"
 		return g_renderer && filePath ? g_renderer->LoadTexture(filePath) : 0;
 	}
 
+	// v8.5 : LoadTexture を 2 つに分けた物 (シーンの非同期の読み込みが使う)
+	//   Decode : 別のスレッドから呼んでよい (ファイル → 画像)。戻り値は必ず Create か Release に 1 回だけ渡す
+	//   Create : メインスレッド (画像 → GPU。decoded は解放される)。戻り値は LoadTexture と同じ番号 (失敗時 0)
+	RENDERER_API void* Renderer_DecodeTexture(const wchar_t* filePath)
+	{
+		return g_renderer && filePath ? g_renderer->DecodeTexture(filePath) : nullptr;
+	}
+
+	RENDERER_API uint32_t Renderer_CreateDecodedTexture(void* decoded)
+	{
+		return g_renderer && decoded ? g_renderer->CreateDecodedTexture(static_cast<RHI::DecodedTextures*>(decoded)) : 0;
+	}
+
+	RENDERER_API void Renderer_ReleaseDecodedTexture(void* decoded)
+	{
+		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
+		if (rhi && decoded) rhi->ReleaseDecodedTextures(static_cast<RHI::DecodedTextures*>(decoded));
+	}
+
 	RENDERER_API void Renderer_ReleaseTexture(uint32_t texture)
 	{
 		if (g_renderer) g_renderer->ReleaseTexture(texture);
@@ -319,6 +338,13 @@ extern "C"
 	{
 		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
 		return rhi && source && settings && rhi->UpdateCustomShader(shader, source, *settings, error, errorCapacity);
+	}
+
+	// v8.5 : 変換だけして、ディスクのキャッシュに置く (別のスレッドから呼んでよい)
+	RENDERER_API bool Renderer_PrecompileShader(uint32_t kind, const char* source, const char* name, const char* entry, char* files, uint32_t filesCapacity, char* error, uint32_t errorCapacity)
+	{
+		auto* rhi = g_renderer ? g_renderer->GetRHI() : nullptr;
+		return rhi && rhi->PrecompileShader(kind, source, name, entry, files, filesCapacity, error, errorCapacity);
 	}
 
 	RENDERER_API void Renderer_DestroyCustomShader(uint32_t shader)

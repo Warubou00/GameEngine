@@ -864,6 +864,16 @@ internal static unsafe class NativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern uint Renderer_LoadTexture([MarshalAs(UnmanagedType.LPWStr)] string filePath);
 
+    // v8.5 : Renderer_LoadTexture を 2 つに分けた物。Decode は別のスレッドから呼んでよい / 戻り値は Create (メインのスレッド) か Release に 1 回だけ渡す
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr Renderer_DecodeTexture([MarshalAs(UnmanagedType.LPWStr)] string filePath);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_CreateDecodedTexture(IntPtr decoded);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_ReleaseDecodedTexture(IntPtr decoded);
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_ReleaseTexture(uint texture);
 
@@ -889,6 +899,11 @@ internal static unsafe class NativeMethods
     // source は UTF-8 の 0 終わり。error は 0 終わりの UTF-8 が入る
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern uint Renderer_CreateCustomShader(byte* source, in CustomShaderSettings settings, byte* error, uint errorCapacity);
+
+    // v8.5 : 変換だけして、ディスクのキャッシュに置く (別のスレッドから呼んでよい)。文字は UTF-8 の 0 終わり
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool Renderer_PrecompileShader(uint kind, byte* source, byte* name, byte* entry, byte* files, uint filesCapacity, byte* error, uint errorCapacity);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.I1)]

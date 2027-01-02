@@ -26,6 +26,7 @@
 #include <memory>
 #include <unordered_map>
 #include <mutex>
+#include <future>
 #include <d3d12.h>
 #include <wrl/client.h>
 
@@ -375,6 +376,8 @@ namespace RHI
             //            自分のシェーダーの粒 (customShader = CreateCustomShader の番号。PSVfxCustom。ribbon = 帯の頂点シェーダー)
             ID3D12PipelineState*    GetVfxLitPso(bool ribbon, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
             ID3D12PipelineState*    GetVfxDistortPso(bool ribbon, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
+            // v8.5 : 光を受ける粒 / メッシュの粒の PSO を、別のスレッドで先に作る (描き先の形ごとに 1 回)。meshDepth = メッシュの粒を描く時の深度
+            void                    PrewarmVfx(const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount, DXGI_FORMAT meshDepth);
             ID3D12PipelineState*    GetVfxCustomPso(uint32_t customShader, bool ribbon, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, uint32_t sampleCount);
 
             // ---------- v5.5 VX5 : 自分のモジュール (VFX Graph) のカーネル ----------
@@ -394,6 +397,10 @@ namespace RHI
             // 同じ番号のまま中身を替える (失敗したら前の物のまま)
             bool     UpdateCustomShader(uint32_t shader, const std::string& source, const RHI::CustomShaderSettings& settings, std::string& error);
             void     DestroyCustomShader(uint32_t shader);
+            // v8.5 : 変換だけして、ディスクのキャッシュに置く (別のスレッドから呼んでよい。番号は作らない)
+            //   後で Create... / 初めて描く時に、変換せずに読むだけになる。files = キャッシュのファイル (改行で区切る)
+            //   kind : SHADER_PRECOMPILE_...。source / name / entry は種類ごとに使う物だけ
+            bool     PrecompileShader(uint32_t kind, const std::string& source, const std::string& name, const std::string& entry, std::string& files, std::string& error);
             const RHI::CustomShaderSettings* GetCustomShaderSettings(uint32_t shader)const;   // 無ければ nullptr
             // 頂点シェーダーはシーンの VSMain。描画先の形式ごとに初めて使う時に作る
             ID3D12PipelineState* GetCustomPso(uint32_t shader, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount, DXGI_FORMAT dsvFormat, uint32_t sampleCount);
@@ -465,6 +472,9 @@ namespace RHI
             struct VfxCustomShaders;
             std::unordered_map<uint64_t, std::unique_ptr<VfxCustomShaders>> _vfxCustomShaders;   // (自分のシェーダーの番号, 版, 帯か) → シェーダー
             // source : nullptr なら vfxDraw.shader のファイル / それ以外はそのソース (vfxSceneSource)
+            struct VfxPrewarm;                                                                   // v8.5 : 先に作った物 (シェーダーと PSO)
+            std::unordered_map<uint64_t, std::future<std::shared_ptr<VfxPrewarm>>> _vfxPrewarm;  // PSO の鍵 → 作っている物 (使う時に受け取る)
+            std::unordered_map<uint64_t, bool>                                     _vfxPrewarmed;   // もう頼んだ描き先の形
             ID3D12PipelineState*    makeVfxExtraPso(std::unique_ptr<ParticleDrawShaders>& shaders, bool& failed, const char* vs, const char* ps,
                                                     uint64_t seed, const wchar_t* name, const DXGI_FORMAT* rtvFormats, uint32_t rtvCount,
                                                     uint32_t sampleCount, DXGI_FORMAT dsvFormat, bool cullBack, const std::string* source = nullptr);

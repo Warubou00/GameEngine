@@ -70,8 +70,14 @@ namespace RHI
 			void writeBinary(const std::wstring& path, const std::vector<uint8_t>& data)
 			{
 				CreateDirectoryW(CACHE_DIR, nullptr);   // 既にあれば何もしない
-				std::ofstream file(path, std::ios::binary | std::ios::trunc);
-				if (file) file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+				// v8.5 : 別のスレッドが書いている途中の物を読まないように、別の名前で書いてから名前を変える
+				const std::wstring temporary = path + L"." + std::to_wstring(GetCurrentThreadId()) + L".tmp";
+				{
+					std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+					if (!file) return;
+					file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+				}
+				if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(temporary.c_str());
 			}
 
 			// "../Shader/hlslTemplate.shader" → "hlslTemplate"
@@ -191,6 +197,7 @@ namespace RHI
 			wchar_t cachePath[MAX_PATH] = {};
 			swprintf_s(cachePath, L"%s\\%s_%s_%s_%016llx.bin",
 				CACHE_DIR, fileStem(path).c_str(), toWide(entry).c_str(), toWide(out.Target).c_str(), hash);
+			out.CachePath = cachePath;
 
 			// 1. キャッシュがあれば読むだけ
 			if (readBinary(cachePath, out.Bytecode))
@@ -228,6 +235,7 @@ namespace RHI
 			hash = fnv1a(BUILD_TAG, sizeof(BUILD_TAG), hash);
 			wchar_t cachePath[MAX_PATH] = {};
 			swprintf_s(cachePath, L"%s\\custom_%s_%s_%016llx.bin", CACHE_DIR, toWide(entry).c_str(), toWide(out.Target).c_str(), hash);
+			out.CachePath = cachePath;
 			if (readBinary(cachePath, out.Bytecode))
 			{
 				out.FromCache = true;

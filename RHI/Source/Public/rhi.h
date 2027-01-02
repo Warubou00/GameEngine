@@ -211,6 +211,9 @@ namespace RHI
 		virtual bool     UpdateCustomShader(uint32_t shader, const char* source, const CustomShaderSettings& settings, char* error, uint32_t errorCapacity) = 0;
 		// 消す (GPU を待つ。使っているマテリアルは先に外すこと)
 		virtual void     DestroyCustomShader(uint32_t shader) = 0;
+		// v8.5 : 変換だけして、ディスクのキャッシュに置く (別のスレッドから呼んでよい。描画の終わりの処理より前に終わらせること)
+		// kind = SHADER_PRECOMPILE_... / files = キャッシュのファイルの名前 (改行で区切る。要らなければ null)
+		virtual bool     PrecompileShader(uint32_t kind, const char* source, const char* name, const char* entry, char* files, uint32_t filesCapacity, char* error, uint32_t errorCapacity) = 0;
 		// マテリアルに自分のシェーダーとパラメーター (float4 × paramCount) を付ける。shader = 0 で外す (共通のシェーダーに戻る)
 		virtual void     SetMaterialShader(MaterialHandle material, uint32_t shader, const float* params, uint32_t paramCount) = 0;
 		// 3D テクスチャ (channels 1 = R8 / 4 = RGBA8。data は x → y → z の順)。返すのは ReleaseResources (2D と同じ)。失敗時 DEFAULT

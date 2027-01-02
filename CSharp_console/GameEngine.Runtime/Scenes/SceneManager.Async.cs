@@ -72,7 +72,11 @@ public sealed class SceneOperation : INotifyCompletion
         IsCancelled = cancelled;
         if (!cancelled) Progress = 1.0f;
         IsReadyToActivate = false;
-        foreach (var job in Jobs) job.Loader?.Dispose();
+        foreach (var job in Jobs)
+        {
+            job.Loader?.Dispose();
+            job.Preparation?.Finish();   // v8.5
+        }
         Completed?.Invoke(this);
         var continuations = _continuations.ToArray();
         _continuations.Clear();
@@ -93,6 +97,7 @@ internal sealed class SceneJob
     public string[] AssetPaths = [];                      // v1.17 (S4) : 使うアセットのパス (別のスレッドで集めた物)
     public readonly List<string> ModelLoads = new();      // v1.17 (S4) : 別のスレッドで読み込み中のモデル (終わるまで物を作らない)
     public int ModelLoadCount;                            // 始めた数 (進み具合)
+    public AssetPreparation? Preparation;                 // v8.5 : 動き / モデル / テクスチャ / シェーダーの下ごしらえ (別のスレッド)
 }
 
 public sealed partial class SceneManager
@@ -183,6 +188,7 @@ public sealed partial class SceneManager
         var world = _world;
         var assets = _assets;
         var sceneId = scene.Id;
+        var preparation = job.Preparation = _assets.BeginPreparation();
         job.Prepare = Task.Run(() =>
         {
             var json = File.ReadAllText(file, Encoding.UTF8);
@@ -205,8 +211,11 @@ public sealed partial class SceneManager
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }   // 先に読めなくても、後で本当に読む時に分かる
             }
             job.PrefetchedBytes = bytes;
+            // v8.5 : 時間のかかる所 (FBX の解析、動きの変換、デコード、シェーダーの変換) をここで済ませる (以前は物を作る時に画面が止まった)
+            preparation.Run(loader.CollectAssetReferences());
             return loader;
         });
+        preparation.Attach(job.Prepare);
         return job;
     }
 
@@ -217,6 +226,7 @@ public sealed partial class SceneManager
         var deadline = start + (long)(Math.Max(0.0, AsyncBudgetMs) * Stopwatch.Frequency / 1000.0);
         // v1.17 (S4) : 別のスレッドで読み終わったモデルを GPU に登録する (取りやめた読み込みの物も、ここで片付く)
         if (_assets.PendingModelLoads > 0) _assets.FinishModelLoads(Math.Max(0.0, AsyncBudgetMs));
+        if (_assets.HasPreparations) _assets.UpdatePreparations(deadline);   // v8.5 : デコードの終わったテクスチャを登録する
         foreach (var op in _operations.ToArray())
         {
             if (op.IsDone) continue;
@@ -255,6 +265,7 @@ public sealed partial class SceneManager
                 continue;
             }
             if (!job.Registered) startJob(job);
+            if (job.Preparation is { HasTextures: true }) break;   // v8.5 : 登録を待っているテクスチャが先 (待たずに作ると、もう一度読んでしまう)
 
             // v1.17 (S4) : このシーンが使うモデルを別のスレッドで読んでいる間は、物を作らない (作ると LoadModel がメインスレッドで待つため)
             if (job.ModelLoads.Count > 0)
@@ -288,11 +299,14 @@ public sealed partial class SceneManager
         {
             if (job.Loader is { } l) { done += l.Done; total += l.Total; }
             else total += 1;
+            // v8.5 : 下ごしらえも数える (1 つを物 3 個分)
+            if (job.Preparation is { } p) { done += p.Done * 3; total += p.Total * 3; }
             // v1.17 (S4) : 別のスレッドのモデル 1 つを、物 10 個分と数える (重さが違うので)
             done += (job.ModelLoadCount - job.ModelLoads.Count) * 10;
             total += job.ModelLoadCount * 10;
         }
-        op.Progress = op.IsReadyToActivate ? 0.9f : 0.9f * done / Math.Max(1, total);
+        // v8.5 : 途中で全体の数が増えるので、戻らないようにする
+        op.Progress = op.IsReadyToActivate ? 0.9f : Math.Max(op.Progress, 0.9f * done / Math.Max(1, total));
 
         if (op.IsReadyToActivate && op.AllowActivation) activate(op);
     }

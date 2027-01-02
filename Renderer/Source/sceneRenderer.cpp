@@ -681,6 +681,22 @@ namespace Renderer
 		return handle.Index;
 	}
 
+	RHI::DecodedTextures* SceneRenderer::DecodeTexture(const std::wstring& filePath)const
+	{
+		if (!IsInitialized()) return nullptr;
+		const std::wstring path = resolveTexturePath(filePath);
+		const wchar_t* pointer = path.c_str();
+		return _rhi->DecodeTextures(&pointer, 1);
+	}
+
+	uint32_t SceneRenderer::CreateDecodedTexture(RHI::DecodedTextures* decoded)
+	{
+		if (!IsInitialized()) return RHI::TextureHandle::DEFAULT;
+		RHI::TextureHandle handle;
+		_rhi->CreateDecodedTextures(decoded, &handle);
+		return handle.Index;
+	}
+
 	void SceneRenderer::ReleaseTexture(uint32_t texture)
 	{
 		if (!IsInitialized() || texture == RHI::TextureHandle::DEFAULT) return;
