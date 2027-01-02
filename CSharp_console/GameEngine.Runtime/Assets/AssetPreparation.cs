@@ -31,9 +31,11 @@ internal sealed class AssetPreparation : IDisposable
     private readonly AssetDatabase? _database;
     private readonly CancellationTokenSource _cancel = new();
     private readonly SemaphoreSlim _textureSlots = new(MaxWaitingTextures);
-    private readonly ConcurrentQueue<(string File, IntPtr Decoded)> _textures = new();
+    private readonly ConcurrentQueue<(string File, IntPtr Decoded, bool Model)> _textures = new();
     private readonly ConcurrentDictionary<string, PreparedFbx> _fbx = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<SharedTexture> _held = new();
+    private readonly List<uint> _heldModelTextures = new();   // v8.5.1 : モデル (FBX) が使う画像
+    private readonly ConcurrentDictionary<string, bool> _modelTextures = new(StringComparer.OrdinalIgnoreCase);
     // 始める時に読んであった物 (別のスレッドから AssetManager の辞書を見ないように、メインのスレッドで写しておく)
     private readonly HashSet<string> _loaded;
     private readonly HashSet<string> _loadedTextures;
@@ -175,6 +177,10 @@ internal sealed class AssetPreparation : IDisposable
                 }
             }
         }
+        // v8.5.1 : モデルが使う画像も、先にデコードする (同じ画像は 1 回だけ)
+        foreach (var model in models.Values)
+            foreach (var texture in model.Upload.Textures.Concat(model.Lods.SelectMany(l => l.Upload?.Textures ?? [])))
+                if (!string.IsNullOrEmpty(texture) && _modelTextures.TryAdd(texture, true)) prepareTexture(texture, true);
         _fbx[path] = new PreparedFbx(asset, stamp, animation, models);
     }
 
@@ -195,13 +201,13 @@ internal sealed class AssetPreparation : IDisposable
         if (source != null) ShaderPrecompiler.Custom(source, out _);
     }
 
-    private void prepareTexture(string file)
+    private void prepareTexture(string file, bool model = false)
     {
         if (!File.Exists(file)) return;
         _textureSlots.Wait(_cancel.Token);
         var decoded = NativeMethods.Renderer_DecodeTexture(file);
         if (decoded == IntPtr.Zero) { _textureSlots.Release(); return; }
-        _textures.Enqueue((file, decoded));
+        _textures.Enqueue((file, decoded, model));
     }
 
     // ---------------------------------------------------------------------
@@ -214,7 +220,11 @@ internal sealed class AssetPreparation : IDisposable
         while (_textures.TryDequeue(out var texture))
         {
             _textureSlots.Release();
-            if (SharedTexture.Adopt(texture.File, texture.Decoded) is { } shared) _held.Add(shared);
+            if (texture.Model)
+            {
+                if (NativeMethods.Renderer_HoldModelTexture(texture.File, texture.Decoded) is var handle and not 0) _heldModelTextures.Add(handle);
+            }
+            else if (SharedTexture.Adopt(texture.File, texture.Decoded) is { } shared) _held.Add(shared);
             if (System.Diagnostics.Stopwatch.GetTimestamp() >= deadline) return;
         }
     }
@@ -242,6 +252,8 @@ internal sealed class AssetPreparation : IDisposable
         while (_textures.TryDequeue(out var texture)) NativeMethods.Renderer_ReleaseDecodedTexture(texture.Decoded);
         foreach (var shared in _held) shared.Release();
         _held.Clear();
+        foreach (var handle in _heldModelTextures) NativeMethods.Renderer_ReleaseModelTexture(handle);
+        _heldModelTextures.Clear();
         _fbx.Clear();
     }
 }

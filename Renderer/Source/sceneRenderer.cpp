@@ -118,6 +118,8 @@ namespace Renderer
 		_rhi->Shutdown();
 		RHI_DestroyRenderHardwareInterface(_rhi);
 		_rhi = nullptr;
+		_modelTextures.clear();
+		_modelTextureOf.clear();
 		_models.clear();
 		_freeModels.clear();
 		_renderObjects.clear();
@@ -513,10 +515,9 @@ namespace Renderer
 			}
 			if (!paths.empty())
 			{
-				std::vector<const wchar_t*> pointers;
-				for (const auto& path : paths) pointers.push_back(path.c_str());
+				// v8.5.1 : ほかのモデル (地形の塊や LOD) と同じ画像は 1 枚を共有する。以前はモデルごとに読み直していた
 				std::vector<RHI::TextureHandle> loaded(paths.size());
-				_rhi->LoadTextures(pointers.data(), static_cast<uint32_t>(pointers.size()), loaded.data());
+				acquireModelTextures(paths, loaded);
 				for (const auto& texture : loaded) if (texture.Index != RHI::TextureHandle::DEFAULT) model.Textures.push_back(texture);
 				model.TexturePaths = paths;
 				for (uint32_t s = 0; s < subMeshCount; ++s) if (owners[s] != SIZE_MAX) subMeshTextures[s] = loaded[owners[s]];
@@ -614,6 +615,9 @@ namespace Renderer
 		if (model.Skin.IsValid()) _rhi->ReleaseSkin(model.Skin);   // AN4
 		std::vector<RHI::VertexRange> vertices;
 		if (model.Vertices.IsValid()) vertices.push_back(model.Vertices);
+		// v8.5.1 : 共有している画像は、最後のモデルが返した時だけ解放する
+		model.Textures.erase(std::remove_if(model.Textures.begin(), model.Textures.end(),
+			[this](const RHI::TextureHandle& texture) { return !dropModelTexture(texture.Index); }), model.Textures.end());
 		_rhi->ReleaseResources(vertices.data(), static_cast<uint32_t>(vertices.size()),
 		                       model.IndexRanges.data(), static_cast<uint32_t>(model.IndexRanges.size()),
 		                       model.Materials.data(), static_cast<uint32_t>(model.Materials.size()),
@@ -695,6 +699,84 @@ namespace Renderer
 		RHI::TextureHandle handle;
 		_rhi->CreateDecodedTextures(decoded, &handle);
 		return handle.Index;
+	}
+
+	// ==============================================================
+	// v8.5.1 : モデル (CreateModel) の画像の共有
+	//   鍵 = フルパス。ファイルが変わっていれば新しく読む (古い物は、使っているモデルが返すまで残る)
+	// ==============================================================
+	static int64_t modelTextureStamp(const std::wstring& path)
+	{
+		std::error_code error;
+		const auto time = std::filesystem::last_write_time(path, error);
+		return error ? 0 : static_cast<int64_t>(time.time_since_epoch().count());
+	}
+
+	uint32_t SceneRenderer::findModelTexture(const std::wstring& path)const
+	{
+		auto current = _modelTextureOf.find(path);
+		if (current == _modelTextureOf.end()) return RHI::TextureHandle::DEFAULT;
+		return _modelTextures.at(current->second).Stamp == modelTextureStamp(path) ? current->second : static_cast<uint32_t>(RHI::TextureHandle::DEFAULT);
+	}
+
+	void SceneRenderer::addModelTexture(const std::wstring& path, uint32_t texture)
+	{
+		_modelTextures[texture] = ModelTexture{ path, modelTextureStamp(path), 1 };
+		_modelTextureOf[path]   = texture;
+	}
+
+	void SceneRenderer::acquireModelTextures(const std::vector<std::wstring>& paths, std::vector<RHI::TextureHandle>& outTextures)
+	{
+		std::vector<size_t>         missing;
+		std::vector<const wchar_t*> pointers;
+		for (size_t i = 0; i < paths.size(); ++i)
+		{
+			const uint32_t found = findModelTexture(paths[i]);
+			if (found != RHI::TextureHandle::DEFAULT) { _modelTextures[found].Users++; outTextures[i].Index = found; continue; }
+			missing.push_back(i);
+			pointers.push_back(paths[i].c_str());
+		}
+		if (missing.empty()) return;
+		std::vector<RHI::TextureHandle> loaded(missing.size());
+		_rhi->LoadTextures(pointers.data(), static_cast<uint32_t>(pointers.size()), loaded.data());
+		for (size_t k = 0; k < missing.size(); ++k)
+		{
+			outTextures[missing[k]] = loaded[k];
+			if (loaded[k].Index != RHI::TextureHandle::DEFAULT) addModelTexture(paths[missing[k]], loaded[k].Index);
+		}
+	}
+
+	// 戻り値 = GPU から解放してよいか (共有していない物 / 最後の 1 つ)
+	bool SceneRenderer::dropModelTexture(uint32_t texture)
+	{
+		auto found = _modelTextures.find(texture);
+		if (found == _modelTextures.end()) return true;
+		if (--found->second.Users > 0) return false;
+		auto current = _modelTextureOf.find(found->second.Path);
+		if (current != _modelTextureOf.end() && current->second == texture) _modelTextureOf.erase(current);
+		_modelTextures.erase(found);
+		return true;
+	}
+
+	uint32_t SceneRenderer::HoldModelTexture(const std::wstring& filePath, RHI::DecodedTextures* decoded)
+	{
+		if (!IsInitialized() || !decoded) return RHI::TextureHandle::DEFAULT;
+		const std::wstring path = resolveTexturePath(filePath);
+		const uint32_t found = findModelTexture(path);
+		if (found != RHI::TextureHandle::DEFAULT)
+		{
+			_rhi->ReleaseDecodedTextures(decoded);
+			_modelTextures[found].Users++;
+			return found;
+		}
+		const uint32_t texture = CreateDecodedTexture(decoded);
+		if (texture != RHI::TextureHandle::DEFAULT) addModelTexture(path, texture);
+		return texture;
+	}
+
+	void SceneRenderer::ReleaseModelTexture(uint32_t texture)
+	{
+		if (IsInitialized() && texture != RHI::TextureHandle::DEFAULT && dropModelTexture(texture)) ReleaseTexture(texture);
 	}
 
 	void SceneRenderer::ReleaseTexture(uint32_t texture)
