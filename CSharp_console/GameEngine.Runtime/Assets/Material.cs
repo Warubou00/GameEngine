@@ -36,12 +36,13 @@ public sealed class Material : IDisposable
     public bool IsValid => Handle != NativeMethods.InvalidHandle;
 
     private readonly AssetManager? _assets;
-    private uint    _textureHandle;      // C++ のテクスチャ (0 = 白)
+    private SharedTexture? _texture;     // v8.3.8 : 同じファイルは 1 枚を共有する (以前はマテリアルごとに読んでいた)
+    private uint    _textureHandle => _texture?.Handle ?? 0;      // C++ のテクスチャ (0 = 白)
     private string? _loadedTexture;      // _textureHandle を読んだパス
     private bool    _disposed;
     private ShaderAsset? _shader;        // SH2
     private bool    _shaderApplied;      // C++ のマテリアルに自分のシェーダーを付けているか
-    private readonly Dictionary<string, (string Path, uint Handle)> _paramTextures = new(StringComparer.Ordinal);   // パラメーターの 2D テクスチャ
+    private readonly Dictionary<string, (string Path, SharedTexture? Shared)> _paramTextures = new(StringComparer.Ordinal);   // パラメーターの 2D テクスチャ
 
     // コードで作るマテリアル (ファイルに書かない。Apply で C++ へ送る。要らなくなったら Dispose)
     public Material() : this("", null) { }
@@ -134,19 +135,19 @@ public sealed class Material : IDisposable
     {
         if (string.IsNullOrEmpty(path) || path.Equals("white", StringComparison.OrdinalIgnoreCase)) { releaseParamTexture(param.Name); return 0; }
         if (param.Type == ShaderParamType.Texture3D) return _assets?.LoadTexture3D(path) ?? 0;
-        if (_paramTextures.TryGetValue(param.Name, out var loaded) && loaded.Path == path) return loaded.Handle;
+        if (_paramTextures.TryGetValue(param.Name, out var loaded) && loaded.Path == path) return loaded.Shared?.Handle ?? 0;
         releaseParamTexture(param.Name);
         var file = _assets?.Database?.ToAssetPath(path) is { } assetPath ? _assets.Database.FullPath(assetPath) : path;
-        var handle = NativeMethods.Renderer_LoadTexture(file);
-        if (handle == 0) Console.WriteLine($"[Material] Texture not loaded : {path} ({Path} / {param.Name})");
-        _paramTextures[param.Name] = (path, handle);
-        return handle;
+        var shared = SharedTexture.Acquire(file);
+        if (shared == null) Console.WriteLine($"[Material] Texture not loaded : {path} ({Path} / {param.Name})");
+        _paramTextures[param.Name] = (path, shared);
+        return shared?.Handle ?? 0;
     }
 
     private void releaseParamTexture(string name)
     {
         if (!_paramTextures.Remove(name, out var old)) return;
-        if (old.Handle != 0) NativeMethods.Renderer_ReleaseTexture(old.Handle);
+        old.Shared?.Release();
     }
 
     // テクスチャのファイルが変わった時 (エディター) : 読み直して送る
@@ -158,22 +159,22 @@ public sealed class Material : IDisposable
 
     private void loadTexture()
     {
-        if (_textureHandle != 0) NativeMethods.Renderer_ReleaseTexture(_textureHandle);
-        _textureHandle = 0;
+        _texture?.Release();
+        _texture = null;
         _loadedTexture = Texture;
         if (string.IsNullOrEmpty(Texture)) return;
         var file = _assets?.Database?.ToAssetPath(Texture) is { } assetPath ? _assets.Database.FullPath(assetPath) : Texture;
-        _textureHandle = NativeMethods.Renderer_LoadTexture(file);
-        if (_textureHandle == 0) Console.WriteLine($"[Material] Texture not loaded : {Texture} ({Path})");
+        _texture = SharedTexture.Acquire(file);
+        if (_texture == null) Console.WriteLine($"[Material] Texture not loaded : {Texture} ({Path})");
     }
 
     // C++ のマテリアルとテクスチャを返す (この後は使えない。2 回呼んでもよい)
     public void Dispose()
     {
-        if (_textureHandle != 0) NativeMethods.Renderer_ReleaseTexture(_textureHandle);
+        _texture?.Release();
+        _texture = null;
         foreach (var name in _paramTextures.Keys.ToList()) releaseParamTexture(name);   // SH2
         if (IsValid) NativeMethods.Renderer_DestroyMaterial(Handle);
-        _textureHandle = 0;
         _loadedTexture = null;
         if (_disposed) return;
         _disposed = true;

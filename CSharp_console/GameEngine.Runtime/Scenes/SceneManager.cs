@@ -475,7 +475,9 @@ public sealed partial class SceneManager
         var keepIds = keep.Select(s => s.Id).ToHashSet();
         if (alsoKeep == null && !anyMember(keepIds))
         {
+            var copies = materialCopies(_world.Entities);
             _world.Clear();   // 残す物が無い : 全部消す (以前の Engine.LoadScene と同じ。番号も 0 から順に使い直す)。onWorldCleared で一覧も空になる
+            foreach (var copy in copies) copy.Dispose();
             return;
         }
         destroyMembers(keepIds, includeUnassigned: false, keep: true);
@@ -494,7 +496,26 @@ public sealed partial class SceneManager
             var inSet = ids.Contains(sceneId) || (includeUnassigned && sceneId == 0);
             if (inSet != keep) doomed.Add(entity);
         }
+        var copies = materialCopies(doomed);
         for (int i = doomed.Count - 1; i >= 0; i--) _world.DestroyEntity(doomed[i]);
+        if (copies.Count == 0) return;
+        copies.ExceptWith(materialCopies(_world.Entities));   // 残る物も使っている写しは返さない
+        foreach (var copy in copies) copy.Dispose();
+    }
+
+    // v8.3.8 : 物が使っている実行時の写し (Material.CreateInstance)。シーンを外す時に返す
+    //   以前は、スクリプトが Dispose しないと、シーンを読み直すたびに写しとテクスチャが増え続け、GPU のメモリーを使い切ると描画が止まった
+    private HashSet<Material> materialCopies(IEnumerable<Entity> entities)
+    {
+        var copies = new HashSet<Material>();
+        foreach (var entity in entities)
+        {
+            if (!_world.Has<MeshRenderer>(entity)) continue;
+            ref var renderer = ref _world.Get<MeshRenderer>(entity);
+            if (renderer.Material is { IsInstance: true } single) copies.Add(single);
+            if (renderer.Materials != null) foreach (var m in renderer.Materials) if (m is { IsInstance: true }) copies.Add(m);
+        }
+        return copies;
     }
 
     private bool anyMember(HashSet<int> ids)
