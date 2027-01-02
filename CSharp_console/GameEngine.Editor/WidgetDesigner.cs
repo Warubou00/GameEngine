@@ -60,7 +60,7 @@ public sealed class WidgetDesigner
     private static readonly (string Group, string[] Types)[] Palette =
     {
         ("Panel",  new[] { "CanvasPanel", "HorizontalBox", "VerticalBox", "Overlay", "UniformGridPanel", "ScrollBox", "SizeBox", "ScaleBox", "Border", "WidgetSwitcher" }),
-        ("Common", new[] { "TextBlock", "Image", "SpriteImage", "Button", "ProgressBar", "Spacer" }),   // v2.4 : SpriteImage
+        ("Common", new[] { "TextBlock", "Image", "SpriteImage", "LiveImage", "Button", "ProgressBar", "Spacer" }),   // v2.4 : SpriteImage
         ("Input",  new[] { "CheckBox", "Slider", "EditableTextBox" }),
     };
 

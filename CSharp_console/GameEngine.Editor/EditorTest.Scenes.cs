@@ -621,6 +621,98 @@ internal sealed partial class EditorTest
         yield return 0;
     }
 
+    // 実行時の写し (Material.CreateInstance) とテクスチャが、シーンをくり返し読んでも増えない (v8.4。--editor-test-section scenes-copies)
+    //   以前は、写しが毎回テクスチャを読み直し、シーンを外しても残った (読み直すたびに GPU のメモリーが増え、使い切ると描画が止まった)
+    private IEnumerable<int> sceneMaterialCopies()
+    {
+        var scenes = _app.Engine.Scenes;
+        var assets = _app.Engine.Assets;
+        var texture = _app.Database.Entries.First(e => e.Kind == AssetKind.Texture && e.Path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).Path;
+        var folder = "Assets/SceneCopiesTest";
+        var full = _app.Database.FullPath(folder);
+        Directory.CreateDirectory(full);
+        World.Clear();
+        yield return 0;
+        World.Add(World.CreateEntity("Thing"), new Transform());
+        File.WriteAllText(Path.Combine(full, "Copies.scene.json"), SceneSerializer.Save(World));
+        World.Clear();
+        var source = assets.CreateMaterialAsset(folder, "Copies");
+        source.Texture = texture;
+        source.Apply();
+        yield return 0;
+
+        var (copies, textures) = (assets.MaterialInstanceCount, Material.SharedTextureCount);
+        var kept = source.CreateInstance();
+        var keeper = World.CreateEntity("Keeper");
+        World.Add(keeper, new Transform());
+        World.Add(keeper, new MeshRenderer(assets.LoadModel("builtin:Cube")) { Material = kept });
+        scenes.DontDestroyOnLoad(keeper);
+        var most = 0;
+        for (int round = 0; round < 3; round++)
+        {
+            var op = scenes.LoadSceneAsync($"{folder}/Copies.scene.json");
+            for (int i = 0; i < 600 && !op.IsDone; i++) yield return 0;
+            for (int i = 0; i < 4; i++)
+            {
+                var entity = World.CreateEntity($"Copy{i}");
+                World.Add(entity, new Transform());
+                World.Add(entity, new MeshRenderer(assets.LoadModel("builtin:Cube")) { Materials = [source.CreateInstance()] });
+            }
+            yield return 0;
+            most = Math.Max(most, assets.MaterialInstanceCount);
+        }
+        check(Material.SharedTextureCount == textures, $"runtime copies share the texture of the original ({Material.SharedTextureCount - textures} new textures)");
+        check(most == copies + 5, $"loading the scene again returns the copies of the scene before ({most - copies} copies at most)");
+        check(World.IsAlive(keeper) && kept.IsValid, "the copy on a persistent object stays");
+        World.Clear();
+        kept.Dispose();
+        foreach (var scene in scenes.Scenes.ToArray()) scenes.UnloadScene(scene);
+        for (int i = 0; i < 2; i++) yield return 0;
+        assets.UnloadUnused(World);
+        check(textures > 0 && Material.SharedTextureCount < textures, "the texture is released with its last user");
+        Directory.Delete(full, true);
+        if (File.Exists(full + ".meta")) File.Delete(full + ".meta");
+        _app.Database.Refresh();
+        yield return 0;
+    }
+
+    // メインのスレッドが止まっていても動く絵 (v8.4 ULiveImage。--editor-test-section live-image)
+    private IEnumerable<int> liveImage()
+    {
+        var ui = UI.Manager!;
+        var texture = _app.Database.Entries.First(e => e.Kind == AssetKind.Texture && e.Path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).Path;
+        World.Clear();
+        _app.TogglePlay();
+        for (int i = 0; i < 3; i++) yield return 0;
+        var image = new ULiveImage { Image = texture, Columns = 4, Rows = 1, Fps = 20, ImageSize = new Vector2(120, 80) };
+        var widget = UI.CreateWidget(image);
+        widget.AddToViewport(10);
+        for (int i = 0; i < 5; i++) yield return 0;
+        Thread.Sleep(200);
+        var before = ui.LiveImagesDrawn;
+        Thread.Sleep(1000);   // ここで止まっているのは、メインのスレッド
+        var during = ui.LiveImagesDrawn - before;
+        check(before > 0 && during is >= 12 and <= 24, $"a LiveImage keeps moving while the main thread is blocked for 1 s ({during} frames at 20 fps)");
+        image.Visibility = UIVisibility.Hidden;
+        yield return 0; yield return 0;
+        Thread.Sleep(200);
+        before = ui.LiveImagesDrawn;
+        Thread.Sleep(300);
+        check(ui.LiveImagesDrawn == before, "a hidden LiveImage stops");
+        image.Visibility = UIVisibility.Visible;
+        yield return 0; yield return 0;
+        Thread.Sleep(300);
+        check(ui.LiveImagesDrawn > before, "it starts again when it is shown");
+        _app.TogglePlay();
+        for (int i = 0; i < 3; i++) yield return 0;
+        Thread.Sleep(200);
+        before = ui.LiveImagesDrawn;
+        Thread.Sleep(300);
+        check(ui.LiveImagesDrawn == before, "stopping play removes it");
+        check(WidgetTypes.Find("LiveImage") == typeof(ULiveImage), "LiveImage is a widget type (Widget Designer palette)");
+        yield return 0;
+    }
+
     // 目で見る用 (v1.14 S2。--editor-test-section scenes-demo-hold) : ロード画面を 4 秒出したままにする (窓を写して確かめる)
     private IEnumerable<int> sceneDemoHold()
     {

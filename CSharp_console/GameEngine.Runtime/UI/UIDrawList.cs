@@ -110,6 +110,7 @@ public sealed class UIPainter
     internal Vector4 Clip;
     internal float Opacity = 1.0f;
     internal float PixelScale = 1.0f;   // デザインの 1 単位が何ピクセルか (文字の細かさを選ぶ)
+    internal List<LiveSprite>? Live;    // v8.4 : ULiveImage を集める所 (null = 画面の UI ではない。Widget Designer)
     internal bool MissingGlyphs;         // まだ GPU に無い文字があった (送ってから描き直す)
 
     /// <summary>色の四角</summary>
@@ -125,6 +126,13 @@ public sealed class UIPainter
         var uv0 = new Vector2(flipX ? 1 : 0, flipY ? 1 : 0);
         var uv1 = new Vector2(flipX ? 0 : 1, flipY ? 0 : 1);
         List.AddRect(Transform, min, max, uv0, uv1, UIColors.Pack(tint, Opacity), texture, Clip);
+    }
+
+    /// <summary>v8.4 : テクスチャの左上の一部 (part = 0〜1 の大きさ) を描く</summary>
+    public void TexturePart(uint texture, Vector2 min, Vector2 max, Vector2 part, Vector4 tint)
+    {
+        if (tint.W <= 0.0f || max.X <= min.X || max.Y <= min.Y) return;
+        List.AddRect(Transform, min, max, Vector2.Zero, part, UIColors.Pack(tint, Opacity), texture, Clip);
     }
 
     /// <summary>v7.9 L2D2 : 乗算済みアルファのテクスチャ (Live2D の絵など) を描く</summary>

@@ -67,6 +67,9 @@ public sealed partial class AssetManager
     /// <summary>v5.1 : 画像のテクスチャを作り直す / 返すたびに増える (番号を覚えておく側 (VisualEffectSystem) が読み直す印)</summary>
     public int SpriteTextureGeneration { get; private set; }
 
+    /// <summary>v8.4 : アセットのパス → ファイルのパス (ULiveImage が、別のスレッドで自分で読む)</summary>
+    internal string FilePathOf(string path) => Path.GetFullPath(resolve(path).File);
+
     /// <summary>画像全体を 1 枚のスプライトのテクスチャにする (SpriteRenderer.Sprite / UImage。同じパスは共有)</summary>
     public SpriteFrameTexture LoadSpriteTexture(string? path)
     {

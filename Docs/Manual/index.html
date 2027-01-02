@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tsumugi Engine エディター マニュアル v8.3.7.0</title>
+<title>Tsumugi Engine エディター マニュアル v8.4.0.0</title>
 <!--
   ==========================================================================
   エディターのマニュアル (v3.0) の雛形。python Docs/Manual/make_manual.py が index.html を作る
     COMPONENTS / COMPONENT_NAV の印 : 組み込みのコンポーネント (ソースから作る)
     最後の comp-notes の template の中の section (data-comp = 型の名前) : コンポーネントの手で書いた説明 (表の上に入る)
-    8.3.7.0 / 2027-01-02 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
+    8.4.0.0 / 2027-01-02 / 32 : 版 (Engine.props) / 作った日 / コンポーネントの数
   index.html は直接書き換えない (作り直すと消える)
   ==========================================================================
 -->
@@ -91,7 +91,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <body>
 <nav id="side">
   <h1>Tsumugi Engine</h1>
-  <div class="ver">エディター マニュアル v8.3.7.0</div>
+  <div class="ver">エディター マニュアル v8.4.0.0</div>
   <input id="search" type="search" placeholder="検索 (例 : Rigidbody, Ctrl+D)">
   <ul id="nav">
     <li class="head">はじめに</li>
@@ -224,7 +224,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 12px; }
 <!-- ======================================================================= -->
 <section id="top">
 <h1 class="title">エディター マニュアル</h1>
-<p class="lead">Tsumugi Engine v8.3.7.0 ・ 2027-01-02 に作成 ・ 組み込みのコンポーネント 32 個</p>
+<p class="lead">Tsumugi Engine v8.4.0.0 ・ 2027-01-02 に作成 ・ 組み込みのコンポーネント 32 個</p>
 <p>エディターの使い方、エンジンが毎フレーム何をどの順で行うか、エディターにある組み込みのコンポーネントの説明をまとめたページです。
 エディターの <b>Help &gt; Editor Manual</b> (<kbd>Ctrl</kbd>+<kbd>F1</kbd>) で開きます。インスペクターでコンポーネントの見出しを右クリックし <b>Open Manual</b> を選ぶと、そのコンポーネントの説明へ飛びます。</p>
 <table>
@@ -1213,7 +1213,7 @@ for (uint i = 0; i &lt; AdditionalLightCount(IN.WorldPosition); ++i)
 
 <h3 id="customshader-instance">実行時の写し / カリング / Neutral (v7.2)</h3>
 <ul>
-<li><code>material.CreateInstance()</code> : ファイルを変えない実行時の写しを作ります (キャラクターごとに色を変える時など)。使い終わったら <code>Dispose()</code>。元のマテリアルが変わると <code>Version</code> が増えるので、写しは <code>CopyFrom(元)</code> で追い付けます。シェーダーを読み直すと写しも描き直します。</li>
+<li><code>material.CreateInstance()</code> : ファイルを変えない実行時の写しを作ります (キャラクターごとに色を変える時など)。使い終わったら <code>Dispose()</code>。元のマテリアルが変わると <code>Version</code> が増えるので、写しは <code>CopyFrom(元)</code> で追い付けます。シェーダーを読み直すと写しも描き直します。シーンを外すと、そのシーンの物だけが使っていた写しは自動で返ります。同じ絵を使うマテリアルと写しは、テクスチャを 1 枚だけ持ちます (v8.4)。</li>
 <li>自分のシェーダーの物も画面の外 (と影の範囲の外) にあると描きません (カリングの設定に従います)。</li>
 <li>カメラの Tonemapper に <b>Neutral</b> を足しました。色合いをあまり変えずに明るさだけを丸めるので、トゥーンなど決めた色を保ちたい時に使います。</li>
 </ul>
@@ -2109,6 +2109,7 @@ Stop() はイベントの FadeOut で小さくしてから止める。IsPlaying 
 <h3>UI Widget <span class="tname">UIWidget</span></h3>
 <p class="meta">分類 : UI ・ ソース : <code>CSharp_console/GameEngine.Runtime/UI/UIManager.cs</code> 56 行目</p>
 <div class="note"><p>シーンに UI を置きます (UE の CreateWidget + AddToViewport に当たる)。再生中、<b>Widget</b> (<code>.widget.json</code>。Widget Designer で作る) から画面の UI を作って出し、外す / 物を消すと消えます。</p>
+<p><b>LiveImage</b> (v8.4) : 1 枚の画像に並べたコマ (<code>Columns</code> x <code>Rows</code>) を <code>Fps</code> でくり返す部品です。別のスレッドが、ゲームの窓のすぐ上に重ねた透明な窓に描くので、シーンの切り替えなどでゲームが止まっている間も動き続けます。ロード画面のために使います。いつもほかの Widget より手前に出て、回転と切り取りは効きません。窓の絵だけを写す録画や画面写真には写りません。</p>
 <p><b>Z Order</b> の大きい物が前に出ます。<b>Visible</b> や Z Order はすぐ反映されます。無効な物の UI は出しません。ボタンのクリックなどのイベントは ⑧ でゲームのコードに届きます。</p></div>
 <table class="fields"><thead><tr><th>欄 (インスペクター)</th><th>型</th><th>既定</th><th>範囲</th><th>説明</th></tr></thead><tbody>
 <tr data-field="Widget"><td><b>Widget</b></td><td><code>WidgetAsset?</code></td><td><code></code></td><td></td><td></td></tr>
@@ -2148,7 +2149,7 @@ Visible / ZOrder は変えた時に反映される (UserWidget を直接 IsVisib
 中にさらに SubScene があっても良い (同じファイルを中で読む輪は読まない)</pre></details>
 </section>
 
-<footer>Tsumugi Engine v8.3.7.0 ・ Docs/Manual/make_manual.py が 2027-01-02 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
+<footer>Tsumugi Engine v8.4.0.0 ・ Docs/Manual/make_manual.py が 2027-01-02 に作成 (手で書いた所は Docs/Manual/template.html)</footer>
 </main>
 
 
