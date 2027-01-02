@@ -316,6 +316,17 @@ extern "C"
 		if (rhi && decoded) rhi->ReleaseDecodedTextures(static_cast<RHI::DecodedTextures*>(decoded));
 	}
 
+	// v8.5.1 : モデル (Renderer_CreateModel) が使う画像を、先に登録して持っておく。戻り値は Renderer_ReleaseModelTexture で返す (失敗時 0)
+	RENDERER_API uint32_t Renderer_HoldModelTexture(const wchar_t* filePath, void* decoded)
+	{
+		return g_renderer && filePath && decoded ? g_renderer->HoldModelTexture(filePath, static_cast<RHI::DecodedTextures*>(decoded)) : 0;
+	}
+
+	RENDERER_API void Renderer_ReleaseModelTexture(uint32_t texture)
+	{
+		if (g_renderer) g_renderer->ReleaseModelTexture(texture);
+	}
+
 	RENDERER_API void Renderer_ReleaseTexture(uint32_t texture)
 	{
 		if (g_renderer) g_renderer->ReleaseTexture(texture);

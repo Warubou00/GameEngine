@@ -212,12 +212,14 @@
          8.5.0.0 : 読み込みと、初めて描く瞬間のカクつきを減らす : LoadSceneAsync の間に、FBX / アニメーション / 自分のシェーダー / テクスチャの
                    変換を別のスレッドで済ませる (AssetPreparation)。光を受ける VFX の粒の PSO を先に作る。Build Game が、変換済みの
                    自分のシェーダー / ポストエフェクト / 粒のシェーダーと画像を入れる (BuildPreparation)。テスト build-assets
+         8.5.1.0 : 非同期の読み込みの間のカクつきの残りを直す : 同じ画像を使う FBX のモデル (地形の塊 / LOD) は 1 枚を共有し、
+                   その画像も別のスレッドで先にデコードする。以前はモデルごとに読み直していた。テスト scenes-copies
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>8.5.0.0</EngineVersion>
+    <EngineVersion>8.5.1.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>

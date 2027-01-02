@@ -874,6 +874,13 @@ internal static unsafe class NativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_ReleaseDecodedTexture(IntPtr decoded);
 
+    // v8.5.1 : モデルが使う画像を、モデルを作る前に登録して持っておく (decoded は解放される)。戻り値は ReleaseModelTexture で返す (失敗時 0)
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint Renderer_HoldModelTexture([MarshalAs(UnmanagedType.LPWStr)] string filePath, IntPtr decoded);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Renderer_ReleaseModelTexture(uint texture);
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Renderer_ReleaseTexture(uint texture);
 

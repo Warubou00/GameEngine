@@ -199,6 +199,9 @@ namespace Renderer
 		RHI::DecodedTextures* DecodeTexture(const std::wstring& filePath)const;
 		uint32_t              CreateDecodedTexture(RHI::DecodedTextures* decoded);
 		void     ReleaseTexture(uint32_t texture);
+		// v8.5.1 : モデルが使う画像を、モデルを作る前に登録して持っておく (decoded は解放される)。使い終わったら ReleaseModelTexture
+		uint32_t HoldModelTexture(const std::wstring& filePath, RHI::DecodedTextures* decoded);
+		void     ReleaseModelTexture(uint32_t texture);
 		uint32_t CreateMaterial(const RHI::MaterialDesc& desc);
 		void     UpdateMaterial(uint32_t material, const RHI::MaterialDesc& desc);
 		void     DestroyMaterial(uint32_t material);
@@ -344,6 +347,20 @@ namespace Renderer
 			std::vector<uint32_t>            Lods;
 			bool                             ShadowLod = true;   // ST3 (v7.7) : 影を粗い LOD で描いてよいか (地形など自分に影を落とす大きな物は false)
 		};
+
+		// v8.5.1 : モデルの画像の共有 (番号 → 使っている数)
+		struct ModelTexture
+		{
+			std::wstring Path;
+			int64_t      Stamp = 0;   // 読んだ時のファイルの日時
+			uint32_t     Users = 0;
+		};
+		std::unordered_map<uint32_t, ModelTexture>  _modelTextures;
+		std::unordered_map<std::wstring, uint32_t>  _modelTextureOf;   // フルパス → 今の番号
+		uint32_t findModelTexture(const std::wstring& path)const;
+		void     addModelTexture(const std::wstring& path, uint32_t texture);
+		void     acquireModelTextures(const std::vector<std::wstring>& paths, std::vector<RHI::TextureHandle>& outTextures);
+		bool     dropModelTexture(uint32_t texture);
 
 		// 描画オブジェクト : どのモデルを、どの RHI のオブジェクト (ワールド行列) で描くか
 		struct RenderObject

@@ -621,6 +621,13 @@ internal sealed partial class EditorTest
         yield return 0;
     }
 
+    [System.Runtime.InteropServices.DllImport("Renderer.dll", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+    private static extern IntPtr Renderer_DecodeTexture([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string filePath);
+    [System.Runtime.InteropServices.DllImport("Renderer.dll", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+    private static extern uint Renderer_HoldModelTexture([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string filePath, IntPtr decoded);
+    [System.Runtime.InteropServices.DllImport("Renderer.dll", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+    private static extern void Renderer_ReleaseModelTexture(uint texture);
+
     // 実行時の写し (Material.CreateInstance) とテクスチャが、シーンをくり返し読んでも増えない (v8.4。--editor-test-section scenes-copies)
     //   以前は、写しが毎回テクスチャを読み直し、シーンを外しても残った (読み直すたびに GPU のメモリーが増え、使い切ると描画が止まった)
     private IEnumerable<int> sceneMaterialCopies()
@@ -664,6 +671,20 @@ internal sealed partial class EditorTest
         check(Material.SharedTextureCount == textures, $"runtime copies share the texture of the original ({Material.SharedTextureCount - textures} new textures)");
         check(most == copies + 5, $"loading the scene again returns the copies of the scene before ({most - copies} copies at most)");
         check(World.IsAlive(keeper) && kept.IsValid, "the copy on a persistent object stays");
+
+        // v8.5.1 : 同じ画像を使うモデルは 1 枚を共有し、最後の 1 つが返すまで残る
+        var image = Path.Combine(full, "Shared.png");
+        File.Copy(_app.Database.FullPath(texture), image, true);
+        uint hold() => Renderer_HoldModelTexture(image, Renderer_DecodeTexture(image));
+        var (one, two) = (hold(), hold());
+        Renderer_ReleaseModelTexture(one);
+        var three = hold();
+        File.SetLastWriteTimeUtc(image, File.GetLastWriteTimeUtc(image).AddSeconds(5));
+        var changed = hold();
+        check(one != 0 && one == two && two == three && changed != 0 && changed != one, $"models share one texture per image, and a changed image is read again ({one}, {two}, {three} -> {changed})");
+        Renderer_ReleaseModelTexture(two);
+        Renderer_ReleaseModelTexture(three);
+        Renderer_ReleaseModelTexture(changed);
         World.Clear();
         kept.Dispose();
         foreach (var scene in scenes.Scenes.ToArray()) scenes.UnloadScene(scene);
