@@ -1172,7 +1172,7 @@ for (uint i = 0; i &lt; AdditionalLightCount(IN.WorldPosition); ++i)
 
 <h3 id="customshader-instance">実行時の写し / カリング / Neutral (v7.2)</h3>
 <ul>
-<li><code>material.CreateInstance()</code> : ファイルを変えない実行時の写しを作ります (キャラクターごとに色を変える時など)。使い終わったら <code>Dispose()</code>。元のマテリアルが変わると <code>Version</code> が増えるので、写しは <code>CopyFrom(元)</code> で追い付けます。シェーダーを読み直すと写しも描き直します。</li>
+<li><code>material.CreateInstance()</code> : ファイルを変えない実行時の写しを作ります (キャラクターごとに色を変える時など)。使い終わったら <code>Dispose()</code>。元のマテリアルが変わると <code>Version</code> が増えるので、写しは <code>CopyFrom(元)</code> で追い付けます。シェーダーを読み直すと写しも描き直します。シーンを外すと、そのシーンの物だけが使っていた写しは自動で返ります。同じ絵を使うマテリアルと写しは、テクスチャを 1 枚だけ持ちます (v8.4)。</li>
 <li>自分のシェーダーの物も画面の外 (と影の範囲の外) にあると描きません (カリングの設定に従います)。</li>
 <li>カメラの Tonemapper に <b>Neutral</b> を足しました。色合いをあまり変えずに明るさだけを丸めるので、トゥーンなど決めた色を保ちたい時に使います。</li>
 </ul>
@@ -1483,6 +1483,7 @@ body.AddForce(new Vector3(0, 10, 0));</code></pre>
 </section>
 <section data-comp="UIWidget">
 <p>シーンに UI を置きます (UE の CreateWidget + AddToViewport に当たる)。再生中、<b>Widget</b> (<code>.widget.json</code>。Widget Designer で作る) から画面の UI を作って出し、外す / 物を消すと消えます。</p>
+<p><b>LiveImage</b> (v8.4) : 1 枚の画像に並べたコマ (<code>Columns</code> x <code>Rows</code>) を <code>Fps</code> でくり返す部品です。別のスレッドが、ゲームの窓のすぐ上に重ねた透明な窓に描くので、シーンの切り替えなどでゲームが止まっている間も動き続けます。ロード画面のために使います。いつもほかの Widget より手前に出て、回転と切り取りは効きません。窓の絵だけを写す録画や画面写真には写りません。</p>
 <p><b>Z Order</b> の大きい物が前に出ます。<b>Visible</b> や Z Order はすぐ反映されます。無効な物の UI は出しません。ボタンのクリックなどのイベントは ⑧ でゲームのコードに届きます。</p>
 </section>
 <section data-comp="SubScene">

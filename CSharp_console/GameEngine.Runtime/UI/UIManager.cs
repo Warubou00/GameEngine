@@ -114,6 +114,12 @@ public sealed class UIManager
     public Vector2? ViewportSize { get; set; }
     /// <summary>マウス / キーを UI へ渡すか (エディターは、シーンビューの上にマウスがある時だけ)</summary>
     public bool InputEnabled { get; set; } = true;
+    /// <summary>v8.4 : ULiveImage を出すか (エディターは、シーンビューにゲームの絵を出している時だけ)</summary>
+    public bool ShowLiveImages { get; set; } = true;
+    /// <summary>v8.4 : ULiveImage を描いた回数 (確認用。メインのスレッドが止まっていても増える)</summary>
+    public long LiveImagesDrawn => _overlay.DrawnCount;
+    private readonly List<LiveSprite> _live = new();
+    private readonly LiveOverlay _overlay;
 
     public IReadOnlyList<UUserWidget> Widgets => _widgets;
     public bool IsPointerOverUI { get; private set; }
@@ -127,6 +133,7 @@ public sealed class UIManager
     internal UIManager(Engine engine)
     {
         _engine = engine;
+        _overlay = new LiveOverlay(engine.Window.Handle);
         Resources = new UIResources((w, h, rgba) => engine.Graphics.CreateUITexture(w, h, rgba));
         Context = new UIContext(Resources);
     }
@@ -210,7 +217,12 @@ public sealed class UIManager
         if (playing)
             foreach (var widget in _widgets)
                 if (widget.IsVisible && widget.Root != null) foreach (var w in widget.Root.Descendants()) w.Tick(deltaTime);
+        _live.Clear();
+        _painter.Live = _live;
         paint();
+        _painter.Live = null;
+        if (!ShowLiveImages) _live.Clear();
+        _overlay.Show(_live);
         if (AutoSubmit) submit();
         LastMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
@@ -249,6 +261,7 @@ public sealed class UIManager
         for (int attempt = 0; attempt < 2; attempt++)
         {
             DrawList.Clear();
+            _live.Clear();
             beginPaint(DrawList);
             foreach (var widget in _widgets)
                 if (widget.IsVisible && widget.Root is { } root) root.Paint(_painter, 1.0f, true);

@@ -102,6 +102,7 @@ public sealed partial class SceneManager
         _assets = assets;
         Persistent = new Scene(1, "", null, Entity.Null, persistent: true) { State = SceneStatus.Loaded, IsActive = true };
         _byId[1] = Persistent;
+        world.Clearing += () => _clearedCopies = materialCopies(_world.Entities);
         world.Cleared += onWorldCleared;
     }
 
@@ -475,9 +476,7 @@ public sealed partial class SceneManager
         var keepIds = keep.Select(s => s.Id).ToHashSet();
         if (alsoKeep == null && !anyMember(keepIds))
         {
-            var copies = materialCopies(_world.Entities);
             _world.Clear();   // 残す物が無い : 全部消す (以前の Engine.LoadScene と同じ。番号も 0 から順に使い直す)。onWorldCleared で一覧も空になる
-            foreach (var copy in copies) copy.Dispose();
             return;
         }
         destroyMembers(keepIds, includeUnassigned: false, keep: true);
@@ -503,8 +502,9 @@ public sealed partial class SceneManager
         foreach (var copy in copies) copy.Dispose();
     }
 
-    // v8.3.8 : 物が使っている実行時の写し (Material.CreateInstance)。シーンを外す時に返す
+    // v8.4 : 物が使っている実行時の写し (Material.CreateInstance)。シーンを外す時に返す
     //   以前は、スクリプトが Dispose しないと、シーンを読み直すたびに写しとテクスチャが増え続け、GPU のメモリーを使い切ると描画が止まった
+    private HashSet<Material> _clearedCopies = new();
     private HashSet<Material> materialCopies(IEnumerable<Entity> entities)
     {
         var copies = new HashSet<Material>();
@@ -537,6 +537,8 @@ public sealed partial class SceneManager
     private void onWorldCleared()
     {
         // World.Clear (エディターの新しいシーン / 停止 / 切り替え) : 物は全部消えたので、シーンの一覧も空にする
+        foreach (var copy in _clearedCopies) copy.Dispose();   // v8.4
+        _clearedCopies = new();
         foreach (var scene in _scenes) { scene.State = SceneStatus.Unloaded; scene.IsActive = false; }
         _scenes.Clear();
         _byOwner.Clear();

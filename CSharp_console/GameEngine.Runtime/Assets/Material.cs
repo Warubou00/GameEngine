@@ -36,9 +36,11 @@ public sealed class Material : IDisposable
     public bool IsValid => Handle != NativeMethods.InvalidHandle;
 
     private readonly AssetManager? _assets;
-    private SharedTexture? _texture;     // v8.3.8 : 同じファイルは 1 枚を共有する (以前はマテリアルごとに読んでいた)
+    private SharedTexture? _texture;     // v8.4 : 同じファイルは 1 枚を共有する (以前はマテリアルごとに読んでいた)
     private uint    _textureHandle => _texture?.Handle ?? 0;      // C++ のテクスチャ (0 = 白)
     private string? _loadedTexture;      // _textureHandle を読んだパス
+    /// <summary>v8.4 : マテリアルが共有しているテクスチャの数 (確認用)</summary>
+    public static int SharedTextureCount => SharedTexture.Count;
     private bool    _disposed;
     private ShaderAsset? _shader;        // SH2
     private bool    _shaderApplied;      // C++ のマテリアルに自分のシェーダーを付けているか

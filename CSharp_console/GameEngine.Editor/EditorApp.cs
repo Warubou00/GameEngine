@@ -714,6 +714,7 @@ internal sealed partial class EditorApp
         var show = _playing && _gameView;
         ui.ViewportOffset = min;
         ui.ViewportSize = size;
+        ui.ShowLiveImages = show;   // v8.4
         ui.InputEnabled = show && (_sceneHovered || ForceGameUIInput);
         if (show) UIImGui.Draw(draw, ui.DrawList);
         else if (_engine.CutscenePreview.IsActive) drawCutscenePreviewOverlay(draw, min, size);   // v3.4 : 編集中のカットシーンの確認のフェード / 字幕

@@ -1,0 +1,17 @@
+v8.4.0.0 : GPU のメモリーが増え続ける不具合の修正と、止まっていても動く UI の部品 LiveImage (2027-01-02)
+
+■ 症状
+  ActionGame の書き出したゲームで、ポーズからタイトルへ戻るとロード画面のまま固まる。CPU はほぼ 0、窓の応答はある。
+
+■ 原因
+  Material.CreateInstance の写しがテクスチャを毎回読み直し (1 回のシーンで約 1000 枚)、シーンを外しても返らなかった。
+  戻るたびに約 2 GB 増え、8 GB を使い切ると Device removed (0x887A0007) になり、描画の待ちから戻らない。
+
+■ 変えたこと
+  - SharedTexture : 同じファイルのテクスチャを、数を数えて共有する。
+  - SceneManager : 外すシーンの物だけが使っていた写しを返す。World.Clear の時も。
+  - ULiveImage / LiveOverlay : 別のスレッドが、ゲームの窓の上に重ねた透明な窓へ描く。持ち主 (owner) にすると入力の待ち行列がつながって一緒に止まるので、重なりの順は自分で合わせる。
+
+■ 確認
+  - scenes-copies、live-image (メインを 1 秒止めて約 20 コマ進む)、scenes 82 / 0、customshader2 17 / 0、spawn-material 合格。全テストは動かしていない。
+  - Package は --out で別の場所に作り、Editor/TsumugiEngine_v8.4.0.0 と README だけを足した。

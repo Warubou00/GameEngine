@@ -114,6 +114,7 @@ public sealed partial class World
     // 全てのエンティティを削除する (シーンを読み込み直す前など)
     public void Clear()
     {
+        Clearing?.Invoke();
         // 後ろから消す (空いた番号は積み上げなので、次に作る物が 0 番から順に使う。
         //  以前は前から消していたので、読み直したシーンの番号が逆順になり、階層の並びが逆になった)
         var entities = Entities.ToList();
@@ -125,6 +126,8 @@ public sealed partial class World
 
     /// <summary>Clear で全部消えた後 (v1.14。SceneManager が受け取る)</summary>
     internal event Action? Cleared;
+    /// <summary>Clear で消す前 (v8.4。SceneManager が、物の使っているマテリアルの写しを集める)</summary>
+    internal event Action? Clearing;
 
     // ---------------------------------------------------------------------
     // シーンの印 (v1.14。EntityInfo.SceneId ごと。SceneManager が書く)
