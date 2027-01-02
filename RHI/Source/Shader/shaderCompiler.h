@@ -57,6 +57,7 @@ namespace RHI
 			std::vector<uint8_t> Bytecode;
 			std::string          Target;            // 例: "vs_6_6" / "ps_5_1"
 			bool                 FromCache = false; // ディスクキャッシュから読んだか
+			std::wstring         CachePath;         // v8.5 : ディスクキャッシュのファイル (書き出しが、変換済みの物をゲームに入れるのに使う)
 
 			D3D12_SHADER_BYTECODE View()const { return { Bytecode.data(), Bytecode.size() }; }
 		};

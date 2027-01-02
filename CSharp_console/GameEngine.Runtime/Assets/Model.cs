@@ -124,7 +124,7 @@ public sealed partial class AssetManager
         (path, var file) = resolve(path);
         if (_fbx.TryGetValue(path, out var cached)) return cached;
         if (!File.Exists(file)) throw new FileNotFoundException($"Failed to load FBX: {path}", path);
-        var asset = Fbx.FbxAsset.Load(path, file);
+        var asset = preparedFbx(path, file)?.Asset ?? Fbx.FbxAsset.Load(path, file);   // v8.5 : 別のスレッドで読んであれば、それを使う
         _fbx.Add(path, asset);
         return asset;
     }
@@ -182,7 +182,7 @@ public sealed partial class AssetManager
         if (!File.Exists(file)) throw new FileNotFoundException($"Failed to load animation: {path}", path);
         var asset = LoadFbx(path);
         if (!asset.IsValid || asset.Scene == null) throw new InvalidDataException($"{path} : {asset.Error}");
-        var data = Fbx.FbxAnimationImporter.ImportAnimation(asset.Scene);
+        var data = preparedFbx(path, file) is { Animation: { } ready } prepared && prepared.Asset == asset ? ready : Fbx.FbxAnimationImporter.ImportAnimation(asset.Scene);   // v8.5
         foreach (var warning in data.Warnings) Console.WriteLine($"[FBX] {path} : warning : {warning}");
         var clip = new AnimationClip(path);
         clip.Set(data);
@@ -202,11 +202,14 @@ public sealed partial class AssetManager
         // v8.1 ST6 : ステージとして取り込んだ FBX の塊 / 当たり用 (キャッシュの形。FBX のノードではない)
         if (node != null && stageNodeFor(path, file, node) is { } stage)
             return createStageModel(path, file, asset, embedded, stage.Data, stage.Levels, replace);
-        var plan = ModelLods.MakePlan(asset.Scene, node);   // ST2 : #Rock → Rock_LOD0 を本体に / まるごとは _LOD1 以降を除く
-        var data = Fbx.FbxModelImporter.Import(asset.Scene, file, findTextureByName, embedded, plan.BaseNode, plan.BaseFilter);
+        // v8.5 : 別のスレッドで形まで作ってあれば、それを使う (登録だけになる)
+        var ready = replace == NativeMethods.InvalidHandle && preparedFbx(asset.Path, file) is { } prepared && prepared.Asset == asset
+            ? prepared.Models.GetValueOrDefault(node ?? "") : null;
+        var plan = ready?.Plan ?? ModelLods.MakePlan(asset.Scene, node);   // ST2 : #Rock → Rock_LOD0 を本体に / まるごとは _LOD1 以降を除く
+        var data = ready?.Data ?? Fbx.FbxModelImporter.Import(asset.Scene, file, findTextureByName, embedded, plan.BaseNode, plan.BaseFilter);
         foreach (var warning in data.Warnings) Console.WriteLine($"[FBX] {path} : warning : {warning}");
         if (data.SubMeshes.Count == 0) throw new InvalidDataException(node != null ? $"{path} : no mesh in the node '{node}'" : $"{path} : no triangles");
-        var handle = uploadFbxData(data, path, replace, null, out var subMeshCount);
+        var handle = createUpload(ready?.Upload ?? BuildUpload(data, path, null, ClusterCacheFolder), path, replace, out var subMeshCount);
         if (handle == NativeMethods.InvalidHandle) throw new InvalidDataException($"{path} : the renderer could not create the model");
         if (node == null) asset.ModelData = data;   // Inspector に出すのはモデル全体の形
         _subMeshNames[path] = data.SubMeshes.Select(sub => data.Materials[sub.Material].Name).ToArray();   // v1.5 : マテリアルのアセットの名前
@@ -240,7 +243,7 @@ public sealed partial class AssetManager
         }
         else _modelSkins.Remove(path);
         // ST2 : LOD (曲げる物には付けない)
-        if (!data.HasSkin && plan.Levels.Count > 0) createFbxLods(path, file, asset.Scene, embedded, plan, data, handle);
+        if (!data.HasSkin && plan.Levels.Count > 0) createFbxLods(path, file, asset.Scene, embedded, plan, data, handle, ready?.Lods);
         else if (data.HasSkin && plan.Levels.Count > 0) { Console.WriteLine($"[FBX] {path} : LOD is not used for skinned meshes"); removeLods(handle); }
         else removeLods(handle);
         return new Model(handle, (int)subMeshCount, path);
@@ -248,7 +251,13 @@ public sealed partial class AssetManager
 
     // FBX から読んだ形を C++ のモデルにする。order があれば、サブメッシュを baseNames (本体のマテリアルの名前) の並びにする
     //   (LOD の形 : 本体に無いマテリアルは描かない / LOD に無いマテリアルは空の場所)
-    private unsafe uint uploadFbxData(Fbx.FbxModelData data, string name, uint replace, string[]? baseNames, out uint subMeshCount)
+    private uint uploadFbxData(Fbx.FbxModelData data, string name, uint replace, string[]? baseNames, out uint subMeshCount) =>
+        createUpload(BuildUpload(data, name, baseNames, ClusterCacheFolder), name, replace, out subMeshCount);
+
+    /// <summary>C++ に渡す形 (v8.5 : 作るのは別のスレッドでもよい。登録は createUpload)</summary>
+    internal sealed record ModelUpload(Primitives.NativeVertex[] Vertices, uint[] Indices, NativeMethods.ModelSubMeshDesc[] SubMeshes, string?[] Textures, NativeMethods.MeshClusterDesc[] Clusters);
+
+    internal static ModelUpload BuildUpload(Fbx.FbxModelData data, string name, string[]? baseNames, string? clusterFolder)
     {
         var vertices = new Primitives.NativeVertex[data.Positions.Count];
         for (int i = 0; i < vertices.Length; i++)
@@ -283,9 +292,15 @@ public sealed partial class AssetManager
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var positions = System.Runtime.InteropServices.MemoryMarshal.Cast<Vector3, float>(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data.Positions));
             var ranges = order.Select(sub => sub is { } x ? ((int First, int Count)?)(x.FirstIndex, x.IndexCount) : null).ToList();
-            clusters = MeshClusters.BuildModel(positions, indices, ranges, ClusterCacheFolder);
+            clusters = MeshClusters.BuildModel(positions, indices, ranges, clusterFolder);
             if (watch.Elapsed.TotalMilliseconds > 200) Console.WriteLine($"[FBX] {name} : {clusters.Length} clusters in {watch.Elapsed.TotalMilliseconds:F0} ms");
         }
+        return new ModelUpload(vertices, indices, subMeshes, textures, clusters);
+    }
+
+    private unsafe uint createUpload(ModelUpload upload, string name, uint replace, out uint subMeshCount)
+    {
+        var (vertices, indices, subMeshes, textures, clusters) = upload;
         uint handle;
         fixed (Primitives.NativeVertex* v = vertices)
         fixed (uint* i = indices)
@@ -321,21 +336,22 @@ public sealed partial class AssetManager
     /// <summary>LOD が変わった回数 (読み直し / 設定の変更。LodSystem が選び直す)</summary>
     internal int LodVersion { get; private set; }
 
-    private void createFbxLods(string path, string file, Fbx.FbxScene scene, string? embedded, ModelLods.Plan plan, Fbx.FbxModelData baseData, uint handle)
+    private void createFbxLods(string path, string file, Fbx.FbxScene scene, string? embedded, ModelLods.Plan plan, Fbx.FbxModelData baseData, uint handle,
+                               List<(Fbx.FbxModelData Data, ModelUpload? Upload)>? ready = null)
     {
         var datas = new List<Fbx.FbxModelData>();
         for (int k = 0; k < plan.Levels.Count; k++)
         {
             var (lodNode, filter) = plan.Levels[k];
-            var data = Fbx.FbxModelImporter.Import(scene, file, findTextureByName, embedded, lodNode, filter);
+            var data = ready?[k].Data ?? Fbx.FbxModelImporter.Import(scene, file, findTextureByName, embedded, lodNode, filter);
             if (data.SubMeshes.Count == 0) { Console.WriteLine($"[FBX] {path} : LOD{k + 1} has no triangles (LOD{k + 1} and later are not used)"); break; }
             datas.Add(data);
         }
-        setLods(path, file, datas, baseData, handle);
+        setLods(path, file, datas, baseData, handle, ready?.Select(r => r.Upload).ToList());
     }
 
     // LOD1 以降の形 (datas) を C++ のモデルにして本体 (handle) に付ける (v8.1 ST6 : ステージの塊も使う)
-    private unsafe void setLods(string path, string file, List<Fbx.FbxModelData> datas, Fbx.FbxModelData baseData, uint handle)
+    private unsafe void setLods(string path, string file, List<Fbx.FbxModelData> datas, Fbx.FbxModelData baseData, uint handle, List<ModelUpload?>? ready = null)
     {
         var old = _lods.TryGetValue(handle, out var previous) ? previous.Levels : Array.Empty<Model>();
         var baseNames = baseData.SubMeshes.Select(sub => baseData.Materials[sub.Material].Name).ToArray();
@@ -346,7 +362,7 @@ public sealed partial class AssetManager
             var data = datas[k];
             var name = $"{path}|LOD{k + 1}";
             var replace = k < old.Length ? old[k].Handle : NativeMethods.InvalidHandle;
-            var lod = uploadFbxData(data, name, replace, baseNames, out var count);
+            var lod = createUpload(ready?[k] ?? BuildUpload(data, name, baseNames, ClusterCacheFolder), name, replace, out var count);
             if (lod == NativeMethods.InvalidHandle) { Console.WriteLine($"[FBX] {name} : the renderer could not create the LOD"); break; }
             levels.Add(new Model(lod, (int)count, name));
             triangles.Add(data.TriangleCount);

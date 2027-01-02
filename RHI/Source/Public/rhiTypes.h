@@ -148,6 +148,12 @@ namespace RHI
 	};
 	enum class CustomCull : uint32_t { Back = 0, Front = 1, None = 2 };
 
+	// v8.5 : 変換だけする時の種類 (PrecompileShader)
+	constexpr uint32_t SHADER_PRECOMPILE_CUSTOM     = 0;   // 自分のシェーダー (source = C# が作ったソース)
+	constexpr uint32_t SHADER_PRECOMPILE_FULLSCREEN = 1;   // ポストエフェクト (source / name / entry)
+	constexpr uint32_t SHADER_PRECOMPILE_VFX        = 2;   // エンジンの粒 (VFX / パーティクル) の描き方の全部 (source は使わない)
+	constexpr uint32_t SHADER_PRECOMPILE_VFX_CUSTOM = 3;   // 自分のシェーダーの粒 (source = C# が作ったソース)
+
 	struct CustomShaderSettings
 	{
 		CustomBlend Blend       = CustomBlend::Opaque;

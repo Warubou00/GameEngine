@@ -116,6 +116,7 @@ namespace RHI
         uint32_t               CreateUITexture(uint32_t width, uint32_t height, const uint8_t* rgba)override;
         bool                   ReleaseUITexture(uint32_t texture)override;   // v2.3
         uint32_t               CreateCustomShader(const char* source, const CustomShaderSettings& settings, char* error, uint32_t errorCapacity)override;
+        bool                   PrecompileShader(uint32_t kind, const char* source, const char* name, const char* entry, char* files, uint32_t filesCapacity, char* error, uint32_t errorCapacity)override;   // v8.5
         bool                   UpdateCustomShader(uint32_t shader, const char* source, const CustomShaderSettings& settings, char* error, uint32_t errorCapacity)override;
         void                   DestroyCustomShader(uint32_t shader)override;
         void                   SetMaterialShader(MaterialHandle material, uint32_t shader, const float* params, uint32_t paramCount)override;

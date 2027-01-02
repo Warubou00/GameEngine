@@ -195,6 +195,9 @@ namespace Renderer
 		uint32_t ReloadModelsUsingTexture(const std::wstring& texturePath);
 		// マテリアルのアセット用のテクスチャ (0 = 読めなかった / 既定の白)
 		uint32_t LoadTexture(const std::wstring& filePath);
+		// v8.5 : LoadTexture を 2 つに分けた物。DecodeTexture は別のスレッドから呼んでよい / CreateDecodedTexture はメインスレッド (decoded は解放される)
+		RHI::DecodedTextures* DecodeTexture(const std::wstring& filePath)const;
+		uint32_t              CreateDecodedTexture(RHI::DecodedTextures* decoded);
 		void     ReleaseTexture(uint32_t texture);
 		uint32_t CreateMaterial(const RHI::MaterialDesc& desc);
 		void     UpdateMaterial(uint32_t material, const RHI::MaterialDesc& desc);

@@ -1016,6 +1016,10 @@ namespace RHI
 			ID3D12PipelineState* pso = _currentPipeline->GetVfxDrawPso(_boundFormats, _boundColorCount, _boundSamples);
 			if (!pso) return;
 
+			// v8.5 : 光を受ける粒 / メッシュの粒の PSO を、使う前に別のスレッドで作っておく (初めて描く瞬間に止まらないように)
+			_currentPipeline->PrewarmVfx(_boundFormats, _boundColorCount, _boundSamples,
+				_depthBuffer && _boundWidth == _depthWidth && _boundHeight == _depthHeight ? DEPTH_FORMAT : DXGI_FORMAT_UNKNOWN);
+
 			auto cmdList = _frameCommandList->GetCmdList();
 			uint32_t constants[Pipeline::PASS_CONSTANT_COUNT] = {};
 			constants[0] = 0xFFFFFFFFu;

@@ -158,6 +158,22 @@ public sealed class ShaderAsset : IDisposable
         return CompileFile(text);
     }
 
+    /// <summary>v8.5 : C++ に渡すソースだけを作る (番号は作らない。別のスレッドで使い捨ての ShaderAsset に対して呼ぶ)。エラーなら null</summary>
+    internal string? GenerateOnly(string text)
+    {
+        if (IsGraph)
+        {
+            var result = ShaderGraph.FromJson(text).Generate();
+            if (result.Error != null) return null;
+            text = result.Source;
+        }
+        var includes = new List<string>();
+        text = expandIncludes(text, Path, includes, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path }, 0, out var error);
+        if (error != null) return null;
+        var parsed = parse(text, out error);
+        return error != null ? null : generate(parsed, text);
+    }
+
     /// <summary>ソースを読んでコンパイルする。戻り値 = 成功したか (失敗しても前の物があればそれで描く)</summary>
     public bool Compile(string text)
     {

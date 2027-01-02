@@ -29,6 +29,23 @@ internal sealed class SharedTexture
         return handle == 0 ? null : _loaded[key] = new SharedTexture(key, handle);
     }
 
+    /// <summary>v8.5 : 別のスレッドでデコードした物 (Renderer_DecodeTexture) を GPU に登録する。もう読んであれば、それを使う (decoded は返す)。使い終わったら Release</summary>
+    public static SharedTexture? Adopt(string file, IntPtr decoded)
+    {
+        var key = Path.GetFullPath(file);
+        if (_loaded.TryGetValue(key, out var shared))
+        {
+            NativeMethods.Renderer_ReleaseDecodedTexture(decoded);
+            shared._users++;
+            return shared;
+        }
+        var handle = NativeMethods.Renderer_CreateDecodedTexture(decoded);
+        return handle == 0 ? null : _loaded[key] = new SharedTexture(key, handle);
+    }
+
+    /// <summary>v8.5 : 読んであるファイルの写し (メインのスレッドで取る)</summary>
+    public static HashSet<string> LoadedFiles() => new(_loaded.Keys, StringComparer.OrdinalIgnoreCase);
+
     public void Release()
     {
         if (--_users > 0) return;

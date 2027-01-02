@@ -330,7 +330,7 @@ public sealed partial class SceneManager
             foreach (var action in pending) action();
         }
         // v1.14 S2 : 非同期の読み込みを、1 フレームの予算 (AsyncBudgetMs) の分だけ進める
-        if (_operations.Count > 0 || _assets.PendingModelLoads > 0) updateOperations();   // v1.17 (S4) : 別のスレッドのモデルも
+        if (_operations.Count > 0 || _assets.PendingModelLoads > 0 || _assets.HasPreparations) updateOperations();   // v1.17 (S4) : 別のスレッドのモデルも
         if (_byOwner.Count == 0 && !_flagsDirty) return;   // サブシーンが無ければここまで (毎フレームの手間は無い)
 
         // 2. 持ち主が消えた / SubScene が外されたサブシーンは外す

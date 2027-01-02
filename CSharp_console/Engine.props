@@ -209,12 +209,15 @@
          8.4.0.0 : UI の部品 LiveImage (ULiveImage) : 読み込みでメインのスレッドが止まっていても、別のスレッドが動かし続けるコマの絵。テスト live-image
                    GPU のメモリーが増え続けるのを直す : 同じ絵を使うマテリアルはテクスチャを共有し、シーンを外す時に実行時の写し
                    (Material.CreateInstance) を返す。テスト scenes-copies
+         8.5.0.0 : 読み込みと、初めて描く瞬間のカクつきを減らす : LoadSceneAsync の間に、FBX / アニメーション / 自分のシェーダー / テクスチャの
+                   変換を別のスレッドで済ませる (AssetPreparation)。光を受ける VFX の粒の PSO を先に作る。Build Game が、変換済みの
+                   自分のシェーダー / ポストエフェクト / 粒のシェーダーと画像を入れる (BuildPreparation)。テスト build-assets
         Package の Editor のフォルダの名前 (TsumugiEngine_v<版>) もこの版
     ==========================================================================
   -->
   <PropertyGroup>
     <EngineName>Tsumugi Engine</EngineName>
-    <EngineVersion>8.4.0.0</EngineVersion>
+    <EngineVersion>8.5.0.0</EngineVersion>
     <Product>$(EngineName)</Product>
     <Version>$(EngineVersion)</Version>
     <ApplicationIcon Condition="'$(OutputType)' != 'Library'">$(MSBuildThisFileDirectory)Branding\TsumugiEngine.ico</ApplicationIcon>
