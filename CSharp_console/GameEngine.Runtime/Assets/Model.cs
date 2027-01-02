@@ -685,6 +685,7 @@ public sealed partial class AssetManager
         var count = (int)NativeMethods.Renderer_ReloadModelsUsingTexture(Path.GetFullPath(file));
         // AN2 : FBX のモデルは C++ がファイルから読み直せないので、テクスチャを使っている物を作り直す
         var full = Path.GetFullPath(file);
+        SharedTexture.Forget(full);   // v8.3.8 : 次に読むマテリアルは、共有している古い絵ではなくファイルから読む
         foreach (var (fbxPath, fbx) in _fbx.ToList())
         {
             if (fbx.ModelData == null || !fbx.ModelData.Materials.Any(m => m.TexturePath != null && string.Equals(Path.GetFullPath(m.TexturePath), full, StringComparison.OrdinalIgnoreCase))) continue;
